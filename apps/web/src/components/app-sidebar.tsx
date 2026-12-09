@@ -622,6 +622,7 @@ function AgentSidebarGroups({
   executors,
   language,
   selectedAgentId,
+  primaryAgentId,
   onSelectAgent,
   t,
 }: {
@@ -630,6 +631,7 @@ function AgentSidebarGroups({
   executors: ExecutorRecord[]
   language: string
   selectedAgentId: string
+  primaryAgentId: string
   onSelectAgent: (agentId: string) => void
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
@@ -640,6 +642,7 @@ function AgentSidebarGroups({
       agent={agent}
       currentPath={currentPath}
       selectedAgentId={selectedAgentId}
+      isPrimary={agent.id === primaryAgentId}
       onClick={onSelectAgent}
       executors={executors}
       language={language}
@@ -666,6 +669,7 @@ function SidebarAgentButton({
   agent,
   currentPath,
   selectedAgentId,
+  isPrimary = false,
   onClick,
   executors,
   language,
@@ -673,13 +677,14 @@ function SidebarAgentButton({
   agent: AgentRecord
   currentPath: string
   selectedAgentId: string
+  isPrimary?: boolean
   onClick: (agentId: string) => void
   executors: ExecutorRecord[]
   language: string
 }) {
   const profile = getSidebarAgentProfile(agent)
   const config = readCustomAgentConfig(agent.config)
-  const isActive = currentPath === "/agents" && selectedAgentId === agent.id
+  const isActive = (currentPath === "/chat" || currentPath === "/agents") && selectedAgentId === agent.id
   const runtimeExecutor = config.defaultExecutorId
     ? executors.find((executor) => executor.executorId === config.defaultExecutorId)
     : undefined
@@ -713,7 +718,14 @@ function SidebarAgentButton({
         </Avatar>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{agent.name}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="block truncate text-[13px] font-medium">{agent.name}</span>
+          {isPrimary ? (
+            <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-px text-[10px] font-medium text-amber-300">
+              {language === 'zh' ? '主' : 'Main'}
+            </span>
+          ) : null}
+        </span>
         <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
           <Radio className={cn("h-3 w-3 shrink-0", agentOnline ? "text-emerald-400" : "text-zinc-600")} />
           <span className="truncate">{nodeLabel}</span>
@@ -1271,9 +1283,13 @@ export function AppSidebar() {
 
         const sidebarAgents = nextAgents.filter((agent) => agent.type.trim().toLowerCase() !== 'main')
         const storedSelectedAgentId = consumeSelectedAgentId()
-        const nextSelectedAgentId = sidebarAgents.some((agent) => agent.id === storedSelectedAgentId)
-          ? storedSelectedAgentId
+        const urlAgentId = typeof window !== 'undefined' && window.location.pathname === '/chat'
+          ? new URLSearchParams(window.location.search).get('agentId')?.trim() || ''
           : ''
+        const preferredAgentId = urlAgentId || storedSelectedAgentId
+        const nextSelectedAgentId = sidebarAgents.some((agent) => agent.id === preferredAgentId)
+          ? preferredAgentId
+          : (sidebarAgents[0]?.id || '')
 
         setAgents(sidebarAgents)
         setSidebarSelectedAgentId(nextSelectedAgentId)
@@ -1345,6 +1361,20 @@ export function AppSidebar() {
       window.removeEventListener(AGENT_SIDEBAR_REFRESH_EVENT, handleAgentSidebarRefresh)
     }
   }, [loadSidebarData])
+
+  // Grok-like: 侧边栏点 Bot → 长期对话；创建仍走 /agents。
+  const openBotChat = (agentId?: string) => {
+    if (agentId) {
+      setSelectedAgentId(agentId)
+      setSidebarSelectedAgentId(agentId)
+    }
+    void navigate({
+      to: '/chat' as never,
+      params: {} as never,
+      search: (agentId ? { agentId } : {}) as never,
+    })
+    setMobileOpen(false)
+  }
 
   const openAgentsPage = (agentId?: string) => {
     if (agentId) {
@@ -1935,7 +1965,8 @@ export function AppSidebar() {
                       executors={executors}
                       language={language}
                       selectedAgentId={isInboxActive ? '' : selectedAgentId}
-                      onSelectAgent={openAgentsPage}
+                      primaryAgentId={agents[0]?.id || ''}
+                      onSelectAgent={openBotChat}
                       t={t}
                     />
                   ) : agentsLoading ? (

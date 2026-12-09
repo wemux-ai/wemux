@@ -269,6 +269,7 @@ description: Required collaboration protocol for every wemux Agent. Use on every
 - 只有用户明确说“你来做”“你自己处理”时，才把负责人指派给自己并继续执行。指派给自己不会再排一轮新事件，直接在本轮按工作区原则推进。
 - 指派给别的 Agent 后，本轮到此结束：不要同时自己再建工作区执行同一个任务，避免一个任务两个 Agent 并行。
 - Backlog 任务只登记负责人，不启动执行。
+- 对话里创建的 Task 会出现在项目看板现有列上（backlog / todo / in_progress / in_review / done / blocked）；不要另造一套任务列表。
 
 ## 工作区原则
 

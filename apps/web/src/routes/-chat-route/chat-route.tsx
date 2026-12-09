@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Main-chat controller state, workspace group-chat state, and persisted target preference.
- * [OUTPUT]: The `/chat` three-pane layout with one selected Agent or group-chat target.
+ * [OUTPUT]: Agent Chat page; supports ?agentId= deep link from sidebar Bot list.
  * [POS]: Direct Agent and workspace group conversations; task assignment remains Agent-only.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -24,6 +24,7 @@ import { useChatRouteController } from './use-chat-route-controller'
 import { useDmChatState } from './use-dm-chat-state'
 import { useWorkspaceGroupChatState, WorkspaceGroupMainPanel } from './workspace-group-chat-panel'
 import { resolveAvailableChatAgentId } from './chat-route-helpers'
+import { consumeSelectedAgentId, setSelectedAgentId } from '../../lib/agent-sidebar-store'
 import {
   readWorkspaceGroupChatPreferences,
   setPersistedWorkspaceGroupChatTarget,
@@ -64,13 +65,14 @@ export function ChatRoutePage() {
     setChatTotalUnread(totalChatUnread)
   }, [totalChatUnread])
 
-  // 从提醒/推送链接进入：?groupChat= 选中群聊、?dmPeer= 选中私聊（一次性，随后清理 URL）。
+  // 从提醒/推送/侧边栏进入：?groupChat= 群聊、?dmPeer= 私聊、?agentId= Bot 长期对话（一次性，随后清理 URL）。
   const location = useLocation()
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const groupId = params.get('groupChat')
     const dmPeerId = params.get('dmPeer')
-    if (!groupId && !dmPeerId) {
+    const agentId = params.get('agentId')?.trim() || ''
+    if (!groupId && !dmPeerId && !agentId) {
       return
     }
 
@@ -83,10 +85,31 @@ export function ChatRoutePage() {
       if (isMobile) {
         openMobileDetail()
       }
+    } else if (agentId) {
+      setSelectedAgentId(agentId)
+      setSelectedTarget({ kind: 'agent', id: agentId })
+      void controller.handleSelectChatAgent(agentId)
+      if (isMobile) {
+        openMobileDetail()
+      }
     }
 
     window.history.replaceState(window.history.state, '', window.location.pathname)
-  }, [dmState, groupState, isMobile, location.search])
+  }, [controller, dmState, groupState, isMobile, location.search])
+
+  // 侧边栏 openBotChat 会写入 selectedAgentId；URL 无 group/dm/agent 时，用它切到对应 Bot。
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('groupChat') || params.get('dmPeer') || params.get('agentId')) return
+    const storedAgentId = consumeSelectedAgentId().trim()
+    if (!storedAgentId) return
+    if (selectedTarget.kind === 'agent' && selectedTarget.id === storedAgentId) return
+    if (controller.busy || controller.isStreaming) return
+    setSelectedTarget({ kind: 'agent', id: storedAgentId })
+    void controller.handleSelectChatAgent(storedAgentId)
+    // 仅在首屏引导一次，避免覆盖用户之后在页内切换的目标。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const isGroupTarget = selectedTarget.kind === 'group'
   const isDmTarget = selectedTarget.kind === 'dm'
