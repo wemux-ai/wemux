@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Custom Agent draft, collaboration workspace/project scope catalog, mounted capabilities, execution state, and activity records.
- * [OUTPUT]: Task-oriented Agent views with visual sharing controls, configuration, model settings, advanced settings, and runs.
+ * [OUTPUT]: Task-oriented Agent views; user settings limited to identity (name/avatar/tags) plus chat/memory.
  * [POS]: Main Agent detail surface inside the Web control center.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -283,7 +283,9 @@ export function CustomAgentDetailPanel({
       { label: language === 'zh' ? 'Pi 已就绪' : 'Pi tool-ready', value: String(piToolReady), className: piToolReady > 0 ? 'border-emerald-500/20 bg-emerald-500/10' : undefined },
     ]
   }, [language, mountedMcpServers])
-  const primaryView = activeTab === 'chat' ? 'use' : activeTab === 'inbox' ? 'inbox' : activeTab === 'activity' ? 'runs' : 'configure'
+  const hiddenConfigTabs = new Set(['model', 'runtime', 'skills', 'mcp', 'channels', 'advanced', 'workspace', 'workdir', 'files', 'heartbeat'])
+  const effectiveTab = hiddenConfigTabs.has(activeTab) ? 'overview' : activeTab
+  const primaryView = effectiveTab === 'chat' ? 'use' : effectiveTab === 'inbox' ? 'inbox' : effectiveTab === 'activity' ? 'runs' : 'configure'
   const primaryNavigation = [
     { id: 'use', label: language === 'zh' ? '聊天' : 'Chat', icon: MessageSquareText, tab: 'chat' as SettingsTab },
     { id: 'inbox', label: 'Inbox', icon: Inbox, tab: 'inbox' as SettingsTab },
@@ -291,23 +293,13 @@ export function CustomAgentDetailPanel({
     { id: 'runs', label: language === 'zh' ? '运行' : 'Runs', icon: Activity, tab: 'activity' as SettingsTab },
   ] as const
   const configNavigation = [
+    // Grok-like: user-facing identity only. Model/runtime/skills/MCP/channels/advanced stay in draft+backend.
     { id: 'overview', label: language === 'zh' ? '基本信息' : 'Basics', icon: Bot },
     { id: 'mind', label: language === 'zh' ? '灵魂与记忆' : 'Soul & Memory', icon: Sparkles },
-    { id: 'files', label: language === 'zh' ? '文件' : 'Files', icon: FolderOpen },
-    { id: 'model', label: t('agents.custom.tabs.model'), icon: Cpu },
-    { id: 'heartbeat', label: language === 'zh' ? '定时心跳' : 'Heartbeat', icon: CalendarClock },
-    { id: 'skills', label: 'Skills', icon: BrainCircuit },
-    { id: 'mcp', label: 'MCP', icon: Cable },
-    { id: 'channels', label: language === 'zh' ? '渠道' : 'Channels', icon: Radio },
-    { id: 'advanced', label: language === 'zh' ? '高级设置' : 'Advanced', icon: Settings2 },
   ] as const
   const isConfigureView = primaryView === 'configure'
   const isConfigNavItemActive = (id: (typeof configNavigation)[number]['id']) => {
-    if (id === 'model') {
-      return activeTab === 'model' || activeTab === 'runtime'
-    }
-
-    return activeTab === id
+    return effectiveTab === id
   }
   const draftChannels: Record<AgentChannelKey, Record<string, unknown>> = {
     telegram: { enabled: draft.telegramEnabled, botToken: draft.telegramBotToken, chatId: draft.telegramChatId, threadId: draft.telegramThreadId, webhookSecret: draft.telegramWebhookSecret },
@@ -378,7 +370,7 @@ export function CustomAgentDetailPanel({
           </aside>
 
           <div className="min-w-0 space-y-4">
-        {activeTab === 'overview' ? (
+        {effectiveTab === 'overview' ? (
           <section className="space-y-3 border border-zinc-800 bg-[#09090b] p-3">
             {!creating && selectedAgentId ? (
               <div className="mx-auto w-full max-w-4xl">
@@ -444,19 +436,35 @@ export function CustomAgentDetailPanel({
                 <Field label={t('agents.custom.detail.fields.name')}>
                   <Input value={draft.name} onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))} placeholder={t('agents.custom.detail.placeholders.name')} />
                 </Field>
-                <Field label={t('agents.custom.detail.fields.instructions')}>
-                  <Textarea value={draft.instructions} onChange={(event) => onDraftChange((current) => ({ ...current, instructions: event.target.value }))} rows={8} placeholder={t('agents.custom.detail.placeholders.instructions')} />
+                <Field label={language === 'zh' ? '标签（逗号分隔）' : 'Tags (comma separated)'}>
+                  <Input
+                    value={draft.tagsText.replace(/\n/g, ', ')}
+                    onChange={(event) => onDraftChange((current) => ({
+                      ...current,
+                      tagsText: event.target.value
+                        .split(/[,\n]/)
+                        .map((item) => item.trim())
+                        .filter(Boolean)
+                        .join('\n'),
+                    }))}
+                    placeholder={language === 'zh' ? '例如：研发, 助理' : 'Example: eng, assistant'}
+                  />
                 </Field>
+                <p className="text-xs leading-5 text-zinc-500">
+                  {language === 'zh'
+                    ? '职责与规则请在聊天里说「记住…」；模型、运行时、技能、MCP、渠道不再作为设置页。'
+                    : 'Tell this bot rules in chat with remember…. Model, runtime, skills, MCP, and channels are no longer settings pages.'}
+                </p>
               </div>
             ) : null}
           </section>
         ) : null}
 
-        {activeTab === 'mind' && !creating && selectedAgentId ? (
+        {effectiveTab === 'mind' && !creating && selectedAgentId ? (
           <AgentMindPanel agentId={selectedAgentId} />
         ) : null}
 
-        {activeTab === 'files' && !creating && selectedAgentId ? (
+        {effectiveTab === 'files' && !creating && selectedAgentId ? (
           <AgentFilesPanel
             agentId={selectedAgentId}
             defaultExecutorId={draft.defaultExecutorId}
@@ -474,11 +482,11 @@ export function CustomAgentDetailPanel({
           />
         ) : null}
 
-        {activeTab === 'heartbeat' && !creating && selectedAgentId ? (
+        {effectiveTab === 'heartbeat' && !creating && selectedAgentId ? (
           <AgentHeartbeatSchedulePanel agentId={selectedAgentId} />
         ) : null}
 
-        {activeTab === 'model' || activeTab === 'runtime' ? (
+        {effectiveTab === 'model' || effectiveTab === 'runtime' ? (
           <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader
               icon={<Cpu className="h-4 w-4" />}
@@ -539,7 +547,7 @@ export function CustomAgentDetailPanel({
           </section>
         ) : null}
 
-        {activeTab === 'advanced' ? (
+        {effectiveTab === 'advanced' ? (
           <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader
               icon={<Settings2 className="h-4 w-4" />}
@@ -558,7 +566,7 @@ export function CustomAgentDetailPanel({
           </section>
         ) : null}
 
-        {activeTab === 'skills' ? (
+        {effectiveTab === 'skills' ? (
           <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<BrainCircuit className="h-4 w-4" />} title={t('agents.custom.detail.sections.skillsSourceTitle')} description={t('agents.custom.detail.sections.skillsSourceDescription')} />
@@ -683,7 +691,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'mcp' ? (
+        {effectiveTab === 'mcp' ? (
           <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<Cable className="h-4 w-4" />} title={t('agents.custom.detail.sections.mcpSourceTitle')} description={t('agents.custom.detail.sections.mcpSourceDescription')} />
@@ -803,7 +811,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'channels' ? (
+        {effectiveTab === 'channels' ? (
           <div className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader icon={<Radio className="h-4 w-4" />} title="外部渠道" description="点卡片配置渠道；微信/飞书支持扫码一键，Telegram/Discord 支持链接一键。" />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -867,7 +875,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'workspace' ? (
+        {effectiveTab === 'workspace' ? (
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<Waypoints className="h-4 w-4" />} title={t('agents.custom.detail.workspace.title')} description={t('agents.custom.detail.workspace.description')} />

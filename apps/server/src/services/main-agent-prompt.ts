@@ -123,12 +123,12 @@ const buildMemoryFileGuide = (fileIds?: { soul?: string; user?: string; memory?:
   if (!fileIds || !(fileIds.soul || fileIds.user || fileIds.memory)) return ''
   const lines = [
     '## 记忆文件（云盘）',
-    '你的长期记忆是云盘文件，可用 drive 工具读写（drive.read_file 读、drive.write_file(fileId=...) 写回）：',
+    '两层长期记忆，可用 drive 工具读写（drive.read_file 读、drive.write_file(fileId=...) 写回）：',
   ]
-  if (fileIds.soul) lines.push(`- 灵魂 soul.md：fileId ${fileIds.soul}`)
-  if (fileIds.user) lines.push(`- 用户偏好 USER.md：fileId ${fileIds.user}`)
-  if (fileIds.memory) lines.push(`- 自己的知识 MEMORY.md：fileId ${fileIds.memory}`)
-  lines.push('需要记录新记忆时，先 drive.read_file 读取对应文件，追加内容后 drive.write_file(fileId=...) 写回。')
+  if (fileIds.user) lines.push(`- 账号共享「关于你」USER.md：fileId ${fileIds.user}`)
+  if (fileIds.soul) lines.push(`- 本 Bot 规则/人格 soul.md：fileId ${fileIds.soul}`)
+  if (fileIds.memory) lines.push(`- 本 Bot 工作记录 MEMORY.md：fileId ${fileIds.memory}`)
+  lines.push('用户说「记住… / 忘掉… / 你记得什么」时，按 wemux-memory 技能读写对应文件并明确回复。')
   return lines.join('\n')
 }
 

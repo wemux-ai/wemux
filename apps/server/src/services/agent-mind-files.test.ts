@@ -48,3 +48,17 @@ test('纯占位模板 strip 后为空（不注入空记忆）', () => {
   const placeholderOnly = '# Memory\n\n_这里记录 Agent 自己学到的知识。_\n'
   assert.equal(stripMemoryPlaceholder(placeholderOnly), '')
 })
+
+
+test('USER 模板标题为 About You（账号共享）', () => {
+  // 通过读源码常量不现实；用 strip 语义覆盖：标题与占位会被去掉
+  const raw = [
+    '# About You',
+    '',
+    '_账号共享：所有 Bot 都能读到的「关于你」。名字、时区、沟通偏好、工作习惯写这里。_',
+    '',
+    '- 时区：Asia/Shanghai',
+  ].join('\n')
+  const stripped = stripMemoryPlaceholder(raw)
+  assert.equal(stripped, '- 时区：Asia/Shanghai')
+})

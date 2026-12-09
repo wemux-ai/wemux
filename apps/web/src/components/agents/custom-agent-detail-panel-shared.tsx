@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Custom Agent draft data and control callbacks shared by its detail panels.
- * [OUTPUT]: The shared configuration-tab contract and reusable Agent-detail helpers.
+ * [OUTPUT]: Grok-like Bot identity helpers (name/avatar/tags) and reduced user-facing settings tabs.
  * [POS]: Keeps Agent settings navigation consistent across the Agent control-center surface.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -105,15 +105,10 @@ export type CustomAgentDetailPanelProps = {
 }
 
 export function buildCustomAgentTabs(t: (key: string) => string): Array<{ id: SettingsTab; label: string; icon: typeof Layers3 }> {
+  // User-facing tabs only; model/runtime/skills/MCP/channels remain in types and backend data.
   return [
     { id: 'overview', label: t('agents.custom.tabs.overview'), icon: Layers3 },
-    { id: 'model', label: t('agents.custom.tabs.model'), icon: Cpu },
-    { id: 'advanced', label: t('agents.custom.tabs.overview'), icon: Layers3 },
-    { id: 'runtime', label: t('agents.custom.tabs.runtime'), icon: Cpu },
-    { id: 'skills', label: t('agents.custom.tabs.skills'), icon: BrainCircuit },
-    { id: 'mcp', label: t('agents.custom.tabs.mcp'), icon: Cable },
-    { id: 'channels', label: t('agents.custom.tabs.channels'), icon: Radio },
-    { id: 'workdir', label: t('agents.custom.tabs.workdir'), icon: Waypoints },
+    { id: 'mind', label: t('agents.custom.tabs.overview'), icon: Sparkles },
     { id: 'chat', label: t('agents.custom.tabs.chat'), icon: MessageSquareText },
     { id: 'inbox', label: 'Inbox', icon: Inbox },
     { id: 'activity', label: t('agents.custom.tabs.activity'), icon: Activity },
@@ -313,81 +308,55 @@ export function CreateWizardPanel({
   onDraftChange: (updater: (current: CustomAgentDraft) => CustomAgentDraft) => void
 }) {
   const { language, t } = useTranslation()
-  const canCreate = Boolean(draft.name.trim() && (draft.allowedMention || draft.allowedDelegate))
+  // Access modes stay enabled by default; create UI no longer exposes them.
+  const canCreate = Boolean(draft.name.trim())
 
   return (
     <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-4">
       <SectionHeader
         icon={<Sparkles className="h-4 w-4" />}
         title={t('agents.custom.wizard.title')}
-        description={t('agents.custom.wizard.description')}
+        description={language === 'zh'
+          ? '只需要名字、头像和标签。职责与规则在聊天里告诉它，它会自己记住。'
+          : 'Only name, avatar, and tags. Tell it what to do in chat — it remembers.'}
       />
 
-      {/* 基本信息 */}
       <div className="mt-4 space-y-3">
-        <Field label={`${language === 'zh' ? 'Agent 名称' : 'Agent name'} *`}>
+        <Field label={`${language === 'zh' ? 'Bot 名称' : 'Bot name'} *`}>
           <Input
             value={draft.name}
             onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))}
             placeholder={language === 'zh' ? '例如：发布检查员' : 'Example: Release reviewer'}
           />
         </Field>
-        <Field label={language === 'zh' ? '角色定位（可选）' : 'Role (optional)'}>
+        <Field label={language === 'zh' ? '头像 URL（可选）' : 'Avatar URL (optional)'}>
           <Input
-            value={draft.role}
-            onChange={(event) => onDraftChange((current) => ({ ...current, role: event.target.value }))}
-            placeholder={language === 'zh' ? '例如：测试验证 Agent' : 'Example: QA verification agent'}
+            value={draft.avatarUrl}
+            onChange={(event) => onDraftChange((current) => ({ ...current, avatarUrl: event.target.value }))}
+            placeholder={language === 'zh' ? '粘贴头像链接，或创建后再选内置头像' : 'Paste an avatar URL, or pick a built-in one after create'}
           />
         </Field>
-        <Field label={language === 'zh' ? '长期指令（可选）' : 'Instructions (optional)'}>
-          <Textarea
-            value={draft.instructions}
-            onChange={(event) => onDraftChange((current) => ({ ...current, instructions: event.target.value }))}
-            rows={5}
-            placeholder={language === 'zh'
-              ? '告诉这个 Agent 它平时怎么工作、优先做什么、遵守什么边界。'
-              : 'Describe how this agent works, what it prioritizes, and its boundaries.'}
+        <Field label={language === 'zh' ? '标签（可选，逗号分隔）' : 'Tags (optional, comma separated)'}>
+          <Input
+            value={draft.tagsText.replace(/\n/g, ', ')}
+            onChange={(event) => onDraftChange((current) => ({
+              ...current,
+              tagsText: event.target.value
+                .split(/[,\n]/)
+                .map((item) => item.trim())
+                .filter(Boolean)
+                .join('\n'),
+            }))}
+            placeholder={language === 'zh' ? '例如：研发, 助理' : 'Example: eng, assistant'}
           />
         </Field>
       </div>
 
-      {/* 调用方式 */}
-      <div className="mt-5 space-y-3 border-t border-zinc-800 pt-4">
-        <p className="text-sm font-medium text-zinc-100">{language === 'zh' ? '调用方式' : 'Access'}</p>
-        <div className="grid gap-2 md:grid-cols-2">
-          <label className="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-200">
-            <span className="min-w-0">
-              <span className="block">{language === 'zh' ? '允许在对话中 @ 调用' : 'Allow @ mentions'}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-zinc-500">
-                {language === 'zh' ? '工作区对话里 @ 它即可协作。' : 'Mention it in workspace chat to collaborate.'}
-              </span>
-            </span>
-            <Switch
-              checked={draft.allowedMention}
-              onCheckedChange={(checked) => onDraftChange((current) => ({ ...current, allowedMention: checked }))}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-200">
-            <span className="min-w-0">
-              <span className="block">{language === 'zh' ? '允许正式委派任务' : 'Allow task delegation'}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-zinc-500">
-                {language === 'zh' ? '可被正式委派到任务里独立执行。' : 'Can be delegated to run tasks independently.'}
-              </span>
-            </span>
-            <Switch
-              checked={draft.allowedDelegate}
-              onCheckedChange={(checked) => onDraftChange((current) => ({ ...current, allowedDelegate: checked }))}
-            />
-          </label>
-        </div>
-      </div>
-
-      {/* 创建 */}
       <div className="mt-5 flex items-center justify-between gap-3 border-t border-zinc-800 pt-4">
         <p className="text-xs text-zinc-500">
           {canCreate
-            ? (language === 'zh' ? '创建后可直接开始对话，其余配置在设置里随时可改。' : 'Chat right after creation; edit the rest in settings later.')
-            : (language === 'zh' ? '填好名称、保留至少一种调用方式即可创建。' : 'Enter a name and keep at least one access mode to create.')}
+            ? (language === 'zh' ? '创建后直接开始聊天；模型与渠道等配置仍在背后生效，不再作为设置项。' : 'Chat right after creation. Models and channels stay behind the scenes.')
+            : (language === 'zh' ? '填好名称即可创建。' : 'Enter a name to create.')}
         </p>
         <Button type="button" disabled={!canCreate} onClick={() => void onCreate()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
           {language === 'zh' ? '创建并开始对话' : 'Create and start chatting'}
