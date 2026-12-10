@@ -7,7 +7,7 @@
 import { desc, eq, sql } from 'drizzle-orm'
 
 import { BUILT_IN_AGENT_AVATAR_URLS } from '@shared/agent-avatars'
-import { isCustomAgentEnabled, readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
+import { readCustomAgentConfig, resolvePrimaryAgentId, writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord as SharedAgentRecord } from '@shared/types'
 import { nextCronTickInTimeZone, validateCron } from '../../services/automation-cron'
 import { getAgentWorkdirSummary } from '../../services/agent-workdir-service'
@@ -507,15 +507,9 @@ export const getUserAgents = (userId: string): Agent[] => {
 
 /** Prefer saved isPrimary; otherwise oldest enabled custom agent (stable fallback). */
 export const selectPrimaryUserAgent = (catalog: Agent[], userId: string): Agent | null => {
-  const normalizedUserId = userId.trim()
-  const owned = selectUserAgents(catalog, normalizedUserId)
-    .filter((item) => item.type.trim().toLowerCase() !== 'main')
-    .filter((item) => isCustomAgentEnabled(readCustomAgentConfig(item.config)))
-  const marked = owned.find((item) => readCustomAgentConfig(item.config).isPrimary)
-  if (marked) {
-    return marked
-  }
-  return [...owned].sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))[0] ?? null
+  const owned = selectUserAgents(catalog, userId.trim())
+  const primaryId = resolvePrimaryAgentId(owned)
+  return primaryId ? owned.find((item) => item.id === primaryId) ?? null : null
 }
 
 export const getDefaultUserAgent = (userId: string): Agent | null => {

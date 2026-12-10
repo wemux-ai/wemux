@@ -741,6 +741,7 @@ const buildCustomChatWorkerPrompt = (
   handoffSnapshot?: ConversationHandoffSnapshot,
   userId = '',
   mind?: { soul?: string; memory?: string },
+  isPrimary = false,
 ) => {
   const historySection = buildConversationHandoffPromptSection(handoffSnapshot)
 
@@ -751,6 +752,7 @@ const buildCustomChatWorkerPrompt = (
       customAgent.profile,
       userId,
       mind,
+      { isPrimary },
     ),
     '',
     `默认工作目录: ${workDirPath}`,
@@ -905,6 +907,8 @@ export const requestMainChatExecutorReply = async (params: {
           userId: customAgent.agent.ownerUserId ?? params.userId,
           agentId: customAgent.agent.id,
         }).catch(() => null)
+        // Same rule as the sidebar "主" badge: saved isPrimary first, else oldest enabled custom Bot.
+        const resolvedPrimaryAgentId = getDefaultUserAgent(customAgent.agent.ownerUserId ?? params.userId)?.id || ''
         return buildCustomChatWorkerPrompt(
           scopedProjects,
           params.message,
@@ -913,6 +917,7 @@ export const requestMainChatExecutorReply = async (params: {
           handoffSnapshot,
           params.userId,
           mind ?? undefined,
+          customAgent.agent.id === resolvedPrimaryAgentId,
         )
       })()
     : buildMainChatWorkerPrompt(

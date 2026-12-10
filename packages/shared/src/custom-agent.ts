@@ -852,3 +852,30 @@ export const matchesCustomAgentScope = (
     || workspaceIds.some((workspaceId) => config.workspaceIds.includes(workspaceId)),
   )
 }
+
+export type PrimaryAgentCandidate = {
+  id: string
+  type: string
+  createdAt: string
+  config: Record<string, unknown>
+}
+
+const comparePrimaryAgentAge = (
+  left: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+  right: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
+
+/**
+ * Resolve the user's Main Bot id. Shared by the web sidebar "主" badge and the server coordinator prompt.
+ * Saved config.customAgent.isPrimary wins (oldest marked one if several); otherwise the oldest enabled custom agent.
+ * Excludes type=main and disabled/archived agents. Callers pass the owner's agents (server: selectUserAgents).
+ */
+export const resolvePrimaryAgentId = (agents: readonly PrimaryAgentCandidate[]): string => {
+  const candidates = agents
+    .filter((agent) => agent.type.trim().toLowerCase() !== 'main')
+    .filter((agent) => isCustomAgentEnabled(readCustomAgentConfig(agent.config)))
+
+  const marked = candidates.filter((agent) => readCustomAgentConfig(agent.config).isPrimary)
+  const pool = marked.length > 0 ? marked : candidates
+  return [...pool].sort(comparePrimaryAgentAge)[0]?.id ?? ''
+}

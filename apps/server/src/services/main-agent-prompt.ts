@@ -29,7 +29,9 @@ export const buildMainAgentSystemPrompt = (projects: Project[], userId: string, 
     ? `可访问项目数: ${projects.length}`
     : '可访问项目数: 0'
   const channelInstructions = renderAgentChannelInstructions({ userId, includeUsage: true })
-  const primaryCoordinatorLine = options?.isPrimary
+  // Legacy non-custom main chat (no explicit option) keeps the coordinator line it had before primary Bots existed.
+  // Custom Bot chats pass an explicit boolean resolved by resolvePrimaryAgentId.
+  const primaryCoordinatorLine = options?.isPrimary !== false
     ? '作为主 Bot / 协调者：把可执行工作拆成 Task（task.create）落到已有看板（backlog / todo / in_progress / in_review / done / blocked），再按职责用 task.assign 协调其他 Bot；需要自己执行时用户须明确说「你来做」。'
     : null
 
@@ -67,7 +69,7 @@ export const buildMainAgentSystemPrompt = (projects: Project[], userId: string, 
 export const buildCustomAgentSystemPrompt = (
   projects: Project[],
   agent: Pick<AgentRecord, 'id' | 'name'>,
-  profile: Pick<CustomAgentConfig, 'role' | 'summary' | 'instructions' | 'tags' | 'owner' | 'isPrimary'>,
+  profile: Pick<CustomAgentConfig, 'role' | 'summary' | 'instructions' | 'tags' | 'owner'> & Partial<Pick<CustomAgentConfig, 'isPrimary'>>,
   userId: string,
   mind?: {
     /** soul.md 内容（人格）；空/占位模板不注入 */
@@ -77,6 +79,8 @@ export const buildCustomAgentSystemPrompt = (
     /** 记忆文件对应的云盘 fileId（供 Agent 用 drive 工具写回） */
     memoryFileIds?: { soul?: string; user?: string; memory?: string }
   },
+  /** Resolved primary (sidebar "主"); falls back to profile.isPrimary when omitted. */
+  options?: { isPrimary?: boolean },
 ) => {
   const channelInstructions = renderAgentChannelInstructions({
     userId,
@@ -118,7 +122,7 @@ export const buildCustomAgentSystemPrompt = (
     memorySection,
     channelInstructions || null,
     '',
-    buildMainAgentSystemPrompt(projects, userId, { isPrimary: profile.isPrimary === true }),
+    buildMainAgentSystemPrompt(projects, userId, { isPrimary: options?.isPrimary ?? profile.isPrimary === true }),
   ].filter((item): item is string => Boolean(item)).join('\n')
 }
 

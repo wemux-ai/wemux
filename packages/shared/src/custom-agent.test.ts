@@ -7,6 +7,7 @@ import {
   matchesCustomAgentScope,
   normalizeCustomAgentConfig,
   partitionAgentsByScope,
+  resolvePrimaryAgentId,
   readCustomAgentConfig,
   resolveAgentScopeKind,
   resolveCustomAgentVisibility,
@@ -195,4 +196,35 @@ test('normalizeCustomAgentConfig defaults isPrimary to false and preserves true'
 
   const written = writeCustomAgentConfig({}, { isPrimary: true, role: 'CEO' })
   assert.equal(readCustomAgentConfig(written).isPrimary, true)
+})
+
+test('resolvePrimaryAgentId prefers saved isPrimary over older agents', () => {
+  const older = { id: 'older', type: 'custom', createdAt: '2026-07-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { isPrimary: false }) }
+  const newerPrimary = { id: 'newer-primary', type: 'custom', createdAt: '2026-08-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { isPrimary: true }) }
+  assert.equal(resolvePrimaryAgentId([older, newerPrimary]), 'newer-primary')
+})
+
+test('resolvePrimaryAgentId falls back to oldest enabled custom agent', () => {
+  const older = { id: 'older', type: 'custom', createdAt: '2026-07-01T00:00:00.000Z', config: {} }
+  const newer = { id: 'newer', type: 'custom', createdAt: '2026-08-01T00:00:00.000Z', config: {} }
+  assert.equal(resolvePrimaryAgentId([newer, older]), 'older')
+})
+
+test('resolvePrimaryAgentId ignores disabled, archived and type=main agents', () => {
+  const main = { id: 'main', type: 'main', createdAt: '2026-01-01T00:00:00.000Z', config: {} }
+  const disabledPrimary = { id: 'disabled', type: 'custom', createdAt: '2026-02-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { isPrimary: true, enabled: false }) }
+  const archived = { id: 'archived', type: 'custom', createdAt: '2026-03-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { archived: true }) }
+  const enabled = { id: 'enabled', type: 'custom', createdAt: '2026-04-01T00:00:00.000Z', config: {} }
+  assert.equal(resolvePrimaryAgentId([main, disabledPrimary, archived, enabled]), 'enabled')
+})
+
+test('resolvePrimaryAgentId picks the oldest when several are marked primary', () => {
+  const markedNewer = { id: 'marked-newer', type: 'custom', createdAt: '2026-08-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { isPrimary: true }) }
+  const markedOlder = { id: 'marked-older', type: 'custom', createdAt: '2026-07-01T00:00:00.000Z', config: writeCustomAgentConfig({}, { isPrimary: true }) }
+  assert.equal(resolvePrimaryAgentId([markedNewer, markedOlder]), 'marked-older')
+  assert.equal(resolvePrimaryAgentId([markedOlder, markedNewer]), 'marked-older')
+})
+
+test('resolvePrimaryAgentId returns empty string when no candidate exists', () => {
+  assert.equal(resolvePrimaryAgentId([]), '')
 })
