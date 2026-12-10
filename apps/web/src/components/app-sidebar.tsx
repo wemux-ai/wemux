@@ -4,7 +4,6 @@ import { sortProjectsByDisplayOrder } from "@shared/project-workspace-order"
 import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
-  Bot,
   BrainCircuit,
   Bug,
   CircleHelp,
@@ -34,7 +33,6 @@ import {
   Search,
   Settings,
   Workflow,
-  Wrench,
 } from "lucide-react"
 import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -947,24 +945,10 @@ export function AppSidebar() {
       meta: t('sidebar.systemItems.modelsMeta'),
     },
     {
-      label: t('nav.skills'),
-      icon: Bot,
-      path: '/skills',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.skillsMeta'),
-    },
-    {
       label: t('nav.integrations'),
       icon: Plug,
       path: '/integrations',
       meta: t('sidebar.systemItems.integrationsMeta'),
-    },
-    {
-      label: t('nav.mcp'),
-      icon: Wrench,
-      path: '/mcp',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.mcpMeta'),
     },
     {
       label: t('nav.feedback'),
@@ -2056,23 +2040,9 @@ export function AppSidebar() {
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}
-                    icon={Bot}
-                    label={t('nav.skills')}
-                    path="/skills"
-                    isAlpha
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
                     icon={Plug}
                     label={t('nav.integrations')}
                     path="/integrations"
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
-                    icon={Wrench}
-                    label={t('nav.mcp')}
-                    path="/mcp"
-                    isAlpha
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}
