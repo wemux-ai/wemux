@@ -50,6 +50,15 @@ export const chatMethods = {
     method: 'POST',
     body: JSON.stringify(payload ?? {}),
   }),
+  ensureCustomAgentDefaultChatSession: (agentId: string, payload?: {
+    title?: string
+    executorId?: string
+    executionModel?: string
+    workspaceId?: string
+  }) => request<ApiResponse>(`/api/agents/${agentId}/chat/default-session`, {
+    method: 'POST',
+    body: JSON.stringify(payload ?? {}),
+  }),
   deleteCustomAgentChatSession: (agentId: string, sessionId: string) => request<ApiResponse>(`/api/agents/${agentId}/chat/sessions/${sessionId}`, { method: 'DELETE' }),
   updateCustomAgentChatSessionExecutor: (agentId: string, sessionId: string, executorId?: string) =>
     request<ApiResponse>(`/api/agents/${agentId}/chat/sessions/${sessionId}/executor`, { method: 'POST', body: JSON.stringify({ executorId: executorId ?? '' }) }),

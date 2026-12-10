@@ -182,7 +182,7 @@ export function ChatMainPanel({
       ? text(language, '你', 'You')
       : target.authorName || assistantLabel
   }, [assistantLabel, controller.messages, controller.replyToMessageId, language])
-  const canDeleteActiveSession = controller.mainChatSessions.length > 1
+  const canDeleteActiveSession = false
   const assistantAvatarByAgentId = useMemo(() => {
     const pairs = controller.chatAgents.map((agent) => [agent.id, agent.avatarUrl?.trim() || ''] as const)
     return new Map(pairs)
@@ -535,7 +535,7 @@ export function ChatMainPanel({
                   </div>
                   <p className="mt-4 text-sm font-medium text-zinc-300">
                     {assistantLabel}{' '}
-                    {text(language, '还没有选中会话', 'has no selected session')}
+                    {text(language, '还没有打开对话', 'has no open conversation')}
                   </p>
                   <p className="mt-2 text-sm text-zinc-600">
                     {controller.selectedChatAgent?.kind === 'loading'
@@ -544,11 +544,11 @@ export function ChatMainPanel({
                         '正在同步这个 Agent 的配置，稍后就会显示出来。',
                         'This agent configuration is still syncing and will appear shortly.',
                       )
-                      : controller.selectedChatAgent?.canCreateSession
+                      : controller.busy || controller.selectedChatAgent?.canCreateSession
                         ? text(
                           language,
-                          '从左侧新建会话后即可开始与这个 Agent 对话。',
-                          'Create a session on the left to start chatting with this Agent.',
+                          '正在打开与这个 Bot 的默认对话…',
+                          'Opening the default conversation with this bot...',
                         )
                         : text(language, '这个 Agent 已不可用，只能查看已有会话。', 'This agent is unavailable, so only existing sessions can be viewed.')}
                   </p>

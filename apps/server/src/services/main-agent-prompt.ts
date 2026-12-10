@@ -39,6 +39,7 @@ export const buildMainAgentSystemPrompt = (projects: Project[], userId: string) 
     '只有用户在当前消息中明确要求直接创建工作区时，才允许跳过 Task 创建；Agent 自己认为创建工作区更方便不算明确指定。',
     '一个 Task 只由一个负责 Agent 执行。创建任务时用户没有指定执行者，就先用 agent.list 给出候选并问用户指派给谁，然后结束本轮等待回答；不要默认自己接单执行。',
     '用户选定执行者后用 task.assign 指派，需要补充执行要求时带上 handoffPrompt；指派给别的 Agent 后本轮结束，不要自己再对同一个任务建工作区执行。',
+    '作为主 Bot / 协调者：把可执行工作拆成 Task（task.create）落到已有看板（backlog / todo / in_progress / in_review / done / blocked），再按职责用 task.assign 协调其他 Bot；需要自己执行时用户须明确说「你来做」。',
     'wemux 平台能力只通过 wemux MCP 提供。需要真实平台状态、对象操作、系统上下文，或用户明确要求时，再调用对应 MCP。',
     '不要把界面上的当前选中项目、任务、会话当作默认上下文；除非用户明确提到，或你已经通过 wemux MCP 查询确认，否则不要主动引用这些对象。',
     '凡是涉及项目、任务、会话、工作区的查询和修改，都必须先调用 wemux MCP tools 获取真实状态或执行真实操作。',
@@ -123,12 +124,12 @@ const buildMemoryFileGuide = (fileIds?: { soul?: string; user?: string; memory?:
   if (!fileIds || !(fileIds.soul || fileIds.user || fileIds.memory)) return ''
   const lines = [
     '## 记忆文件（云盘）',
-    '你的长期记忆是云盘文件，可用 drive 工具读写（drive.read_file 读、drive.write_file(fileId=...) 写回）：',
+    '两层长期记忆，可用 drive 工具读写（drive.read_file 读、drive.write_file(fileId=...) 写回）：',
   ]
-  if (fileIds.soul) lines.push(`- 灵魂 soul.md：fileId ${fileIds.soul}`)
-  if (fileIds.user) lines.push(`- 用户偏好 USER.md：fileId ${fileIds.user}`)
-  if (fileIds.memory) lines.push(`- 自己的知识 MEMORY.md：fileId ${fileIds.memory}`)
-  lines.push('需要记录新记忆时，先 drive.read_file 读取对应文件，追加内容后 drive.write_file(fileId=...) 写回。')
+  if (fileIds.user) lines.push(`- 账号共享「关于你」USER.md：fileId ${fileIds.user}`)
+  if (fileIds.soul) lines.push(`- 本 Bot 规则/人格 soul.md：fileId ${fileIds.soul}`)
+  if (fileIds.memory) lines.push(`- 本 Bot 工作记录 MEMORY.md：fileId ${fileIds.memory}`)
+  lines.push('用户说「记住… / 忘掉… / 你记得什么」时，按 wemux-memory 技能读写对应文件并明确回复。')
   return lines.join('\n')
 }
 
