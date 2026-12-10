@@ -186,6 +186,9 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     }
 
     const agent = agentService.registerAgent(normalized.name, normalized.type, normalized.endpoint, normalized.config, userId)
+    if (readCustomAgentConfig(agent.config).isPrimary) {
+      agentService.clearOtherPrimaryAgents(userId, agent.id)
+    }
     ensureAgentWorkdir(agent.id)
     // Agent 灵魂与个人记忆文件：在云盘个人域落 mind/ 模板（soul.md + memory/USER.md + MEMORY.md + MEMORY_INDEX.md）
     await ensureAgentMindFiles({
@@ -669,6 +672,10 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     })
     if (!agent) {
       return c.json({ message: 'Agent not found' }, 404)
+    }
+
+    if (readCustomAgentConfig(agent.config).isPrimary) {
+      agentService.clearOtherPrimaryAgents(currentAgent.ownerUserId || userId, agent.id)
     }
 
     if (agent.type.trim().toLowerCase() === 'custom') {

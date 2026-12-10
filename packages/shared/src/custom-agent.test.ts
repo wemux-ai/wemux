@@ -185,3 +185,14 @@ test('partitionAgentsByScope splits agent list by scope', () => {
   assert.deepEqual(workspaceAgents.map((agent) => agent.id), ['a1', 'a2'])
   assert.deepEqual(privateAgents.map((agent) => agent.id), ['a3', 'a4'])
 })
+
+test('normalizeCustomAgentConfig defaults isPrimary to false and preserves true', () => {
+  const empty = normalizeCustomAgentConfig({})
+  assert.equal(empty.isPrimary, false)
+
+  const primary = normalizeCustomAgentConfig({ isPrimary: true })
+  assert.equal(primary.isPrimary, true)
+
+  const written = writeCustomAgentConfig({}, { isPrimary: true, role: 'CEO' })
+  assert.equal(readCustomAgentConfig(written).isPrimary, true)
+})

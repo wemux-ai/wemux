@@ -189,6 +189,8 @@ export interface CustomAgentConfig {
   notes: string
   enabled: boolean
   archived: boolean
+  /** User-designated Main/primary Bot for coordination. At most one per owner. */
+  isPrimary: boolean
   canWriteFiles: boolean
   canRunCommands: boolean
   delegatePreset: CustomAgentDelegatePreset
@@ -386,6 +388,7 @@ const customAgentConfigSchema = z.object({
   notes: z.string().trim().max(4000).default(''),
   enabled: z.boolean().default(true),
   archived: z.boolean().default(false),
+  isPrimary: z.boolean().default(false),
   canWriteFiles: z.boolean().default(true),
   canRunCommands: z.boolean().default(true),
   delegatePreset: z.enum(CUSTOM_AGENT_DELEGATE_PRESETS).default('custom'),
@@ -576,6 +579,7 @@ export const normalizeCustomAgentConfig = (value: unknown): CustomAgentConfig =>
     notes: toTrimmedString(record.notes, 4000),
     enabled: typeof record.enabled === 'boolean' ? record.enabled : undefined,
     archived: typeof record.archived === 'boolean' ? record.archived : undefined,
+    isPrimary: typeof record.isPrimary === 'boolean' ? record.isPrimary : undefined,
     canWriteFiles: true,
     canRunCommands: true,
     delegatePreset: record.delegatePreset,

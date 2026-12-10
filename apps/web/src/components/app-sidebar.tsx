@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import { getProjectColor } from "@shared/project-color"
 import { sortProjectsByDisplayOrder } from "@shared/project-workspace-order"
+import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
   Bot,
@@ -1989,7 +1990,7 @@ export function AppSidebar() {
                       executors={executors}
                       language={language}
                       selectedAgentId={isInboxActive ? '' : selectedAgentId}
-                      primaryAgentId={agents[0]?.id || ''}
+                      primaryAgentId={resolvePrimaryAgentId(agents)}
                       onSelectAgent={openBotChat}
                       onOpenSettings={openAgentsPage}
                       t={t}
