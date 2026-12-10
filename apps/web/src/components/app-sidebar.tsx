@@ -300,18 +300,18 @@ function ProjectSidebarButton({
       onDragEnd={onDragEnd}
       onClick={onClick}
       className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
+        "h-auto w-full items-center justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
         draggable && "cursor-grab active:cursor-grabbing",
         isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]"
       )}
     >
       <span
-        className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-sm"
+        className="h-3.5 w-3.5 shrink-0 rounded-sm"
         style={{ backgroundColor: color }}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <span className="block truncate text-[13px] font-medium leading-none">{label}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 empty:hidden">
           <ProjectCloneStatusBadge project={project} compact />
           {!project.repositoryCloneStatus ? (
             <RuntimeStatusBadge
