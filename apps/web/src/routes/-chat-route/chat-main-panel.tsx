@@ -415,7 +415,7 @@ export function ChatMainPanel({
 
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
             {controller.isStreaming ? <Loader2 className="size-3 animate-spin text-zinc-500" /> : null}
-            {controller.activeSession ? (
+            {controller.activeSession || controller.selectedChatAgent?.id ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -446,6 +446,8 @@ export function ChatMainPanel({
                       {text(language, 'Bot 设置', 'Bot settings')}
                     </DropdownMenuItem>
                   ) : null}
+                  {controller.activeSession ? (
+                    <>
                   <DropdownMenuItem
                     onSelect={() => void controller.handleToggleSessionPinned(controller.activeSession!.id, !activeSessionPinned)}
                   >
@@ -464,6 +466,8 @@ export function ChatMainPanel({
                     <Share2 />
                     {text(language, '分享', 'Share')}
                   </DropdownMenuItem>
+                    </>
+                  ) : null}
                   {controller.activeSession?.ownerUserId === user?.id && controller.activeSession.ownerUserId ? (
                     <DropdownMenuItem
                       onSelect={() => {

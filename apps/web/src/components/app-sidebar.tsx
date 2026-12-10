@@ -626,6 +626,7 @@ function AgentSidebarGroups({
   primaryAgentId,
   onSelectAgent,
   onOpenSettings,
+  isMobile = false,
   t,
 }: {
   agents: AgentRecord[]
@@ -636,6 +637,7 @@ function AgentSidebarGroups({
   primaryAgentId: string
   onSelectAgent: (agentId: string) => void
   onOpenSettings: (agentId: string) => void
+  isMobile?: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   const { workspaceAgents, privateAgents } = partitionAgentsByScope(agents)
@@ -650,6 +652,7 @@ function AgentSidebarGroups({
       onOpenSettings={onOpenSettings}
       executors={executors}
       language={language}
+      isMobile={isMobile}
     />
   )
 
@@ -678,6 +681,7 @@ function SidebarAgentButton({
   onOpenSettings,
   executors,
   language,
+  isMobile = false,
 }: {
   agent: AgentRecord
   currentPath: string
@@ -687,10 +691,13 @@ function SidebarAgentButton({
   onOpenSettings: (agentId: string) => void
   executors: ExecutorRecord[]
   language: string
+  isMobile?: boolean
 }) {
   const profile = getSidebarAgentProfile(agent)
   const config = readCustomAgentConfig(agent.config)
   const isActive = (currentPath === "/chat" || currentPath === "/agents") && selectedAgentId === agent.id
+  // Touch / mobile has no reliable hover: keep settings affordance visible when mobile or active.
+  const showSettingsAffordance = isMobile || isActive
   const runtimeExecutor = config.defaultExecutorId
     ? executors.find((executor) => executor.executorId === config.defaultExecutorId)
     : undefined
@@ -750,7 +757,12 @@ function SidebarAgentButton({
           event.stopPropagation()
           onOpenSettings(agent.id)
         }}
-        className="h-8 w-8 shrink-0 rounded-lg text-zinc-500 opacity-0 transition-opacity duration-150 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:bg-zinc-900 hover:text-zinc-100"
+        className={cn(
+          "h-8 w-8 shrink-0 rounded-lg text-zinc-500 transition-opacity duration-150 hover:bg-zinc-900 hover:text-zinc-100",
+          showSettingsAffordance
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100",
+        )}
         title={settingsLabel}
       >
         <Settings size={14} />
@@ -1997,6 +2009,7 @@ export function AppSidebar() {
                       primaryAgentId={serverPrimaryAgentId ?? resolvePrimaryAgentId(agents)}
                       onSelectAgent={openBotChat}
                       onOpenSettings={openAgentsPage}
+                      isMobile={isMobile}
                       t={t}
                     />
                   ) : agentsLoading ? (

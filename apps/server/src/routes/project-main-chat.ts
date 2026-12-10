@@ -907,8 +907,9 @@ export const requestMainChatExecutorReply = async (params: {
           userId: customAgent.agent.ownerUserId ?? params.userId,
           agentId: customAgent.agent.id,
         }).catch(() => null)
-        // Same rule as the sidebar "主" badge: saved isPrimary first, else oldest enabled custom Bot.
-        const resolvedPrimaryAgentId = getDefaultUserAgent(customAgent.agent.ownerUserId ?? params.userId)?.id || ''
+        // Align with the sidebar "主" badge: Main Bot is the *current user's* primary, not the Bot owner's.
+        // Shared Bots therefore only get coordinator tips when they are the chatting user's own Main Bot.
+        const resolvedPrimaryAgentId = getDefaultUserAgent(params.userId)?.id || ''
         return buildCustomChatWorkerPrompt(
           scopedProjects,
           params.message,
