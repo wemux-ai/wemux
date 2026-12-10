@@ -72,6 +72,47 @@ export const reconcileDmRealtimeMessage = (
   return appendConversationMessages(current, [confirmed])
 }
 
+/** DM 单会话：同一 peer 多条旧数据时，优先置顶，否则最近更新。旧会话不删。 */
+export const pickDefaultDmConversationForPeer = <
+  T extends {
+    peer?: { userId?: string } | null
+    conversation: { id: string; pinnedAt?: string | null; updatedAt?: string }
+    latestMessage?: { createdAt?: string } | null
+  },
+>(
+  items: readonly T[],
+  peerUserId: string,
+): T | null => {
+  const normalizedPeerUserId = peerUserId.trim()
+  if (!normalizedPeerUserId) {
+    return null
+  }
+
+  const matches = items.filter((item) => (item.peer?.userId?.trim() || '') === normalizedPeerUserId)
+  if (matches.length === 0) {
+    return null
+  }
+
+  return [...matches].sort((left, right) => {
+    const leftPinnedAt = left.conversation.pinnedAt?.trim() || ''
+    const rightPinnedAt = right.conversation.pinnedAt?.trim() || ''
+    const leftPinned = Boolean(leftPinnedAt)
+    const rightPinned = Boolean(rightPinnedAt)
+    if (leftPinned !== rightPinned) {
+      return leftPinned ? -1 : 1
+    }
+    if (leftPinned && rightPinned) {
+      const pinnedCompare = rightPinnedAt.localeCompare(leftPinnedAt)
+      if (pinnedCompare !== 0) {
+        return pinnedCompare
+      }
+    }
+    const leftUpdated = left.latestMessage?.createdAt || left.conversation.updatedAt || ''
+    const rightUpdated = right.latestMessage?.createdAt || right.conversation.updatedAt || ''
+    return rightUpdated.localeCompare(leftUpdated)
+  })[0] ?? null
+}
+
 export function useDmChatState({ language }: { language: Language }) {
   const [dmConversations, setDmConversations] = useState<DmConversationListItem[]>([])
   const { confirm } = useAppDialog()
@@ -332,24 +373,20 @@ export function useDmChatState({ language }: { language: Language }) {
     }
   }, [language, loadDmConversations, loadMessages])
 
-  /** 选中私聊对象：定位其最近会话；当前已在该对象的会话中则跳过（幂等）。 */
+  /** 选中私聊对象：打开该对象的默认长期会话（优先置顶，否则最近更新）；已在该对象会话中则跳过。 */
   const selectPeer = useCallback((peerUserId: string) => {
-    const peerItems = dmConversations.filter((item) => item.peer?.userId === peerUserId)
-    if (peerItems.length === 0) {
-      return
-    }
     const current = dmConversations.find((item) => item.conversation.id === selectedDmId)
     if (current && current.peer?.userId === peerUserId) {
       return
     }
-    const latest = [...peerItems].sort((a, b) => (
-      (b.latestMessage?.createdAt || b.conversation.updatedAt || '')
-        .localeCompare(a.latestMessage?.createdAt || a.conversation.updatedAt || '')
-    ))[0]
-    selectDm(latest.conversation.id)
+    const preferred = pickDefaultDmConversationForPeer(dmConversations, peerUserId)
+    if (!preferred) {
+      return
+    }
+    selectDm(preferred.conversation.id)
   }, [dmConversations, selectDm, selectedDmId])
 
-  /** 新建会话：同一私聊对象可开多个会话（类似 Agent 主对话「新建会话」）。 */
+  /** @deprecated DM 已改为单会话；界面不再调用。保留给兼容路径，createNew 仍会新建。 */
   const createDmSession = useCallback(async (peerUserId: string) => {
     if (creatingSessionForPeer) {
       return ''

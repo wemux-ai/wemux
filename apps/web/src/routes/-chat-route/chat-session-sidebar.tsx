@@ -129,8 +129,9 @@ export function ChatSessionSidebar(props: ChatSessionSidebarProps) {
   if (props.selectedTarget.kind === 'group') {
     return <GroupTargetSessions {...props} />
   }
+  // DM 已改为单会话：路由不再渲染中间列；这里防御性返回 null。
   if (props.selectedTarget.kind === 'dm') {
-    return <DmTargetSessions {...props} />
+    return null
   }
   return <AgentTargetSessions {...props} />
 }
@@ -286,7 +287,7 @@ function AgentTargetSessions({
   )
 }
 
-/** DM 目标：当前私聊对象的会话列表（同一对象可开多个会话），版式与 Agent 一致。 */
+/** @deprecated DM 已改为单会话；ChatSessionSidebar 对 dm 返回 null，此组件不再渲染。 */
 function DmTargetSessions({
   dmState,
   language,

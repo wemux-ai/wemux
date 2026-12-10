@@ -1,5 +1,6 @@
+import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, Pin, PinOff, Send, Share2, Smile, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, Pin, PinOff, Send, Settings, Share2, Smile, Square, Trash2, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
 import { ChatComposer } from '../../components/chat/chat-composer'
 import { ChatComposerOverlay } from '../../components/chat/chat-composer-overlay'
@@ -38,6 +39,7 @@ export function ChatMainPanel({
   onBackToList,
 }: ChatMainPanelProps) {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const clearTaskProposalRef = useRef(controller.clearTaskProposal)
 
   // 悬浮输入区高度 → 消息区底部内边距（飞书式：输入框浮在会话上方）
@@ -428,6 +430,22 @@ export function ChatMainPanel({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
+                  {controller.selectedChatAgent?.id ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        const agentId = controller.selectedChatAgent?.id
+                        if (!agentId) return
+                        void navigate({
+                          to: '/agents' as never,
+                          params: {} as never,
+                          search: { agentId } as never,
+                        })
+                      }}
+                    >
+                      <Settings />
+                      {text(language, 'Bot 设置', 'Bot settings')}
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
                     onSelect={() => void controller.handleToggleSessionPinned(controller.activeSession!.id, !activeSessionPinned)}
                   >
