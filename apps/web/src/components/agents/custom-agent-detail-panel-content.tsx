@@ -60,7 +60,6 @@ import {
   buildCustomAgentRuntimeOptions,
   buildCustomAgentSkillApprovalLabels,
   buildCustomAgentSkillScopeLabels,
-  CreateWizardPanel,
   Field,
   getAgentInitials,
   type CustomAgentDetailPanelProps,
@@ -386,13 +385,6 @@ export function CustomAgentDetailPanel({
                   status={selectedAgent?.status ?? 'offline'}
                 />
               </div>
-            ) : null}
-            {creating ? (
-              <CreateWizardPanel
-                draft={draft}
-                onCreate={onSave}
-                onDraftChange={onDraftChange}
-              />
             ) : null}
             {!creating ? (
               <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 py-2">

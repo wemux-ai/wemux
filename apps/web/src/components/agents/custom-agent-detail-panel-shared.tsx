@@ -13,6 +13,13 @@ import type { CustomAgentAuditEntry, CustomAgentAuditSummary } from './custom-ag
 import { RuntimeLabel } from '../runtime/runtime-icons'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog'
 import { Card, CardContent } from '../ui/card'
 import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
@@ -21,6 +28,8 @@ import {
   type CustomAgentDraft,
   type CustomAgentDraftValidation,
 } from '../../lib/custom-agent'
+import { BUILT_IN_AGENT_AVATARS } from '../../lib/agent-avatar'
+import { resolveMediaUrl } from '../../lib/api'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn } from '../../lib/utils'
 import type {
@@ -303,67 +312,95 @@ export function EmptyCard({ text }: { text: string }) {
 export function CreateWizardPanel({
   draft,
   onCreate,
+  onCancel,
   onDraftChange,
 }: {
   draft: CustomAgentDraft
   onCreate: () => Promise<void>
+  onCancel: () => void
   onDraftChange: (updater: (current: CustomAgentDraft) => CustomAgentDraft) => void
 }) {
   const { language, t } = useTranslation()
-  // Access modes stay enabled by default; create UI no longer exposes them.
   const canCreate = Boolean(draft.name.trim())
+  const previewAvatarUrl = draft.avatarUrl.trim() || BUILT_IN_AGENT_AVATARS[0].url
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-4">
-      <SectionHeader
-        icon={<Sparkles className="h-4 w-4" />}
-        title={t('agents.custom.wizard.title')}
-        description={language === 'zh'
-          ? '只需要名字、头像和标签。职责与规则在聊天里告诉它，它会自己记住。'
-          : 'Only name, avatar, and tags. Tell it what to do in chat — it remembers.'}
-      />
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel()
+        }
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] max-w-[26rem] overflow-y-auto rounded-2xl border-zinc-800 bg-[#0c0c0e] sm:rounded-2xl"
+      >
+        <DialogHeader className="border-b-0 px-5 pb-0 pt-4">
+          <DialogTitle className="text-base">
+            {language === 'zh' ? '创建新 Bot' : 'Create a new Bot'}
+          </DialogTitle>
+        </DialogHeader>
 
-      <div className="mt-4 space-y-3">
-        <Field label={`${language === 'zh' ? 'Bot 名称' : 'Bot name'} *`}>
+        <form
+          className="flex flex-col items-center gap-5 px-5 pb-5 pt-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (canCreate) {
+              void onCreate()
+            }
+          }}
+        >
+          <div className="size-28 overflow-hidden rounded-[2rem] bg-zinc-900">
+            <img src={resolveMediaUrl(previewAvatarUrl)} alt="" className="size-full object-cover" />
+          </div>
+
           <Input
+            autoFocus
             value={draft.name}
             onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))}
-            placeholder={language === 'zh' ? '例如：发布检查员' : 'Example: Release reviewer'}
+            placeholder={language === 'zh' ? '给你的 Bot 起个名字' : 'Name your Bot'}
+            aria-label={language === 'zh' ? 'Bot 名称' : 'Bot name'}
+            className="h-11 w-full rounded-xl border-zinc-800 bg-zinc-950 text-center text-sm"
           />
-        </Field>
-        <Field label={language === 'zh' ? '头像 URL（可选）' : 'Avatar URL (optional)'}>
-          <Input
-            value={draft.avatarUrl}
-            onChange={(event) => onDraftChange((current) => ({ ...current, avatarUrl: event.target.value }))}
-            placeholder={language === 'zh' ? '粘贴头像链接，或创建后再选内置头像' : 'Paste an avatar URL, or pick a built-in one after create'}
-          />
-        </Field>
-        <Field label={language === 'zh' ? '标签（可选，逗号分隔）' : 'Tags (optional, comma separated)'}>
-          <Input
-            value={draft.tagsText.replace(/\n/g, ', ')}
-            onChange={(event) => onDraftChange((current) => ({
-              ...current,
-              tagsText: event.target.value
-                .split(/[,\n]/)
-                .map((item) => item.trim())
-                .filter(Boolean)
-                .join('\n'),
-            }))}
-            placeholder={language === 'zh' ? '例如：研发, 助理' : 'Example: eng, assistant'}
-          />
-        </Field>
-      </div>
 
-      <div className="mt-5 flex items-center justify-between gap-3 border-t border-zinc-800 pt-4">
-        <p className="text-xs text-zinc-500">
-          {canCreate
-            ? (language === 'zh' ? '创建后直接开始聊天；模型与渠道等配置仍在背后生效，不再作为设置项。' : 'Chat right after creation. Models and channels stay behind the scenes.')
-            : (language === 'zh' ? '填好名称即可创建。' : 'Enter a name to create.')}
-        </p>
-        <Button type="button" disabled={!canCreate} onClick={() => void onCreate()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
-          {language === 'zh' ? '创建并开始对话' : 'Create and start chatting'}
-        </Button>
-      </div>
-    </div>
+          <div className="grid w-full grid-cols-5 gap-2" role="group" aria-label={language === 'zh' ? '内置头像' : 'Built-in avatars'}>
+            {BUILT_IN_AGENT_AVATARS.map((avatar) => {
+              const selected = previewAvatarUrl === avatar.url
+              return (
+                <button
+                  key={avatar.id}
+                  type="button"
+                  title={t(avatar.labelKey)}
+                  aria-pressed={selected}
+                  onClick={() => onDraftChange((current) => ({ ...current, avatarUrl: avatar.url }))}
+                  className={cn(
+                    'aspect-square overflow-hidden rounded-xl border-2 bg-zinc-950 p-0.5 transition-colors',
+                    selected ? 'border-zinc-100' : 'border-transparent hover:border-zinc-700',
+                  )}
+                >
+                  <img src={resolveMediaUrl(avatar.url)} alt="" className="size-full rounded-lg object-cover" />
+                </button>
+              )
+            })}
+          </div>
+        </form>
+
+        <DialogFooter className="border-t-0 px-5 pb-5 pt-0">
+          <Button type="button" variant="outline" onClick={onCancel} className="border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50">
+            {language === 'zh' ? '取消' : 'Cancel'}
+          </Button>
+          <Button
+            type="button"
+            disabled={!canCreate}
+            onClick={() => void onCreate()}
+            className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
+          >
+            {language === 'zh' ? '创建' : 'Create'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

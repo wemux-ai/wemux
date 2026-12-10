@@ -31,6 +31,7 @@ import {
   type AgentWorkdirSummary,
 } from '../lib/api'
 import { useApp } from '../lib/app-provider'
+import { BUILT_IN_AGENT_AVATARS } from '../lib/agent-avatar'
 import { notifyAgentSidebarRefresh } from '../lib/custom-agent/helpers'
 import { loadCollaborationWorkspaces } from '../lib/collaboration-workspaces-data'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../lib/collaboration-workspace'
@@ -145,6 +146,8 @@ export const useAgentsContentState = ({
   const consumedCreateTokenRef = useRef('')
   const previousRequestedAgentIdRef = useRef<string | undefined>(undefined)
   const previousRequestedTabRef = useRef<SettingsTab | undefined>(undefined)
+  // 进入创建前选中的 Bot，取消创建时回到它。
+  const agentBeforeCreateRef = useRef('')
 
   const registry = useMemo(() => {
     return agents
@@ -377,6 +380,7 @@ export const useAgentsContentState = ({
       setCreating(!nextSelected)
       if (!nextSelected) {
         setActiveTab('overview')
+        setDraft((current) => (current.avatarUrl.trim() ? current : { ...current, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }))
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '加载 Agent 列表失败')
@@ -514,12 +518,19 @@ export const useAgentsContentState = ({
   }, [selectedAgentId, selectedAgentWorkdirExecutorId])
 
   const startCreate = (seed?: CustomAgentDraft) => {
+    if (selectedAgentId) {
+      agentBeforeCreateRef.current = selectedAgentId
+    }
     setCreating(true)
     setSelectedAgentId('')
     persistSelectedAgentId('')
     notifyAgentSidebarRefresh()
     const workspaceId = currentWorkspaceId.trim()
-    const baseDraft = seed ?? createCustomAgentDraft()
+    const seededDraft = seed ?? createCustomAgentDraft()
+    // 创建弹窗默认预览第一张内置头像，创建时也用它。
+    const baseDraft = seededDraft.avatarUrl.trim()
+      ? seededDraft
+      : { ...seededDraft, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }
     setDraft(workspaceId && !baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean).includes(workspaceId)
       ? {
           ...baseDraft,
@@ -531,6 +542,17 @@ export const useAgentsContentState = ({
     setWorkdirSummary(null)
     setWorkdirFiles([])
     setActiveTab('overview')
+  }
+
+  const cancelCreate = () => {
+    setCreating(false)
+    const previous = agentBeforeCreateRef.current
+    const fallback = previous && registry.some((item) => item.agent.id === previous)
+      ? previous
+      : registry[0]?.agent.id ?? ''
+    if (fallback) {
+      selectAgent(fallback)
+    }
   }
 
   const selectAgent = (agentId: string) => {
@@ -1355,6 +1377,7 @@ export const useAgentsContentState = ({
     setTemplateExportTargetId,
     setTemplateQuery,
     skillQuery,
+    cancelCreate,
     startCreate,
     state,
     statusFilter,

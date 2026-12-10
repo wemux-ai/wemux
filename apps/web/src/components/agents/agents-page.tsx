@@ -37,8 +37,7 @@ import { useTranslation } from '../../lib/i18n/react'
 import { useAgentsContentState } from '../../routes/-use-agents-content-state'
 import { cn } from '../../lib/utils'
 import { CustomAgentDetailPanel } from './custom-agent-detail-panel'
-import type { SettingsTab } from './custom-agent-detail-panel-shared'
-import { CustomAgentTemplateLibraryPanel } from './custom-agent-template-library-panel'
+import { CreateWizardPanel, type SettingsTab } from './custom-agent-detail-panel-shared'
 
 const getAgentInitials = (name: string) => (name.trim() || 'Agent').slice(0, 2).toUpperCase()
 
@@ -59,7 +58,6 @@ export function AgentsPage({
     addMcpFromGlobal,
     addSkillFromCatalog,
     applyImportAsDraft,
-    applyTemplateLibraryItem,
     archiveAgent,
     auditEntries,
     auditSummary,
@@ -73,7 +71,6 @@ export function AgentsPage({
     deleteAgent,
     deleteWorkdirFile,
     deleting,
-    deleteTemplateLibraryEntry,
     disconnectFeishu,
     disconnectWechat,
     deleteTelegramWebhook,
@@ -84,7 +81,6 @@ export function AgentsPage({
     exportingTemplate,
     exportSelectedAgent,
     exportTemplatePackage,
-    filteredTemplateLibrary,
     heartbeats,
     importAgentFile,
     importing,
@@ -96,7 +92,6 @@ export function AgentsPage({
     manualSkillName,
     mcpQuery,
     openTemplateExportDialog,
-    openTemplateUpdateDialog,
     pendingImportDraft,
     pendingImportReport,
     pendingPackageKind,
@@ -116,7 +111,6 @@ export function AgentsPage({
     saving,
     selectedAgent,
     selectedAgentId,
-    selectedTemplateLibraryId,
     selectedTemplateLibraryItem,
     setActiveTab,
     setDraft,
@@ -125,27 +119,22 @@ export function AgentsPage({
     setManualSkillName,
     setMcpQuery,
     setPendingPortablePackage,
-    setSelectedTemplateLibraryId,
     setSkillQuery,
-    setTemplateCategoryFilter,
     setTemplateExportDraft,
     setTemplateExportOpen,
     setTemplateExportTargetId,
-    setTemplateQuery,
     skillQuery,
+    cancelCreate,
     startCreate,
     state,
     suggestedMcpServers,
     suggestedSkills,
     tasks,
     telegramWebhookInfo,
-    templateCategoryFilter,
     templateDiffSummary,
     templateExportDraft,
     templateExportOpen,
     templateExportTargetId,
-    templateLibrary,
-    templateQuery,
     updateMcp,
     updateSkill,
     uploadAgentAvatar,
@@ -175,6 +164,7 @@ export function AgentsPage({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#050505]">
+      {!creating ? (
       <section className="shrink-0 border-b border-zinc-900 bg-[#070708] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex w-full min-w-0 items-center gap-3 sm:flex-1">
@@ -295,25 +285,9 @@ export function AgentsPage({
             </div>
         </div>
       </section>
+      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {creating && templateLibrary.length > 0 ? (
-            <div className="shrink-0 px-3 pt-3 sm:px-4 sm:pt-4">
-              <CustomAgentTemplateLibraryPanel
-                templateLibrary={templateLibrary}
-                filteredTemplateLibrary={filteredTemplateLibrary}
-                selectedTemplateLibraryId={selectedTemplateLibraryId}
-                templateQuery={templateQuery}
-                templateCategoryFilter={templateCategoryFilter}
-                onTemplateQueryChange={setTemplateQuery}
-                onTemplateCategoryFilterChange={setTemplateCategoryFilter}
-                onSelectTemplateLibraryItem={setSelectedTemplateLibraryId}
-                onApplyTemplateLibraryItem={applyTemplateLibraryItem}
-                onUpdateTemplateLibraryItem={openTemplateUpdateDialog}
-                onDeleteTemplateLibraryItem={deleteTemplateLibraryEntry}
-              />
-            </div>
-          ) : null}
 
           <div className="min-h-0 flex-1">
             {loading ? (
@@ -328,7 +302,7 @@ export function AgentsPage({
                   <div className="h-28 animate-pulse rounded-xl border border-zinc-900 bg-zinc-950/60" />
                 </div>
               </div>
-            ) : (
+            ) : creating ? null : (
             <CustomAgentDetailPanel
               creating={creating}
               selectedAgent={selectedAgent}
@@ -664,6 +638,15 @@ export function AgentsPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {creating ? (
+        <CreateWizardPanel
+          draft={draft}
+          onCreate={saveAgent}
+          onCancel={cancelCreate}
+          onDraftChange={(updater) => setDraft((current) => updater(current))}
+        />
+      ) : null}
     </div>
   )
 }
