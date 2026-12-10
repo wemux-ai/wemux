@@ -561,16 +561,16 @@ description: 长期记忆读写纪律。账号共享「关于你」(agents/USER.
 
 你有两层长期记忆，跨会话保留（fileId 见系统上下文「记忆文件（云盘）」）：
 
-1. **账号共享「关于你」** — `USER.md`：名字、时区、沟通偏好等，所有 Bot 共享。
-2. **本 Bot 自己的规则与工作记录** — `soul.md`（职责/边界/性格）与 `MEMORY.md`（本 Bot 学到的约定与踩坑）。
+1. **账号共享「关于你」** — \`USER.md\`：名字、时区、沟通偏好等，所有 Bot 共享。
+2. **本 Bot 自己的规则与工作记录** — \`soul.md\`（职责/边界/性格）与 \`MEMORY.md\`（本 Bot 学到的约定与踩坑）。
 
 另有项目记忆：项目根目录 AGENTS.md（随 git，同项目 Agent 共享）。
 
 ## 用户口头指令（必须执行）
 
 - **记住…**：把内容写入对应文件。关于用户本人 → USER.md；对本 Bot 的规则/人设 → soul.md；本 Bot 工作约定/踩坑 → MEMORY.md。
-- **忘掉…**：用 `drive.read_file` 读出全文，删除相关条目后 `drive.write_file(fileId=...)` 写回；若找不到对应条目，如实说明。
-- **你记得什么 / 你记住了什么**：汇总已注入的记忆快照；需要细节时再 `drive.read_file` 读全文，按「关于你 / 本 Bot 规则 / 本 Bot 工作记录」分类回答。
+- **忘掉…**：用 \`drive.read_file\` 读出全文，删除相关条目后 \`drive.write_file(fileId=...)\` 写回；若找不到对应条目，如实说明。
+- **你记得什么 / 你记住了什么**：汇总已注入的记忆快照；需要细节时再 \`drive.read_file\` 读全文，按「关于你 / 本 Bot 规则 / 本 Bot 工作记录」分类回答。
 
 ## 何时自主写入
 
@@ -582,7 +582,7 @@ description: 长期记忆读写纪律。账号共享「关于你」(agents/USER.
 
 ## 如何读写
 
-- 个人记忆：`drive.read_file` → 编辑 → `drive.write_file(fileId=...)`（整文件覆盖）。
+- 个人记忆：\`drive.read_file\` → 编辑 → \`drive.write_file(fileId=...)\`（整文件覆盖）。
 - 保持简洁（总 ≤2k 字），同类合并去重；有索引时同步 MEMORY_INDEX.md。
 
 ## 信任边界
