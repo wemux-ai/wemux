@@ -31,7 +31,8 @@ import {
   streamMainChatResponse,
   validateMainChatModel,
 } from '../project-main-chat'
-import { resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
+import { ensureDefaultCustomAgentChatSession, resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
+import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import {
   findConflictingAgentName,
   normalizeAgentMutationPayload,
@@ -774,6 +775,69 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     }
     const tasks = agentService.getAgentTasks(id)
     return c.json({ tasks })
+  })
+
+
+  app.post('/api/agents/:id/chat/default-session', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const id = c.req.param('id')
+    const payload = mainChatSessionCreateSchema.parse(await c.req.json().catch(() => ({})))
+    const agent = getOwnedAgent(userId, id)
+    if (!agent || agent.type.trim().toLowerCase() === 'main') {
+      return c.json({ message: 'Agent 不存在。' }, 404)
+    }
+
+    const state = ensureMainChatState(loadState(), userId)
+    const existing = pickDefaultMainChatSessionForAgent(state.mainChatSessions, id)
+    if (existing) {
+      const ensured = ensureDefaultCustomAgentChatSession({
+        state,
+        agentId: id,
+        ownerUserId: userId,
+      })
+      return c.json(await withState(ensured.state, '已打开默认会话。', userId))
+    }
+
+    const defaults = resolveNewCustomAgentChatSessionDefaults({
+      sessions: state.mainChatSessions,
+      selectedSessionId: state.selectedMainChatSessionId,
+      customAgentId: id,
+    })
+    const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
+      ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
+      : ''
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || agentDefaultExecutorId
+    if (requestedExecutorId && payload.executorId?.trim()) {
+      const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
+      if (!visibleExecutorIds.has(requestedExecutorId)) {
+        return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
+      }
+    }
+
+    const requestedExecutionModel = payload.executionModel?.trim() || defaults.executionModel
+    const ensured = ensureDefaultCustomAgentChatSession({
+      state,
+      agentId: id,
+      ownerUserId: userId,
+      title: payload.title?.trim() || '新会话',
+      executorId: requestedExecutorId,
+      executionModel: requestedExecutionModel,
+      workspaceId: payload.workspaceId?.trim() || undefined,
+    })
+    const modelCheck = await validateMainChatModel(userId, ensured.session, requestedExecutionModel)
+    if (!modelCheck.ok) {
+      return c.json({ message: modelCheck.message }, modelCheck.status)
+    }
+
+    if (ensured.created) {
+      touchAgentWorkdirSession(id, ensured.session.id)
+    }
+
+    return c.json(await withState(
+      ensured.state,
+      ensured.created ? '已创建默认会话。' : '已打开默认会话。',
+      userId,
+    ))
   })
 
   app.post('/api/agents/:id/chat/sessions', requireAuth, async (c) => {

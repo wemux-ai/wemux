@@ -1,18 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { MainChatSession } from '@shared/types'
+import type { AppState, MainChatSession } from '@shared/types'
 import {
   createCustomAgentChatSession,
   createMainChatSession,
   resolveNewCustomAgentChatSessionDefaults,
   resolveNewMainChatSessionDefaults,
   setMainChatSessionRuntimeStatus,
+  ensureDefaultCustomAgentChatSession,
 } from './project-main-chat-session'
 
 const createSession = (overrides: Partial<MainChatSession>): MainChatSession => ({
   id: overrides.id ?? crypto.randomUUID(),
   title: overrides.title ?? '会话',
   customAgentId: overrides.customAgentId,
+  pinnedAt: overrides.pinnedAt,
+  ownerUserId: overrides.ownerUserId,
   executorId: overrides.executorId,
   executionModel: overrides.executionModel,
   messages: overrides.messages ?? [],
@@ -174,4 +177,72 @@ test('resolveNewCustomAgentChatSessionDefaults keeps the inherited model when th
   assert.equal(defaults.customAgentId, 'agent-2')
   assert.equal(defaults.executorId, 'executor-agent-2')
   assert.equal(defaults.executionModel, 'anthropic/claude-sonnet-4')
+})
+
+test('ensureDefaultCustomAgentChatSession reuses pinned/default session without creating another', () => {
+  const existing = createSession({
+    id: 'session-existing',
+    customAgentId: 'agent-ensure',
+    pinnedAt: '2026-01-05T00:00:00.000Z',
+    updatedAt: '2026-01-02T00:00:00.000Z',
+  })
+  const older = createSession({
+    id: 'session-older',
+    customAgentId: 'agent-ensure',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+  const state = {
+    mainChatSessions: [older, existing],
+    selectedMainChatSessionId: older.id,
+  } as unknown as AppState
+
+  const first = ensureDefaultCustomAgentChatSession({
+    state,
+    agentId: 'agent-ensure',
+    ownerUserId: 'user-1',
+  })
+  assert.equal(first.created, false)
+  assert.equal(first.session.id, 'session-existing')
+  assert.equal(first.state.selectedMainChatSessionId, 'session-existing')
+  assert.equal(first.state.mainChatSessions.length, 2)
+
+  const second = ensureDefaultCustomAgentChatSession({
+    state: first.state,
+    agentId: 'agent-ensure',
+    ownerUserId: 'user-1',
+  })
+  assert.equal(second.created, false)
+  assert.equal(second.session.id, 'session-existing')
+  assert.equal(second.state.mainChatSessions.length, 2)
+})
+
+test('ensureDefaultCustomAgentChatSession creates once when agent has no sessions', () => {
+  const state = {
+    mainChatSessions: [],
+    selectedMainChatSessionId: '',
+  } as unknown as AppState
+
+  const first = ensureDefaultCustomAgentChatSession({
+    state,
+    agentId: 'agent-new',
+    ownerUserId: 'user-1',
+    executorId: 'executor-1',
+    executionModel: 'openai/gpt-5',
+    workspaceId: 'ws-1',
+  })
+  assert.equal(first.created, true)
+  assert.equal(first.session.customAgentId, 'agent-new')
+  assert.equal(first.session.ownerUserId, 'user-1')
+  assert.equal(first.session.executorId, 'executor-1')
+  assert.equal(first.state.mainChatSessions.length, 1)
+  assert.equal(first.state.selectedMainChatSessionId, first.session.id)
+
+  const second = ensureDefaultCustomAgentChatSession({
+    state: first.state,
+    agentId: 'agent-new',
+    ownerUserId: 'user-1',
+  })
+  assert.equal(second.created, false)
+  assert.equal(second.session.id, first.session.id)
+  assert.equal(second.state.mainChatSessions.length, 1)
 })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveAgentTypeForRuntimeId } from '@shared/agent-type'
 import { readCustomAgentConfig } from '@shared/custom-agent'
-import { isMainChatSessionVisibleInWorkspace } from '@shared/main-chat-session'
+import { isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import type { SkillRecord } from '@shared/skill'
 import { toast } from 'sonner'
@@ -244,7 +244,18 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   }, [availableAgents, enabledCustomAgents, language, mainChatSessions])
   const selectedChatAgent = chatAgents.find((agent) => agent.id === selectedChatAgentId) ?? chatAgents[0]
   const selectedAgentSessions = useMemo(() => {
-    return mainChatSessions.filter((session) => getSessionAgentId(session) === selectedChatAgent?.id)
+    const agentId = selectedChatAgent?.id || ''
+    const matched = mainChatSessions.filter((session) => getSessionAgentId(session) === agentId)
+    if (!agentId || matched.length <= 1) {
+      return matched
+    }
+
+    const preferred = pickDefaultMainChatSessionForAgent(matched, agentId)
+    if (!preferred) {
+      return matched
+    }
+
+    return [preferred, ...matched.filter((session) => session.id !== preferred.id)]
   }, [mainChatSessions, selectedChatAgent?.id])
   const hasExactSelectedAgentSession = selectedAgentSessions.some((session) => {
     return session.id === state.selectedMainChatSessionId
@@ -857,7 +868,9 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     text(language, '总结最近会话里的关键决策和下一步。', 'Summarize key decisions and next steps from recent conversations.'),
   ]
   const composerLockedReason = !activeSession
-    ? text(language, '请先为当前 Agent 创建或选择会话。', 'Create or select a session for the current agent first.')
+    ? (busy
+      ? text(language, '正在打开默认会话…', 'Opening the default session...')
+      : text(language, '正在准备与这个 Bot 的对话…', 'Preparing this bot conversation...'))
     : ''
   const hasPendingImages = images.length > 0
   const sendDisabled = isStreaming ? false : busy || isUploading || (!chatInput.trim() && !hasPendingImages)

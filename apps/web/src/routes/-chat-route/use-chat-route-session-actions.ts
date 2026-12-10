@@ -4,6 +4,7 @@ import { api } from '../../lib/api'
 import { buildMcpServerPolicies } from '../../lib/agent-config'
 import type { Language } from '../../lib/i18n'
 import { invalidateMainChatThreadCache, mainChatThreadCache } from '../../lib/main-chat-thread-cache'
+import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import {
   applyStateSelection,
   buildMessagesFromSession,
@@ -140,19 +141,56 @@ export function useChatRouteSessionActions({
     }
 
     routeState.setSelectedChatAgentId(agentId)
-    const firstSession = routeState.mainChatSessions.find((session) => getSessionAgentId(session) === agentId)
-    if (!firstSession) {
+    const defaultSession = pickDefaultMainChatSessionForAgent(routeState.mainChatSessions, agentId)
+    if (defaultSession) {
+      if (defaultSession.id === routeState.state.selectedMainChatSessionId) {
+        // AppState 不再携带消息，resetTimeline 从 useThread 的已确认消息重建。
+        routeState.resetTimeline(routeState.hydratedMessages)
+        return
+      }
+
+      await handleSelectSession(defaultSession.id)
+      return
+    }
+
+    const selectedAgent = routeState.chatAgents.find((agent) => agent.id === agentId)
+    if (!selectedAgent?.canCreateSession) {
       routeState.resetTimeline(buildMessagesFromSession(undefined, language))
       return
     }
 
-    if (firstSession.id === routeState.state.selectedMainChatSessionId) {
-      // AppState 不再携带消息，resetTimeline 从 useThread 的已确认消息重建。
-      routeState.resetTimeline(routeState.hydratedMessages)
-      return
-    }
+    const agentRecord = routeState.enabledCustomAgents.find((agent) => agent.id === agentId)
+      ?? routeState.availableAgents.find((agent) => agent.id === agentId)
+    const agentDefaultExecutorId = resolveAgentDefaultExecutorId(agentRecord)
+    const createPayload = agentDefaultExecutorId
+      ? {
+          executorId: agentDefaultExecutorId,
+          workspaceId: routeState.currentWorkspaceId.trim() || undefined,
+        }
+      : { workspaceId: routeState.currentWorkspaceId.trim() || undefined }
 
-    await handleSelectSession(firstSession.id)
+    routeState.setBusy(true)
+    try {
+      const response = await api.ensureCustomAgentDefaultChatSession(agentId, createPayload)
+      const ensuredSession = pickDefaultMainChatSessionForAgent(response.state.mainChatSessions, agentId)
+      const finalResponse = ensuredSession && response.state.selectedMainChatSessionId !== ensuredSession.id
+        ? await api.selectMainChatSession(ensuredSession.id)
+        : response
+
+      routeState.setSelectedChatAgentId(agentId)
+      const nextActiveSession = finalResponse.state.mainChatSessions.find((session) => {
+        return session.id === finalResponse.state.selectedMainChatSessionId
+      })
+      applyStateSelection(finalResponse.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
+      if (nextActiveSession) {
+        routeState.clearSessionActivity(nextActiveSession.id)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : text(language, '打开默认会话失败', 'Failed to open default session'))
+      routeState.resetTimeline(buildMessagesFromSession(undefined, language))
+    } finally {
+      routeState.setBusy(false)
+    }
   }
 
   const handleDeleteSession = async (sessionId: string) => {

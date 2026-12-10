@@ -13,6 +13,7 @@ import type {
   Project,
   RuntimeId,
 } from '@shared/types'
+import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { buildMainAgentSystemPrompt } from '../services/main-agent-prompt'
 import {
   buildConversationHandoffPromptSection as renderConversationHandoffPromptSection,
@@ -299,3 +300,55 @@ export const getChatSessionById = (state: AppState, sessionId?: string) => {
 
   return state.mainChatSessions.find((session) => session.id === sessionId.trim()) ?? null
 }
+
+
+export const ensureDefaultCustomAgentChatSession = (params: {
+  state: AppState
+  agentId: string
+  ownerUserId: string
+  title?: string
+  executorId?: string
+  executionModel?: string
+  workspaceId?: string
+}): { state: AppState; session: MainChatSession; created: boolean } => {
+  const normalizedAgentId = params.agentId.trim()
+  const existing = pickDefaultMainChatSessionForAgent(params.state.mainChatSessions, normalizedAgentId)
+  if (existing) {
+    if (params.state.selectedMainChatSessionId === existing.id) {
+      return { state: params.state, session: existing, created: false }
+    }
+
+    return {
+      state: {
+        ...params.state,
+        selectedMainChatSessionId: existing.id,
+      },
+      session: existing,
+      created: false,
+    }
+  }
+
+  const defaults = resolveNewCustomAgentChatSessionDefaults({
+    sessions: params.state.mainChatSessions,
+    selectedSessionId: params.state.selectedMainChatSessionId,
+    customAgentId: normalizedAgentId,
+  })
+  const session = createCustomAgentChatSession(normalizedAgentId, params.title?.trim() || '新会话', {
+    ...defaults,
+    ownerUserId: params.ownerUserId,
+    executorId: params.executorId?.trim() || defaults.executorId,
+    executionModel: params.executionModel?.trim() || defaults.executionModel,
+    workspaceId: params.workspaceId?.trim() || undefined,
+  })
+
+  return {
+    state: {
+      ...params.state,
+      mainChatSessions: [session, ...params.state.mainChatSessions],
+      selectedMainChatSessionId: session.id,
+    },
+    session,
+    created: true,
+  }
+}
+

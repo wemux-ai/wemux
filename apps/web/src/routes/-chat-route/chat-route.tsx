@@ -161,6 +161,9 @@ export function ChatRoutePage() {
       if (controller.busy || controller.isStreaming) return
       setSelectedTarget(target)
       void controller.handleSelectChatAgent(target.id)
+      if (isMobile) {
+        openMobileDetail()
+      }
       return
     }
 
@@ -320,7 +323,11 @@ export function ChatRoutePage() {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {isMobile ? (
           mobileView === 'list' ? (
-            <div className="grid h-full min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] overflow-hidden">
+            <div className={cn(
+              'grid h-full min-h-0 flex-1 overflow-hidden',
+              !isGroupTarget && !isDmTarget ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
+            )}
+            >
               <ChatTargetSidebar
                 controller={controller}
                 groupState={groupState}
@@ -329,7 +336,7 @@ export function ChatRoutePage() {
                 selectedTarget={selectedTarget}
                 onSelectTarget={handleSelectTarget}
               />
-              {mobileSessionSidebar}
+              {!isGroupTarget && !isDmTarget ? null : mobileSessionSidebar}
             </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-hidden">
@@ -355,13 +362,17 @@ export function ChatRoutePage() {
             <Separator className="group relative flex w-1 items-center justify-center px-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0">
               <div className="h-full w-px bg-zinc-900 transition-colors group-hover:bg-zinc-700 group-focus:bg-zinc-700 group-focus-visible:bg-zinc-700" />
             </Separator>
-            <Panel id="mainChatSessions" defaultSize="20%" minSize="220px" maxSize="340px">
-              {desktopSessionSidebar}
-            </Panel>
-            <Separator className="group relative flex w-1 items-center justify-center px-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0">
-              <div className="h-full w-px bg-zinc-900 transition-colors group-hover:bg-zinc-700 group-focus:bg-zinc-700 group-focus-visible:bg-zinc-700" />
-            </Separator>
-            <Panel id="mainChatDetail" defaultSize="60%" minSize="440px">
+            {isGroupTarget || isDmTarget ? (
+              <Panel id="mainChatSessions" defaultSize="20%" minSize="220px" maxSize="340px">
+                {desktopSessionSidebar}
+              </Panel>
+            ) : null}
+            {isGroupTarget || isDmTarget ? (
+              <Separator className="group relative flex w-1 items-center justify-center px-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0">
+                <div className="h-full w-px bg-zinc-900 transition-colors group-hover:bg-zinc-700 group-focus:bg-zinc-700 group-focus-visible:bg-zinc-700" />
+              </Separator>
+            ) : null}
+            <Panel id="mainChatDetail" defaultSize={isGroupTarget || isDmTarget ? "60%" : "80%"} minSize="440px">
               {mainPanel}
             </Panel>
           </Group>
