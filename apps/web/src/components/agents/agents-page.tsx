@@ -125,6 +125,8 @@ export function AgentsPage({
     setTemplateExportTargetId,
     skillQuery,
     cancelCreate,
+    createDraft,
+    setCreateDraft,
     startCreate,
     state,
     suggestedMcpServers,
@@ -147,12 +149,8 @@ export function AgentsPage({
   const selectedProfile = selectedAgent ? parseCustomAgentProfile(selectedAgent) : null
   const liveStatuses = useAgentLiveStatuses()
   const selectedAgentLiveStatus = selectedAgent ? getAgentLiveStatus(liveStatuses, selectedAgent.id, selectedAgent.name) : undefined
-  const agentDisplayName = creating
-    ? (language === 'zh' ? '新建 Agent' : 'New agent')
-    : selectedAgent?.name || (language === 'zh' ? '选择一个 Agent' : 'Select an agent')
-  const agentStatus = creating
-    ? { label: language === 'zh' ? '草稿' : 'Draft', dotClassName: 'bg-zinc-500' }
-    : draft.archived
+  const agentDisplayName = selectedAgent?.name || (language === 'zh' ? '选择一个 Agent' : 'Select an agent')
+  const agentStatus = draft.archived
       ? { label: language === 'zh' ? '已归档' : 'Archived', dotClassName: 'bg-rose-400' }
       : !draft.enabled
         ? { label: language === 'zh' ? '已停用' : 'Disabled', dotClassName: 'bg-amber-400' }
@@ -164,7 +162,6 @@ export function AgentsPage({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#050505]">
-      {!creating ? (
       <section className="shrink-0 border-b border-zinc-900 bg-[#070708] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex w-full min-w-0 items-center gap-3 sm:flex-1">
@@ -194,7 +191,7 @@ export function AgentsPage({
                     </span>
                   ) : null}
                 </div>
-                <p className="truncate text-xs text-zinc-500">{selectedProfile?.role || (creating ? t('agents.custom.page.context.creatingAgent') : t('agents.custom.page.context.editingAgentConfig'))}</p>
+                <p className="truncate text-xs text-zinc-500">{selectedProfile?.role || t('agents.custom.page.context.editingAgentConfig')}</p>
               </div>
             </div>
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -285,7 +282,6 @@ export function AgentsPage({
             </div>
         </div>
       </section>
-      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 
@@ -302,9 +298,9 @@ export function AgentsPage({
                   <div className="h-28 animate-pulse rounded-xl border border-zinc-900 bg-zinc-950/60" />
                 </div>
               </div>
-            ) : creating ? null : (
+            ) : (
             <CustomAgentDetailPanel
-              creating={creating}
+              creating={false}
               selectedAgent={selectedAgent}
               selectedAgentId={selectedAgentId}
               telegramWebhookUrl={channelWebhookUrls.telegram}
@@ -641,10 +637,10 @@ export function AgentsPage({
 
       {creating ? (
         <CreateWizardPanel
-          draft={draft}
-          onCreate={saveAgent}
+          draft={createDraft}
+          onCreate={() => saveAgent(createDraft)}
           onCancel={cancelCreate}
-          onDraftChange={(updater) => setDraft((current) => updater(current))}
+          onDraftChange={(updater) => setCreateDraft((current) => updater(current))}
         />
       ) : null}
     </div>
