@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
-import { ChevronRight, ChevronUp, CornerDownLeft, Download, FileText, FolderOpen, ImagePlus, Loader2, MessageSquareText, Plus, RefreshCw, Search, Send, Smile, Square, Trash2, X } from 'lucide-react'
+import { ChevronUp, CornerDownLeft, Download, FileText, FolderOpen, ImagePlus, Loader2, MessageSquareText, RefreshCw, Send, Smile, Square, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
-import { sortMainChatSessions, isMainChatSessionVisibleInWorkspace } from '@shared/main-chat-session'
+import { sortMainChatSessions, isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { readCustomAgentConfig } from '@shared/custom-agent'
 import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
 import { toast } from 'sonner'
@@ -27,17 +27,10 @@ import { EmojiPicker } from '../chat/emoji-picker'
 import { buildMessageChrome as sharedBuildMessageChrome, type MessageChromeInput } from '../chat/message-chrome'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { buildMainChatTranscriptTurns, chatMessagesToChatBubbleMessages } from '../chat/main-chat-transcript-turns'
-import { isAgentWorkingStatus } from '../../lib/agent-live-status'
 import { useRealtimeMainChat } from '../../lib/realtime/useRealtime'
 import { applyStateSelection } from '../../routes/-chat-route/chat-route-helpers'
 import type { ChatBubbleMessage } from '../../routes/-chat-route/chat-route-types'
 import { SkillMentionPicker } from '../chat/skill-mention-picker'
-import {
-  groupAgentSessions,
-  type AgentSessionListItem,
-  type AgentSessionSourceFilter,
-  type AgentSessionSourceKind,
-} from './agent-session-grouping'
 import { getAgentInitials } from './custom-agent-detail-panel-shared'
 import { Button } from '../ui/button'
 import { ExecutorSelect } from '../ui/executor-select'
@@ -121,9 +114,6 @@ export function CustomAgentChatPanel({
   const [images, setImages] = useState<ChatImage[]>([])
   const [isUploading, setIsUploading] = useState(false)
   const [historyLoadingSessionId, setHistoryLoadingSessionId] = useState('')
-  const [sessionQuery, setSessionQuery] = useState('')
-  const [sessionSourceFilter, setSessionSourceFilter] = useState<AgentSessionSourceFilter>('all')
-  const [emptyGroupExpanded, setEmptyGroupExpanded] = useState(false)
   const [filesDrawerOpen, setFilesDrawerOpen] = useState(false)
 
   // 悬浮输入区高度 → 消息区底部内边距（飞书式：输入框浮在会话上方）
@@ -190,9 +180,13 @@ export function CustomAgentChatPanel({
     [agent, currentWorkspaceId, state.mainChatSessions],
   )
   /** 回复态：被回复消息的发送者标签。 */
+  const defaultSession = useMemo(
+    () => (agent ? pickDefaultMainChatSessionForAgent(sessions, agent.id) : null),
+    [agent, sessions],
+  )
   const activeSession = useMemo(
-    () => sessions.find((session) => session.id === selectedSessionId) ?? sessions[0] ?? null,
-    [selectedSessionId, sessions],
+    () => sessions.find((session) => session.id === selectedSessionId) ?? defaultSession ?? sessions[0] ?? null,
+    [defaultSession, selectedSessionId, sessions],
   )
   // 线程级消息状态（已确认 + 乐观队列），会话切换时自动重置，调用方负责重新冷加载。
   const thread = useThread<ChatMessage>(activeSession?.id)
@@ -216,20 +210,7 @@ export function CustomAgentChatPanel({
   }, [agent])
   const userLabel = user?.name?.trim() || (language === 'zh' ? '你' : 'You')
   const userAvatarUrl = user?.avatarUrl?.trim() || undefined
-  const sessionGroups = useMemo(() => groupAgentSessions({
-    sessions,
-    query: sessionQuery,
-    sourceFilter: sessionSourceFilter,
-    activeSessionId: activeSession?.id ?? '',
-  }), [activeSession?.id, sessionQuery, sessionSourceFilter, sessions])
   const workdirFileCount = workdirSummary?.totalFiles ?? workdirFiles.filter((file) => file.type === 'file').length
-  const sourceFilterOptions = useMemo(() => ([
-    { value: 'all' as const, label: language === 'zh' ? '全部' : 'All' },
-    { value: 'web' as const, label: language === 'zh' ? '网页' : 'Web' },
-    { value: 'feishu' as const, label: language === 'zh' ? '飞书' : 'Feishu' },
-    { value: 'telegram' as const, label: 'Telegram' },
-    { value: 'channel' as const, label: language === 'zh' ? '渠道' : 'Channel' },
-  ]), [language])
   const emptyChatTitle = language === 'zh' ? '发起一段新对话' : 'Start a new conversation'
   const emptyChatDescription = language === 'zh'
     ? '发送一条消息，在当前 Agent 的任务上下文中继续协作。'
@@ -366,9 +347,16 @@ export function CustomAgentChatPanel({
     }
 
     if (!sessions.some((session) => session.id === selectedSessionId)) {
-      setSelectedSessionId(sessions[0].id)
+      setSelectedSessionId(defaultSession?.id ?? sessions[0].id)
     }
-  }, [selectedSessionId, sessions])
+  }, [defaultSession, selectedSessionId, sessions])
+
+  useEffect(() => {
+    if (!agent || sessions.length > 0) {
+      return
+    }
+    void handleCreateSession()
+  }, [agent, sessions.length])
 
   const loadSessionHistory = (sessionId: string, options?: { silent?: boolean }) => {
     if (!options?.silent) {
@@ -590,7 +578,7 @@ export function CustomAgentChatPanel({
 
     createSessionInFlightRef.current = true
     try {
-      const response = await api.createCustomAgentChatSession(agent.id, {
+      const response = await api.ensureCustomAgentDefaultChatSession(agent.id, {
         workspaceId: currentWorkspaceId.trim() || undefined,
       })
       applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
@@ -603,22 +591,6 @@ export function CustomAgentChatPanel({
     }
   }
 
-  const handleDeleteSession = async (sessionId: string) => {
-    if (!agent || isStreaming || sessions.length <= 1) {
-      return
-    }
-
-    try {
-      const response = await api.deleteCustomAgentChatSession(agent.id, sessionId)
-      applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
-      if (selectedSessionId === sessionId) {
-        const nextSession = response.state.mainChatSessions.find((session) => session.customAgentId === agent.id)
-        setSelectedSessionId(nextSession?.id ?? '')
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('agents.custom.chat.errors.deleteSession'))
-    }
-  }
 
   const handleExecutorChange = async (executorId: string) => {
     if (!agent || !activeSession) {
@@ -760,43 +732,6 @@ export function CustomAgentChatPanel({
     }
   }
 
-  const sourceKindLabels: Record<AgentSessionSourceKind, string> = {
-    web: language === 'zh' ? '网页' : 'Web',
-    feishu: language === 'zh' ? '飞书' : 'Feishu',
-    telegram: 'Telegram',
-    channel: language === 'zh' ? '渠道' : 'Channel',
-  }
-
-  const renderSessionItems = (items: AgentSessionListItem[]) => items.map(({ session, sourceKind, preview }) => {
-    const active = session.id === activeSession?.id
-    const sessionWorking = isAgentWorkingStatus(session.agentRunningStatus)
-    return (
-      <div key={session.id} className={cn('group rounded-md px-2.5 py-2 transition-colors', active ? 'bg-zinc-900 text-zinc-100' : 'text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200')}>
-        <button type="button" onClick={() => setSelectedSessionId(session.id)} className="w-full text-left">
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 truncate text-sm font-medium">{session.title || t('agents.custom.chat.newSession')}</p>
-            {sessionWorking ? (
-              <span className="shrink-0" title={language === 'zh' ? '正在处理' : 'Working'}>
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />
-              </span>
-            ) : null}
-            <span className="shrink-0 rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-500">{sourceKindLabels[sourceKind]}</span>
-          </div>
-          <p className="mt-0.5 line-clamp-2 text-xs leading-5 text-zinc-500">{preview || t('agents.custom.chat.emptySession')}</p>
-        </button>
-        {sessions.length > 1 ? (
-          <button
-            type="button"
-            onClick={() => void handleDeleteSession(session.id)}
-            className="mt-1.5 inline-flex items-center gap-1 text-xs text-zinc-500 opacity-0 transition-opacity group-hover:opacity-100 hover:text-rose-400 focus:opacity-100"
-          >
-            <Trash2 className="h-3 w-3" />
-            {t('common.delete')}
-          </button>
-        ) : null}
-      </div>
-    )
-  })
 
   if (!agent) {
     return <EmptyChatState text={t('agents.custom.chat.empty.selectAgent')} />
@@ -806,113 +741,14 @@ export function CustomAgentChatPanel({
     return (
       <EmptyChatState
         text={t('agents.custom.chat.empty.noSessions')}
-        action={<Button type="button" onClick={() => void handleCreateSession()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">{t('agents.custom.chat.createSession')}</Button>}
       />
     )
   }
 
   return (
-    <div className="relative grid h-full min-h-0 overflow-hidden bg-[#09090b] text-zinc-100 lg:min-h-[30rem] lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <aside className="flex min-h-0 max-h-28 flex-col border-b border-zinc-800 bg-[#070708] lg:max-h-none lg:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between px-3 pt-2.5">
-            <div className="flex items-center gap-2 text-sm font-medium text-zinc-300">
-              <MessageSquareText className="h-4 w-4" />
-              {t('agents.custom.chat.sessionList')}
-              <span className="text-xs font-normal text-zinc-600">{sessions.length}</span>
-            </div>
-            <Button type="button" size="icon" variant="ghost" title={t('agents.custom.chat.createSession')} onClick={() => void handleCreateSession()} className="size-7 rounded-md text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100">
-              <Plus className="h-4 w-4" />
-            </Button>
-          </div>
-
-          <div className="space-y-2 border-b border-zinc-800 px-3 pb-2.5 pt-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-600" />
-              <input
-                value={sessionQuery}
-                onChange={(event) => setSessionQuery(event.target.value)}
-                placeholder={language === 'zh' ? '搜索会话' : 'Search sessions'}
-                aria-label={language === 'zh' ? '搜索会话' : 'Search sessions'}
-                className="h-7 w-full rounded-md border border-zinc-800 bg-zinc-950 pl-7 pr-2 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-700 focus:outline-none"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {sourceFilterOptions.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setSessionSourceFilter(option.value)}
-                  className={cn(
-                    'rounded border px-1.5 py-0.5 text-[10px] transition-colors',
-                    sessionSourceFilter === option.value
-                      ? 'border-zinc-600 bg-zinc-800 text-zinc-100'
-                      : 'border-zinc-800 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300',
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
-            {renderSessionItems(sessionGroups.substantive)}
-
-            {sessionGroups.empty.length > 0 ? (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEmptyGroupExpanded((current) => !current)}
-                  className="flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-xs text-zinc-500 transition-colors hover:bg-zinc-900/50 hover:text-zinc-300"
-                  aria-expanded={emptyGroupExpanded}
-                >
-                  <ChevronRight className={cn('h-3 w-3 shrink-0 transition-transform', emptyGroupExpanded && 'rotate-90')} />
-                  <span className="min-w-0 flex-1 truncate">{t('agents.custom.chat.emptySession')}</span>
-                  <span className="shrink-0 text-zinc-600">{sessionGroups.empty.length}</span>
-                </button>
-                {emptyGroupExpanded ? (
-                  <div className="mt-1 space-y-1">
-                    {renderSessionItems(sessionGroups.empty)}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {sessionGroups.totalMatched === 0 ? (
-              <p className="px-2.5 py-6 text-center text-xs text-zinc-600">
-                {language === 'zh' ? '没有匹配的会话' : 'No matching sessions'}
-              </p>
-            ) : null}
-          </div>
-        </aside>
+    <div className="relative grid h-full min-h-0 overflow-hidden bg-[#09090b] text-zinc-100 lg:min-h-[30rem] lg:grid-cols-1">
 
         <section className="relative flex min-h-0 flex-col">
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-800 px-4 py-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-zinc-200">{activeSession?.title || t('agents.custom.chat.newSession')}</p>
-              <p className="mt-0.5 truncate text-[11px] text-zinc-600">
-                {selectedExecutor ? selectedExecutor.name : t('agents.custom.chat.selectExecutor')}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <span className={cn('flex items-center gap-1.5 text-[11px]', isStreaming ? 'text-sky-300' : activeSession?.executorId ? 'text-emerald-300' : 'text-zinc-500')}>
-                <span className={cn('h-1.5 w-1.5 rounded-full', isStreaming ? 'bg-sky-400' : activeSession?.executorId ? 'bg-emerald-400' : 'bg-zinc-600')} />
-                {isStreaming ? t('agents.custom.chat.stop') : activeSession?.executorId ? selectedExecutor?.status || 'online' : t('agents.custom.chat.noExecutorBinding')}
-              </span>
-              <button
-                type="button"
-                onClick={() => setFilesDrawerOpen(true)}
-                title={language === 'zh' ? '工作区文件' : 'Workspace files'}
-                aria-label={language === 'zh' ? '工作区文件' : 'Workspace files'}
-                className="flex h-7 items-center gap-1.5 rounded-md px-2 text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
-              >
-                <FolderOpen className="size-4" />
-                {workdirFileCount > 0 ? (
-                  <span className="text-[11px] tabular-nums text-zinc-400">{workdirFileCount}</span>
-                ) : null}
-              </button>
-            </div>
-          </div>
           <div ref={scrollRef} onScroll={handleTranscriptScroll} className="flex-1 overflow-y-auto px-4 py-5 sm:px-6" style={{ paddingBottom: composerAreaHeight + 16 }}>
             {thread.hasMoreBefore ? (
               <div className="mb-3 flex justify-center">
@@ -1085,6 +921,19 @@ export function CustomAgentChatPanel({
                         value={input}
                         onSelectSkill={(skill) => setInput((current) => insertSkillMentionToken(current, skill))}
                       />
+
+                      <button
+                        type="button"
+                        onClick={() => setFilesDrawerOpen(true)}
+                        title={language === 'zh' ? '工作区文件' : 'Workspace files'}
+                        aria-label={language === 'zh' ? '工作区文件' : 'Workspace files'}
+                        className="flex h-8 items-center gap-1.5 rounded-md px-2 text-zinc-500 transition-colors hover:bg-zinc-900 hover:text-zinc-200"
+                      >
+                        <FolderOpen className="size-4" />
+                        {workdirFileCount > 0 ? (
+                          <span className="text-[11px] tabular-nums text-zinc-400">{workdirFileCount}</span>
+                        ) : null}
+                      </button>
 
                       <ExecutorSelect
                         open={executorMenuOpen}
