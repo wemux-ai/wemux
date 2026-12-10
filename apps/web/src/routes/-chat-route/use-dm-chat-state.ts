@@ -113,6 +113,28 @@ export const pickDefaultDmConversationForPeer = <
   })[0] ?? null
 }
 
+/** Pure helper for DM peer clicks: conversation id to open, or null if none / already on default. */
+export const resolveDmPeerSelectionId = <
+  T extends {
+    peer?: { userId?: string } | null
+    conversation: { id: string; pinnedAt?: string | null; updatedAt?: string }
+    latestMessage?: { createdAt?: string } | null
+  },
+>(
+  items: readonly T[],
+  peerUserId: string,
+  selectedDmId: string,
+): string | null => {
+  const preferred = pickDefaultDmConversationForPeer(items, peerUserId)
+  if (!preferred) {
+    return null
+  }
+  if (preferred.conversation.id === selectedDmId) {
+    return null
+  }
+  return preferred.conversation.id
+}
+
 export function useDmChatState({ language }: { language: Language }) {
   const [dmConversations, setDmConversations] = useState<DmConversationListItem[]>([])
   const { confirm } = useAppDialog()
@@ -373,17 +395,14 @@ export function useDmChatState({ language }: { language: Language }) {
     }
   }, [language, loadDmConversations, loadMessages])
 
-  /** 选中私聊对象：打开该对象的默认长期会话（优先置顶，否则最近更新）；已在该对象会话中则跳过。 */
+  /** 选中私聊对象：打开该对象的默认长期会话（优先置顶，否则最近更新）。
+   *  中栏会话列表已隐藏：即使当前已在该对象的某条旧会话里，再次点击也要切到默认会话。 */
   const selectPeer = useCallback((peerUserId: string) => {
-    const current = dmConversations.find((item) => item.conversation.id === selectedDmId)
-    if (current && current.peer?.userId === peerUserId) {
+    const nextId = resolveDmPeerSelectionId(dmConversations, peerUserId, selectedDmId)
+    if (!nextId) {
       return
     }
-    const preferred = pickDefaultDmConversationForPeer(dmConversations, peerUserId)
-    if (!preferred) {
-      return
-    }
-    selectDm(preferred.conversation.id)
+    selectDm(nextId)
   }, [dmConversations, selectDm, selectedDmId])
 
   /** @deprecated DM 已改为单会话；界面不再调用。保留给兼容路径，createNew 仍会新建。 */

@@ -31,6 +31,7 @@ import {
   type AgentWorkdirSummary,
 } from '../lib/api'
 import { useApp } from '../lib/app-provider'
+import { BUILT_IN_AGENT_AVATARS } from '../lib/agent-avatar'
 import { notifyAgentSidebarRefresh } from '../lib/custom-agent/helpers'
 import { loadCollaborationWorkspaces } from '../lib/collaboration-workspaces-data'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../lib/collaboration-workspace'
@@ -115,6 +116,7 @@ export const useAgentsContentState = ({
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [createDraft, setCreateDraft] = useState<CustomAgentDraft>(() => createCustomAgentDraft())
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => requestedTab ?? 'chat')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<AgentRegistryStatusFilter>('all')
@@ -145,6 +147,8 @@ export const useAgentsContentState = ({
   const consumedCreateTokenRef = useRef('')
   const previousRequestedAgentIdRef = useRef<string | undefined>(undefined)
   const previousRequestedTabRef = useRef<SettingsTab | undefined>(undefined)
+  // 进入创建前选中的 Bot，取消创建时回到它。
+  const agentBeforeCreateRef = useRef('')
 
   const registry = useMemo(() => {
     return agents
@@ -377,6 +381,7 @@ export const useAgentsContentState = ({
       setCreating(!nextSelected)
       if (!nextSelected) {
         setActiveTab('overview')
+        setDraft((current) => (current.avatarUrl.trim() ? current : { ...current, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }))
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '加载 Agent 列表失败')
@@ -482,12 +487,8 @@ export const useAgentsContentState = ({
   }, [templateLibrary])
 
   useEffect(() => {
+    // 创建是浮在当前页面上的弹窗，不要把背后正在看的 Bot 草稿清掉。
     if (creating) {
-      setDraft((current) => (current.name || current.avatarUrl || current.instructions || current.skills.length > 0 || current.mcpServers.length > 0) ? current : createCustomAgentDraft())
-      setTasks([])
-      setHeartbeats([])
-      setWorkdirSummary(null)
-      setWorkdirFiles([])
       return
     }
 
@@ -514,23 +515,26 @@ export const useAgentsContentState = ({
   }, [selectedAgentId, selectedAgentWorkdirExecutorId])
 
   const startCreate = (seed?: CustomAgentDraft) => {
+    if (selectedAgentId) {
+      agentBeforeCreateRef.current = selectedAgentId
+    }
     setCreating(true)
-    setSelectedAgentId('')
-    persistSelectedAgentId('')
-    notifyAgentSidebarRefresh()
     const workspaceId = currentWorkspaceId.trim()
-    const baseDraft = seed ?? createCustomAgentDraft()
-    setDraft(workspaceId && !baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean).includes(workspaceId)
+    const seededDraft = seed ?? createCustomAgentDraft()
+    // 创建弹窗默认预览第一张内置头像，创建时也用它。
+    const baseDraft = seededDraft.avatarUrl.trim()
+      ? seededDraft
+      : { ...seededDraft, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }
+    setCreateDraft(workspaceId && !baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean).includes(workspaceId)
       ? {
           ...baseDraft,
           workspaceIdsText: [workspaceId, ...baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean)].join('\n'),
         }
       : baseDraft)
-    setTasks([])
-    setHeartbeats([])
-    setWorkdirSummary(null)
-    setWorkdirFiles([])
-    setActiveTab('overview')
+  }
+
+  const cancelCreate = () => {
+    setCreating(false)
   }
 
   const selectAgent = (agentId: string) => {
@@ -590,7 +594,7 @@ export const useAgentsContentState = ({
     startCreate()
   }, [createToken])
 
-  const saveAgent = async (nextDraft = draft) => {
+  const saveAgent = async (nextDraft = creating ? createDraft : draft) => {
     const nextValidation = validateCustomAgentDraft(nextDraft)
     if (nextValidation.errors.length > 0) {
       toast.error(nextValidation.errors[0])
@@ -603,7 +607,7 @@ export const useAgentsContentState = ({
         name: nextDraft.name.trim(),
         type: 'custom',
         endpoint: nextDraft.endpoint.trim() || undefined,
-        config: buildCustomAgentConfig(nextDraft, selectedAgent?.config),
+        config: buildCustomAgentConfig(nextDraft, creating ? undefined : selectedAgent?.config),
         workspaceId: currentWorkspaceId.trim() || undefined,
       }
 
@@ -1355,6 +1359,9 @@ export const useAgentsContentState = ({
     setTemplateExportTargetId,
     setTemplateQuery,
     skillQuery,
+    cancelCreate,
+    createDraft,
+    setCreateDraft,
     startCreate,
     state,
     statusFilter,

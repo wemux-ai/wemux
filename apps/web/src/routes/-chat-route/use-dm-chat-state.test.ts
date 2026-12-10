@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ConversationMessage } from '../../components/chat/conversation-types'
-import { pickDefaultDmConversationForPeer, reconcileDmRealtimeMessage, settleDmOptimisticMessage } from './use-dm-chat-state'
+import { pickDefaultDmConversationForPeer, reconcileDmRealtimeMessage, resolveDmPeerSelectionId, settleDmOptimisticMessage } from './use-dm-chat-state'
 
 const baseMessage = (id: string, text: string): ConversationMessage => ({
   id,
@@ -89,4 +89,18 @@ test('pickDefaultDmConversationForPeer falls back to latest when none are pinned
   ]
 
   assert.equal(pickDefaultDmConversationForPeer(items, 'peer-9')?.conversation.id, 'new')
+})
+
+
+test('resolveDmPeerSelectionId switches from a non-default peer session to the preferred one', () => {
+  const items = [
+    createDmItem({ id: 'old', peerUserId: 'peer-1', updatedAt: '2026-05-01T00:00:00.000Z' }),
+    createDmItem({ id: 'pinned', peerUserId: 'peer-1', pinnedAt: '2026-05-08T00:00:00.000Z', updatedAt: '2026-05-02T00:00:00.000Z' }),
+  ]
+  // Stuck on an old session with the same peer — click must move to pinned/default.
+  assert.equal(resolveDmPeerSelectionId(items, 'peer-1', 'old'), 'pinned')
+  // Already on the preferred session — no-op.
+  assert.equal(resolveDmPeerSelectionId(items, 'peer-1', 'pinned'), null)
+  // Unknown peer — no-op.
+  assert.equal(resolveDmPeerSelectionId(items, 'missing', 'old'), null)
 })

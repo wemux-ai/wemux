@@ -4,7 +4,6 @@ import { sortProjectsByDisplayOrder } from "@shared/project-workspace-order"
 import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
-  Bot,
   BrainCircuit,
   Bug,
   CircleHelp,
@@ -34,7 +33,6 @@ import {
   Search,
   Settings,
   Workflow,
-  Wrench,
 } from "lucide-react"
 import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -300,18 +298,18 @@ function ProjectSidebarButton({
       onDragEnd={onDragEnd}
       onClick={onClick}
       className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
+        "h-auto w-full items-center justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
         draggable && "cursor-grab active:cursor-grabbing",
         isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]"
       )}
     >
       <span
-        className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-sm"
+        className="h-3.5 w-3.5 shrink-0 rounded-sm"
         style={{ backgroundColor: color }}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <span className="block truncate text-[13px] font-medium leading-none">{label}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 empty:hidden">
           <ProjectCloneStatusBadge project={project} compact />
           {!project.repositoryCloneStatus ? (
             <RuntimeStatusBadge
@@ -626,6 +624,7 @@ function AgentSidebarGroups({
   primaryAgentId,
   onSelectAgent,
   onOpenSettings,
+  isMobile = false,
   t,
 }: {
   agents: AgentRecord[]
@@ -636,6 +635,7 @@ function AgentSidebarGroups({
   primaryAgentId: string
   onSelectAgent: (agentId: string) => void
   onOpenSettings: (agentId: string) => void
+  isMobile?: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   const { workspaceAgents, privateAgents } = partitionAgentsByScope(agents)
@@ -650,6 +650,7 @@ function AgentSidebarGroups({
       onOpenSettings={onOpenSettings}
       executors={executors}
       language={language}
+      isMobile={isMobile}
     />
   )
 
@@ -678,6 +679,7 @@ function SidebarAgentButton({
   onOpenSettings,
   executors,
   language,
+  isMobile = false,
 }: {
   agent: AgentRecord
   currentPath: string
@@ -687,10 +689,13 @@ function SidebarAgentButton({
   onOpenSettings: (agentId: string) => void
   executors: ExecutorRecord[]
   language: string
+  isMobile?: boolean
 }) {
   const profile = getSidebarAgentProfile(agent)
   const config = readCustomAgentConfig(agent.config)
   const isActive = (currentPath === "/chat" || currentPath === "/agents") && selectedAgentId === agent.id
+  // Touch / mobile has no reliable hover: keep settings affordance visible when mobile or active.
+  const showSettingsAffordance = isMobile || isActive
   const runtimeExecutor = config.defaultExecutorId
     ? executors.find((executor) => executor.executorId === config.defaultExecutorId)
     : undefined
@@ -750,7 +755,12 @@ function SidebarAgentButton({
           event.stopPropagation()
           onOpenSettings(agent.id)
         }}
-        className="h-8 w-8 shrink-0 rounded-lg text-zinc-500 opacity-0 transition-opacity duration-150 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:bg-zinc-900 hover:text-zinc-100"
+        className={cn(
+          "h-8 w-8 shrink-0 rounded-lg text-zinc-500 transition-opacity duration-150 hover:bg-zinc-900 hover:text-zinc-100",
+          showSettingsAffordance
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100",
+        )}
         title={settingsLabel}
       >
         <Settings size={14} />
@@ -935,24 +945,10 @@ export function AppSidebar() {
       meta: t('sidebar.systemItems.modelsMeta'),
     },
     {
-      label: t('nav.skills'),
-      icon: Bot,
-      path: '/skills',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.skillsMeta'),
-    },
-    {
       label: t('nav.integrations'),
       icon: Plug,
       path: '/integrations',
       meta: t('sidebar.systemItems.integrationsMeta'),
-    },
-    {
-      label: t('nav.mcp'),
-      icon: Wrench,
-      path: '/mcp',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.mcpMeta'),
     },
     {
       label: t('nav.feedback'),
@@ -1997,6 +1993,7 @@ export function AppSidebar() {
                       primaryAgentId={serverPrimaryAgentId ?? resolvePrimaryAgentId(agents)}
                       onSelectAgent={openBotChat}
                       onOpenSettings={openAgentsPage}
+                      isMobile={isMobile}
                       t={t}
                     />
                   ) : agentsLoading ? (
@@ -2043,23 +2040,9 @@ export function AppSidebar() {
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}
-                    icon={Bot}
-                    label={t('nav.skills')}
-                    path="/skills"
-                    isAlpha
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
                     icon={Plug}
                     label={t('nav.integrations')}
                     path="/integrations"
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
-                    icon={Wrench}
-                    label={t('nav.mcp')}
-                    path="/mcp"
-                    isAlpha
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}

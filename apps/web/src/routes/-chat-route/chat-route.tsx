@@ -200,7 +200,7 @@ export function ChatRoutePage() {
   }, [groupState.selectedGroupId, selectedTarget])
 
   // 刷新页面后恢复 DM 选中态（agent/group 各有对应 effect，DM 补上）。
-  // 选中态 id 为 peerUserId；selectPeer 幂等（已在该对象的会话中则跳过），
+  // 选中态 id 为 peerUserId；selectPeer 幂等（已在默认会话则跳过，否则切到置顶/最近），
   // 依赖 dmConversations 保证私聊列表异步加载完成后重试一次。
   useEffect(() => {
     if (selectedTarget.kind !== 'dm' || !selectedTarget.id) return

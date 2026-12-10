@@ -37,8 +37,7 @@ import { useTranslation } from '../../lib/i18n/react'
 import { useAgentsContentState } from '../../routes/-use-agents-content-state'
 import { cn } from '../../lib/utils'
 import { CustomAgentDetailPanel } from './custom-agent-detail-panel'
-import type { SettingsTab } from './custom-agent-detail-panel-shared'
-import { CustomAgentTemplateLibraryPanel } from './custom-agent-template-library-panel'
+import { CreateWizardPanel, type SettingsTab } from './custom-agent-detail-panel-shared'
 
 const getAgentInitials = (name: string) => (name.trim() || 'Agent').slice(0, 2).toUpperCase()
 
@@ -59,7 +58,6 @@ export function AgentsPage({
     addMcpFromGlobal,
     addSkillFromCatalog,
     applyImportAsDraft,
-    applyTemplateLibraryItem,
     archiveAgent,
     auditEntries,
     auditSummary,
@@ -73,7 +71,6 @@ export function AgentsPage({
     deleteAgent,
     deleteWorkdirFile,
     deleting,
-    deleteTemplateLibraryEntry,
     disconnectFeishu,
     disconnectWechat,
     deleteTelegramWebhook,
@@ -84,7 +81,6 @@ export function AgentsPage({
     exportingTemplate,
     exportSelectedAgent,
     exportTemplatePackage,
-    filteredTemplateLibrary,
     heartbeats,
     importAgentFile,
     importing,
@@ -96,7 +92,6 @@ export function AgentsPage({
     manualSkillName,
     mcpQuery,
     openTemplateExportDialog,
-    openTemplateUpdateDialog,
     pendingImportDraft,
     pendingImportReport,
     pendingPackageKind,
@@ -116,7 +111,6 @@ export function AgentsPage({
     saving,
     selectedAgent,
     selectedAgentId,
-    selectedTemplateLibraryId,
     selectedTemplateLibraryItem,
     setActiveTab,
     setDraft,
@@ -125,27 +119,24 @@ export function AgentsPage({
     setManualSkillName,
     setMcpQuery,
     setPendingPortablePackage,
-    setSelectedTemplateLibraryId,
     setSkillQuery,
-    setTemplateCategoryFilter,
     setTemplateExportDraft,
     setTemplateExportOpen,
     setTemplateExportTargetId,
-    setTemplateQuery,
     skillQuery,
+    cancelCreate,
+    createDraft,
+    setCreateDraft,
     startCreate,
     state,
     suggestedMcpServers,
     suggestedSkills,
     tasks,
     telegramWebhookInfo,
-    templateCategoryFilter,
     templateDiffSummary,
     templateExportDraft,
     templateExportOpen,
     templateExportTargetId,
-    templateLibrary,
-    templateQuery,
     updateMcp,
     updateSkill,
     uploadAgentAvatar,
@@ -158,12 +149,8 @@ export function AgentsPage({
   const selectedProfile = selectedAgent ? parseCustomAgentProfile(selectedAgent) : null
   const liveStatuses = useAgentLiveStatuses()
   const selectedAgentLiveStatus = selectedAgent ? getAgentLiveStatus(liveStatuses, selectedAgent.id, selectedAgent.name) : undefined
-  const agentDisplayName = creating
-    ? (language === 'zh' ? '新建 Agent' : 'New agent')
-    : selectedAgent?.name || (language === 'zh' ? '选择一个 Agent' : 'Select an agent')
-  const agentStatus = creating
-    ? { label: language === 'zh' ? '草稿' : 'Draft', dotClassName: 'bg-zinc-500' }
-    : draft.archived
+  const agentDisplayName = selectedAgent?.name || (language === 'zh' ? '选择一个 Agent' : 'Select an agent')
+  const agentStatus = draft.archived
       ? { label: language === 'zh' ? '已归档' : 'Archived', dotClassName: 'bg-rose-400' }
       : !draft.enabled
         ? { label: language === 'zh' ? '已停用' : 'Disabled', dotClassName: 'bg-amber-400' }
@@ -204,7 +191,7 @@ export function AgentsPage({
                     </span>
                   ) : null}
                 </div>
-                <p className="truncate text-xs text-zinc-500">{selectedProfile?.role || (creating ? t('agents.custom.page.context.creatingAgent') : t('agents.custom.page.context.editingAgentConfig'))}</p>
+                <p className="truncate text-xs text-zinc-500">{selectedProfile?.role || t('agents.custom.page.context.editingAgentConfig')}</p>
               </div>
             </div>
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -297,23 +284,6 @@ export function AgentsPage({
       </section>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {creating && templateLibrary.length > 0 ? (
-            <div className="shrink-0 px-3 pt-3 sm:px-4 sm:pt-4">
-              <CustomAgentTemplateLibraryPanel
-                templateLibrary={templateLibrary}
-                filteredTemplateLibrary={filteredTemplateLibrary}
-                selectedTemplateLibraryId={selectedTemplateLibraryId}
-                templateQuery={templateQuery}
-                templateCategoryFilter={templateCategoryFilter}
-                onTemplateQueryChange={setTemplateQuery}
-                onTemplateCategoryFilterChange={setTemplateCategoryFilter}
-                onSelectTemplateLibraryItem={setSelectedTemplateLibraryId}
-                onApplyTemplateLibraryItem={applyTemplateLibraryItem}
-                onUpdateTemplateLibraryItem={openTemplateUpdateDialog}
-                onDeleteTemplateLibraryItem={deleteTemplateLibraryEntry}
-              />
-            </div>
-          ) : null}
 
           <div className="min-h-0 flex-1">
             {loading ? (
@@ -330,7 +300,7 @@ export function AgentsPage({
               </div>
             ) : (
             <CustomAgentDetailPanel
-              creating={creating}
+              creating={false}
               selectedAgent={selectedAgent}
               selectedAgentId={selectedAgentId}
               telegramWebhookUrl={channelWebhookUrls.telegram}
@@ -664,6 +634,15 @@ export function AgentsPage({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {creating ? (
+        <CreateWizardPanel
+          draft={createDraft}
+          onCreate={() => saveAgent(createDraft)}
+          onCancel={cancelCreate}
+          onDraftChange={(updater) => setCreateDraft((current) => updater(current))}
+        />
+      ) : null}
     </div>
   )
 }
