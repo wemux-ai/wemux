@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import { basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
-import { createCustomAgentTransferPackage, isCustomAgentVisibleInWorkspace, parseCustomAgentTransferPackage, readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
+import { createCustomAgentTransferPackage, isCustomAgentVisibleInWorkspace, parseCustomAgentTransferPackage, readCustomAgentConfig, resolvePrimaryAgentId, writeCustomAgentConfig } from '@shared/custom-agent'
 import { randomBuiltInAgentAvatarUrl } from '@shared/agent-avatars'
 import type { AppState } from '@shared/types'
 import { executorWsService } from '../../control-plane/executor-ws-service'
@@ -142,8 +142,11 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const userId = getUserIdFromHeader(c)!
     const workspaceId = c.req.query('workspaceId')?.trim() || ''
     const agents = agentService.getUserAgents(userId)
+    // Owner-wide Main Bot (same rule as the coordinator prompt). Independent of the workspace filter below,
+    // so the sidebar never re-labels another visible Bot as 主 when the real Main Bot is in another workspace.
+    const primaryAgentId = resolvePrimaryAgentId(agents)
     if (!workspaceId) {
-      return c.json({ agents })
+      return c.json({ agents, primaryAgentId })
     }
 
     const visibleAgents = agents.filter((agent) => isCustomAgentVisibleInWorkspace(
@@ -154,7 +157,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       },
     ))
-    return c.json({ agents: visibleAgents })
+    return c.json({ agents: visibleAgents, primaryAgentId })
   })
 
   app.post('/api/agents', requireAuth, async (c) => {

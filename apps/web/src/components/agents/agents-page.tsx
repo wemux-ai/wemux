@@ -103,6 +103,7 @@ export function AgentsPage({
     pendingPackageName,
     pendingPortablePackage,
     pendingPrimarySummary,
+    primaryAgentId,
     toggleProjectId,
     toggleWorkspaceId,
     readWorkdirFile,
@@ -342,6 +343,7 @@ export function AgentsPage({
               workdirLoading={workdirLoading}
               workdirRefreshing={workdirRefreshing}
               draft={draft}
+              primaryAgentId={primaryAgentId}
               validation={validation}
               activeTab={activeTab}
               availableSkills={availableSkills}

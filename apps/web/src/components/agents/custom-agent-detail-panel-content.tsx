@@ -75,6 +75,7 @@ export function CustomAgentDetailPanel({
   creating,
   selectedAgent,
   selectedAgentId,
+  primaryAgentId,
   telegramWebhookUrl,
   feishuEventCallbackUrl,
   wecomCallbackUrl,
@@ -133,6 +134,12 @@ export function CustomAgentDetailPanel({
   onDeleteWorkdirFile,
 }: CustomAgentDetailPanelProps) {
   const { language, t } = useTranslation()
+  // "Current Main" follows the resolved Main Bot (same as the sidebar 主 badge and the coordinator prompt),
+  // not only the saved isPrimary flag, so a fallback Main Bot is shown as current too.
+  const isResolvedPrimary = primaryAgentId === undefined
+    ? draft.isPrimary
+    : Boolean(selectedAgent && selectedAgent.id === primaryAgentId)
+  const isCurrentMain = isResolvedPrimary || draft.isPrimary
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const { preferredModelOptions } = useCustomAgentDetailState({ draft, state })
   const [executors, setExecutors] = useState<Array<{ executorId: string; name: string; status: string; executorSource?: string; managedBy?: string }>>([])
@@ -449,11 +456,11 @@ export function CustomAgentDetailPanel({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={draft.isPrimary}
+                    disabled={isCurrentMain}
                     onClick={() => onDraftChange((current) => ({ ...current, isPrimary: true }))}
                     className="shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15 hover:text-amber-100 disabled:opacity-70"
                   >
-                    {draft.isPrimary ? (language === 'zh' ? '当前主 Bot' : 'Current Main') : (language === 'zh' ? '设为主 Bot' : 'Set as Main')}
+                    {isCurrentMain ? (language === 'zh' ? '当前主 Bot' : 'Current Main') : (language === 'zh' ? '设为主 Bot' : 'Set as Main')}
                   </Button>
                 </div>
                 <Field label={language === 'zh' ? '标签（逗号分隔）' : 'Tags (comma separated)'}>

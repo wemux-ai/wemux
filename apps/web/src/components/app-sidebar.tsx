@@ -64,7 +64,7 @@ import { isNodeVersionOutdated } from "../lib/node-version"
 import { getProjectRuntimeSummary, getProjectWorkspaceUnreadCount, type ProjectRuntimeSummary } from "../lib/runtime-status"
 import { isDevEnvironment, isReviewCenterEnabled } from "../lib/runtime-config"
 import { isMacNativeClient } from "../lib/native-client"
-import { loadAvailableAgents } from "../lib/use-available-agents"
+import { loadAvailableAgentsCatalog } from "../lib/use-available-agents"
 import { useExecutorRuntimeData } from "../lib/use-executor-runtime-data"
 import { partitionProjectsByScope } from "../lib/project-scope"
 import { useWorkspaceScopedProjects } from "../lib/use-workspace-scoped-projects"
@@ -778,6 +778,8 @@ export function AppSidebar() {
   const [collaborationWorkspaces, setCollaborationWorkspaces] = useState<CollaborationWorkspace[]>([])
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState('')
   const [agents, setAgents] = useState<AgentRecord[]>([])
+  // Owner-wide Main Bot id reported by /api/agents; undefined = server did not report (older server).
+  const [serverPrimaryAgentId, setServerPrimaryAgentId] = useState<string | undefined>(undefined)
   const [agentsLoading, setAgentsLoading] = useState(true)
   const [selectedAgentId, setSidebarSelectedAgentId] = useState('')
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH)
@@ -1297,11 +1299,11 @@ export function AppSidebar() {
     void refreshExecutors(options.force)
 
     setAgentsLoading(true)
-    void loadAvailableAgents({
+    void loadAvailableAgentsCatalog({
       force: options.force,
       workspaceId: currentWorkspaceId || undefined,
     })
-      .then((nextAgents) => {
+      .then(({ agents: nextAgents, primaryAgentId }) => {
         if (!sidebarAliveRef.current || requestId !== sidebarDataRequestRef.current) {
           return
         }
@@ -1317,6 +1319,7 @@ export function AppSidebar() {
           : (sidebarAgents[0]?.id || '')
 
         setAgents(sidebarAgents)
+        setServerPrimaryAgentId(primaryAgentId)
         setSidebarSelectedAgentId(nextSelectedAgentId)
       })
       .catch(() => {
@@ -1325,6 +1328,7 @@ export function AppSidebar() {
         }
 
         setAgents([])
+        setServerPrimaryAgentId(undefined)
         setSidebarSelectedAgentId('')
       })
       .finally(() => {
@@ -1990,7 +1994,7 @@ export function AppSidebar() {
                       executors={executors}
                       language={language}
                       selectedAgentId={isInboxActive ? '' : selectedAgentId}
-                      primaryAgentId={resolvePrimaryAgentId(agents)}
+                      primaryAgentId={serverPrimaryAgentId ?? resolvePrimaryAgentId(agents)}
                       onSelectAgent={openBotChat}
                       onOpenSettings={openAgentsPage}
                       t={t}

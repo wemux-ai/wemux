@@ -228,3 +228,29 @@ test('resolvePrimaryAgentId picks the oldest when several are marked primary', (
 test('resolvePrimaryAgentId returns empty string when no candidate exists', () => {
   assert.equal(resolvePrimaryAgentId([]), '')
 })
+
+test('resolving the Main Bot on a workspace-filtered subset can disagree with the owner-wide result', () => {
+  const savedPrimaryInOtherWorkspace = {
+    id: 'saved-primary',
+    type: 'custom',
+    createdAt: '2026-08-01T00:00:00.000Z',
+    ownerUserId: 'user-1',
+    config: writeCustomAgentConfig({}, { isPrimary: true, visibility: 'private', workspaceIds: ['workspace-a'] }),
+  }
+  const visibleOlder = {
+    id: 'visible-older',
+    type: 'custom',
+    createdAt: '2026-07-01T00:00:00.000Z',
+    ownerUserId: 'user-1',
+    config: writeCustomAgentConfig({}, { visibility: 'private', workspaceIds: ['workspace-b'] }),
+  }
+  const ownerWide = [savedPrimaryInOtherWorkspace, visibleOlder]
+  const visibleInWorkspaceB = ownerWide.filter((agent) => isCustomAgentVisibleInWorkspace(
+    readCustomAgentConfig(agent.config),
+    { userId: 'user-1', ownerUserId: agent.ownerUserId, workspaceId: 'workspace-b' },
+  ))
+  assert.deepEqual(visibleInWorkspaceB.map((agent) => agent.id), ['visible-older'])
+  // Sidebar must use the owner-wide id (reported by /api/agents as primaryAgentId), not re-resolve the visible subset.
+  assert.equal(resolvePrimaryAgentId(ownerWide), 'saved-primary')
+  assert.equal(resolvePrimaryAgentId(visibleInWorkspaceB), 'visible-older')
+})

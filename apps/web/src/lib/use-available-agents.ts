@@ -5,10 +5,13 @@ const AVAILABLE_AGENTS_CACHE_TTL_MS = 30_000
 
 let cachedAgents: {
   agents: AgentRecord[]
+  /** Owner-wide Main Bot id from the server (not workspace-filtered). */
+  primaryAgentId: string | undefined
   workspaceId: string
   expiresAt: number
 } | null = null
-const pendingAgentsRequests = new Map<string, Promise<AgentRecord[]>>()
+export type AvailableAgentsCatalog = { agents: AgentRecord[]; primaryAgentId: string | undefined }
+const pendingAgentsRequests = new Map<string, Promise<AvailableAgentsCatalog>>()
 
 export const invalidateAvailableAgentsCache = () => {
   cachedAgents = null
@@ -25,6 +28,10 @@ const resolveWorkspaceId = (value?: { force?: boolean; workspaceId?: string } | 
 }
 
 export const loadAvailableAgents = async (options?: { force?: boolean; workspaceId?: string } | { queryKey?: unknown }) => {
+  return (await loadAvailableAgentsCatalog(options)).agents
+}
+
+export const loadAvailableAgentsCatalog = async (options?: { force?: boolean; workspaceId?: string } | { queryKey?: unknown }): Promise<AvailableAgentsCatalog> => {
   const now = Date.now()
   const force = resolveForceFlag(options)
   const workspaceId = resolveWorkspaceId(options)
@@ -34,7 +41,7 @@ export const loadAvailableAgents = async (options?: { force?: boolean; workspace
   }
 
   if (cachedAgents && cachedAgents.expiresAt > now && cachedAgents.workspaceId === workspaceId) {
-    return cachedAgents.agents
+    return { agents: cachedAgents.agents, primaryAgentId: cachedAgents.primaryAgentId }
   }
 
   const pending = pendingAgentsRequests.get(workspaceId)
@@ -46,10 +53,11 @@ export const loadAvailableAgents = async (options?: { force?: boolean; workspace
     .then((response) => {
       cachedAgents = {
         agents: response.agents,
+        primaryAgentId: response.primaryAgentId,
         workspaceId,
         expiresAt: Date.now() + AVAILABLE_AGENTS_CACHE_TTL_MS,
       }
-      return response.agents
+      return { agents: response.agents, primaryAgentId: response.primaryAgentId }
     })
     .finally(() => {
       pendingAgentsRequests.delete(workspaceId)
