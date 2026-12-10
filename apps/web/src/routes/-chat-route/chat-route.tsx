@@ -325,7 +325,7 @@ export function ChatRoutePage() {
           mobileView === 'list' ? (
             <div className={cn(
               'grid h-full min-h-0 flex-1 overflow-hidden',
-              !isGroupTarget && !isDmTarget ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
+              !isGroupTarget ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
             )}
             >
               <ChatTargetSidebar
@@ -336,7 +336,7 @@ export function ChatRoutePage() {
                 selectedTarget={selectedTarget}
                 onSelectTarget={handleSelectTarget}
               />
-              {!isGroupTarget && !isDmTarget ? null : mobileSessionSidebar}
+              {!isGroupTarget ? null : mobileSessionSidebar}
             </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-hidden">
@@ -362,17 +362,17 @@ export function ChatRoutePage() {
             <Separator className="group relative flex w-1 items-center justify-center px-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0">
               <div className="h-full w-px bg-zinc-900 transition-colors group-hover:bg-zinc-700 group-focus:bg-zinc-700 group-focus-visible:bg-zinc-700" />
             </Separator>
-            {isGroupTarget || isDmTarget ? (
+            {isGroupTarget ? (
               <Panel id="mainChatSessions" defaultSize="20%" minSize="220px" maxSize="340px">
                 {desktopSessionSidebar}
               </Panel>
             ) : null}
-            {isGroupTarget || isDmTarget ? (
+            {isGroupTarget ? (
               <Separator className="group relative flex w-1 items-center justify-center px-0 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0">
                 <div className="h-full w-px bg-zinc-900 transition-colors group-hover:bg-zinc-700 group-focus:bg-zinc-700 group-focus-visible:bg-zinc-700" />
               </Separator>
             ) : null}
-            <Panel id="mainChatDetail" defaultSize={isGroupTarget || isDmTarget ? "60%" : "80%"} minSize="440px">
+            <Panel id="mainChatDetail" defaultSize={isGroupTarget ? "60%" : "80%"} minSize="440px">
               {mainPanel}
             </Panel>
           </Group>

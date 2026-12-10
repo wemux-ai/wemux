@@ -624,6 +624,7 @@ function AgentSidebarGroups({
   selectedAgentId,
   primaryAgentId,
   onSelectAgent,
+  onOpenSettings,
   t,
 }: {
   agents: AgentRecord[]
@@ -633,6 +634,7 @@ function AgentSidebarGroups({
   selectedAgentId: string
   primaryAgentId: string
   onSelectAgent: (agentId: string) => void
+  onOpenSettings: (agentId: string) => void
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   const { workspaceAgents, privateAgents } = partitionAgentsByScope(agents)
@@ -644,6 +646,7 @@ function AgentSidebarGroups({
       selectedAgentId={selectedAgentId}
       isPrimary={agent.id === primaryAgentId}
       onClick={onSelectAgent}
+      onOpenSettings={onOpenSettings}
       executors={executors}
       language={language}
     />
@@ -671,6 +674,7 @@ function SidebarAgentButton({
   selectedAgentId,
   isPrimary = false,
   onClick,
+  onOpenSettings,
   executors,
   language,
 }: {
@@ -679,6 +683,7 @@ function SidebarAgentButton({
   selectedAgentId: string
   isPrimary?: boolean
   onClick: (agentId: string) => void
+  onOpenSettings: (agentId: string) => void
   executors: ExecutorRecord[]
   language: string
 }) {
@@ -696,42 +701,61 @@ function SidebarAgentButton({
     defaultExecutorId: config.defaultExecutorId,
     executors,
   })
+  const settingsLabel = language === 'zh'
+    ? ('Bot 设置 ' + agent.name)
+    : ('Bot settings ' + agent.name)
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      onClick={() => onClick(agent.id)}
-      className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
-        isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
-      )}
-    >
-      <span className="shrink-0">
-        <Avatar className="h-8 w-8 rounded-full border border-zinc-800 bg-zinc-900">
-          <AvatarImage src={resolveMediaUrl(profile.avatarUrl)} />
-          <AvatarFallback className={cn(
-            "rounded-full bg-gradient-to-br text-[11px] font-black text-zinc-950",
-            getAgentAvatarAccent(agent.id),
-          )}>
-            {getAgentInitials(agent.name)}
-          </AvatarFallback>
-        </Avatar>
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="block truncate text-[13px] font-medium">{agent.name}</span>
-          {isPrimary ? (
-            <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-px text-[10px] font-medium text-amber-300">
-              {language === 'zh' ? '主' : 'Main'}
-            </span>
-          ) : null}
+    <div className="group flex items-center gap-1.5">
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => onClick(agent.id)}
+        className={cn(
+          "h-auto min-w-0 flex-1 justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
+          isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
+        )}
+      >
+        <span className="shrink-0">
+          <Avatar className="h-8 w-8 rounded-full border border-zinc-800 bg-zinc-900">
+            <AvatarImage src={resolveMediaUrl(profile.avatarUrl)} />
+            <AvatarFallback className={cn(
+              "rounded-full bg-gradient-to-br text-[11px] font-black text-zinc-950",
+              getAgentAvatarAccent(agent.id),
+            )}>
+              {getAgentInitials(agent.name)}
+            </AvatarFallback>
+          </Avatar>
         </span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-          <Radio className={cn("h-3 w-3 shrink-0", agentOnline ? "text-emerald-400" : "text-zinc-600")} />
-          <span className="truncate">{nodeLabel}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="block truncate text-[13px] font-medium">{agent.name}</span>
+            {isPrimary ? (
+              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-px text-[10px] font-medium text-amber-300">
+                {language === 'zh' ? '主' : 'Main'}
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
+            <Radio className={cn("h-3 w-3 shrink-0", agentOnline ? "text-emerald-400" : "text-zinc-600")} />
+            <span className="truncate">{nodeLabel}</span>
+          </span>
         </span>
-      </span>
-    </Button>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={(event) => {
+          event.stopPropagation()
+          onOpenSettings(agent.id)
+        }}
+        className="h-8 w-8 shrink-0 rounded-lg text-zinc-500 opacity-0 transition-opacity duration-150 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:bg-zinc-900 hover:text-zinc-100"
+        title={settingsLabel}
+      >
+        <Settings size={14} />
+        <span className="sr-only">{settingsLabel}</span>
+      </Button>
+    </div>
   )
 }
 
@@ -1967,6 +1991,7 @@ export function AppSidebar() {
                       selectedAgentId={isInboxActive ? '' : selectedAgentId}
                       primaryAgentId={agents[0]?.id || ''}
                       onSelectAgent={openBotChat}
+                      onOpenSettings={openAgentsPage}
                       t={t}
                     />
                   ) : agentsLoading ? (
