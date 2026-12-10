@@ -189,6 +189,8 @@ export interface CustomAgentConfig {
   notes: string
   enabled: boolean
   archived: boolean
+  /** User-designated Main/primary Bot for coordination. At most one per owner. */
+  isPrimary: boolean
   canWriteFiles: boolean
   canRunCommands: boolean
   delegatePreset: CustomAgentDelegatePreset
@@ -386,6 +388,7 @@ const customAgentConfigSchema = z.object({
   notes: z.string().trim().max(4000).default(''),
   enabled: z.boolean().default(true),
   archived: z.boolean().default(false),
+  isPrimary: z.boolean().default(false),
   canWriteFiles: z.boolean().default(true),
   canRunCommands: z.boolean().default(true),
   delegatePreset: z.enum(CUSTOM_AGENT_DELEGATE_PRESETS).default('custom'),
@@ -576,6 +579,7 @@ export const normalizeCustomAgentConfig = (value: unknown): CustomAgentConfig =>
     notes: toTrimmedString(record.notes, 4000),
     enabled: typeof record.enabled === 'boolean' ? record.enabled : undefined,
     archived: typeof record.archived === 'boolean' ? record.archived : undefined,
+    isPrimary: typeof record.isPrimary === 'boolean' ? record.isPrimary : undefined,
     canWriteFiles: true,
     canRunCommands: true,
     delegatePreset: record.delegatePreset,
@@ -847,4 +851,31 @@ export const matchesCustomAgentScope = (
     (projectId && config.projectIds.includes(projectId))
     || workspaceIds.some((workspaceId) => config.workspaceIds.includes(workspaceId)),
   )
+}
+
+export type PrimaryAgentCandidate = {
+  id: string
+  type: string
+  createdAt: string
+  config: Record<string, unknown>
+}
+
+const comparePrimaryAgentAge = (
+  left: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+  right: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
+
+/**
+ * Resolve the user's Main Bot id. Shared by the web sidebar "主" badge and the server coordinator prompt.
+ * Saved config.customAgent.isPrimary wins (oldest marked one if several); otherwise the oldest enabled custom agent.
+ * Excludes type=main and disabled/archived agents. Callers pass the owner's agents (server: selectUserAgents).
+ */
+export const resolvePrimaryAgentId = (agents: readonly PrimaryAgentCandidate[]): string => {
+  const candidates = agents
+    .filter((agent) => agent.type.trim().toLowerCase() !== 'main')
+    .filter((agent) => isCustomAgentEnabled(readCustomAgentConfig(agent.config)))
+
+  const marked = candidates.filter((agent) => readCustomAgentConfig(agent.config).isPrimary)
+  const pool = marked.length > 0 ? marked : candidates
+  return [...pool].sort(comparePrimaryAgentAge)[0]?.id ?? ''
 }

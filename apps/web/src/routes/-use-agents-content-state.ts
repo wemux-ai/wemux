@@ -86,6 +86,8 @@ export const useAgentsContentState = ({
   const { state, settingsDraft, setSettingsDraft, runMutation } = useApp()
   const { confirm } = useAppDialog()
   const [agents, setAgents] = useState<AgentRecord[]>([])
+  // Owner-wide Main Bot id reported by /api/agents (not workspace-filtered).
+  const [primaryAgentId, setPrimaryAgentId] = useState<string | undefined>(undefined)
   const [collaborationWorkspaces, setCollaborationWorkspaces] = useState<CollaborationWorkspace[]>([])
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState(() => getStoredCollaborationWorkspaceId())
   const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([])
@@ -360,6 +362,7 @@ export const useAgentsContentState = ({
       }
 
       const nextAgents = agentsResult.value.agents
+      setPrimaryAgentId(agentsResult.value.primaryAgentId)
       const nextSkills = skillsResult.status === 'fulfilled' ? filterEnabledSkills(skillsResult.value.skills) : []
       const nextRegistry = nextAgents.filter((agent) => agent.type.trim().toLowerCase() !== 'main')
       const selectedFromMemory = preferredAgentId || consumeSelectedAgentId()
@@ -1310,6 +1313,7 @@ export const useAgentsContentState = ({
     pendingPackageName,
     pendingPortablePackage,
     pendingPrimarySummary,
+    primaryAgentId,
     toggleProjectId,
     toggleWorkspaceId,
     query,

@@ -20,7 +20,7 @@ import { authFetch, extractErrorMessage, request, resolveApiUrl } from '../clien
 export const agentsMethods = {
   listAgents: (workspaceId?: string) => {
     const suffix = workspaceId?.trim() ? `?workspaceId=${encodeURIComponent(workspaceId.trim())}` : ''
-    return request<{ agents: AgentRecord[] }>(`/api/agents${suffix}`)
+    return request<{ agents: AgentRecord[]; primaryAgentId?: string }>(`/api/agents${suffix}`)
   },
   getAgentUniverseGraph: (workspaceId?: string) => {
     const suffix = workspaceId?.trim() ? `?workspaceId=${encodeURIComponent(workspaceId.trim())}` : ''

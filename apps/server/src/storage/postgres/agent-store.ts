@@ -7,7 +7,7 @@
 import { desc, eq, sql } from 'drizzle-orm'
 
 import { BUILT_IN_AGENT_AVATAR_URLS } from '@shared/agent-avatars'
-import { isCustomAgentEnabled, readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
+import { readCustomAgentConfig, resolvePrimaryAgentId, writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord as SharedAgentRecord } from '@shared/types'
 import { nextCronTickInTimeZone, validateCron } from '../../services/automation-cron'
 import { getAgentWorkdirSummary } from '../../services/agent-workdir-service'
@@ -505,14 +505,41 @@ export const getUserAgents = (userId: string): Agent[] => {
   return selectUserAgents(getAllAgents(), userId)
 }
 
+/** Prefer saved isPrimary; otherwise oldest enabled custom agent (stable fallback). */
+export const selectPrimaryUserAgent = (catalog: Agent[], userId: string): Agent | null => {
+  const owned = selectUserAgents(catalog, userId.trim())
+  const primaryId = resolvePrimaryAgentId(owned)
+  return primaryId ? owned.find((item) => item.id === primaryId) ?? null : null
+}
+
 export const getDefaultUserAgent = (userId: string): Agent | null => {
-  const normalizedUserId = userId.trim()
-  const agent = cache.agents
-    .filter((item) => item.ownerUserId === normalizedUserId)
-    .filter((item) => item.type.trim().toLowerCase() !== 'main')
-    .filter((item) => isCustomAgentEnabled(readCustomAgentConfig(item.config)))
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))[0]
+  const agent = selectPrimaryUserAgent(cache.agents, userId)
   return cloneJson(agent ? hydrateAgentWorkdirFields(agent) : null)
+}
+
+/** Ensure at most one primary Bot per owner. */
+export const clearOtherPrimaryAgents = (userId: string, exceptAgentId: string): void => {
+  const normalizedUserId = userId.trim()
+  const exceptId = exceptAgentId.trim()
+  for (const agent of cache.agents) {
+    if ((agent.ownerUserId || '').trim() !== normalizedUserId) continue
+    if (agent.id === exceptId) continue
+    if (agent.type.trim().toLowerCase() === 'main') continue
+    const profile = readCustomAgentConfig(agent.config)
+    if (!profile.isPrimary) continue
+    agent.config = writeCustomAgentConfig(agent.config as Record<string, unknown>, { ...profile, isPrimary: false })
+    agent.updatedAt = new Date().toISOString()
+    schedulePersistence(
+      'clear-other-primary:' + agent.id,
+      getDrizzleDb()
+        .update(agents)
+        .set({
+          configJson: agent.config,
+          updatedAt: agent.updatedAt,
+        })
+        .where(eq(agents.id, agent.id)),
+    )
+  }
 }
 
 export const deleteAgent = (id: string): boolean => {

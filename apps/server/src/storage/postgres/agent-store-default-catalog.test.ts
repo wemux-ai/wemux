@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord } from '@shared/types'
-import { isLegacyInitialAgentMissingAvatar, resolveInitialUserAgentProvisionPlan, selectUserAgents } from './agent-store'
+import { isLegacyInitialAgentMissingAvatar, resolveInitialUserAgentProvisionPlan, selectPrimaryUserAgent, selectUserAgents } from './agent-store'
 
 const createAgent = (params: {
   id: string
@@ -134,4 +134,18 @@ test('non-custom Agent is never avatar-backfilled', () => {
   } satisfies AgentRecord
 
   assert.equal(isLegacyInitialAgentMissingAvatar(mainAgent), false)
+})
+
+test('selectPrimaryUserAgent prefers saved isPrimary over older agents', () => {
+  const older = createAgent({ id: 'older', name: 'Older', ownerUserId: 'user-1', customAgent: { isPrimary: false } })
+  const newerPrimary = createAgent({ id: 'newer-primary', name: 'Primary', ownerUserId: 'user-1', customAgent: { isPrimary: true } })
+  newerPrimary.createdAt = '2026-08-01T00:00:00.000Z'
+  assert.equal(selectPrimaryUserAgent([older, newerPrimary], 'user-1')?.id, 'newer-primary')
+})
+
+test('selectPrimaryUserAgent falls back to oldest enabled custom agent', () => {
+  const older = createAgent({ id: 'older', name: 'Older', ownerUserId: 'user-1' })
+  const newer = createAgent({ id: 'newer', name: 'Newer', ownerUserId: 'user-1' })
+  newer.createdAt = '2026-08-01T00:00:00.000Z'
+  assert.equal(selectPrimaryUserAgent([newer, older], 'user-1')?.id, 'older')
 })

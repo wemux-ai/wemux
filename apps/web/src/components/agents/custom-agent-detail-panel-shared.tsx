@@ -38,6 +38,8 @@ export type CustomAgentDetailPanelProps = {
   creating: boolean
   selectedAgent: AgentRecord | null
   selectedAgentId: string
+  /** Owner-wide resolved Main Bot id (saved isPrimary, else oldest enabled custom Bot). */
+  primaryAgentId?: string
   telegramWebhookUrl: string
   feishuEventCallbackUrl: string
   wecomCallbackUrl: string

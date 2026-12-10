@@ -75,6 +75,7 @@ export function CustomAgentDetailPanel({
   creating,
   selectedAgent,
   selectedAgentId,
+  primaryAgentId,
   telegramWebhookUrl,
   feishuEventCallbackUrl,
   wecomCallbackUrl,
@@ -133,6 +134,12 @@ export function CustomAgentDetailPanel({
   onDeleteWorkdirFile,
 }: CustomAgentDetailPanelProps) {
   const { language, t } = useTranslation()
+  // "Current Main" follows the resolved Main Bot (same as the sidebar 主 badge and the coordinator prompt),
+  // not only the saved isPrimary flag, so a fallback Main Bot is shown as current too.
+  const isResolvedPrimary = primaryAgentId === undefined
+    ? draft.isPrimary
+    : Boolean(selectedAgent && selectedAgent.id === primaryAgentId)
+  const isCurrentMain = isResolvedPrimary || draft.isPrimary
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const { preferredModelOptions } = useCustomAgentDetailState({ draft, state })
   const [executors, setExecutors] = useState<Array<{ executorId: string; name: string; status: string; executorSource?: string; managedBy?: string }>>([])
@@ -436,6 +443,26 @@ export function CustomAgentDetailPanel({
                 <Field label={t('agents.custom.detail.fields.name')}>
                   <Input value={draft.name} onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))} placeholder={t('agents.custom.detail.placeholders.name')} />
                 </Field>
+                                <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-100">{language === 'zh' ? '主 Bot' : 'Main Bot'}</p>
+                    <p className="text-xs leading-5 text-zinc-500">
+                      {language === 'zh'
+                        ? '设为协调者：对话里用 task.create / task.assign 把工作派给其他 Bot。'
+                        : 'Coordinator: create tasks and assign them to other bots in chat.'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isCurrentMain}
+                    onClick={() => onDraftChange((current) => ({ ...current, isPrimary: true }))}
+                    className="shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15 hover:text-amber-100 disabled:opacity-70"
+                  >
+                    {isCurrentMain ? (language === 'zh' ? '当前主 Bot' : 'Current Main') : (language === 'zh' ? '设为主 Bot' : 'Set as Main')}
+                  </Button>
+                </div>
                 <Field label={language === 'zh' ? '标签（逗号分隔）' : 'Tags (comma separated)'}>
                   <Input
                     value={draft.tagsText.replace(/\n/g, ', ')}
