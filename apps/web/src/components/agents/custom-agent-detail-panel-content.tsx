@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
 import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
 import type { RuntimeId } from '@shared/types'
-import { Activity, Bot, BrainCircuit, Cable, CalendarClock, Camera, Check, ChevronRight, Cpu, FolderOpen, Inbox, Loader2, Lock, MessageSquareText, Radio, Settings2, ShieldCheck, Sparkles, Unplug, Users, Waypoints } from 'lucide-react'
+import { Activity, Bot, BrainCircuit, Cable, CalendarClock, Camera, Check, ChevronRight, Cpu, FolderOpen, Inbox, Loader2, Lock, MessageSquareText, Radio, Settings2, ShieldCheck, Unplug, Users, Waypoints } from 'lucide-react'
 import { CustomAgentActivityPanel, type CustomAgentAuditEntry, type CustomAgentAuditSummary } from './custom-agent-activity-panel'
 import { AgentRunOverview } from './agent-run-overview'
 import { CustomAgentChatPanel } from './custom-agent-chat-panel'
@@ -290,7 +290,7 @@ export function CustomAgentDetailPanel({
       { label: language === 'zh' ? 'Pi 已就绪' : 'Pi tool-ready', value: String(piToolReady), className: piToolReady > 0 ? 'border-emerald-500/20 bg-emerald-500/10' : undefined },
     ]
   }, [language, mountedMcpServers])
-  const hiddenConfigTabs = new Set(['model', 'runtime', 'skills', 'mcp', 'channels', 'advanced', 'workspace', 'workdir', 'files', 'heartbeat'])
+  const hiddenConfigTabs = new Set(['model', 'runtime', 'skills', 'mcp', 'channels', 'advanced', 'workspace', 'workdir', 'files', 'heartbeat', 'mind'])
   const effectiveTab = hiddenConfigTabs.has(activeTab) ? 'overview' : activeTab
   const primaryView = effectiveTab === 'chat' ? 'use' : effectiveTab === 'inbox' ? 'inbox' : effectiveTab === 'activity' ? 'runs' : 'configure'
   const primaryNavigation = [
@@ -300,9 +300,8 @@ export function CustomAgentDetailPanel({
     { id: 'runs', label: language === 'zh' ? '运行' : 'Runs', icon: Activity, tab: 'activity' as SettingsTab },
   ] as const
   const configNavigation = [
-    // Grok-like: user-facing identity only. Model/runtime/skills/MCP/channels/advanced stay in draft+backend.
+    // Grok-like: user-facing identity + model/runtime. Skills/MCP/channels/advanced/mind stay in draft+backend.
     { id: 'overview', label: language === 'zh' ? '基本信息' : 'Basics', icon: Bot },
-    { id: 'mind', label: language === 'zh' ? '灵魂与记忆' : 'Soul & Memory', icon: Sparkles },
   ] as const
   const isConfigureView = primaryView === 'configure'
   const isConfigNavItemActive = (id: (typeof configNavigation)[number]['id']) => {
@@ -385,9 +384,6 @@ export function CustomAgentDetailPanel({
                   agentId={selectedAgentId}
                   name={selectedAgent?.name ?? draft.name}
                   status={selectedAgent?.status ?? 'offline'}
-                  model={draft.preferredModel}
-                  runtime={draft.preferredRuntime}
-                  executorLabel={draft.defaultExecutorId || undefined}
                 />
               </div>
             ) : null}
@@ -477,10 +473,27 @@ export function CustomAgentDetailPanel({
                     placeholder={language === 'zh' ? '例如：研发, 助理' : 'Example: eng, assistant'}
                   />
                 </Field>
+                <Field label={t('agents.custom.detail.runtime.preferredModel')}>
+                  <SearchableSelect
+                    value={draft.preferredModel}
+                    options={preferredModelOptions}
+                    placeholder={t('agents.custom.detail.placeholders.selectModel')}
+                    searchPlaceholder={t('agents.custom.detail.placeholders.searchModel')}
+                    emptyText={t('agents.custom.detail.empty.noMatchedModels')}
+                    onChange={(value) => onDraftChange((current) => ({ ...current, preferredModel: value }))}
+                  />
+                </Field>
+                <Field label={t('agents.custom.detail.runtime.preferredRuntime')}>
+                  <NativeSelect value={draft.preferredRuntime} onChange={(event) => onDraftChange((current) => ({ ...current, preferredRuntime: event.target.value as RuntimeId }))}>
+                    {runtimeOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </NativeSelect>
+                </Field>
                 <p className="text-xs leading-5 text-zinc-500">
                   {language === 'zh'
-                    ? '职责与规则请在聊天里说「记住…」；模型、运行时、技能、MCP、渠道不再作为设置页。'
-                    : 'Tell this bot rules in chat with remember…. Model, runtime, skills, MCP, and channels are no longer settings pages.'}
+                    ? '职责与规则请在聊天里说「记住…」。'
+                    : 'Tell this bot rules in chat with remember….'}
                 </p>
               </div>
             ) : null}
