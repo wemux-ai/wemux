@@ -26,7 +26,7 @@ import {
 } from './workspace-session-chat-context-refs'
 import { TaskChatDelegateDialog, TaskChatForkDialog, TaskChatRevisionDialog } from './workspace-session-chat-dialogs'
 import { TaskChatFooterControls } from './workspace-session-chat-footer'
-import { agentOptions } from './workspace-session-chat-helpers'
+import { agentOptions, applyTimelineInteractionUpdate } from './workspace-session-chat-helpers'
 import { TaskChatHeader, TaskChatSurface } from './workspace-session-chat-layout'
 import { useTaskChatActions } from './workspace-session-chat-actions'
 import { resolveDisplayedWorkspaceBranchName } from './workspace-session-chat-workspace-branch-state'
@@ -660,6 +660,19 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
     })
   }, [navigate])
 
+  const respondToWorkspaceInteraction = useCallback(async (interactionId: string, decision: 'approve' | 'reject') => {
+    const workspaceSessionId = props.workspaceSessionId?.trim() || props.workspaceSession?.id?.trim() || ''
+    if (!workspaceSessionId) {
+      throw new Error('当前工作区会话不可用，无法提交确认结果。')
+    }
+
+    const response = await api.respondMainChatInteraction(workspaceSessionId, interactionId, decision)
+    const updatedInteraction = response.interaction
+    if (updatedInteraction) {
+      state.setTimeline((current) => applyTimelineInteractionUpdate(current, updatedInteraction))
+    }
+  }, [props.workspaceSession?.id, props.workspaceSessionId, state.setTimeline])
+
   useEffect(() => {
     const projectId = props.project?.id?.trim() || ''
     if (!projectId) {
@@ -783,6 +796,7 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
           } : undefined,
           revisingTurnId: props.revisingTurnId,
           onOpenTaskFromResult: handleOpenTaskFromResult,
+          onRespondToInteraction: respondToWorkspaceInteraction,
         }}
         composerProps={{
           input: state.input,

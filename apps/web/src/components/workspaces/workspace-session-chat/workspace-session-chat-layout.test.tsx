@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { buildWorkspaceToolActionItems, ToolCallRow } from './workspace-session-chat-ui'
 import { TaskChatFeed } from './workspace-session-chat-layout'
@@ -2844,4 +2845,143 @@ test('TaskChatFeed repairs the legacy first queued prompt identity for an Agent-
   assert.match(html, />CEO</)
   assert.doesNotMatch(html, /Demo User/)
   assert.doesNotMatch(html, /编辑消息|删除消息|改写并分叉/)
+})
+
+const buildPendingInteractionTimeline = (isCurrent = true): ComponentProps<typeof TaskChatFeed>['displayTimeline'] => [
+  {
+    id: 'turn-pending-approval',
+    isCurrent,
+    user: {
+      id: 'turn-pending-approval-user',
+      ts: '2026-07-23T03:11:00.000Z',
+      turnId: 'turn-pending-approval',
+      seq: 1,
+      kind: 'user_message',
+      messageId: 'user-pending-approval',
+      text: '安装依赖并启动开发服务',
+    },
+    entries: [
+      {
+        kind: 'interaction',
+        id: 'turn-pending-approval-interaction',
+        interaction: {
+          id: 'interaction-pending-approval',
+          type: 'permission',
+          status: 'pending',
+          title: '执行 pnpm install',
+          provider: 'Codex',
+        },
+      },
+    ],
+    status: {
+      id: 'turn-pending-approval-status',
+      ts: '2026-07-23T03:11:01.000Z',
+      turnId: 'turn-pending-approval',
+      seq: 2,
+      kind: 'status',
+      status: 'waiting',
+      step: '等待确认：执行 pnpm install',
+    },
+  },
+]
+
+test('TaskChatFeed renders approve and reject actions for a pending interaction when a responder is provided', () => {
+  const html = renderToStaticMarkup(
+    <TaskChatFeed
+      scrollRef={{ current: null }}
+      onScroll={() => undefined}
+      bottomInset={0}
+      hasMoreBefore={false}
+      isWorkspaceHistoryMode={false}
+      loadingMoreBefore={false}
+      onLoadOlderTranscriptPage={() => undefined}
+      selectedAgentType="Codex"
+      boundCustomAgentName=""
+      boundCustomAgentMode=""
+      mountedSkillNames={[]}
+      mountedMcpServerNames={[]}
+      notices={[]}
+      systemLogs={[]}
+      displayTimeline={buildPendingInteractionTimeline()}
+      isSessionBusy
+      displayStep="等待确认：执行 pnpm install"
+      currentRunTiming={null}
+      queueStatusMessage=""
+      scrollShortcutTarget={null}
+      onJumpToBottom={() => undefined}
+      onJumpToTop={() => undefined}
+      onRespondToInteraction={() => undefined}
+    />,
+  )
+
+  assert.match(html, /执行 pnpm install/)
+  assert.match(html, /同意/)
+  assert.match(html, /拒绝/)
+})
+
+test('TaskChatFeed hides pending interaction actions when no responder is provided', () => {
+  const html = renderToStaticMarkup(
+    <TaskChatFeed
+      scrollRef={{ current: null }}
+      onScroll={() => undefined}
+      bottomInset={0}
+      hasMoreBefore={false}
+      isWorkspaceHistoryMode={false}
+      loadingMoreBefore={false}
+      onLoadOlderTranscriptPage={() => undefined}
+      selectedAgentType="Codex"
+      boundCustomAgentName=""
+      boundCustomAgentMode=""
+      mountedSkillNames={[]}
+      mountedMcpServerNames={[]}
+      notices={[]}
+      systemLogs={[]}
+      displayTimeline={buildPendingInteractionTimeline()}
+      isSessionBusy
+      displayStep="等待确认：执行 pnpm install"
+      currentRunTiming={null}
+      queueStatusMessage=""
+      scrollShortcutTarget={null}
+      onJumpToBottom={() => undefined}
+      onJumpToTop={() => undefined}
+    />,
+  )
+
+  assert.match(html, /执行 pnpm install/)
+  assert.doesNotMatch(html, /同意/)
+  assert.doesNotMatch(html, /拒绝/)
+})
+
+test('TaskChatFeed hides pending interaction actions for historical turns', () => {
+  const html = renderToStaticMarkup(
+    <TaskChatFeed
+      scrollRef={{ current: null }}
+      onScroll={() => undefined}
+      bottomInset={0}
+      hasMoreBefore={false}
+      isWorkspaceHistoryMode
+      loadingMoreBefore={false}
+      onLoadOlderTranscriptPage={() => undefined}
+      selectedAgentType="Codex"
+      boundCustomAgentName=""
+      boundCustomAgentMode=""
+      mountedSkillNames={[]}
+      mountedMcpServerNames={[]}
+      notices={[]}
+      systemLogs={[]}
+      displayTimeline={buildPendingInteractionTimeline(false)}
+      isSessionBusy={false}
+      displayStep=""
+      currentRunTiming={null}
+      queueStatusMessage=""
+      scrollShortcutTarget={null}
+      onJumpToBottom={() => undefined}
+      onJumpToTop={() => undefined}
+      onRespondToInteraction={() => undefined}
+    />,
+  )
+
+  assert.match(html, /执行 pnpm install/)
+  assert.doesNotMatch(html, /同意/)
+  assert.doesNotMatch(html, /拒绝/)
 })

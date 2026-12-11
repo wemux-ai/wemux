@@ -131,6 +131,7 @@ interface TaskChatFeedProps {
   onReviseTurn?: (payload: WorkspaceSessionChatRevisionAction) => void
   revisingTurnId?: string | null
   onOpenTaskFromResult?: (task: Task) => void
+  onRespondToInteraction?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>
 }
 
 interface TaskChatComposerProps {
@@ -708,6 +709,7 @@ export function TaskChatFeed({
   onReviseTurn,
   revisingTurnId,
   onOpenTaskFromResult,
+  onRespondToInteraction,
 }: TaskChatFeedProps) {
   const onCopyMessageRef = useRef(onCopyMessage)
   const onDeleteMessageRef = useRef(onDeleteMessage)
@@ -1335,6 +1337,7 @@ export function TaskChatFeed({
         userAvatarFallback={userAvatarFallback}
         userLabel={userLabel}
         onOpenMessageLink={handleOpenMessageLink}
+        onRespondToInteraction={item.turn.isCurrent ? onRespondToInteraction : undefined}
         turns={[item.turn]}
         isBusy={isSessionBusy}
         fallbackStep={displayStep}

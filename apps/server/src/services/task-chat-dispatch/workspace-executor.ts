@@ -91,6 +91,11 @@ import { getPrimaryAgentMcpServers } from '../primary-agent-mcp'
 import { resolveWorkspaceRuntimeEnvironment } from '../runtime-environment-service'
 import { listAgentModelProfileOptions, resolveModelProfileRuntime } from '../model-profile-service'
 import { buildFailedWorkspaceMessageResult } from './result-utils'
+import {
+  beginMainChatInteractionRequest,
+  clearMainChatInteractionRequest,
+  registerMainChatPendingInteraction,
+} from '../main-chat-interaction-registry'
 import { createWorkspaceOperationTimelineWriter, recordWorkspaceSessionSystemMessage } from '../workspace-session-operation-timeline'
 import {
   buildExecutionDescriptionWithSkills,
@@ -1444,6 +1449,33 @@ export const runWorkspaceMessageViaExecutor = async (params: {
   if (!executorId) {
     return buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
   }
+  const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
+  const requestWorkspaceAgentPrompt = async (
+    promptPayload: Parameters<typeof executorWsService.requestAgentPrompt>[1],
+  ) => {
+    let requestId: string | undefined
+    try {
+      return await executorWsService.requestAgentPrompt(executorId, {
+        ...promptPayload,
+        onRequestStarted: (startedRequestId) => {
+          requestId = startedRequestId
+          beginMainChatInteractionRequest({
+            sessionId: workspaceInteractionSessionId,
+            executorId,
+            requestId: startedRequestId,
+          })
+          promptPayload.onRequestStarted?.(startedRequestId)
+        },
+      })
+    } finally {
+      if (requestId) {
+        clearMainChatInteractionRequest({
+          sessionId: workspaceInteractionSessionId,
+          requestId,
+        })
+      }
+    }
+  }
   console.info('[workspace-chat][executor-resolve][run]', JSON.stringify({
     taskId: params.task.id,
     workspaceId: params.workspaceId,
@@ -1798,6 +1830,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         return
       }
 
+      registerMainChatPendingInteraction({
+        sessionId: workspaceInteractionSessionId,
+        interaction,
+      })
       currentStatus = 'waiting'
       currentStep = interaction.type === 'question' ? '等待用户回答问题' : `等待确认：${interaction.title}`
       writeWorkspaceTimelineEvent(createInteractionEvent(timeline, interaction, new Date().toISOString()))
@@ -1969,7 +2005,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         promptPreview: prompt.slice(0, 160),
       }))
 
-      let response = await executorWsService.requestAgentPrompt(executorId, {
+      let response = await requestWorkspaceAgentPrompt({
         agentType: effectiveAgentType,
         actingUserId: params.userId,
         resumeSessionId: resumeId,
@@ -2120,7 +2156,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
               resumeSessionId: resumeId ?? null,
               branchName: retryWorktreeSession.branchName,
             })
-            response = await executorWsService.requestAgentPrompt(executorId, {
+            response = await requestWorkspaceAgentPrompt({
               agentType: effectiveAgentType,
               actingUserId: params.userId,
               resumeSessionId: resumeId,

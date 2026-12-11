@@ -8,6 +8,7 @@ import { isOpenCodeMissingTextOutput } from '@shared/opencode-message-output'
 import { resolveProjectEnvironmentPreview } from '@shared/project-environment-template'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { SubagentEnvironmentContext, TaskSubagentObservation } from '@shared/subagent-role'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { buildWorkspaceTaskExecutionView, sortWorkspaceSessions } from '@shared/task-workspace'
 import type {
   AgentRunningStatus,
@@ -520,6 +521,35 @@ export const removeTaskChatTurnEvents = (
   turnId: string,
 ) => {
   return timeline.filter((event) => event.turnId !== turnId)
+}
+
+/** 用服务端返回的 interaction 覆盖同 id 的时间线事件，保留原事件 id/turnId/seq。 */
+export const applyTimelineInteractionUpdate = (
+  timeline: ChatTimelineEvent[],
+  interaction: ChatTimelineInteraction,
+) => {
+  const interactionId = interaction.id.trim()
+  if (!interactionId) {
+    return timeline
+  }
+
+  let updated = false
+  const nextTimeline = timeline.map((event) => {
+    if (event.kind !== 'interaction' || event.interaction.id !== interactionId) {
+      return event
+    }
+
+    updated = true
+    return {
+      ...event,
+      interaction: {
+        ...event.interaction,
+        ...interaction,
+      },
+    }
+  })
+
+  return updated ? nextTimeline : timeline
 }
 
 export const shouldShowSystemLog = (log: Pick<ExecutionLog, 'content'>) => {
