@@ -40,7 +40,6 @@ test('resolveMainChatExecutorTarget prefers an explicit local executor over sess
 test('resolveMainChatExecutorTarget keeps a session bound to a local executor', () => {
   const target = resolveMainChatExecutorTarget({
     sessionExecutorId: 'local-session-exec',
-    preferredLocalExecutorId: 'local-new',
     isExecutorAvailable: (executorId) => executorId === 'local-session-exec',
   })
 
