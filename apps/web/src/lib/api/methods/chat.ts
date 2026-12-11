@@ -11,6 +11,7 @@ export const chatMethods = {
     executorId?: string
     cwd?: string
     executionModel?: string
+    preferLocalExecution?: boolean
   }) => request<ApiResponse>('/api/ai/sessions', {
     method: 'POST',
     body: JSON.stringify(payload ?? {}),
@@ -46,6 +47,7 @@ export const chatMethods = {
     executorId?: string
     executionModel?: string
     workspaceId?: string
+    preferLocalExecution?: boolean
   }) => request<ApiResponse>(`/api/agents/${agentId}/chat/sessions`, {
     method: 'POST',
     body: JSON.stringify(payload ?? {}),
@@ -55,6 +57,7 @@ export const chatMethods = {
     executorId?: string
     executionModel?: string
     workspaceId?: string
+    preferLocalExecution?: boolean
   }) => request<ApiResponse>(`/api/agents/${agentId}/chat/default-session`, {
     method: 'POST',
     body: JSON.stringify(payload ?? {}),
@@ -67,10 +70,10 @@ export const chatMethods = {
   updateCustomAgentChatSessionModel: (agentId: string, sessionId: string, executionModel?: string) =>
     request<ApiResponse>(`/api/agents/${agentId}/chat/sessions/${sessionId}/model`, { method: 'POST', body: JSON.stringify({ executionModel: executionModel ?? '' }) }),
   aiChat: (message: string, sessionId?: string) => request<ApiResponse>('/api/ai/chat', { method: 'POST', body: JSON.stringify({ message, sessionId: sessionId ?? '' }) }),
-  aiChatStream: async (sessionId: string, message: string, onMessage: (data: MainChatStreamEvent) => void, signal?: AbortSignal, attachments?: TaskChatAttachment[], clientMessageId?: string, replyToMessageId?: string) =>
-    streamChatRequest('/api/ai/chat-stream', { sessionId, message, attachments, clientMessageId, replyToMessageId }, onMessage, signal),
-  customAgentChatStream: async (agentId: string, sessionId: string, message: string, onMessage: (data: MainChatStreamEvent) => void, signal?: AbortSignal, attachments?: TaskChatAttachment[], clientMessageId?: string, replyToMessageId?: string) =>
-    streamChatRequest(`/api/agents/${agentId}/chat/sessions/${sessionId}/stream`, { message, attachments, clientMessageId, replyToMessageId }, onMessage, signal),
+  aiChatStream: async (sessionId: string, message: string, onMessage: (data: MainChatStreamEvent) => void, signal?: AbortSignal, attachments?: TaskChatAttachment[], clientMessageId?: string, replyToMessageId?: string, preferredLocalExecutorId?: string) =>
+    streamChatRequest('/api/ai/chat-stream', { sessionId, message, attachments, clientMessageId, replyToMessageId, preferredLocalExecutorId }, onMessage, signal),
+  customAgentChatStream: async (agentId: string, sessionId: string, message: string, onMessage: (data: MainChatStreamEvent) => void, signal?: AbortSignal, attachments?: TaskChatAttachment[], clientMessageId?: string, replyToMessageId?: string, preferredLocalExecutorId?: string) =>
+    streamChatRequest(`/api/agents/${agentId}/chat/sessions/${sessionId}/stream`, { message, attachments, clientMessageId, replyToMessageId, preferredLocalExecutorId }, onMessage, signal),
   confirmTask: (proposal: TaskProposal) =>
     request<ApiResponse>('/api/ai/confirm-task', {
       method: 'POST',

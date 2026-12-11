@@ -971,11 +971,14 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
       executorId: z.string().trim().optional(),
       cwd: z.string().trim().optional(),
       executionModel: z.string().trim().optional(),
+      preferLocalExecution: z.boolean().optional(),
     }).parse(await c.req.json().catch(() => ({})))
     const state = ensureMainChatState(loadState(), userId)
     const defaults = resolveNewMainChatSessionDefaults({
       sessions: state.mainChatSessions,
       selectedSessionId: state.selectedMainChatSessionId,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
     })
     const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
     if (requestedExecutorId && payload.executorId?.trim()) {
@@ -1444,6 +1447,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
             attachments: payload.attachments,
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
+            preferredLocalExecutorId: payload.preferredLocalExecutorId,
             signal: c.req.raw.signal,
             sendEvent,
           })

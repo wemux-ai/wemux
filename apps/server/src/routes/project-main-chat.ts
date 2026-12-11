@@ -8,7 +8,7 @@
 import { mergeAgentRuntimeSettings } from '@shared/agent-config'
 import { sanitizeAgentWorkdirId } from '@shared/agent-workdir'
 import { getRuntimeDescriptor } from '@shared/agent-type'
-import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
+import { isManagedCloudAutoExecutorId, isManagedCloudExecutor } from '@shared/managed-cloud'
 import { normalizeMainChatSessionState } from '@shared/main-chat-session'
 import { findMatchingAgentExecutionModelOption, resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import { normalizeAssistantReplyText } from '@shared/task-chat'
@@ -81,6 +81,7 @@ import {
   type ServerAgentType,
 } from '../services/server-agent'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { applyLocalExecutorRuntimePolicy } from '../services/local-executor-runtime-policy'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -210,78 +211,157 @@ const updateMainChatSessionRuntimeState = (
   ))
 }
 
-const resolveMainChatExecutor = async (userId: string, session: MainChatSession) => {
-  let executorId = session.executorId?.trim()
-  if (!executorId) {
-    const customAgent = resolveCustomChatAgent(session, userId)
-    const agentDefaultId = customAgent?.profile.defaultExecutorId?.trim()
-    if (agentDefaultId) {
-      executorId = agentDefaultId
+export type MainChatExecutorTarget =
+  | {
+      kind: 'executor'
+      executorId: string
+      source: 'preferred-local' | 'session' | 'agent-default'
+    }
+  | { kind: 'managed-cloud-auto' }
+  | { kind: 'local-unavailable'; executorId: string }
+
+/**
+ * 纯选择逻辑：显式本机 executor 优先；其次会话绑定 / Agent 默认执行的本地节点；
+ * 只有完全没有本地绑定或明确是 managed-cloud:auto 时才走云节点按需分配。
+ * 请求明确指定了本机 executor 但当前不可见时，返回 local-unavailable，
+ * 不允许静默改派到云节点或其他在线机器。
+ */
+export const resolveMainChatExecutorTarget = (params: {
+  sessionExecutorId?: string
+  agentDefaultExecutorId?: string
+  preferredLocalExecutorId?: string
+  isExecutorAvailable?: (executorId: string) => boolean
+  isManagedCloudExecutorId?: (executorId: string) => boolean
+}): MainChatExecutorTarget => {
+  const isAvailable = params.isExecutorAvailable ?? (() => true)
+  const isManagedCloudExecutorId = params.isManagedCloudExecutorId ?? (() => false)
+  const preferredLocalExecutorId = params.preferredLocalExecutorId?.trim() || ''
+  if (preferredLocalExecutorId && !isManagedCloudExecutorId(preferredLocalExecutorId)) {
+    if (isAvailable(preferredLocalExecutorId)) {
+      return {
+        kind: 'executor',
+        executorId: preferredLocalExecutorId,
+        source: 'preferred-local',
+      }
+    }
+
+    return {
+      kind: 'local-unavailable',
+      executorId: preferredLocalExecutorId,
+    }
+  }
+
+  const sessionExecutorId = params.sessionExecutorId?.trim() || ''
+  if (sessionExecutorId && !isManagedCloudAutoExecutorId(sessionExecutorId)) {
+    return {
+      kind: 'executor',
+      executorId: sessionExecutorId,
+      source: 'session',
+    }
+  }
+
+  const agentDefaultExecutorId = params.agentDefaultExecutorId?.trim() || ''
+  if (agentDefaultExecutorId && !isManagedCloudAutoExecutorId(agentDefaultExecutorId)) {
+    return {
+      kind: 'executor',
+      executorId: agentDefaultExecutorId,
+      source: 'agent-default',
+    }
+  }
+
+  return { kind: 'managed-cloud-auto' }
+}
+
+const resolveMainChatExecutor = async (
+  userId: string,
+  session: MainChatSession,
+  preferredLocalExecutorId?: string,
+) => {
+  const customAgent = resolveCustomChatAgent(session, userId)
+  const visibleExecutors = listVisibleExecutorsForUser(userId)
+  const visibleExecutorById = new Map(visibleExecutors.map((executor) => [executor.executorId, executor]))
+  const isManagedCloudExecutorId = (executorId: string) => {
+    const executor = visibleExecutorById.get(executorId)
+    return executor ? getManagedCloudGate().isManagedExecutor(executor) || isManagedCloudExecutor(executor) : false
+  }
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: session.executorId,
+    agentDefaultExecutorId: customAgent?.profile.defaultExecutorId,
+    preferredLocalExecutorId,
+    isExecutorAvailable: (executorId) => visibleExecutorById.has(executorId),
+    isManagedCloudExecutorId,
+  })
+
+  if (target.kind === 'executor') {
+    const executor = visibleExecutorById.get(target.executorId)
+    if (!executor) {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        message: '当前主对话绑定的执行节点不可见或无权限访问。',
+      }
+    }
+
+    return {
+      ok: true as const,
+      executor,
+    }
+  }
+
+  if (target.kind === 'local-unavailable') {
+    return {
+      ok: false as const,
+      status: 503 as const,
+      message: '本机执行节点（Worker）尚未连接到控制面，请稍后重试。',
     }
   }
 
   // 未指定节点或默认官方云节点 → 优先按需分配 wemux 云节点执行；
   // 云节点不可用（如生产环境尚未开放 / 未配置）时回退到用户可见的第一个在线执行器，
   // 避免「会话未指定执行节点」变成死胡同（web 已不再提供手动选择入口）。
-  if (!executorId || isManagedCloudAutoExecutorId(executorId)) {
-    try {
-      getManagedCloudGate().ensureDevOnlyAccess()
-      const state = loadState()
-      await getManagedCloudGate().ensureUsageAccess({
-        state,
-        userId,
-      })
-      const result = await getManagedCloudGate().ensureExecutor({
-        config: state.config,
-        ownerUserId: userId,
-        workspaceId: session.workspaceId?.trim() || undefined,
-        projects: state.projects,
-      })
-      return {
-        ok: true as const,
-        executor: result.executor,
-      }
-    } catch (error) {
-      if (getManagedCloudGate().isUsageLimitError(error)) {
-        return {
-          ok: false as const,
-          status: 402 as const,
-          message: error instanceof Error ? error.message : '官方云节点暂不可用。',
-        }
-      }
-
-      // 云节点不可用（非开发环境未开放 / 未配置）→ 回退到用户可见的第一个在线执行器，
-      // 与渠道会话 resolveAgentChannelExecutorId 的在线回退策略保持一致。
-      const onlineExecutor = resolveFallbackOnlineExecutor(listVisibleExecutorsForUser(userId))
-      if (onlineExecutor) {
-        return {
-          ok: true as const,
-          executor: onlineExecutor,
-        }
-      }
-
+  try {
+    getManagedCloudGate().ensureDevOnlyAccess()
+    const state = loadState()
+    await getManagedCloudGate().ensureUsageAccess({
+      state,
+      userId,
+    })
+    const result = await getManagedCloudGate().ensureExecutor({
+      config: state.config,
+      ownerUserId: userId,
+      workspaceId: session.workspaceId?.trim() || undefined,
+      projects: state.projects,
+    })
+    return {
+      ok: true as const,
+      executor: result.executor,
+    }
+  } catch (error) {
+    if (getManagedCloudGate().isUsageLimitError(error)) {
       return {
         ok: false as const,
-        status: 503 as const,
-        message: error instanceof Error
-          ? `当前没有可用的执行节点（${error.message}），请先连接一个执行器后再试。`
-          : '当前没有可用的执行节点，请先连接一个执行器后再试。',
+        status: 402 as const,
+        message: error instanceof Error ? error.message : '官方云节点暂不可用。',
       }
     }
-  }
 
-  const executor = listVisibleExecutorsForUser(userId).find((item) => item.executorId === executorId)
-  if (!executor) {
+    // 云节点不可用（非开发环境未开放 / 未配置）→ 回退到用户可见的第一个在线执行器，
+    // 与渠道会话 resolveAgentChannelExecutorId 的在线回退策略保持一致。
+    const onlineExecutor = resolveFallbackOnlineExecutor(visibleExecutors)
+    if (onlineExecutor) {
+      return {
+        ok: true as const,
+        executor: onlineExecutor,
+      }
+    }
+
     return {
       ok: false as const,
-      status: 403 as const,
-      message: '当前主对话绑定的执行节点不可见或无权限访问。',
+      status: 503 as const,
+      message: error instanceof Error
+        ? `当前没有可用的执行节点（${error.message}），请先连接一个执行器后再试。`
+        : '当前没有可用的执行节点，请先连接一个执行器后再试。',
     }
-  }
-
-  return {
-    ok: true as const,
-    executor,
   }
 }
 
@@ -774,6 +854,7 @@ export const requestMainChatExecutorReply = async (params: {
   message: string
   attachments?: TaskChatAttachment[]
   sessionId?: string
+  preferredLocalExecutorId?: string
   signal?: AbortSignal
   onEvent?: (event: MainChatResponseEvent) => void
 }) => {
@@ -805,7 +886,11 @@ export const requestMainChatExecutorReply = async (params: {
     throw error
   }
 
-  const executorResult = await resolveMainChatExecutor(params.userId, targetSession)
+  const executorResult = await resolveMainChatExecutor(
+    params.userId,
+    targetSession,
+    params.preferredLocalExecutorId,
+  )
   if (!executorResult.ok) {
     return {
       ok: false as const,
@@ -874,13 +959,19 @@ export const requestMainChatExecutorReply = async (params: {
     workspaceId: targetSession.workspaceId?.trim() || undefined,
   })
   const executionModel = modelRuntime.executionModel ?? selectedExecutionModel
-  const agentSettings = modelRuntime.runtimeSettings
+  const mergedAgentSettings = modelRuntime.runtimeSettings
     ? mergeAgentRuntimeSettings(
         effectiveAgentType,
         getServerAgentSettings(normalizedState.config, effectiveAgentType),
         modelRuntime.runtimeSettings,
       )
     : undefined
+  const agentSettings = applyLocalExecutorRuntimePolicy({
+    isLocalExecutor: !getManagedCloudGate().isManagedExecutor(executorResult.executor)
+      && !isManagedCloudExecutor(executorResult.executor),
+    agentType: effectiveAgentType,
+    settings: mergedAgentSettings,
+  })
   const capabilitySnapshot = resolveTaskRuntimeCapabilitySnapshot({
     userId: params.userId,
     runtimeEnv: modelRuntime.runtimeEnv,
@@ -1195,6 +1286,7 @@ export const streamMainChatResponse = async (params: {
   sessionId?: string
   clientMessageId?: string
   replyToMessageId?: string
+  preferredLocalExecutorId?: string
   signal: AbortSignal
   sendEvent: (data: Record<string, unknown>) => void
 }) => {
@@ -1285,6 +1377,7 @@ export const streamMainChatResponse = async (params: {
       message: params.message,
       attachments: params.attachments,
       sessionId: params.sessionId,
+      preferredLocalExecutorId: params.preferredLocalExecutorId,
       signal: effectiveSignal,
       onEvent: (event) => {
         if (event.type === 'delta') {

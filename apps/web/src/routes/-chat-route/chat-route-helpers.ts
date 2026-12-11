@@ -52,6 +52,45 @@ export const resolveEffectiveMainChatExecutorId = (
   return session?.executorId?.trim() || resolveAgentDefaultExecutorId(agent)
 }
 
+/** 桌面端拿到本机 executor 后，会话应默认绑回本机。 */
+export const shouldBindMainChatSessionToLocalWorker = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  sessionExecutorId?: string
+}) => {
+  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
+  if (!params.isDesktopClient || !localWorkerExecutorId) {
+    return false
+  }
+
+  return (params.sessionExecutorId?.trim() || '') !== localWorkerExecutorId
+}
+
+/** 桌面端新建会话优先用本机 executor，不回退继承旧会话的云节点。 */
+export const resolveMainChatSessionCreateExecutorId = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  inheritedExecutorId?: string
+  isExecutorVisible?: (executorId: string) => boolean
+}) => {
+  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
+  if (params.isDesktopClient) {
+    if (!localWorkerExecutorId) {
+      return ''
+    }
+
+    // 本机 worker 已启动但尚未出现在控制面执行器列表时，先不写死 executorId：
+    // 用 preferLocalExecution 阻止继承云节点，等执行器上线后再绑定。
+    if (params.isExecutorVisible && !params.isExecutorVisible(localWorkerExecutorId)) {
+      return ''
+    }
+
+    return localWorkerExecutorId
+  }
+
+  return params.inheritedExecutorId?.trim() || ''
+}
+
 export const getAgentInitials = (name: string) => {
   const normalized = name.trim()
   if (!normalized) {

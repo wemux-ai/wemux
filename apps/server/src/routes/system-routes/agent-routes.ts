@@ -60,6 +60,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     executorId: z.string().trim().optional(),
     executionModel: z.string().trim().optional(),
     workspaceId: z.string().trim().optional(),
+    preferLocalExecution: z.boolean().optional(),
   })
 
   const resolveVisibleExecutor = (userId: string, executorId?: string | null) => {
@@ -804,6 +805,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         state,
         agentId: id,
         ownerUserId: userId,
+        preferLocalExecution: payload.preferLocalExecution,
       })
       return c.json(await withState(ensured.state, '已打开默认会话。', userId))
     }
@@ -812,11 +814,13 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       sessions: state.mainChatSessions,
       selectedSessionId: state.selectedMainChatSessionId,
       customAgentId: id,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
     })
     const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
       ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
       : ''
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || agentDefaultExecutorId
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || (payload.preferLocalExecution ? '' : agentDefaultExecutorId)
     if (requestedExecutorId && payload.executorId?.trim()) {
       const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
       if (!visibleExecutorIds.has(requestedExecutorId)) {
@@ -833,6 +837,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       executorId: requestedExecutorId,
       executionModel: requestedExecutionModel,
       workspaceId: payload.workspaceId?.trim() || undefined,
+      preferLocalExecution: payload.preferLocalExecution,
     })
     const modelCheck = await validateMainChatModel(userId, ensured.session, requestedExecutionModel)
     if (!modelCheck.ok) {
@@ -864,11 +869,13 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       sessions: state.mainChatSessions,
       selectedSessionId: state.selectedMainChatSessionId,
       customAgentId: id,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
     })
     const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
       ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
       : ''
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || agentDefaultExecutorId
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || (payload.preferLocalExecution ? '' : agentDefaultExecutorId)
     if (requestedExecutorId && payload.executorId?.trim()) {
       const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
       if (!visibleExecutorIds.has(requestedExecutorId)) {
@@ -1057,6 +1064,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
             sessionId,
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
+            preferredLocalExecutorId: payload.preferredLocalExecutorId,
             signal: c.req.raw.signal,
             sendEvent,
           })

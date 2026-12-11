@@ -16,6 +16,8 @@ import { insertSkillMentionToken } from '../../lib/skill-mentions'
 import { useSmoothAutoScroll } from '../../lib/use-smooth-auto-scroll'
 import { useConversationUnreadState } from '../../lib/use-conversation-unread-state'
 import { useAvailableSkills } from '../../lib/use-available-skills'
+import { isElectronDesktopClient, invokeNativeShell } from '../../lib/native-client'
+import { readLocalWorkerExecutorId } from '../../lib/browser-local-network-access'
 import { formatExecutionModelLabel, formatExecutionModelProviderLabel } from '../../lib/utils'
 import { useRealtimeMainChat, type MainChatWsEvent } from '../../lib/realtime/useRealtime'
 import { chatMessagesToChatBubbleMessages } from '../../components/chat/main-chat-transcript-turns'
@@ -33,6 +35,7 @@ import {
 } from '../../lib/chat-sidebar-cache'
 import {
   appendStatusTimelineEntry,
+  applyStateSelection,
   buildMainChatTranscriptTurns,
   buildMessagesFromState,
   createWelcomeMessage,
@@ -44,6 +47,7 @@ import {
   getVisibleMainChatSessions,
   PRIMARY_CHAT_AGENT_ID,
   resolveHistoricalAgentName,
+  shouldBindMainChatSessionToLocalWorker,
   text,
   upsertAssistantTimelineEntry,
   upsertThinkingTimelineEntry,
@@ -133,6 +137,8 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamStatus, setStreamStatus] = useState(text(language, '等待输入', 'Waiting for input'))
   const [executors, setExecutors] = useState<ExecutorRecord[]>([])
+  const [localWorkerExecutorId, setLocalWorkerExecutorId] = useState('')
+  const isDesktopClient = isElectronDesktopClient()
   const [modelOptions, setModelOptions] = useState<ExecutionModelOption[]>([])
   const [defaultModel, setDefaultModel] = useState('')
   const [modelMessage, setModelMessage] = useState('')
@@ -176,6 +182,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   } = useSmoothAutoScroll({ threshold: 56 })
 
   const streamAbortRef = useRef<AbortController | null>(null)
+  const localWorkerBindingAttemptRef = useRef<Set<string>>(new Set())
   const timelineOrderRef = useRef(messages.length)
   const streamingAssistantIdRef = useRef<string | null>(null)
   const streamingAssistantSegmentIndexRef = useRef(0)
@@ -559,6 +566,84 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       }
     }
   }, [language])
+
+  // 桌面端：先确保本机 worker 被拉起，再探测它当前的 executorId。
+  // 探测失败保持为空，让 server/用户看到真实的离线状态，而不是静默退回云节点。
+  useEffect(() => {
+    if (!isDesktopClient) {
+      return
+    }
+
+    let cancelled = false
+    let refreshTimer: number | null = null
+    const probeLocalWorker = async () => {
+      const ensured = await invokeNativeShell<{ executorId?: string }>('ensure_local_worker')
+      if (!cancelled && ensured?.executorId?.trim()) {
+        setLocalWorkerExecutorId(ensured.executorId.trim())
+      }
+
+      const probedExecutorId = await readLocalWorkerExecutorId().catch(() => undefined)
+      if (!cancelled && probedExecutorId?.trim()) {
+        setLocalWorkerExecutorId(probedExecutorId.trim())
+      }
+    }
+
+    void probeLocalWorker()
+    refreshTimer = window.setInterval(() => {
+      void probeLocalWorker()
+    }, 15_000)
+
+    return () => {
+      cancelled = true
+      if (refreshTimer !== null) {
+        window.clearInterval(refreshTimer)
+      }
+    }
+  }, [isDesktopClient])
+
+  // 进入 / 切换 Bot 会话时，桌面端默认把会话绑回本机 worker。
+  useEffect(() => {
+    if (
+      !isDesktopClient
+      || !localWorkerExecutorId
+      || !activeSession?.id
+      || isStreaming
+      || busy
+      || !executors.some((executor) => executor.executorId === localWorkerExecutorId)
+      || !shouldBindMainChatSessionToLocalWorker({
+        isDesktopClient,
+        localWorkerExecutorId,
+        sessionExecutorId: activeSession.executorId,
+      })
+    ) {
+      return
+    }
+
+    const bindingKey = `${activeSession.id}:${activeSession.executorId?.trim() || ''}:${localWorkerExecutorId}`
+    if (localWorkerBindingAttemptRef.current.has(bindingKey)) {
+      return
+    }
+    localWorkerBindingAttemptRef.current.add(bindingKey)
+
+    void api.updateMainChatSessionExecutor(activeSession.id, localWorkerExecutorId)
+      .then((response) => {
+        applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
+      })
+      .catch((error) => {
+        console.warn('[chat] failed to bind session to local worker', error)
+      })
+  }, [
+    activeSession?.executorId,
+    activeSession?.id,
+    busy,
+    executors,
+    isDesktopClient,
+    isStreaming,
+    localWorkerExecutorId,
+    setSelectedProjectId,
+    setSelectedTaskId,
+    setState,
+  ])
 
   useEffect(() => {
     let cancelled = false
@@ -1033,10 +1118,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     isStreaming,
     isUploading,
     isResolvingSessionSelection,
+    isDesktopClient,
     loadPrimaryAgent,
     loadOlderTranscriptTurns,
     loadingOlderMessages,
     loadingOlderTranscriptTurns,
+    localWorkerExecutorId,
     mainChatSessions,
     mainChatUnread,
     mentionSkills,
