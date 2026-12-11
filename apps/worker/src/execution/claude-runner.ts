@@ -388,7 +388,10 @@ const runClaudeCodePromptCore = async (params: WorkerAgentPromptParams): Promise
           waitForUserDecision,
         })
       } catch {
-        // 用户停止 / 连接断开时结束等待并拒绝当前工具调用。
+        // 用户停止 / 连接断开时进程正在关闭，不再写入 control response。
+        if (params.signal?.aborted) {
+          return
+        }
         decision = 'deny'
       }
 

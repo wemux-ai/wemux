@@ -1627,7 +1627,10 @@ const runCodexPromptWithTransport = async (
           waitForUserDecision,
         })
       } catch {
-        // 等待被用户停止 / 连接断开打断时，按拒绝结束当前请求，避免 Codex 永久挂起。
+        // 等待被用户停止 / 连接断开打断时，进程已经/正在关闭，不再往已断开的 stdin 写入。
+        if (params.signal?.aborted) {
+          return
+        }
         decision = 'decline'
       }
 
