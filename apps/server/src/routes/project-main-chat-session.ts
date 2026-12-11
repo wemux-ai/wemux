@@ -132,13 +132,19 @@ export const resolveNewMainChatSessionDefaults = (params: {
     .filter((session) => matchesTargetAgent(session, normalizedCustomAgentId))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
   const sourceSession = matchedSelectedSession ?? fallbackSession
+  const sourceExecutorId = sourceSession?.executorId?.trim() || ''
+  const executorId = shouldUseLocalExecutor
+    ? preferredLocalExecutorId || undefined
+    : sourceExecutorId || undefined
+  // 执行节点改变时不再继承旧节点上的执行模型，避免把云节点模型带到本机后校验失败。
+  const canInheritExecutionModel = !shouldUseLocalExecutor || !executorId || executorId === sourceExecutorId
 
   return {
     customAgentId: normalizedCustomAgentId ?? normalizeCustomAgentId(sourceSession?.customAgentId),
-    executorId: shouldUseLocalExecutor
-      ? preferredLocalExecutorId || undefined
-      : sourceSession?.executorId?.trim() || undefined,
-    executionModel: sourceSession?.executionModel?.trim() || undefined,
+    executorId,
+    executionModel: canInheritExecutionModel
+      ? sourceSession?.executionModel?.trim() || undefined
+      : undefined,
   }
 }
 

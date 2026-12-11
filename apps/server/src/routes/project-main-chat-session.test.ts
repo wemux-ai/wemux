@@ -129,7 +129,7 @@ test('resolveNewMainChatSessionDefaults does not inherit a cloud executor for de
   })
 
   assert.equal(defaults.executorId, 'local-exec')
-  assert.equal(defaults.executionModel, 'openai/gpt-5')
+  assert.equal(defaults.executionModel, undefined)
 })
 
 test('resolveNewMainChatSessionDefaults leaves executor empty for desktop local sessions without a local worker', () => {

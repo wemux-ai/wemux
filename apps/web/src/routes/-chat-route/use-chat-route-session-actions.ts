@@ -53,7 +53,10 @@ export function useChatRouteSessionActions({
       ...(inheritedExecutorId
         ? {
             executorId: inheritedExecutorId,
-            executionModel: routeState.selectedModel.trim() || undefined,
+            executionModel: !routeState.isDesktopClient
+              || inheritedExecutorId === (routeState.activeSession?.executorId?.trim() || '')
+              ? routeState.selectedModel.trim() || undefined
+              : undefined,
           }
         : {}),
       workspaceId: routeState.currentWorkspaceId.trim() || undefined,
