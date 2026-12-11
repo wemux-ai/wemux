@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import net from 'node:net'
+import test from 'node:test'
+import {
+  buildWorkerConfigCandidates,
+  buildWorkerConsolePortCandidates,
+  buildWorkerPortProbeCandidates,
+  ensureLocalWorker,
+  inspectLocalWorkerInstallation,
+  planLocalWorkerEnsure,
+  probeWorker,
+  probeWorkerPort,
+  readWorkerPairingState,
+  resolveDesktopWorkerEnvironment,
+  startLocalWorkerService,
+} from './local-worker.mjs'
+
+test('buildWorkerConfigCandidates honors an explicit worker home', () => {
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: 'C:\\custom\\worker-home', homedir: 'C:\\Users\\demo' }),
+    ['C:\\custom\\worker-home\\node\\config.json'],
+  )
+})
+
+test('readWorkerPairingState keeps scanning past an unpaired profile', () => {
+  const files = new Map([
+    ['C:\\home\\.wemux\\node\\config.json', JSON.stringify({ executorId: 'exec-1' })],
+    ['C:\\home\\.wemux-dev\\node\\config.json', JSON.stringify({ executorId: 'exec-2', executorToken: 'token-2' })],
+  ])
+  const pairing = readWorkerPairingState({
+    configPaths: [...files.keys()],
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(pairing.paired, true)
+  assert.equal(pairing.executorId, 'exec-2')
+  assert.equal(pairing.configPath, 'C:\\home\\.wemux-dev\\node\\config.json')
+})
+
+test('resolveDesktopWorkerEnvironment prefers explicit profile then packaging', () => {
+  assert.equal(resolveDesktopWorkerEnvironment({ explicitEnvironment: 'preview', isPackaged: true }), 'preview')
+  assert.equal(resolveDesktopWorkerEnvironment({ isPackaged: true }), 'production')
+  assert.equal(resolveDesktopWorkerEnvironment({ isPackaged: false }), 'development')
+  assert.equal(resolveDesktopWorkerEnvironment({ isPackaged: true, nodeEnv: 'development' }), 'production')
+})
+
+test('port candidates start with every environment base before fallback ranges', () => {
+  const candidates = buildWorkerPortProbeCandidates({ environment: 'production' })
+  assert.deepEqual(candidates.slice(0, 3), [
+    { environment: 'production', port: 48100 },
+    { environment: 'development', port: 48121 },
+    { environment: 'preview', port: 48123 },
+  ])
+  assert.equal(new Set(candidates.map((candidate) => candidate.port)).size, candidates.length)
+  assert.ok(candidates.some((candidate) => candidate.environment === 'development' && candidate.port === 48143))
+
+  const developmentFirst = buildWorkerPortProbeCandidates({ environment: 'development' })
+  assert.deepEqual(developmentFirst[0], { environment: 'development', port: 48121 })
+})
+
+test('buildWorkerConsolePortCandidates mirrors the shared fallback ranges', () => {
+  assert.deepEqual(buildWorkerConsolePortCandidates({ environment: 'production', rangeSize: 3 }), [48100, 48101, 48102])
+  assert.deepEqual(buildWorkerConsolePortCandidates({ environment: 'preview', rangeSize: 2 }), [48123, 48124])
+  assert.deepEqual(buildWorkerConsolePortCandidates({ environment: 'development', rangeSize: 3 }), [48121, 48143, 48144])
+})
+
+test('probeWorker returns the real port and environment that answered', async () => {
+  const candidates = buildWorkerPortProbeCandidates({ environment: 'production' })
+  const probedPorts = []
+  const result = await probeWorker({
+    candidates,
+    probePort: async ({ port }) => {
+      probedPorts.push(port)
+      return port === 48123
+    },
+  })
+
+  assert.equal(result.running, true)
+  assert.equal(result.port, 48123)
+  assert.equal(result.environment, 'preview')
+  assert.deepEqual(probedPorts, [48100, 48121, 48123])
+})
+
+test('probeWorker reports offline with the first candidate when nothing answers', async () => {
+  const result = await probeWorker({
+    candidates: [{ environment: 'production', port: 48100 }],
+    probePort: async () => false,
+  })
+  assert.deepEqual(
+    { running: result.running, port: result.port, environment: result.environment },
+    { running: false, port: 48100, environment: 'production' },
+  )
+})
+
+test('probeWorker reaches a real listening TCP port', async () => {
+  const server = net.createServer()
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 0
+  try {
+    const result = await probeWorker({
+      candidates: [{ environment: 'production', port }],
+      timeoutMs: 1000,
+    })
+    assert.equal(result.running, true)
+    assert.equal(result.port, port)
+    assert.equal(result.environment, 'production')
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('probeWorkerPort rejects invalid ports and maps socket events to online/offline', async () => {
+  assert.equal(await probeWorkerPort({ port: 0 }), false)
+
+  const makeSocket = () => {
+    const socket = new EventEmitter()
+    socket.setTimeout = () => {}
+    socket.destroy = () => {}
+    return socket
+  }
+
+  const online = makeSocket()
+  const onlineResult = probeWorkerPort({
+    port: 48100,
+    createConnection: () => {
+      queueMicrotask(() => online.emit('connect'))
+      return online
+    },
+  })
+  assert.equal(await onlineResult, true)
+
+  const offline = makeSocket()
+  const offlineResult = probeWorkerPort({
+    port: 48100,
+    createConnection: () => {
+      queueMicrotask(() => offline.emit('error', new Error('ECONNREFUSED')))
+      return offline
+    },
+  })
+  assert.equal(await offlineResult, false)
+})
+
+test('ensure planner never starts a running worker and reports stable offline reasons', () => {
+  assert.deepEqual(
+    planLocalWorkerEnsure({ running: true, paired: true, cliAvailable: true, serviceInstalled: true }),
+    { action: 'none', reason: 'already_running' },
+  )
+  assert.deepEqual(
+    planLocalWorkerEnsure({ running: false, paired: false, cliAvailable: false, serviceInstalled: false }),
+    { action: 'none', reason: 'not_installed' },
+  )
+  assert.deepEqual(
+    planLocalWorkerEnsure({ running: false, paired: false, cliAvailable: true, serviceInstalled: false }),
+    { action: 'none', reason: 'not_paired' },
+  )
+  assert.deepEqual(
+    planLocalWorkerEnsure({ running: false, paired: true, cliAvailable: false, serviceInstalled: true }),
+    { action: 'start', reason: null },
+  )
+})
+
+const onlineProbe = { running: true, host: '127.0.0.1', port: 48100, environment: 'production' }
+const offlineProbe = { running: false, host: '127.0.0.1', port: 48100, environment: 'production' }
+const installedAndPaired = {
+  cliPath: 'C:\\Users\\demo\\AppData\\Roaming\\npm\\wemux.cmd',
+  serviceInstalls: [],
+  paired: true,
+  pairedConfigPath: 'C:\\Users\\demo\\.wemux\\node\\config.json',
+  executorId: 'exec-1',
+}
+
+test('ensureLocalWorker does not restart an already-running worker', async () => {
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    probe: async () => onlineProbe,
+    installationLoader: () => installedAndPaired,
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'supervisor' }
+    },
+    attempts: 2,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+
+  assert.equal(status.reason, 'already_running')
+  assert.equal(status.running, true)
+  assert.equal(status.port, 48100)
+  assert.equal(startCalls, 0)
+})
+
+test('ensureLocalWorker reports not_installed without calling start', async () => {
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    probe: async () => offlineProbe,
+    installationLoader: () => ({ cliPath: null, serviceInstalls: [], paired: false }),
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'supervisor' }
+    },
+    attempts: 2,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+
+  assert.equal(status.reason, 'not_installed')
+  assert.equal(status.running, false)
+  assert.equal(startCalls, 0)
+})
+
+test('ensureLocalWorker reports not_paired without calling start', async () => {
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    probe: async () => offlineProbe,
+    installationLoader: () => ({ ...installedAndPaired, paired: false }),
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'supervisor' }
+    },
+    attempts: 2,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+
+  assert.equal(status.reason, 'not_paired')
+  assert.equal(startCalls, 0)
+})
+
+test('ensureLocalWorker starts once and waits for the worker to answer', async () => {
+  let probeCalls = 0
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    probe: async () => {
+      probeCalls += 1
+      return probeCalls >= 3 ? onlineProbe : offlineProbe
+    },
+    installationLoader: () => installedAndPaired,
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'scheduled_task' }
+    },
+    attempts: 5,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+
+  assert.equal(status.reason, 'started')
+  assert.equal(status.startedBy, 'scheduled_task')
+  assert.equal(startCalls, 1)
+  assert.equal(probeCalls, 3)
+})
+
+test('ensureLocalWorker reports start_failed when the launch fails or times out', async () => {
+  const failed = await ensureLocalWorker({
+    probe: async () => offlineProbe,
+    installationLoader: () => installedAndPaired,
+    start: async () => ({ started: false, error: 'boom' }),
+    attempts: 1,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+  assert.equal(failed.reason, 'start_failed')
+  assert.equal(failed.error, 'boom')
+
+  const timedOut = await ensureLocalWorker({
+    probe: async () => offlineProbe,
+    installationLoader: () => installedAndPaired,
+    start: async () => ({ started: true, method: 'supervisor' }),
+    attempts: 2,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+  assert.equal(timedOut.reason, 'start_failed')
+  assert.equal(timedOut.startedBy, 'supervisor')
+  assert.match(timedOut.error, /did not become reachable/)
+})
+
+test('inspectLocalWorkerInstallation detects CLI, service config, and pairing', () => {
+  const envPath = 'C:\\Users\\demo\\AppData\\Local\\Wemux\\services\\vibemux-worker\\service-env.json'
+  const configPath = 'C:\\Users\\demo\\.wemux\\node\\config.json'
+  const files = new Map([
+    ['C:\\tools\\wemux.cmd', ''],
+    [envPath, JSON.stringify({ workerPath: 'C:\\node\\node.exe', args: ['C:\\worker\\cli.mjs', 'daemon'], env: {} })],
+    [configPath, JSON.stringify({ executorId: 'exec-1', executorToken: 'token-1' })],
+  ])
+
+  const installation = inspectLocalWorkerInstallation({
+    platform: 'win32',
+    cliCandidates: ['C:\\tools\\wemux.cmd'],
+    serviceCandidates: [{ serviceName: 'vibemux-worker', envPath, scheduledTaskName: '\\Wemux\\vibemux-worker' }],
+    configPaths: [configPath],
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+
+  assert.equal(installation.cliPath, 'C:\\tools\\wemux.cmd')
+  assert.equal(installation.serviceInstalls.length, 1)
+  assert.equal(installation.serviceInstalls[0].workerPath, 'C:\\node\\node.exe')
+  assert.equal(installation.paired, true)
+  assert.equal(installation.executorId, 'exec-1')
+})
+
+const createExitChild = (code = 0) => {
+  const child = new EventEmitter()
+  child.unref = () => {}
+  queueMicrotask(() => child.emit('exit', code))
+  return child
+}
+
+test('startLocalWorkerService prefers an installed Windows scheduled task', async () => {
+  const commands = []
+  const result = await startLocalWorkerService({
+    platform: 'win32',
+    installation: {
+      cliPath: 'C:\\tools\\wemux.cmd',
+      serviceInstalls: [{
+        serviceName: 'vibemux-worker',
+        envPath: 'C:\\service-env.json',
+        scheduledTaskName: '\\Wemux\\vibemux-worker',
+        workerPath: '',
+        args: [],
+        env: {},
+      }],
+      paired: true,
+    },
+    spawnImpl: (command, args) => {
+      commands.push([command, ...args])
+      return createExitChild(0)
+    },
+  })
+
+  assert.deepEqual(result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker' })
+  assert.deepEqual(commands, [
+    ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker'],
+    ['schtasks.exe', '/run', '/tn', '\\Wemux\\vibemux-worker'],
+  ])
+})

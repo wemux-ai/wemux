@@ -40,6 +40,7 @@ module.exports = {
   },
   files: [
     'src/main.mjs',
+    'src/local-worker.mjs',
     'src/preload.cjs',
     'package.json',
   ],
