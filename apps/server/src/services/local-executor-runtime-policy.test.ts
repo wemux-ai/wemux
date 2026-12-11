@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_AGENT_SETTINGS } from '@shared/agent-config'
-import { applyLocalExecutorRuntimePolicy } from './local-executor-runtime-policy'
+import { applyLocalExecutorRuntimeEnv, applyLocalExecutorRuntimePolicy } from './local-executor-runtime-policy'
 
 test('local Codex execution upgrades approval=never to on-request', () => {
   const result = applyLocalExecutorRuntimePolicy({
@@ -67,6 +67,29 @@ test('local Claude plan mode keeps plan mode instead of forcing default', () => 
   })
 
   assert.equal(result && 'planMode' in result ? result.planMode : undefined, true)
+})
+
+test('local Pi execution enables the tool approval gate', () => {
+  const runtimeEnv = applyLocalExecutorRuntimeEnv({
+    isLocalExecutor: true,
+    agentType: 'Pi',
+    runtimeEnv: { KEEP_ME: '1' },
+  })
+
+  assert.deepEqual(runtimeEnv, {
+    KEEP_ME: '1',
+    WEMUX_LOCAL_TOOL_APPROVAL: '1',
+  })
+})
+
+test('managed cloud Pi execution never receives the local approval gate', () => {
+  const runtimeEnv = applyLocalExecutorRuntimeEnv({
+    isLocalExecutor: false,
+    agentType: 'Pi',
+    runtimeEnv: { KEEP_ME: '1' },
+  })
+
+  assert.deepEqual(runtimeEnv, { KEEP_ME: '1' })
 })
 
 test('managed cloud Claude execution keeps bypassPermissions', () => {

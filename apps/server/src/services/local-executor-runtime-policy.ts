@@ -3,7 +3,7 @@
 // [POS]: Bot 对话执行前的本机权限策略边界
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { DEFAULT_AGENT_SETTINGS } from '@shared/agent-config'
+import { DEFAULT_AGENT_SETTINGS, LOCAL_PI_TOOL_APPROVAL_ENV } from '@shared/agent-config'
 import type {
   AgentRuntimeSettings,
   ClaudeCodeAgentSettings,
@@ -50,4 +50,23 @@ export const applyLocalExecutorRuntimePolicy = (params: {
   }
 
   return params.settings
+}
+
+/**
+ * Pi 没有内建 approval policy，本机执行通过 runtime env 打开工具确认门禁。
+ * 只注入本机 Pi，云节点保持原样。
+ */
+export const applyLocalExecutorRuntimeEnv = (params: {
+  isLocalExecutor: boolean
+  agentType: ServerAgentType
+  runtimeEnv?: Record<string, string>
+}): Record<string, string> | undefined => {
+  if (!params.isLocalExecutor || params.agentType !== 'Pi') {
+    return params.runtimeEnv
+  }
+
+  return {
+    ...(params.runtimeEnv ?? {}),
+    [LOCAL_PI_TOOL_APPROVAL_ENV]: '1',
+  }
 }

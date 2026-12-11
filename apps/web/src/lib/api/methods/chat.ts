@@ -28,6 +28,11 @@ export const chatMethods = {
   },
   selectMainChatSession: (sessionId: string) => request<ApiResponse>(`/api/ai/sessions/${sessionId}/select`, { method: 'POST' }),
   stopMainChatSession: (sessionId: string) => request<ApiResponse>(`/api/ai/sessions/${sessionId}/stop`, { method: 'POST' }),
+  respondMainChatInteraction: (sessionId: string, interactionId: string, decision: 'approve' | 'reject') =>
+    request<{ ok: boolean; interaction?: import('@shared/timeline').ChatTimelineInteraction; message?: string }>(
+      `/api/ai/sessions/${encodeURIComponent(sessionId)}/interactions/${encodeURIComponent(interactionId)}/respond`,
+      { method: 'POST', body: JSON.stringify({ decision }) },
+    ),
   deleteMainChatSession: (sessionId: string) => request<ApiResponse>(`/api/ai/sessions/${sessionId}`, { method: 'DELETE' }),
   updateMainChatSessionPinned: (sessionId: string, pinned: boolean) =>
     request<ApiResponse>(`/api/ai/sessions/${sessionId}/pin`, { method: 'POST', body: JSON.stringify({ pinned }) }),

@@ -36,6 +36,7 @@ import { autoImportProjectRuntimeEnvironment, summarizeProjectRuntimeEnvironment
 import { materializeProjectRuntimeEnvironmentFile } from '../services/runtime-environment-file-materialization'
 import { getProjectRuntimeEnvironmentConfigForProject } from '../services/runtime-environment-service'
 import { stopMainChatExecution } from '../services/main-chat-runtime-state'
+import { respondToMainChatInteraction } from '../services/main-chat-interaction-service'
 import { listActiveAgentEventTaskIds } from '../services/agent-event-runtime'
 import { resolveCustomAgentProjectAccess } from '../services/task-agent-assignment-service'
 import { deleteProject, loadState, saveProject, saveProjectAndWait, saveProjectWorkspaceAssignment, saveTask } from '../storage/app-state-store'
@@ -62,6 +63,10 @@ const mainChatTitleSchema = z.object({
 
 const mainChatPinSchema = z.object({
   pinned: z.boolean(),
+})
+
+const mainChatInteractionResponseSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
 })
 
 const projectReorderSchema = z.object({
@@ -1116,6 +1121,32 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
       stopped ? '已发送停止指令。' : '当前没有可停止的回复。',
       userId,
     ))
+  })
+
+  app.post('/api/ai/sessions/:sessionId/interactions/:interactionId/respond', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const sessionId = c.req.param('sessionId')
+    const interactionId = c.req.param('interactionId')
+    const state = ensureMainChatState(loadState(), userId)
+    if (!state.mainChatSessions.some((session) => session.id === sessionId)) {
+      return jsonError(c, '会话不存在。', 404)
+    }
+
+    const payload = mainChatInteractionResponseSchema.parse(await c.req.json().catch(() => ({})))
+    const result = respondToMainChatInteraction({
+      sessionId,
+      interactionId,
+      decision: payload.decision,
+    })
+    if (!result.ok) {
+      return c.json({ message: result.message }, result.status)
+    }
+
+    return c.json({
+      ok: true,
+      interaction: result.interaction,
+      message: payload.decision === 'approve' ? '已同意本次操作。' : '已拒绝本次操作。',
+    })
   })
 
   app.delete('/api/ai/sessions/:id', requireAuth, async (c) => {

@@ -4,6 +4,7 @@ import { readCustomAgentConfig } from '@shared/custom-agent'
 import { isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import type { SkillRecord } from '@shared/skill'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { toast } from 'sonner'
 import { useApp } from '../../lib/app-provider'
 import { useAuth } from '../../lib/auth-context'
@@ -50,6 +51,7 @@ import {
   shouldBindMainChatSessionToLocalWorker,
   text,
   upsertAssistantTimelineEntry,
+  upsertInteractionTimelineEntry,
   upsertThinkingTimelineEntry,
   upsertToolTimelineEntry,
 } from './chat-route-helpers'
@@ -415,6 +417,31 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     })
   }
 
+  const upsertInteractionEntry = (interaction: ChatTimelineInteraction) => {
+    setTimelineEntries((previous) => {
+      const existing = previous.find((entry) => {
+        return entry.kind === 'interaction' && entry.interaction.id === interaction.id
+      })
+      return upsertInteractionTimelineEntry(
+        previous,
+        interaction,
+        existing?.timelineOrder ?? nextTimelineOrder(),
+      )
+    })
+  }
+
+  const respondToInteraction = async (interactionId: string, decision: 'approve' | 'reject') => {
+    const sessionId = activeSession?.id
+    if (!sessionId) {
+      return
+    }
+
+    const response = await api.respondMainChatInteraction(sessionId, interactionId, decision)
+    if (response.interaction) {
+      upsertInteractionEntry(response.interaction)
+    }
+  }
+
   const upsertAssistantEntry = (updater: (current: string) => string) => {
     const assistantMessageId = streamingAssistantIdRef.current
     if (!assistantMessageId) {
@@ -756,6 +783,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   // 内容一律回退到 HTTP 游标读取；正在本标签流式发送时跳过避免打断乐观 UI。
   useRealtimeMainChat(activeSession?.id, {
     onEvent: useCallback((event: MainChatWsEvent) => {
+      // 交互状态不参与增量去重：其它标签页点了同意/拒绝也必须同步回来。
+      if (event.type === 'interaction' && event.payload.interaction) {
+        upsertInteractionEntry(event.payload.interaction as ChatTimelineInteraction)
+        return
+      }
+
       // 本地流式中：SSE 已驱动增量，WS 增量跳过避免重复。
       if (isStreamingRef.current) {
         return
@@ -809,6 +842,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       appendStatusEntry,
       loadMainChatSessionHistory,
       upsertAssistantEntry,
+      upsertInteractionEntry,
       upsertStreamingAssistant,
       upsertThinkingEntry,
       upsertToolEntry,
@@ -1203,9 +1237,11 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     clearSessionActivity,
     markSessionActivity,
     upsertAssistantEntry,
+    upsertInteractionEntry,
     upsertThinkingEntry,
     upsertStreamingAssistant,
     upsertToolEntry,
+    respondToInteraction,
   }
 }
 

@@ -634,6 +634,7 @@ export function ChatMainPanel({
                       mobileHeaderLayout={isMobile}
                       hideProcessBehindLog
                       mentionTargets={mentionTargets}
+                      onRespondToInteraction={controller.respondToInteraction}
                     />
                   </>
                 )}

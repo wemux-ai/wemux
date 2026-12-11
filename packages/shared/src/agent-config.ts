@@ -36,6 +36,12 @@ export const DEFAULT_OPENCODE_AGENT_SETTINGS: OpenCodeAgentSettings = {
   permissionPolicy: '',
 }
 
+/**
+ * 本机执行时由控制面注入，worker Pi runtime 据此对 bash/edit/write 先询问用户。
+ * 云端不注入，保持无门禁。
+ */
+export const LOCAL_PI_TOOL_APPROVAL_ENV = 'WEMUX_LOCAL_TOOL_APPROVAL'
+
 export const DEFAULT_CODEX_AGENT_SETTINGS: CodexAgentSettings = {
   _runtime: 'Codex',
   defaultModel: 'gpt-5.4',

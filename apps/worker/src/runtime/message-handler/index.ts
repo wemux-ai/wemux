@@ -1,4 +1,5 @@
 import type { ControlPlaneToExecutorMessage } from '@shared/types'
+import { resolveDecision } from '../../execution/pending-interaction-wait'
 import { handleConfigSyncMessage, syncWorkerAgentConfig, syncWorkerOpenCodeConfig } from './config-sync'
 import { handleCodexOauthMessage } from './codex-oauth'
 import { handleExecutorOpsMessage } from './executor-ops'
@@ -31,6 +32,15 @@ export const createControlPlaneMessageHandler = (params: ControlPlaneMessageHand
     }
 
     if (handlePreviewMessage(message, params)) {
+      return
+    }
+
+    if (message.type === 'executor.agent.prompt.interaction.response') {
+      resolveDecision({
+        requestId: message.requestId,
+        interactionId: message.interactionId,
+        decision: message.decision,
+      })
       return
     }
 

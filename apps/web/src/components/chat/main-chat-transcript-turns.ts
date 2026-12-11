@@ -190,6 +190,25 @@ export const buildMainChatTranscriptTurns = (
       continue
     }
 
+    if (item.entry.kind === 'interaction') {
+      const interactionEntry = item.entry
+      const existingIndex = turn.entries.findIndex((entry) => {
+        return entry.kind === 'interaction' && entry.interaction.id === interactionEntry.interaction.id
+      })
+      const nextEntry: ChatTranscriptTurn['entries'][number] = {
+        kind: 'interaction',
+        id: interactionEntry.id,
+        interaction: interactionEntry.interaction,
+        createdAt: interactionEntry.createdAt,
+      }
+      if (existingIndex === -1) {
+        turn.entries.push(nextEntry)
+      } else {
+        turn.entries[existingIndex] = nextEntry
+      }
+      continue
+    }
+
     if (item.entry.kind === 'tool') {
       const existingIndex = turn.entries.findIndex((entry) => entry.kind === 'tool' && entry.id === item.entry.id)
       const nextEntry: ChatTranscriptTurn['entries'][number] = {

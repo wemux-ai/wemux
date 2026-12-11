@@ -10,11 +10,57 @@ import {
   isTransientCodexRetryableMessage,
   pickCodexProcessErrorMessage,
   replaceCodexBaseUrlInConfig,
+  resolveCodexApprovalDecision,
   resolveCodexElicitationResponse,
   resolveCodexSandbox,
   shouldRetryCodexWithAlternateProtocolForTest,
   rewriteCodexConfigForExecutionModel,
 } from './codex-runner'
+
+test('codex approval=never accepts for session without waiting for the user', async () => {
+  let waitCount = 0
+  const decision = await resolveCodexApprovalDecision({
+    approval: 'never',
+    waitForUserDecision: async () => {
+      waitCount += 1
+      return 'approved'
+    },
+  })
+
+  assert.equal(decision, 'acceptForSession')
+  assert.equal(waitCount, 0)
+})
+
+test('codex on-request waits for the user before accepting', async () => {
+  let release: (decision: 'approved' | 'rejected') => void = () => undefined
+  const waitForUserDecision = () => new Promise<'approved' | 'rejected'>((resolve) => {
+    release = resolve
+  })
+
+  let settled = false
+  const decisionPromise = resolveCodexApprovalDecision({
+    approval: 'on-request',
+    waitForUserDecision,
+  }).then((decision) => {
+    settled = true
+    return decision
+  })
+
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(settled, false)
+
+  release('approved')
+  assert.equal(await decisionPromise, 'accept')
+})
+
+test('codex on-request declines only after the user rejects', async () => {
+  const decision = await resolveCodexApprovalDecision({
+    approval: 'on-request',
+    waitForUserDecision: async () => 'rejected',
+  })
+
+  assert.equal(decision, 'decline')
+})
 
 test('resolveCodexElicitationResponse accepts trusted read-only Vibemux MCP calls', () => {
   assert.deepEqual(resolveCodexElicitationResponse('mcpServer/elicitation/request', {

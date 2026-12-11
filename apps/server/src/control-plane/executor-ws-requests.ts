@@ -1172,6 +1172,7 @@ export const executorWsRequests = {
       continuationScope?: import('../routes/project-main-chat-session').MainChatContinuationScope
     }
     onEvent?: (event: ExecutorAgentPromptEvent) => void
+    onRequestStarted?: (requestId: string) => void
     signal?: AbortSignal
     timeoutMs?: number
   }) {
@@ -1209,6 +1210,7 @@ export const executorWsRequests = {
         createdAt: new Date().toISOString(),
       })
     }
+    payload.onRequestStarted?.(requestId)
     console.log('[executor-agent] request', JSON.stringify({
       executorId,
       requestId,
@@ -1328,6 +1330,27 @@ export const executorWsRequests = {
         at: new Date().toISOString(),
       })
     })
+  },
+
+  /** 将主聊天里的「同意 / 拒绝」回传给正在等待的 worker prompt。 */
+  sendAgentPromptInteractionResponse(executorId: string, payload: {
+    requestId: string
+    interactionId: string
+    decision: 'approve' | 'reject'
+  }) {
+    const socket = executorRegistry.getSocket(executorId)
+    if (!socket || !isSocketOpen(socket)) {
+      return false
+    }
+
+    send(socket, {
+      type: 'executor.agent.prompt.interaction.response',
+      requestId: payload.requestId,
+      interactionId: payload.interactionId,
+      decision: payload.decision,
+      at: new Date().toISOString(),
+    })
+    return true
   },
 
   requestDirectoryBrowse(executorId: string, rootPath: string, directoryPath?: string, timeoutMs = 15000) {

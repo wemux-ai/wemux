@@ -167,6 +167,11 @@ export function useChatRouteStreamActions({
             return
           }
 
+          if (event.type === 'interaction' && event.interaction) {
+            routeState.upsertInteractionEntry(event.interaction)
+            return
+          }
+
           if (event.type === 'done') {
             const nextStep = event.currentStep || text(language, 'Agent 系统对话已完成', 'Agent system conversation completed')
             const taskProposal = (event as { taskProposal?: TaskProposal }).taskProposal

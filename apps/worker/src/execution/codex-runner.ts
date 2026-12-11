@@ -16,6 +16,7 @@ import { parseExecutionModelId, toNativeRuntimeModelId } from '@shared/model-pro
 import type { CodexAgentSettings, CodexApprovalMode, ModelTokenUsage } from '@shared/types'
 import { buildAgentRuntimeEnvironment } from './agent-runtime-env'
 import { emitAgentEvent, normalizeExecutionModel, readJsonLine, resolveExecutable, shouldSpawnWithShellOnWindows, toAbortError, type WorkerAgentPromptParams, type WorkerAgentPromptResult } from './agent-runner-shared'
+import { waitForDecision } from './pending-interaction-wait'
 import { ensureCodexProviderEnvKeyInConfig, ensureCodexProviderNameInConfig, resolveCodexProviderConfig } from './codex-models'
 
 /**
@@ -318,18 +319,24 @@ export const buildCodexCollaborationMode = (model: string) => ({
   },
 })
 
-const buildPermissionDecision = (approval: CodexApprovalMode | undefined) => {
-  if (approval === 'never') {
-    return {
-      command: 'acceptForSession' as const,
-      fileChange: 'acceptForSession' as const,
-    }
+/**
+ * Codex 的审批策略只有 `never` 可以静默放行；其余策略必须等用户回答。
+ * 抽成纯决策函数，便于确认「不会先 emit 再立刻 decline」。
+ */
+export const resolveCodexApprovalDecision = async (params: {
+  approval: CodexApprovalMode | undefined
+  waitForUserDecision?: () => Promise<'approved' | 'rejected'>
+}) => {
+  if (params.approval === 'never') {
+    return 'acceptForSession' as const
   }
 
-  return {
-    command: 'decline' as const,
-    fileChange: 'decline' as const,
+  if (!params.waitForUserDecision) {
+    return 'decline' as const
   }
+
+  const decision = await params.waitForUserDecision()
+  return decision === 'approved' ? 'accept' as const : 'decline' as const
 }
 
 const shouldRetryCodexResume = (error: unknown) => {
@@ -1431,7 +1438,7 @@ const runCodexPromptWithTransport = async (
   ) ?? normalizeExecutionModel(
     toNativeRuntimeModelId('Codex', defaultProviderId, codexSettings?.defaultModel),
   )
-  const approvalDecision = buildPermissionDecision(codexSettings?.approval)
+  const approvalMode = codexSettings?.approval ?? 'never'
   const launchExecutionModel = params.executionModel?.trim() || codexSettings?.defaultModel?.trim() || ''
   const compatibilityProxy = await prepareCodexCompatibilityProxy({
     executionModel: launchExecutionModel,
@@ -1576,7 +1583,58 @@ const runCodexPromptWithTransport = async (
 
     params.signal?.addEventListener('abort', handleAbort, { once: true })
 
-    const handleServerRequest = (message: JsonRpcRequest) => {
+    const handleApprovalRequest = async (
+      message: JsonRpcRequest,
+      kind: 'command' | 'fileChange',
+      payload: ApprovalRequestParams,
+      title: string,
+      prompt: string | undefined,
+      toolName: string,
+    ) => {
+      const interactionId = kind === 'command'
+        ? `codex-command:${message.id}`
+        : `codex-file:${message.id}`
+      const waitForUserDecision = approvalMode === 'never'
+        ? undefined
+        : async () => {
+            return waitForDecision({
+              requestId: params.requestId ?? '',
+              interactionId,
+              signal: params.signal,
+            })
+          }
+
+      if (approvalMode !== 'never') {
+        emitPendingInteraction(params, {
+          id: interactionId,
+          type: 'permission',
+          title,
+          prompt,
+          toolName,
+        })
+        emitAgentEvent(params.agentType, params.onEvent, {
+          type: 'permission.updated',
+          properties: {
+            title,
+          },
+        })
+      }
+
+      let decision: 'accept' | 'acceptForSession' | 'decline'
+      try {
+        decision = await resolveCodexApprovalDecision({
+          approval: approvalMode,
+          waitForUserDecision,
+        })
+      } catch {
+        // 等待被用户停止 / 连接断开打断时，按拒绝结束当前请求，避免 Codex 永久挂起。
+        decision = 'decline'
+      }
+
+      respond(message.id, { decision })
+    }
+
+    const handleServerRequest = async (message: JsonRpcRequest) => {
       logWorkerCodexDebug('rpc:server-request', {
         id: message.id,
         method: message.method,
@@ -1586,44 +1644,28 @@ const runCodexPromptWithTransport = async (
       if (message.method === 'item/commandExecution/requestApproval') {
         const payload = (message.params ?? {}) as ApprovalRequestParams
         const title = payload.reason?.trim() || payload.command?.trim() || '命令执行权限'
-        if (approvalDecision.command === 'decline') {
-          emitPendingInteraction(params, {
-            id: `codex-command:${message.id}`,
-            type: 'permission',
-            title,
-            prompt: payload.command?.trim() || payload.reason?.trim() || undefined,
-            toolName: 'commandExecution',
-          })
-          emitAgentEvent(params.agentType, params.onEvent, {
-            type: 'permission.updated',
-            properties: {
-              title,
-            },
-          })
-        }
-        respond(message.id, { decision: approvalDecision.command })
+        await handleApprovalRequest(
+          message,
+          'command',
+          payload,
+          title,
+          payload.command?.trim() || payload.reason?.trim() || undefined,
+          'commandExecution',
+        )
         return
       }
 
       if (message.method === 'item/fileChange/requestApproval') {
         const payload = (message.params ?? {}) as ApprovalRequestParams
         const title = payload.reason?.trim() || '文件修改权限'
-        if (approvalDecision.fileChange === 'decline') {
-          emitPendingInteraction(params, {
-            id: `codex-file:${message.id}`,
-            type: 'permission',
-            title,
-            prompt: payload.reason?.trim() || undefined,
-            toolName: 'fileChange',
-          })
-          emitAgentEvent(params.agentType, params.onEvent, {
-            type: 'permission.updated',
-            properties: {
-              title,
-            },
-          })
-        }
-        respond(message.id, { decision: approvalDecision.fileChange })
+        await handleApprovalRequest(
+          message,
+          'fileChange',
+          payload,
+          title,
+          payload.reason?.trim() || undefined,
+          'fileChange',
+        )
         return
       }
 
@@ -1904,7 +1946,12 @@ const runCodexPromptWithTransport = async (
       }
 
       if (typeof response.id !== 'undefined' && typeof (response as JsonRpcRequest).method === 'string') {
-        handleServerRequest(response as unknown as JsonRpcRequest)
+        void handleServerRequest(response as unknown as JsonRpcRequest).catch((error) => {
+          logWorkerCodexDebug('rpc:server-request-failed', {
+            id: response.id,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        })
         return
       }
 

@@ -873,6 +873,13 @@ export type ControlPlaneToExecutorMessage =
       at: string
     }
   | {
+      type: 'executor.agent.prompt.interaction.response'
+      requestId: string
+      interactionId: string
+      decision: 'approve' | 'reject'
+      at: string
+    }
+  | {
       type: 'executor.directory-browse.request'
       requestId: string
       rootPath: string

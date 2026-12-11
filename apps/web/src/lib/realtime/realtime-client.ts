@@ -25,7 +25,7 @@ export interface MainChatWsEvent {
   id: string
   threadId: string
   seq: number
-  type: 'delta' | 'reasoning' | 'tool' | 'status' | 'message_saved'
+  type: 'delta' | 'reasoning' | 'tool' | 'interaction' | 'status' | 'message_saved'
   payload: Record<string, unknown>
   createdAt: string
 }

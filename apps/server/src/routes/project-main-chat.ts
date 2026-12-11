@@ -12,7 +12,13 @@ import { isManagedCloudAutoExecutorId, isManagedCloudExecutor } from '@shared/ma
 import { normalizeMainChatSessionState } from '@shared/main-chat-session'
 import { findMatchingAgentExecutionModelOption, resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import { normalizeAssistantReplyText } from '@shared/task-chat'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { publishMainChatEvent } from '../services/main-chat-ws-service'
+import {
+  beginMainChatInteractionRequest,
+  clearMainChatInteractionRequest,
+  registerMainChatPendingInteraction,
+} from '../services/main-chat-interaction-registry'
 import { readAgentMindSnapshot } from '../services/agent-mind-files'
 import { recordUsageEvent } from '../services/usage-event-service'
 import { ensureTokenQuotaAccess, isTokenQuotaLimitError } from '../services/token-quota-service'
@@ -81,7 +87,7 @@ import {
   type ServerAgentType,
 } from '../services/server-agent'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
-import { applyLocalExecutorRuntimePolicy } from '../services/local-executor-runtime-policy'
+import { applyLocalExecutorRuntimeEnv, applyLocalExecutorRuntimePolicy } from '../services/local-executor-runtime-policy'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -94,10 +100,11 @@ export type MainAgentChatResponse = {
 }
 
 export type MainChatResponseEvent =
-  | { type: 'status'; status: 'thinking' | 'executing' | 'complete' | 'error'; currentStep: string }
+  | { type: 'status'; status: 'thinking' | 'executing' | 'waiting' | 'complete' | 'error'; currentStep: string }
   | { type: 'delta'; content: string }
   | { type: 'reasoning'; partId: string; content: string }
   | { type: 'tool'; status: 'pending' | 'running' | 'completed' | 'error'; toolCall: ToolCall }
+  | { type: 'interaction'; interaction: ChatTimelineInteraction }
 
 /**
  * 无显式执行节点时的在线回退：取用户可见执行器中第一个 online 的，
@@ -209,6 +216,35 @@ const updateMainChatSessionRuntimeState = (
   return updateChatSession(state, targetSessionId, (session) => (
     setMainChatSessionRuntimeStatus(session, agentRunningStatus, currentStep)
   ))
+}
+
+const readMainChatPendingInteraction = (
+  properties: Record<string, unknown>,
+  fallbackId: string,
+): ChatTimelineInteraction | null => {
+  const interaction = properties.interaction
+  if (!interaction || typeof interaction !== 'object') {
+    return null
+  }
+
+  const record = interaction as Record<string, unknown>
+  const title = typeof record.title === 'string' ? record.title.trim() : ''
+  if (!title) {
+    return null
+  }
+
+  const type: ChatTimelineInteraction['type'] = record.type === 'approval' || record.type === 'permission'
+    ? record.type
+    : 'question'
+  return {
+    id: typeof record.id === 'string' && record.id.trim() ? record.id.trim() : fallbackId,
+    type,
+    status: 'pending',
+    title,
+    prompt: typeof record.prompt === 'string' && record.prompt.trim() ? record.prompt.trim() : undefined,
+    provider: typeof record.provider === 'string' && record.provider.trim() ? record.provider.trim() : undefined,
+    toolName: typeof record.toolName === 'string' && record.toolName.trim() ? record.toolName.trim() : undefined,
+  }
 }
 
 export type MainChatExecutorTarget =
@@ -920,6 +956,7 @@ export const requestMainChatExecutorReply = async (params: {
   const toolCallMap = new Map<string, ToolCall>()
   let streamedAssistantText = ''
   let assistantMessageId = ''
+  let promptRequestId = ''
   const scopedProjects = getScopedState(normalizedState, params.userId).projects
   const customSkills = customAgent ? resolveSkillSelections(customAgent.profile.skills, { userId: params.userId }) : []
   const effectiveAgentType = resolveChatAgentType(targetSession, params.userId)
@@ -966,9 +1003,10 @@ export const requestMainChatExecutorReply = async (params: {
         modelRuntime.runtimeSettings,
       )
     : undefined
+  const isLocalExecutor = !getManagedCloudGate().isManagedExecutor(executorResult.executor)
+    && !isManagedCloudExecutor(executorResult.executor)
   const agentSettings = applyLocalExecutorRuntimePolicy({
-    isLocalExecutor: !getManagedCloudGate().isManagedExecutor(executorResult.executor)
-      && !isManagedCloudExecutor(executorResult.executor),
+    isLocalExecutor,
     agentType: effectiveAgentType,
     settings: mergedAgentSettings,
   })
@@ -991,6 +1029,11 @@ export const requestMainChatExecutorReply = async (params: {
     executionModel,
     cwd,
   }
+  const effectiveRuntimeEnv = applyLocalExecutorRuntimeEnv({
+    isLocalExecutor,
+    agentType: effectiveAgentType,
+    runtimeEnv: capabilitySnapshot.runtimeEnv,
+  })
   const basePrompt = customAgent
     ? await (async () => {
         const mind = await readAgentMindSnapshot({
@@ -1076,7 +1119,7 @@ export const requestMainChatExecutorReply = async (params: {
       opencodeConfig: capabilitySnapshot.opencodeConfig,
       mcpServers: capabilitySnapshot.mcpServers,
       runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-      runtimeEnv: capabilitySnapshot.runtimeEnv,
+      runtimeEnv: effectiveRuntimeEnv,
       runtimeEnvironment: targetSession.workspaceId
         ? await resolveWorkspaceRuntimeEnvironment(targetSession.workspaceId).then((value) => value?.payload).catch(() => undefined)
         : undefined,
@@ -1089,7 +1132,44 @@ export const requestMainChatExecutorReply = async (params: {
         continuationScope,
       },
       signal: params.signal,
+      onRequestStarted: (requestId) => {
+        promptRequestId = requestId
+        beginMainChatInteractionRequest({
+          sessionId: targetSession.id,
+          executorId: executorResult.executor.executorId,
+          requestId,
+        })
+      },
       onEvent: (event) => {
+        if (event.type === 'interaction.pending') {
+          const interaction = readMainChatPendingInteraction(event.properties, crypto.randomUUID())
+          if (!interaction) {
+            return
+          }
+
+          registerMainChatPendingInteraction({
+            sessionId: targetSession.id,
+            interaction,
+          })
+          params.onEvent?.({ type: 'interaction', interaction })
+          params.onEvent?.({
+            type: 'status',
+            status: 'waiting',
+            currentStep: interaction.type === 'question' ? '等待用户回答' : `等待确认：${interaction.title}`,
+          })
+          return
+        }
+
+        if (event.type === 'permission.updated') {
+          const permission = event.properties as { title?: string }
+          params.onEvent?.({
+            type: 'status',
+            status: 'waiting',
+            currentStep: permission.title?.trim() ? `等待权限：${permission.title.trim()}` : '等待权限确认',
+          })
+          return
+        }
+
         if (event.type === 'session.status') {
           const statusPayload = event.properties.status as { type?: string; message?: string } | undefined
           if (statusPayload?.type === 'busy') {
@@ -1275,6 +1355,13 @@ export const requestMainChatExecutorReply = async (params: {
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
     }
+  } finally {
+    if (promptRequestId) {
+      clearMainChatInteractionRequest({
+        sessionId: targetSession.id,
+        requestId: promptRequestId,
+      })
+    }
   }
 }
 
@@ -1380,6 +1467,12 @@ export const streamMainChatResponse = async (params: {
       preferredLocalExecutorId: params.preferredLocalExecutorId,
       signal: effectiveSignal,
       onEvent: (event) => {
+        if (event.type === 'interaction') {
+          params.sendEvent({ type: 'interaction', interaction: event.interaction })
+          publishMainChatEvent(resolvedSessionId, 'interaction', { interaction: event.interaction })
+          return
+        }
+
         if (event.type === 'delta') {
           params.sendEvent({ type: 'delta', content: event.content })
           publishMainChatEvent(resolvedSessionId, 'delta', { content: event.content })
