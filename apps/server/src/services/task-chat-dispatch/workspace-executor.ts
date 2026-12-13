@@ -122,6 +122,7 @@ import { validateProjectExecutorPathAccess } from '../project-executor-ownership
 import type { ChatTimelineWorkspaceExecutor } from '@shared/timeline'
 import { buildTaskChatContextPromptPrefix } from './context-ref-prompt'
 import { getManagedCloudGate } from '../gate/managed-cloud-gate'
+import { resolveLocalExecutorRuntimeOverrides } from '../local-executor-runtime-policy'
 
 const isInteractiveQuestionTool = (toolName: string) => toolName === 'question' || toolName === 'AskUserQuestion'
 
@@ -1911,7 +1912,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
           modelResolution.runtimeSettings,
         )
       : getServerAgentSettings(params.state.config, effectiveAgentType)
-    const agentSettings = mergeAgentRuntimeSettings(
+    const mergedSessionAgentSettings = mergeAgentRuntimeSettings(
       effectiveAgentType,
       profileAgentSettings,
       params.session.agentSettings,
@@ -1949,6 +1950,15 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       runtimeEnv: modelResolution.runtimeEnv,
       opencodeConfig: runtimeOpencodeConfig,
     })
+    const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
+      executor: resolvedExecutor,
+      isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
+      agentType: effectiveAgentType,
+      settings: mergedSessionAgentSettings,
+      runtimeEnv: capabilitySnapshot.runtimeEnv,
+    })
+    const agentSettings = localRuntimeOverrides.settings
+    const effectiveRuntimeEnv = localRuntimeOverrides.runtimeEnv
     const continuationScope = {
       runtimeId: effectiveAgentType,
       executorId,
@@ -2018,7 +2028,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         opencodeConfig: capabilitySnapshot.opencodeConfig,
         mcpServers: capabilitySnapshot.mcpServers,
         runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-        runtimeEnv: capabilitySnapshot.runtimeEnv,
+        runtimeEnv: effectiveRuntimeEnv,
         runtimeEnvironment: await resolveWorkspaceRuntimeEnvironment(workspace.id).then((result) => result?.payload).catch(() => undefined),
         recovery: {
           taskId: params.task.id,
@@ -2169,7 +2179,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
               opencodeConfig: capabilitySnapshot.opencodeConfig,
               mcpServers: capabilitySnapshot.mcpServers,
               runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-              runtimeEnv: capabilitySnapshot.runtimeEnv,
+              runtimeEnv: effectiveRuntimeEnv,
               runtimeEnvironment: await resolveWorkspaceRuntimeEnvironment(workspace.id).then((result) => result?.payload).catch(() => undefined),
               recovery: {
                 taskId: params.task.id,

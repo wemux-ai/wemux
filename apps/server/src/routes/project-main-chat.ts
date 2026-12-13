@@ -87,7 +87,7 @@ import {
   type ServerAgentType,
 } from '../services/server-agent'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
-import { applyLocalExecutorRuntimeEnv, applyLocalExecutorRuntimePolicy } from '../services/local-executor-runtime-policy'
+import { resolveLocalExecutorRuntimeOverrides } from '../services/local-executor-runtime-policy'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -1003,13 +1003,6 @@ export const requestMainChatExecutorReply = async (params: {
         modelRuntime.runtimeSettings,
       )
     : undefined
-  const isLocalExecutor = !getManagedCloudGate().isManagedExecutor(executorResult.executor)
-    && !isManagedCloudExecutor(executorResult.executor)
-  const agentSettings = applyLocalExecutorRuntimePolicy({
-    isLocalExecutor,
-    agentType: effectiveAgentType,
-    settings: mergedAgentSettings,
-  })
   const capabilitySnapshot = resolveTaskRuntimeCapabilitySnapshot({
     userId: params.userId,
     runtimeEnv: modelRuntime.runtimeEnv,
@@ -1022,6 +1015,14 @@ export const requestMainChatExecutorReply = async (params: {
       : getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined),
     opencodeConfig,
   })
+  const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
+    executor: executorResult.executor,
+    isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
+    agentType: effectiveAgentType,
+    settings: mergedAgentSettings,
+    runtimeEnv: capabilitySnapshot.runtimeEnv,
+  })
+  const agentSettings = localRuntimeOverrides.settings
   const continuationScope: MainChatContinuationScope = {
     runtimeId: effectiveAgentType,
     executorId: targetSession.executorId,
@@ -1029,11 +1030,7 @@ export const requestMainChatExecutorReply = async (params: {
     executionModel,
     cwd,
   }
-  const effectiveRuntimeEnv = applyLocalExecutorRuntimeEnv({
-    isLocalExecutor,
-    agentType: effectiveAgentType,
-    runtimeEnv: capabilitySnapshot.runtimeEnv,
-  })
+  const effectiveRuntimeEnv = localRuntimeOverrides.runtimeEnv
   const basePrompt = customAgent
     ? await (async () => {
         const mind = await readAgentMindSnapshot({

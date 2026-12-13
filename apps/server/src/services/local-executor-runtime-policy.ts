@@ -1,9 +1,10 @@
 // [INPUT]: 执行节点归属（本机 / 托管云）与 Agent runtime settings
 // [OUTPUT]: 下发到 worker 的 runtime settings（本机强制安全审批）
-// [POS]: Bot 对话执行前的本机权限策略边界
+// [POS]: Bot 对话与工作区会话执行前的本机权限策略边界
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { DEFAULT_AGENT_SETTINGS, LOCAL_PI_TOOL_APPROVAL_ENV } from '@shared/agent-config'
+import { isManagedCloudExecutor } from '@shared/managed-cloud'
 import type {
   AgentRuntimeSettings,
   ClaudeCodeAgentSettings,
@@ -68,5 +69,41 @@ export const applyLocalExecutorRuntimeEnv = (params: {
   return {
     ...(params.runtimeEnv ?? {}),
     [LOCAL_PI_TOOL_APPROVAL_ENV]: '1',
+  }
+}
+
+/** 只依赖执行节点的归属字段，避免策略层耦合完整 ExecutorRecord。 */
+export type LocalExecutorLike = {
+  executorSource?: string | null
+  managedBy?: string | null
+  runtimeClass?: string | null
+}
+
+/**
+ * 本机 / 托管云归属判定 + 两条本机策略的统一入口。
+ * Bot 私聊与工作区会话必须共用这一口径，避免任一执行路径绕开本机审批。
+ */
+export const resolveLocalExecutorRuntimeOverrides = (params: {
+  executor?: LocalExecutorLike | null
+  isManagedExecutor: (executor?: LocalExecutorLike | null) => boolean
+  agentType: ServerAgentType
+  settings?: AgentRuntimeSettings
+  runtimeEnv?: Record<string, string>
+}) => {
+  const isLocalExecutor = !params.isManagedExecutor(params.executor)
+    && !isManagedCloudExecutor(params.executor)
+
+  return {
+    isLocalExecutor,
+    settings: applyLocalExecutorRuntimePolicy({
+      isLocalExecutor,
+      agentType: params.agentType,
+      settings: params.settings,
+    }),
+    runtimeEnv: applyLocalExecutorRuntimeEnv({
+      isLocalExecutor,
+      agentType: params.agentType,
+      runtimeEnv: params.runtimeEnv,
+    }),
   }
 }
