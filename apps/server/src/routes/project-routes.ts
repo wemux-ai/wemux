@@ -37,6 +37,8 @@ import { materializeProjectRuntimeEnvironmentFile } from '../services/runtime-en
 import { getProjectRuntimeEnvironmentConfigForProject } from '../services/runtime-environment-service'
 import { stopMainChatExecution } from '../services/main-chat-runtime-state'
 import { respondToMainChatInteraction } from '../services/main-chat-interaction-service'
+import { resolveMainChatInteractionDecisionStatus } from '../services/main-chat-interaction-registry'
+import { recordWorkspaceInteractionDecision } from '../services/workspace-interaction-decision-service'
 import { listActiveAgentEventTaskIds } from '../services/agent-event-runtime'
 import { resolveCustomAgentProjectAccess } from '../services/task-agent-assignment-service'
 import { deleteProject, getWorkspaceSessionById, loadState, saveProject, saveProjectAndWait, saveProjectWorkspaceAssignment, saveTask } from '../storage/app-state-store'
@@ -1168,6 +1170,14 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     })
     if (!result.ok) {
       return c.json({ message: result.message }, result.status)
+    }
+
+    if (workspaceSessionId) {
+      await recordWorkspaceInteractionDecision({
+        workspaceSessionId,
+        interactionId,
+        status: resolveMainChatInteractionDecisionStatus(payload.decision),
+      })
     }
 
     return c.json({

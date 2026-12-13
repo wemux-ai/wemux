@@ -74,6 +74,7 @@ import {
   runWorkspaceMessageViaExecutor,
 } from './workspace-executor'
 import { getServerAgentLabel } from '../server-agent'
+import { applyWorkspaceInteractionDecisionsToTimeline } from '../workspace-interaction-decisions'
 import { getCommercialGate } from '../../services/gate/commercial-gate'
 import { getManagedCloudGate } from '../gate/managed-cloud-gate'
 
@@ -373,7 +374,10 @@ const persistWorkspaceFailureTurnAsync = async (params: {
     logs: nextTask.logs,
   })
   publishTaskChatSessionUpdate(nextTask.id, params.workspaceId, params.workspaceSessionId, nextTask, params.project)
-  for (const event of result.conversationTimeline ?? []) {
+  for (const event of applyWorkspaceInteractionDecisionsToTimeline(
+    params.workspaceSessionId ?? '',
+    result.conversationTimeline ?? [],
+  )) {
     publishTaskChatTimelineEvent(nextTask.id, params.workspaceId, params.workspaceSessionId, event)
   }
 
@@ -1018,7 +1022,10 @@ export const executeTaskChatTurn = async (params: {
         transient: true,
       })
     }
-    for (const event of finalTimelineEvents) {
+    for (const event of applyWorkspaceInteractionDecisionsToTimeline(
+      effectiveWorkspaceSessionId ?? '',
+      finalTimelineEvents,
+    )) {
       publishTaskChatTimelineEvent(nextTask.id, scopedWorkspaceId, effectiveWorkspaceSessionId, event)
       if (params.writer) {
         writeTimelineEvent(params.writer, event)

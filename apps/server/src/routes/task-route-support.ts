@@ -55,6 +55,7 @@ import { resolveProjectRuntimeRootPath, resolveWorkspaceRepoPath } from '../serv
 import { listProjectBindings, listWorkspaces, saveWorkspace } from '../storage/distributed-task-store'
 import { getTaskWorkspaceBinding, getWorkspaceSessionById, listTaskWorkspaceBindings, listWorkspaceSessions, loadState, saveProject, saveTask, saveTaskWorkspaceBinding, saveWorkspaceSession, saveWorkspaceSessionAndWait } from '../storage/app-state-store'
 import { resolveUserWorkspaceShareAccess } from '../services/workspace-share-service'
+import { applyWorkspaceInteractionDecisionsToTimeline } from '../services/workspace-interaction-decisions'
 import { persistWorkspaceSessionTurnHistory } from '../storage/postgres/workspace-session-history-store'
 
 type WorkingDirectoryMode = 'worktree' | 'original-dir'
@@ -1274,7 +1275,10 @@ export const persistTaskConversationTurn = async (params: {
   )
   const events = attachChangeSummaryToDeliveryEvents([
     userEvent,
-    ...collapseDuplicateAssistantEvents(params.result.conversationTimeline ?? []),
+    ...applyWorkspaceInteractionDecisionsToTimeline(
+      params.workspaceSessionId ?? '',
+      collapseDuplicateAssistantEvents(params.result.conversationTimeline ?? []),
+    ),
   ], params.result)
   const { conversation } = appendTaskConversationMessage({
     task: params.task,

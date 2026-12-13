@@ -97,6 +97,7 @@ import {
   registerMainChatPendingInteraction,
 } from '../main-chat-interaction-registry'
 import { createWorkspaceOperationTimelineWriter, recordWorkspaceSessionSystemMessage } from '../workspace-session-operation-timeline'
+import { applyWorkspaceInteractionDecisionsToTimeline } from '../workspace-interaction-decisions'
 import {
   buildExecutionDescriptionWithSkills,
   buildMessageWithRuntimeSkillMentions,
@@ -2414,7 +2415,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       changeSummary: result.changeSummary,
       commitShas: result.commitShas,
       remoteBranchName: result.remoteBranchName,
-      conversationTimeline: timeline.values(),
+      conversationTimeline: applyWorkspaceInteractionDecisionsToTimeline(
+        workspaceInteractionSessionId,
+        timeline.values(),
+      ),
       agentRunningStatus: result.ok ? 'complete' as const : 'error' as const,
       currentStep: result.currentStep ?? (result.ok ? '工作区对话已完成' : '工作区对话失败'),
     }
@@ -2450,7 +2454,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       executionModel: turnExecutionModel,
       toolCalls: [...toolCallMap.values()],
       approvalRequests,
-      conversationTimeline: timeline.values(),
+      conversationTimeline: applyWorkspaceInteractionDecisionsToTimeline(
+        workspaceInteractionSessionId,
+        timeline.values(),
+      ),
       agentRunningStatus: stoppedByUser ? 'idle' as const : 'error' as const,
       currentStep: stoppedByUser ? '已停止' : '工作区对话失败',
     }
