@@ -4,6 +4,7 @@ import { readCustomAgentConfig } from '@shared/custom-agent'
 import { isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import type { SkillRecord } from '@shared/skill'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { toast } from 'sonner'
 import { useApp } from '../../lib/app-provider'
 import { useAuth } from '../../lib/auth-context'
@@ -16,6 +17,8 @@ import { insertSkillMentionToken } from '../../lib/skill-mentions'
 import { useSmoothAutoScroll } from '../../lib/use-smooth-auto-scroll'
 import { useConversationUnreadState } from '../../lib/use-conversation-unread-state'
 import { useAvailableSkills } from '../../lib/use-available-skills'
+import { isElectronDesktopClient, invokeNativeShell } from '../../lib/native-client'
+import { readLocalWorkerExecutorId } from '../../lib/browser-local-network-access'
 import { formatExecutionModelLabel, formatExecutionModelProviderLabel } from '../../lib/utils'
 import { useRealtimeMainChat, type MainChatWsEvent } from '../../lib/realtime/useRealtime'
 import { chatMessagesToChatBubbleMessages } from '../../components/chat/main-chat-transcript-turns'
@@ -33,6 +36,7 @@ import {
 } from '../../lib/chat-sidebar-cache'
 import {
   appendStatusTimelineEntry,
+  applyStateSelection,
   buildMainChatTranscriptTurns,
   buildMessagesFromState,
   createWelcomeMessage,
@@ -44,8 +48,10 @@ import {
   getVisibleMainChatSessions,
   PRIMARY_CHAT_AGENT_ID,
   resolveHistoricalAgentName,
+  shouldBindMainChatSessionToLocalWorker,
   text,
   upsertAssistantTimelineEntry,
+  upsertInteractionTimelineEntry,
   upsertThinkingTimelineEntry,
   upsertToolTimelineEntry,
 } from './chat-route-helpers'
@@ -133,6 +139,8 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamStatus, setStreamStatus] = useState(text(language, '等待输入', 'Waiting for input'))
   const [executors, setExecutors] = useState<ExecutorRecord[]>([])
+  const [localWorkerExecutorId, setLocalWorkerExecutorId] = useState('')
+  const isDesktopClient = isElectronDesktopClient()
   const [modelOptions, setModelOptions] = useState<ExecutionModelOption[]>([])
   const [defaultModel, setDefaultModel] = useState('')
   const [modelMessage, setModelMessage] = useState('')
@@ -176,6 +184,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   } = useSmoothAutoScroll({ threshold: 56 })
 
   const streamAbortRef = useRef<AbortController | null>(null)
+  const localWorkerBindingAttemptRef = useRef<Set<string>>(new Set())
   const timelineOrderRef = useRef(messages.length)
   const streamingAssistantIdRef = useRef<string | null>(null)
   const streamingAssistantSegmentIndexRef = useRef(0)
@@ -408,6 +417,31 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     })
   }
 
+  const upsertInteractionEntry = (interaction: ChatTimelineInteraction) => {
+    setTimelineEntries((previous) => {
+      const existing = previous.find((entry) => {
+        return entry.kind === 'interaction' && entry.interaction.id === interaction.id
+      })
+      return upsertInteractionTimelineEntry(
+        previous,
+        interaction,
+        existing?.timelineOrder ?? nextTimelineOrder(),
+      )
+    })
+  }
+
+  const respondToInteraction = async (interactionId: string, decision: 'approve' | 'reject') => {
+    const sessionId = activeSession?.id
+    if (!sessionId) {
+      return
+    }
+
+    const response = await api.respondMainChatInteraction(sessionId, interactionId, decision)
+    if (response.interaction) {
+      upsertInteractionEntry(response.interaction)
+    }
+  }
+
   const upsertAssistantEntry = (updater: (current: string) => string) => {
     const assistantMessageId = streamingAssistantIdRef.current
     if (!assistantMessageId) {
@@ -560,6 +594,84 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     }
   }, [language])
 
+  // 桌面端：先确保本机 worker 被拉起，再探测它当前的 executorId。
+  // 探测失败保持为空，让 server/用户看到真实的离线状态，而不是静默退回云节点。
+  useEffect(() => {
+    if (!isDesktopClient) {
+      return
+    }
+
+    let cancelled = false
+    let refreshTimer: number | null = null
+    const probeLocalWorker = async () => {
+      const ensured = await invokeNativeShell<{ executorId?: string }>('ensure_local_worker')
+      if (!cancelled && ensured?.executorId?.trim()) {
+        setLocalWorkerExecutorId(ensured.executorId.trim())
+      }
+
+      const probedExecutorId = await readLocalWorkerExecutorId().catch(() => undefined)
+      if (!cancelled && probedExecutorId?.trim()) {
+        setLocalWorkerExecutorId(probedExecutorId.trim())
+      }
+    }
+
+    void probeLocalWorker()
+    refreshTimer = window.setInterval(() => {
+      void probeLocalWorker()
+    }, 15_000)
+
+    return () => {
+      cancelled = true
+      if (refreshTimer !== null) {
+        window.clearInterval(refreshTimer)
+      }
+    }
+  }, [isDesktopClient])
+
+  // 进入 / 切换 Bot 会话时，桌面端默认把会话绑回本机 worker。
+  useEffect(() => {
+    if (
+      !isDesktopClient
+      || !localWorkerExecutorId
+      || !activeSession?.id
+      || isStreaming
+      || busy
+      || !executors.some((executor) => executor.executorId === localWorkerExecutorId)
+      || !shouldBindMainChatSessionToLocalWorker({
+        isDesktopClient,
+        localWorkerExecutorId,
+        sessionExecutorId: activeSession.executorId,
+      })
+    ) {
+      return
+    }
+
+    const bindingKey = `${activeSession.id}:${activeSession.executorId?.trim() || ''}:${localWorkerExecutorId}`
+    if (localWorkerBindingAttemptRef.current.has(bindingKey)) {
+      return
+    }
+    localWorkerBindingAttemptRef.current.add(bindingKey)
+
+    void api.updateMainChatSessionExecutor(activeSession.id, localWorkerExecutorId)
+      .then((response) => {
+        applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
+      })
+      .catch((error) => {
+        console.warn('[chat] failed to bind session to local worker', error)
+      })
+  }, [
+    activeSession?.executorId,
+    activeSession?.id,
+    busy,
+    executors,
+    isDesktopClient,
+    isStreaming,
+    localWorkerExecutorId,
+    setSelectedProjectId,
+    setSelectedTaskId,
+    setState,
+  ])
+
   useEffect(() => {
     let cancelled = false
 
@@ -671,6 +783,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   // 内容一律回退到 HTTP 游标读取；正在本标签流式发送时跳过避免打断乐观 UI。
   useRealtimeMainChat(activeSession?.id, {
     onEvent: useCallback((event: MainChatWsEvent) => {
+      // 交互状态不参与增量去重：其它标签页点了同意/拒绝也必须同步回来。
+      if (event.type === 'interaction' && event.payload.interaction) {
+        upsertInteractionEntry(event.payload.interaction as ChatTimelineInteraction)
+        return
+      }
+
       // 本地流式中：SSE 已驱动增量，WS 增量跳过避免重复。
       if (isStreamingRef.current) {
         return
@@ -724,6 +842,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       appendStatusEntry,
       loadMainChatSessionHistory,
       upsertAssistantEntry,
+      upsertInteractionEntry,
       upsertStreamingAssistant,
       upsertThinkingEntry,
       upsertToolEntry,
@@ -1033,10 +1152,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     isStreaming,
     isUploading,
     isResolvingSessionSelection,
+    isDesktopClient,
     loadPrimaryAgent,
     loadOlderTranscriptTurns,
     loadingOlderMessages,
     loadingOlderTranscriptTurns,
+    localWorkerExecutorId,
     mainChatSessions,
     mainChatUnread,
     mentionSkills,
@@ -1116,9 +1237,11 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     clearSessionActivity,
     markSessionActivity,
     upsertAssistantEntry,
+    upsertInteractionEntry,
     upsertThinkingEntry,
     upsertStreamingAssistant,
     upsertToolEntry,
+    respondToInteraction,
   }
 }
 

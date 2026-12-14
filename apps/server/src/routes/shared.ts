@@ -975,12 +975,14 @@ export const aiChatSchema = z.object({
   attachments: z.unknown().optional(),
   clientMessageId: z.string().uuid().optional(),
   replyToMessageId: z.string().trim().optional(),
+  preferredLocalExecutorId: z.string().trim().optional(),
 }).transform((payload) => ({
   message: payload.message,
   sessionId: payload.sessionId?.trim() || undefined,
   attachments: normalizeTaskChatAttachments(payload.attachments),
   clientMessageId: payload.clientMessageId,
   replyToMessageId: payload.replyToMessageId?.trim() || undefined,
+  preferredLocalExecutorId: payload.preferredLocalExecutorId?.trim() || undefined,
 })).refine((payload) => payload.message.length > 0 || payload.attachments.length > 0, {
   message: '消息不能为空。',
 })

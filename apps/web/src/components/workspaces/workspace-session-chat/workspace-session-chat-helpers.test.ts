@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   aggregateTimelineForDisplay,
+  applyTimelineInteractionUpdate,
   isAutoRenameableWorkspaceSessionTitleOrigin,
   isTaskChatSocketNotReadyError,
   isRenderableWorkspaceAssistantMessage,
@@ -538,6 +539,75 @@ test('aggregateTimelineForDisplay keeps pending interactions as visible turn ent
     assert.equal(turns[0].entries[0].interaction.title, '需要 GitHub 仓库地址')
     assert.equal(turns[0].entries[0].interaction.provider, 'Codex')
   }
+})
+
+test('applyTimelineInteractionUpdate updates the matching interaction event and keeps its identity', () => {
+  const timeline: ChatTimelineEvent[] = [
+    {
+      id: 'turn-1-interaction',
+      ts: '2026-05-15T03:20:02.000Z',
+      turnId: 'turn-1',
+      seq: 2,
+      kind: 'interaction',
+      interaction: {
+        id: 'question-1',
+        type: 'question',
+        status: 'pending',
+        title: '需要 GitHub 仓库地址',
+        prompt: '请提供一个空仓库 URL。',
+        provider: 'Codex',
+      },
+    },
+    {
+      id: 'turn-1-status',
+      ts: '2026-05-15T03:20:02.000Z',
+      turnId: 'turn-1',
+      seq: 3,
+      kind: 'status',
+      status: 'waiting',
+      step: '等待用户回答问题',
+    },
+  ]
+
+  const nextTimeline = applyTimelineInteractionUpdate(timeline, {
+    id: 'question-1',
+    type: 'question',
+    status: 'answered',
+    title: '需要 GitHub 仓库地址',
+    prompt: '请提供一个空仓库 URL。',
+    provider: 'Codex',
+  })
+
+  assert.equal(nextTimeline[0]?.id, 'turn-1-interaction')
+  assert.equal(nextTimeline[0]?.seq, 2)
+  if (nextTimeline[0]?.kind === 'interaction') {
+    assert.equal(nextTimeline[0].interaction.status, 'answered')
+    assert.equal(nextTimeline[0].interaction.title, '需要 GitHub 仓库地址')
+  }
+  assert.equal(nextTimeline[1], timeline[1])
+})
+
+test('applyTimelineInteractionUpdate returns the original timeline when no interaction matches', () => {
+  const timeline: ChatTimelineEvent[] = [{
+    id: 'turn-1-interaction',
+    ts: '2026-05-15T03:20:02.000Z',
+    turnId: 'turn-1',
+    seq: 2,
+    kind: 'interaction',
+    interaction: {
+      id: 'question-1',
+      type: 'question',
+      status: 'pending',
+      title: '需要 GitHub 仓库地址',
+    },
+  }]
+
+  assert.equal(applyTimelineInteractionUpdate(timeline, {
+    id: 'question-other',
+    type: 'question',
+    status: 'answered',
+    title: '其他交互',
+  }), timeline)
 })
 
 test('resolveTaskChatQueueStatusMessage keeps queued session messaging visible', () => {

@@ -5,6 +5,7 @@ import {
   buildMainChatMissingWorkingDirectoryMessage,
   removeMainChatSessionsForDeletedAgent,
   resolveFallbackOnlineExecutor,
+  resolveMainChatExecutorTarget,
   validateMainChatSessionCwdOnExecutor,
 } from './project-main-chat'
 
@@ -24,6 +25,46 @@ test('resolveFallbackOnlineExecutor returns null when nothing is online', () => 
   ]
   assert.equal(resolveFallbackOnlineExecutor(executors), null)
   assert.equal(resolveFallbackOnlineExecutor([]), null)
+})
+
+test('resolveMainChatExecutorTarget prefers an explicit local executor over session cloud binding', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'local-exec',
+    isExecutorAvailable: (executorId) => executorId === 'local-exec',
+  })
+
+  assert.deepEqual(target, { kind: 'executor', executorId: 'local-exec', source: 'preferred-local' })
+})
+
+test('resolveMainChatExecutorTarget keeps a session bound to a local executor', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'local-session-exec',
+    isExecutorAvailable: (executorId) => executorId === 'local-session-exec',
+  })
+
+  assert.deepEqual(target, { kind: 'executor', executorId: 'local-session-exec', source: 'session' })
+})
+
+test('resolveMainChatExecutorTarget fails instead of falling through to cloud when the preferred local is unavailable', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'offline-local',
+    isExecutorAvailable: () => false,
+  })
+
+  assert.deepEqual(target, { kind: 'local-unavailable', executorId: 'offline-local' })
+})
+
+test('resolveMainChatExecutorTarget ignores managed cloud ids passed as local preference', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'managed-cloud-node',
+    isExecutorAvailable: () => true,
+    isManagedCloudExecutorId: (executorId) => executorId === 'managed-cloud-node',
+  })
+
+  assert.deepEqual(target, { kind: 'managed-cloud-auto' })
 })
 
 test('removeMainChatSessionsForDeletedAgent clears deleted Agent sessions and selects a remaining session', () => {

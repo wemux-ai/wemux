@@ -7,6 +7,7 @@
 import { ensureAgentWorkdirLayout, touchAgentWorkdirSession } from '@shared/agent-workdir'
 import { loadWorkerRuntimeConfig } from '../../core/runtime-cloud-url'
 import { runWorkerAgentPrompt } from '../../execution/agent-runner'
+import { clearPromptInteractions } from '../../execution/pending-interaction-wait'
 import { remapManagedProjectPath } from '../managed-workspace-path'
 import { buildPromptExecutionId } from './shared'
 import type { ExecutorAgentPromptAbortReason } from '@shared/types'
@@ -89,6 +90,7 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
     pendingPromptAborts.set(message.requestId, abortController)
 
     void runWorkerAgentPrompt({
+      requestId: message.requestId,
       agentType: message.agentType,
       actingUserId: message.actingUserId,
       runtimeAgentId: message.runtimeAgentId,
@@ -160,6 +162,7 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
         at: new Date().toISOString(),
       })
     }).finally(() => {
+      clearPromptInteractions(message.requestId)
       finishPromptExecution(message.requestId)
     })
   }

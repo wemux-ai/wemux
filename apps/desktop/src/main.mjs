@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
-import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -24,12 +23,17 @@ import {
   Tray,
 } from 'electron'
 import updater from 'electron-updater'
+import {
+  WORKER_HOST,
+  buildWorkerPortProbeCandidates,
+  ensureLocalWorker,
+  probeWorker,
+  resolveDesktopWorkerEnvironment,
+} from './local-worker.mjs'
 
 const { autoUpdater } = updater
 const DESKTOP_SCHEME = 'wemux-app'
 const DEEP_LINK_SCHEME = 'wemux'
-const WORKER_HOST = '127.0.0.1'
-const WORKER_PORT = 48121
 const DEFAULT_BOUNDS = { width: 1440, height: 960 }
 const DEV_LOAD_RETRY_DELAY_MS = 750
 const DEV_LOAD_MAX_ATTEMPTS = 4
@@ -79,7 +83,15 @@ let isQuitting = false
 let pendingUpdate = null
 let updateDownloaded = false
 let pendingDeepLinks = []
-let workerRunning = false
+let workerTrayStatus = {
+  running: false,
+  online: false,
+  host: WORKER_HOST,
+  port: null,
+  environment: null,
+  reason: null,
+}
+let localWorkerEnsurePromise = null
 let stateSaveTimer = null
 const meetingModelJobs = new Map()
 let meetingRuntime = null
@@ -465,28 +477,97 @@ const dispatchDeepLinks = (urls) => {
 
 const takeDeepLinksFromArgv = (argv) => argv.filter((value) => value.toLowerCase().startsWith(`${DEEP_LINK_SCHEME}://`))
 
-const probeWorker = () => new Promise((resolve) => {
-  const socket = net.createConnection({ host: WORKER_HOST, port: WORKER_PORT })
-  const finish = (running) => {
-    socket.destroy()
-    resolve(running)
-  }
-  socket.setTimeout(800)
-  socket.once('connect', () => finish(true))
-  socket.once('timeout', () => finish(false))
-  socket.once('error', () => finish(false))
+const resolveWorkerProbeEnvironment = () => resolveDesktopWorkerEnvironment({
+  isPackaged: app.isPackaged,
+  explicitEnvironment: process.env.WEMUX_DESKTOP_WORKER_ENV || process.env.WEMUX_WORKER_PORT_PROFILE,
+  releaseChannel: process.env.WEMUX_DESKTOP_RELEASE_CHANNEL,
+  nodeEnv: process.env.NODE_ENV,
 })
 
-const workerStatus = async () => ({
-  running: await probeWorker(),
-  host: WORKER_HOST,
-  port: WORKER_PORT,
-  checkedAtMs: Date.now(),
+const getWorkerProbeCandidates = () => buildWorkerPortProbeCandidates({
+  environment: resolveWorkerProbeEnvironment(),
 })
+
+const probeWorkerStatus = async () => {
+  const candidates = getWorkerProbeCandidates()
+  const probe = await probeWorker({ candidates })
+  const previousReason = workerTrayStatus.reason
+  const nextReason = probe.running
+    ? null
+    : (workerTrayStatus.running ? 'offline' : previousReason || 'offline')
+  workerTrayStatus = {
+    ...workerTrayStatus,
+    running: probe.running,
+    online: probe.running,
+    host: probe.host,
+    port: probe.port,
+    environment: probe.environment,
+    reason: nextReason,
+    candidates: candidates.map((candidate) => candidate.port),
+    error: probe.running ? null : workerTrayStatus.error ?? null,
+    startedBy: probe.running ? workerTrayStatus.startedBy ?? null : null,
+    checkedAtMs: Date.now(),
+  }
+  return workerTrayStatus
+}
+
+const workerStatus = () => probeWorkerStatus()
+
+const describeWorkerTrayStatus = () => {
+  if (workerTrayStatus.running) {
+    const location = workerTrayStatus.port
+      ? `${workerTrayStatus.environment ? `${workerTrayStatus.environment}:` : ''}${workerTrayStatus.port}`
+      : ''
+    return `本地 Worker: 在线${location ? ` (${location})` : ''}`
+  }
+
+  const reasonLabels = {
+    not_installed: '未安装',
+    not_paired: '未配对',
+    start_failed: '启动失败',
+  }
+  return `本地 Worker: 离线 (${reasonLabels[workerTrayStatus.reason] || '离线'})`
+}
+
+const updateTrayWorkerStatus = () => {
+  if (!tray || tray.isDestroyed()) return
+  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}`)
+  tray.setContextMenu(createTrayMenu())
+}
+
+const ensureLocalWorkerInBackground = () => {
+  if (localWorkerEnsurePromise) return localWorkerEnsurePromise
+  localWorkerEnsurePromise = ensureLocalWorker({
+    environment: resolveWorkerProbeEnvironment(),
+    candidates: getWorkerProbeCandidates(),
+  })
+    .then((status) => {
+      workerTrayStatus = { ...status }
+      updateTrayWorkerStatus()
+      return status
+    })
+    .catch((error) => {
+      console.error('[desktop] failed to ensure local worker', error)
+      workerTrayStatus = {
+        ...workerTrayStatus,
+        running: false,
+        online: false,
+        reason: 'start_failed',
+        error: error instanceof Error ? error.message : String(error),
+        checkedAtMs: Date.now(),
+      }
+      updateTrayWorkerStatus()
+      return workerTrayStatus
+    })
+    .finally(() => {
+      localWorkerEnsurePromise = null
+    })
+  return localWorkerEnsurePromise
+}
 
 const createTrayMenu = () => Menu.buildFromTemplate([
   { label: '打开 Wemux', click: showMainWindow },
-  { label: `本地 Worker: ${workerRunning ? '在线' : '离线'}`, enabled: false },
+  { label: describeWorkerTrayStatus(), enabled: false },
   { type: 'separator' },
   {
     label: '退出',
@@ -498,10 +579,19 @@ const createTrayMenu = () => Menu.buildFromTemplate([
 ])
 
 const refreshTrayWorkerStatus = async () => {
-  workerRunning = await probeWorker()
-  if (!tray || tray.isDestroyed()) return
-  tray.setToolTip(`Wemux - Worker ${workerRunning ? '在线' : '离线'}`)
-  tray.setContextMenu(createTrayMenu())
+  try {
+    await probeWorkerStatus()
+  } catch (error) {
+    console.warn('[desktop] failed to probe local worker', error)
+    workerTrayStatus = {
+      ...workerTrayStatus,
+      running: false,
+      online: false,
+      reason: 'offline',
+      checkedAtMs: Date.now(),
+    }
+  }
+  updateTrayWorkerStatus()
 }
 
 const createTray = () => {
@@ -562,6 +652,9 @@ const registerIpc = () => {
         return app.getVersion()
       case 'worker_daemon_status':
         return workerStatus()
+      case 'worker_daemon_ensure':
+      case 'ensure_local_worker':
+        return ensureLocalWorkerInBackground()
       case 'meeting_models_status':
         return meetingModelsStatus()
       case 'meeting_model_download': {
@@ -825,6 +918,7 @@ if (!gotSingleInstanceLock) {
       }
       createTray()
       await createMainWindow()
+      void ensureLocalWorkerInBackground()
       globalShortcut.register('CommandOrControl+Shift+W', toggleMainWindow)
       dispatchDeepLinks(takeDeepLinksFromArgv(process.argv))
 

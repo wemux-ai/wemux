@@ -11,13 +11,15 @@ import type {
   ModelTokenUsage,
   ToolCall,
 } from '@shared/types'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { updateAgentTaskRun } from '../storage/postgres/agent-task-run-store'
 
 type AgentTaskRunStreamEvent =
-  | { type: 'status'; status: 'thinking' | 'executing' | 'complete' | 'error'; currentStep: string }
+  | { type: 'status'; status: 'thinking' | 'executing' | 'waiting' | 'complete' | 'error'; currentStep: string }
   | { type: 'delta'; content: string }
   | { type: 'reasoning'; partId: string; content: string }
   | { type: 'tool'; status: 'pending' | 'running' | 'completed' | 'error'; toolCall: ToolCall }
+  | { type: 'interaction'; interaction: ChatTimelineInteraction }
 
 const normalizeUsageValue = (value: number | undefined) => (
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
@@ -163,6 +165,13 @@ export const createAgentTaskRunTranscriptCapture = (params: {
     if (event.type === 'tool') {
       toolCallsById.set(event.toolCall.id, event.toolCall)
       updateAssistant({ toolCalls: [...toolCallsById.values()] })
+      return
+    }
+    if (event.type === 'interaction') {
+      updateAssistant({
+        agentRunningStatus: 'waiting',
+        currentStep: event.interaction.title,
+      })
       return
     }
     updateAssistant({

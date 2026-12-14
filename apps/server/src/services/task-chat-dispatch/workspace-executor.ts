@@ -91,7 +91,13 @@ import { getPrimaryAgentMcpServers } from '../primary-agent-mcp'
 import { resolveWorkspaceRuntimeEnvironment } from '../runtime-environment-service'
 import { listAgentModelProfileOptions, resolveModelProfileRuntime } from '../model-profile-service'
 import { buildFailedWorkspaceMessageResult } from './result-utils'
+import {
+  beginMainChatInteractionRequest,
+  clearMainChatInteractionRequest,
+  registerMainChatPendingInteraction,
+} from '../main-chat-interaction-registry'
 import { createWorkspaceOperationTimelineWriter, recordWorkspaceSessionSystemMessage } from '../workspace-session-operation-timeline'
+import { applyWorkspaceInteractionDecisionsToTimeline } from '../workspace-interaction-decisions'
 import {
   buildExecutionDescriptionWithSkills,
   buildMessageWithRuntimeSkillMentions,
@@ -117,6 +123,7 @@ import { validateProjectExecutorPathAccess } from '../project-executor-ownership
 import type { ChatTimelineWorkspaceExecutor } from '@shared/timeline'
 import { buildTaskChatContextPromptPrefix } from './context-ref-prompt'
 import { getManagedCloudGate } from '../gate/managed-cloud-gate'
+import { resolveLocalExecutorRuntimeOverrides } from '../local-executor-runtime-policy'
 
 const isInteractiveQuestionTool = (toolName: string) => toolName === 'question' || toolName === 'AskUserQuestion'
 
@@ -1444,6 +1451,33 @@ export const runWorkspaceMessageViaExecutor = async (params: {
   if (!executorId) {
     return buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
   }
+  const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
+  const requestWorkspaceAgentPrompt = async (
+    promptPayload: Parameters<typeof executorWsService.requestAgentPrompt>[1],
+  ) => {
+    let requestId: string | undefined
+    try {
+      return await executorWsService.requestAgentPrompt(executorId, {
+        ...promptPayload,
+        onRequestStarted: (startedRequestId) => {
+          requestId = startedRequestId
+          beginMainChatInteractionRequest({
+            sessionId: workspaceInteractionSessionId,
+            executorId,
+            requestId: startedRequestId,
+          })
+          promptPayload.onRequestStarted?.(startedRequestId)
+        },
+      })
+    } finally {
+      if (requestId) {
+        clearMainChatInteractionRequest({
+          sessionId: workspaceInteractionSessionId,
+          requestId,
+        })
+      }
+    }
+  }
   console.info('[workspace-chat][executor-resolve][run]', JSON.stringify({
     taskId: params.task.id,
     workspaceId: params.workspaceId,
@@ -1798,6 +1832,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         return
       }
 
+      registerMainChatPendingInteraction({
+        sessionId: workspaceInteractionSessionId,
+        interaction,
+      })
       currentStatus = 'waiting'
       currentStep = interaction.type === 'question' ? '等待用户回答问题' : `等待确认：${interaction.title}`
       writeWorkspaceTimelineEvent(createInteractionEvent(timeline, interaction, new Date().toISOString()))
@@ -1875,7 +1913,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
           modelResolution.runtimeSettings,
         )
       : getServerAgentSettings(params.state.config, effectiveAgentType)
-    const agentSettings = mergeAgentRuntimeSettings(
+    const mergedSessionAgentSettings = mergeAgentRuntimeSettings(
       effectiveAgentType,
       profileAgentSettings,
       params.session.agentSettings,
@@ -1913,6 +1951,15 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       runtimeEnv: modelResolution.runtimeEnv,
       opencodeConfig: runtimeOpencodeConfig,
     })
+    const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
+      executor: resolvedExecutor,
+      isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
+      agentType: effectiveAgentType,
+      settings: mergedSessionAgentSettings,
+      runtimeEnv: capabilitySnapshot.runtimeEnv,
+    })
+    const agentSettings = localRuntimeOverrides.settings
+    const effectiveRuntimeEnv = localRuntimeOverrides.runtimeEnv
     const continuationScope = {
       runtimeId: effectiveAgentType,
       executorId,
@@ -1969,7 +2016,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         promptPreview: prompt.slice(0, 160),
       }))
 
-      let response = await executorWsService.requestAgentPrompt(executorId, {
+      let response = await requestWorkspaceAgentPrompt({
         agentType: effectiveAgentType,
         actingUserId: params.userId,
         resumeSessionId: resumeId,
@@ -1982,7 +2029,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
         opencodeConfig: capabilitySnapshot.opencodeConfig,
         mcpServers: capabilitySnapshot.mcpServers,
         runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-        runtimeEnv: capabilitySnapshot.runtimeEnv,
+        runtimeEnv: effectiveRuntimeEnv,
         runtimeEnvironment: await resolveWorkspaceRuntimeEnvironment(workspace.id).then((result) => result?.payload).catch(() => undefined),
         recovery: {
           taskId: params.task.id,
@@ -2120,7 +2167,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
               resumeSessionId: resumeId ?? null,
               branchName: retryWorktreeSession.branchName,
             })
-            response = await executorWsService.requestAgentPrompt(executorId, {
+            response = await requestWorkspaceAgentPrompt({
               agentType: effectiveAgentType,
               actingUserId: params.userId,
               resumeSessionId: resumeId,
@@ -2133,7 +2180,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
               opencodeConfig: capabilitySnapshot.opencodeConfig,
               mcpServers: capabilitySnapshot.mcpServers,
               runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-              runtimeEnv: capabilitySnapshot.runtimeEnv,
+              runtimeEnv: effectiveRuntimeEnv,
               runtimeEnvironment: await resolveWorkspaceRuntimeEnvironment(workspace.id).then((result) => result?.payload).catch(() => undefined),
               recovery: {
                 taskId: params.task.id,
@@ -2368,7 +2415,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       changeSummary: result.changeSummary,
       commitShas: result.commitShas,
       remoteBranchName: result.remoteBranchName,
-      conversationTimeline: timeline.values(),
+      conversationTimeline: applyWorkspaceInteractionDecisionsToTimeline(
+        workspaceInteractionSessionId,
+        timeline.values(),
+      ),
       agentRunningStatus: result.ok ? 'complete' as const : 'error' as const,
       currentStep: result.currentStep ?? (result.ok ? '工作区对话已完成' : '工作区对话失败'),
     }
@@ -2404,7 +2454,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       executionModel: turnExecutionModel,
       toolCalls: [...toolCallMap.values()],
       approvalRequests,
-      conversationTimeline: timeline.values(),
+      conversationTimeline: applyWorkspaceInteractionDecisionsToTimeline(
+        workspaceInteractionSessionId,
+        timeline.values(),
+      ),
       agentRunningStatus: stoppedByUser ? 'idle' as const : 'error' as const,
       currentStep: stoppedByUser ? '已停止' : '工作区对话失败',
     }

@@ -6,11 +6,13 @@
  */
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createAgentSession, DefaultResourceLoader, type AgentSessionEvent } from '@mariozechner/pi-coding-agent'
+import { createAgentSession, DefaultResourceLoader, type AgentSessionEvent, type ExtensionFactory, type ToolCallEvent } from '@mariozechner/pi-coding-agent'
+import { LOCAL_PI_TOOL_APPROVAL_ENV } from '@shared/agent-config'
 import type { McpServerPolicy } from '@shared/mcp'
 import type { PiAgentSettings, ModelTokenUsage } from '@shared/types'
 import { createPiMcpTools } from './pi-mcp-tools'
 import { installPiOpenAiCompatibleFetchPatch } from './pi-http-compat'
+import { waitForDecision } from './pending-interaction-wait'
 import { materializePromptAttachments, type MaterializedPromptAttachment } from './prompt-attachments'
 import { emitAgentEvent, normalizeExecutionModel, toAbortError, type WorkerAgentPromptParams, type WorkerAgentPromptResult } from './agent-runner-shared'
 import { preparePiSessionConfig } from './pi-session-config'
@@ -74,6 +76,106 @@ type PiAssistantStream = AsyncIterable<PiAssistantStreamEvent> & {
 }
 
 const PI_BUILTIN_TOOL_NAMES = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
+const PI_APPROVAL_REQUIRED_TOOL_NAMES = new Set(['bash', 'edit', 'write'])
+
+export const isPiToolApprovalEnabled = (params: {
+  runtimeEnv?: Record<string, string>
+  requestId?: string
+}) => params.runtimeEnv?.[LOCAL_PI_TOOL_APPROVAL_ENV] === '1'
+  && Boolean(params.requestId?.trim())
+
+/** 本机 Pi 只对会改动文件/执行命令的工具询问；只读工具不打扰用户。 */
+export const shouldRequirePiToolApproval = (params: {
+  runtimeEnv?: Record<string, string>
+  requestId?: string
+  toolName: string
+}) => isPiToolApprovalEnabled(params)
+  && PI_APPROVAL_REQUIRED_TOOL_NAMES.has(params.toolName)
+
+const readPiToolInputString = (input: unknown, key: string) => {
+  if (!input || typeof input !== 'object') {
+    return ''
+  }
+
+  const value = (input as Record<string, unknown>)[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export const buildPiToolApprovalInteraction = (event: ToolCallEvent) => {
+  const command = readPiToolInputString(event.input, 'command')
+  const filePath = readPiToolInputString(event.input, 'path') || readPiToolInputString(event.input, 'file_path')
+  const title = event.toolName === 'bash'
+    ? `执行命令：${command || 'bash'}`
+    : `修改文件：${filePath || event.toolName}`
+  let prompt = ''
+  try {
+    prompt = JSON.stringify(event.input ?? {}, null, 2).slice(0, 4000)
+  } catch {
+    prompt = ''
+  }
+
+  return {
+    id: `pi:${event.toolCallId}`,
+    type: 'permission' as const,
+    title,
+    prompt: prompt || undefined,
+    toolName: event.toolName,
+  }
+}
+
+const emitPiPendingInteraction = (
+  params: WorkerAgentPromptParams,
+  interaction: ReturnType<typeof buildPiToolApprovalInteraction>,
+) => {
+  emitAgentEvent('Pi', params.onEvent, {
+    type: 'interaction.pending',
+    properties: {
+      interaction: {
+        ...interaction,
+        status: 'pending',
+        provider: 'Pi',
+      },
+    },
+  })
+  emitAgentEvent('Pi', params.onEvent, {
+    type: 'permission.updated',
+    properties: {
+      title: interaction.title,
+    },
+  })
+}
+
+const createPiToolApprovalExtension = (params: WorkerAgentPromptParams): ExtensionFactory => {
+  return (pi) => {
+    pi.on('tool_call', async (event) => {
+      if (!shouldRequirePiToolApproval({
+        runtimeEnv: params.runtimeEnv,
+        requestId: params.requestId,
+        toolName: event.toolName,
+      })) {
+        return
+      }
+
+      const interaction = buildPiToolApprovalInteraction(event)
+      emitPiPendingInteraction(params, interaction)
+
+      let decision: 'approved' | 'rejected'
+      try {
+        decision = await waitForDecision({
+          requestId: params.requestId ?? '',
+          interactionId: interaction.id,
+          signal: params.signal,
+        })
+      } catch {
+        return { block: true, reason: '操作已取消。' }
+      }
+
+      if (decision === 'rejected') {
+        return { block: true, reason: '用户拒绝了该操作。' }
+      }
+    })
+  }
+}
 
 export const buildPiSessionToolNames = (customToolNames: readonly string[]) => {
   return [...new Set([...PI_BUILTIN_TOOL_NAMES, ...customToolNames])]
@@ -632,6 +734,12 @@ const runPiPromptWithPatchedFetch = async (params: WorkerAgentPromptParams): Pro
     agentDir: runtime.agentDir,
     settingsManager: runtime.settingsManager,
     additionalSkillPaths: skillPaths,
+    extensionFactories: isPiToolApprovalEnabled({
+      runtimeEnv: params.runtimeEnv,
+      requestId: params.requestId,
+    })
+      ? [createPiToolApprovalExtension(params)]
+      : undefined,
   })
 
   await resourceLoader.reload()

@@ -190,10 +190,10 @@ export const createFeishuReplyCardUpdater = (params: {
         if (event.currentStep.startsWith('Agent 系统正在调用工具：')) return
         state = {
           ...state,
-          status: event.status === 'executing' ? 'running' : event.status,
+          status: event.status === 'executing' || event.status === 'waiting' ? 'running' : event.status,
           currentStep: event.currentStep,
         }
-      } else {
+      } else if (event.type === 'tool') {
         const item: FeishuReplyTimelineItem = {
           id: event.toolCall.id,
           operation: resolveToolOperation(event.toolCall.name),

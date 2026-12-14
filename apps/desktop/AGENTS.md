@@ -5,6 +5,7 @@
 - Owns the Electron main process, sandboxed preload bridge, desktop packaging and desktop development launcher.
 - Reuses the renderer from `apps/web`; product UI and business logic stay in the web app.
 - Exposes only the narrow `window.__WEMUX_DESKTOP__` bridge. Renderer code must not receive Node.js primitives.
+- On launch, probes the local worker console across the environment port candidates (shared contract), then starts an installed and paired worker through its existing Windows scheduled task/supervisor or CLI. `worker_daemon_status` reports the port actually found; `worker_daemon_ensure` / `ensure_local_worker` return `reason` (`not_installed` / `not_paired` / `start_failed`) and never start an already-running worker.
 - Desktop releases use the root product version and `electron-builder`; this package does not own a separate product version.
 
 ## Security invariants

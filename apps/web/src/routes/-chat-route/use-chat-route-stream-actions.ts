@@ -9,6 +9,7 @@ import {
   consumeLeadingUserEcho,
   createMainChatSystemMessage,
   normalizeChatErrorMessage,
+  shouldBindMainChatSessionToLocalWorker,
   text,
 } from './chat-route-helpers'
 import type { ChatBubbleMessage } from './chat-route-types'
@@ -72,6 +73,7 @@ export function useChatRouteStreamActions({
     sessionId: string,
     value: string,
     remainingEcho = '',
+    preferredLocalExecutorId = '',
   ) => {
     if (sendInFlightRef.current) {
       return
@@ -165,6 +167,11 @@ export function useChatRouteStreamActions({
             return
           }
 
+          if (event.type === 'interaction' && event.interaction) {
+            routeState.upsertInteractionEntry(event.interaction)
+            return
+          }
+
           if (event.type === 'done') {
             const nextStep = event.currentStep || text(language, 'Agent 系统对话已完成', 'Agent system conversation completed')
             const taskProposal = (event as { taskProposal?: TaskProposal }).taskProposal
@@ -220,6 +227,7 @@ export function useChatRouteStreamActions({
         userMessage.attachments,
         undefined,
         routeState.replyToMessageId,
+        preferredLocalExecutorId.trim() || undefined,
       )
 
       if (result.aborted) {
@@ -303,10 +311,29 @@ export function useChatRouteStreamActions({
     routeState.setImages([])
     routeState.setReplyToMessageId('')
     const activeSessionId = routeState.activeSession.id
+    const localWorkerExecutorId = routeState.localWorkerExecutorId.trim()
+    if (
+      shouldBindMainChatSessionToLocalWorker({
+        isDesktopClient: routeState.isDesktopClient,
+        localWorkerExecutorId,
+        sessionExecutorId: routeState.activeSession.executorId,
+      })
+      && localWorkerExecutorId
+    ) {
+      try {
+        const response = await api.updateMainChatSessionExecutor(activeSessionId, localWorkerExecutorId)
+        applyStateSelection(response.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
+      } catch (error) {
+        // 本地改绑失败仍继续发送：server 会用 preferredLocalExecutorId 覆盖本次执行节点。
+        console.warn('[chat] failed to bind session to local worker before send', error)
+      }
+    }
+    const targetExecutorId = localWorkerExecutorId || routeState.effectiveExecutorId
+    const targetExecutor = routeState.executors.find((executor) => executor.executorId === targetExecutorId)
     const selectedExecutorOffline = Boolean(
-      routeState.effectiveExecutorId
-      && routeState.selectedExecutor
-      && routeState.selectedExecutor.status !== 'online',
+      targetExecutorId
+      && targetExecutor
+      && targetExecutor.status !== 'online',
     )
 
     if (selectedExecutorOffline) {
@@ -331,7 +358,7 @@ export function useChatRouteStreamActions({
       return
     }
 
-    await processSend(userMessage, activeSessionId, value)
+    await processSend(userMessage, activeSessionId, value, '', localWorkerExecutorId)
   }
 
   useEffect(() => {
@@ -350,8 +377,8 @@ export function useChatRouteStreamActions({
 
     const [nextMessage, ...restQueue] = routeState.messageQueue
     routeState.setMessageQueue(restQueue)
-    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content)
-  }, [routeState.activeSession, routeState.isStreaming, routeState.messageQueue.length, routeState.selectedExecutor?.status])
+    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content, '', routeState.localWorkerExecutorId)
+  }, [routeState.activeSession, routeState.isStreaming, routeState.messageQueue.length, routeState.localWorkerExecutorId, routeState.selectedExecutor?.status])
 
   const handleStopStreaming = () => {
     const activeSessionId = routeState.activeSession?.id

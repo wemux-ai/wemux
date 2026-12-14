@@ -114,8 +114,16 @@ export const resolveNewMainChatSessionDefaults = (params: {
   sessions: MainChatSession[]
   selectedSessionId?: string
   customAgentId?: string
+  /**
+   * 桌面端从本机发起的新会话：只用 preferredLocalExecutorId，不回退继承旧会话的
+   * executorId，避免把 managed-cloud:* 或其他云节点带到新会话。
+   */
+  preferLocalExecution?: boolean
+  preferredLocalExecutorId?: string
 }): MainChatSessionCreationDefaults => {
   const normalizedCustomAgentId = normalizeCustomAgentId(params.customAgentId)
+  const preferredLocalExecutorId = normalizeScopeValue(params.preferredLocalExecutorId)
+  const shouldUseLocalExecutor = Boolean(params.preferLocalExecution || preferredLocalExecutorId)
   const selectedSession = params.sessions.find((session) => session.id === params.selectedSessionId)
   const matchedSelectedSession = selectedSession && matchesTargetAgent(selectedSession, normalizedCustomAgentId)
     ? selectedSession
@@ -124,11 +132,19 @@ export const resolveNewMainChatSessionDefaults = (params: {
     .filter((session) => matchesTargetAgent(session, normalizedCustomAgentId))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
   const sourceSession = matchedSelectedSession ?? fallbackSession
+  const sourceExecutorId = sourceSession?.executorId?.trim() || ''
+  const executorId = shouldUseLocalExecutor
+    ? preferredLocalExecutorId || undefined
+    : sourceExecutorId || undefined
+  // 执行节点改变时不再继承旧节点上的执行模型，避免把云节点模型带到本机后校验失败。
+  const canInheritExecutionModel = !shouldUseLocalExecutor || !executorId || executorId === sourceExecutorId
 
   return {
     customAgentId: normalizedCustomAgentId ?? normalizeCustomAgentId(sourceSession?.customAgentId),
-    executorId: sourceSession?.executorId?.trim() || undefined,
-    executionModel: sourceSession?.executionModel?.trim() || undefined,
+    executorId,
+    executionModel: canInheritExecutionModel
+      ? sourceSession?.executionModel?.trim() || undefined
+      : undefined,
   }
 }
 
@@ -136,6 +152,8 @@ export const resolveNewCustomAgentChatSessionDefaults = (params: {
   sessions: MainChatSession[]
   selectedSessionId?: string
   customAgentId: string
+  preferLocalExecution?: boolean
+  preferredLocalExecutorId?: string
 }): MainChatSessionCreationDefaults => {
   return resolveNewMainChatSessionDefaults(params)
 }
@@ -310,6 +328,7 @@ export const ensureDefaultCustomAgentChatSession = (params: {
   executorId?: string
   executionModel?: string
   workspaceId?: string
+  preferLocalExecution?: boolean
 }): { state: AppState; session: MainChatSession; created: boolean } => {
   const normalizedAgentId = params.agentId.trim()
   const existing = pickDefaultMainChatSessionForAgent(params.state.mainChatSessions, normalizedAgentId)
@@ -332,6 +351,8 @@ export const ensureDefaultCustomAgentChatSession = (params: {
     sessions: params.state.mainChatSessions,
     selectedSessionId: params.state.selectedMainChatSessionId,
     customAgentId: normalizedAgentId,
+    preferLocalExecution: params.preferLocalExecution,
+    preferredLocalExecutorId: params.executorId,
   })
   const session = createCustomAgentChatSession(normalizedAgentId, params.title?.trim() || '新会话', {
     ...defaults,

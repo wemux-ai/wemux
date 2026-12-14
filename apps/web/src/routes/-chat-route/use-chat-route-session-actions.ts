@@ -11,6 +11,7 @@ import {
   findCreatedChatSession,
   getSessionAgentId,
   resolveAgentDefaultExecutorId,
+  resolveMainChatSessionCreateExecutorId,
   text,
 } from './chat-route-helpers'
 import type { ChatRouteState } from './use-chat-route-state'
@@ -42,16 +43,25 @@ export function useChatRouteSessionActions({
 
     const targetAgentId = routeState.selectedChatAgent.id
     const agentDefaultExecutorId = resolveAgentDefaultExecutorId(routeState.activeCustomAgent)
-    const inheritedExecutorId = routeState.activeSession?.executorId || agentDefaultExecutorId
-    const createPayload = routeState.activeSession || agentDefaultExecutorId
-      ? {
-          executorId: inheritedExecutorId || undefined,
-          executionModel: inheritedExecutorId
-            ? routeState.selectedModel.trim() || undefined
-            : undefined,
-          workspaceId: routeState.currentWorkspaceId.trim() || undefined,
-        }
-      : { workspaceId: routeState.currentWorkspaceId.trim() || undefined }
+    const inheritedExecutorId = resolveMainChatSessionCreateExecutorId({
+      isDesktopClient: routeState.isDesktopClient,
+      localWorkerExecutorId: routeState.localWorkerExecutorId,
+      inheritedExecutorId: routeState.activeSession?.executorId || agentDefaultExecutorId,
+      isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
+    })
+    const createPayload = {
+      ...(inheritedExecutorId
+        ? {
+            executorId: inheritedExecutorId,
+            executionModel: !routeState.isDesktopClient
+              || inheritedExecutorId === (routeState.activeSession?.executorId?.trim() || '')
+              ? routeState.selectedModel.trim() || undefined
+              : undefined,
+          }
+        : {}),
+      workspaceId: routeState.currentWorkspaceId.trim() || undefined,
+      ...(routeState.isDesktopClient ? { preferLocalExecution: true } : {}),
+    }
     routeState.setBusy(true)
     try {
       const response = await api.createCustomAgentChatSession(targetAgentId, createPayload)
@@ -162,12 +172,17 @@ export function useChatRouteSessionActions({
     const agentRecord = routeState.enabledCustomAgents.find((agent) => agent.id === agentId)
       ?? routeState.availableAgents.find((agent) => agent.id === agentId)
     const agentDefaultExecutorId = resolveAgentDefaultExecutorId(agentRecord)
-    const createPayload = agentDefaultExecutorId
-      ? {
-          executorId: agentDefaultExecutorId,
-          workspaceId: routeState.currentWorkspaceId.trim() || undefined,
-        }
-      : { workspaceId: routeState.currentWorkspaceId.trim() || undefined }
+    const requestedExecutorId = resolveMainChatSessionCreateExecutorId({
+      isDesktopClient: routeState.isDesktopClient,
+      localWorkerExecutorId: routeState.localWorkerExecutorId,
+      inheritedExecutorId: agentDefaultExecutorId,
+      isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
+    })
+    const createPayload = {
+      ...(requestedExecutorId ? { executorId: requestedExecutorId } : {}),
+      workspaceId: routeState.currentWorkspaceId.trim() || undefined,
+      ...(routeState.isDesktopClient ? { preferLocalExecution: true } : {}),
+    }
 
     routeState.setBusy(true)
     try {

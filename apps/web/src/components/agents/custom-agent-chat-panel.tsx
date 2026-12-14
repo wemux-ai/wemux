@@ -5,6 +5,7 @@ import { sortMainChatSessions, isMainChatSessionVisibleInWorkspace, pickDefaultM
 import { readCustomAgentConfig } from '@shared/custom-agent'
 import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
 import { toast } from 'sonner'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import type { ChatMessage, MainChatSession, ToolCall } from '@shared/types'
 import type { AgentRecord, AgentWorkdirFileEntry, AgentWorkdirSummary } from '../../lib/api'
 import { api, resolveMediaUrl } from '../../lib/api'
@@ -219,6 +220,7 @@ export function CustomAgentChatPanel({
   const [liveStreamText, setLiveStreamText] = useState('')
   const [liveStreamReasoning, setLiveStreamReasoning] = useState<string[]>([])
   const [liveStreamToolCalls, setLiveStreamToolCalls] = useState<ToolCall[]>([])
+  const [liveInteraction, setLiveInteraction] = useState<ChatTimelineInteraction | null>(null)
   /** R8.1 回复态：被回复消息 id。 */
   const [replyToMessageId, setReplyToMessageId] = useState('')
 
@@ -262,6 +264,7 @@ export function CustomAgentChatPanel({
     setLiveStreamText('')
     setLiveStreamReasoning([])
     setLiveStreamToolCalls([])
+    setLiveInteraction(null)
   }, [activeSession?.id])
   const transcriptTurns = useMemo(() => {
     const confirmedBubbles = chatMessagesToChatBubbleMessages(thread.messages)
@@ -277,8 +280,18 @@ export function CustomAgentChatPanel({
           ...(liveStreamToolCalls.length > 0 ? { toolCalls: liveStreamToolCalls } : {}),
         }]
       : confirmedBubbles
+    const interactionEntries = liveInteraction
+      ? [{
+          id: `interaction-${liveInteraction.id}`,
+          kind: 'interaction' as const,
+          createdAt: new Date().toISOString(),
+          timelineOrder: confirmedBubbles.length + 0.5,
+          interaction: liveInteraction,
+        }]
+      : []
     const turns = buildMainChatTranscriptTurns(
       appendPendingChatBubbleMessages(withLiveStream, thread.optimisticMessages, isStreaming),
+      interactionEntries,
     )
 
     // R8.1：消息交互 chrome（操作条/表情/回复）——与主聊天/群聊共用 message-chrome，保证一致。
@@ -338,7 +351,19 @@ export function CustomAgentChatPanel({
         }),
       }
     })
-  }, [appendPendingChatBubbleMessages, isStreaming, liveStreamReasoning, liveStreamText, liveStreamToolCalls, reactionsOverrides, thread.messages, thread.optimisticMessages, toggleReaction, user?.id])
+  }, [appendPendingChatBubbleMessages, isStreaming, liveInteraction, liveStreamReasoning, liveStreamText, liveStreamToolCalls, reactionsOverrides, thread.messages, thread.optimisticMessages, toggleReaction, user?.id])
+
+  const respondToInteraction = async (interactionId: string, decision: 'approve' | 'reject') => {
+    const sessionId = activeSession?.id
+    if (!sessionId) {
+      return
+    }
+
+    const response = await api.respondMainChatInteraction(sessionId, interactionId, decision)
+    if (response.interaction) {
+      setLiveInteraction(response.interaction)
+    }
+  }
 
   useEffect(() => {
     if (!sessions.length) {
@@ -441,6 +466,11 @@ export function CustomAgentChatPanel({
   // 非本地流式时把 delta 增量渲染成本地 streaming 气泡（刷新后断线续流）。
   useRealtimeMainChat(activeSession?.id, {
     onEvent: (event) => {
+      if (event.type === 'interaction' && event.payload.interaction) {
+        setLiveInteraction(event.payload.interaction as ChatTimelineInteraction)
+        return
+      }
+
       if (isStreamingRef.current) {
         return
       }
@@ -451,6 +481,7 @@ export function CustomAgentChatPanel({
           setLiveStreamText('')
           setLiveStreamReasoning([])
           setLiveStreamToolCalls([])
+          setLiveInteraction(null)
           void loadSessionHistory(sessionId, { silent: true })
         }
         return
@@ -710,6 +741,11 @@ export function CustomAgentChatPanel({
           return
         }
 
+        if (event.type === 'interaction' && event.interaction) {
+          setLiveInteraction(event.interaction)
+          return
+        }
+
         if (event.type === 'error') {
           thread.settleOptimistic(clientMessageId)
           setStreamError(event.content)
@@ -788,6 +824,7 @@ export function CustomAgentChatPanel({
                 userLabel={userLabel}
                 userAvatarUrl={userAvatarUrl}
                 userAvatarFallback={getAgentInitials(userLabel)}
+                onRespondToInteraction={respondToInteraction}
               />
             )}
           </div>

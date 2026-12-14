@@ -6,6 +6,7 @@ import { getAgentAvatarAccent } from '../../lib/agent-avatar'
 import { getCurrentLanguage, type Language } from '../../lib/i18n'
 import type { ChatAgentStatus, ChatBubbleMessage, ChatTimelineEntry } from './chat-route-types'
 import type { AgentRecord } from '../../lib/api'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import type { AgentRunningStatus, AppState, MainChatSession, ToolCall } from '@shared/types'
 
 export const PRIMARY_CHAT_AGENT_ID = '__primary_agent__'
@@ -50,6 +51,45 @@ export const resolveEffectiveMainChatExecutorId = (
   agent?: Pick<AgentRecord, 'config'> | null,
 ) => {
   return session?.executorId?.trim() || resolveAgentDefaultExecutorId(agent)
+}
+
+/** 桌面端拿到本机 executor 后，会话应默认绑回本机。 */
+export const shouldBindMainChatSessionToLocalWorker = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  sessionExecutorId?: string
+}) => {
+  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
+  if (!params.isDesktopClient || !localWorkerExecutorId) {
+    return false
+  }
+
+  return (params.sessionExecutorId?.trim() || '') !== localWorkerExecutorId
+}
+
+/** 桌面端新建会话优先用本机 executor，不回退继承旧会话的云节点。 */
+export const resolveMainChatSessionCreateExecutorId = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  inheritedExecutorId?: string
+  isExecutorVisible?: (executorId: string) => boolean
+}) => {
+  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
+  if (params.isDesktopClient) {
+    if (!localWorkerExecutorId) {
+      return ''
+    }
+
+    // 本机 worker 已启动但尚未出现在控制面执行器列表时，先不写死 executorId：
+    // 用 preferLocalExecution 阻止继承云节点，等执行器上线后再绑定。
+    if (params.isExecutorVisible && !params.isExecutorVisible(localWorkerExecutorId)) {
+      return ''
+    }
+
+    return localWorkerExecutorId
+  }
+
+  return params.inheritedExecutorId?.trim() || ''
 }
 
 export const getAgentInitials = (name: string) => {
@@ -524,6 +564,32 @@ export const upsertToolTimelineEntry = (
 
   return previous.map((entry, index) => {
     return index === existingIndex ? { ...entry, toolCall } : entry
+  })
+}
+
+export const upsertInteractionTimelineEntry = (
+  previous: ChatTimelineEntry[],
+  interaction: ChatTimelineInteraction,
+  timelineOrder: number,
+): ChatTimelineEntry[] => {
+  const existingIndex = previous.findIndex((entry) => {
+    return entry.kind === 'interaction' && entry.interaction.id === interaction.id
+  })
+  if (existingIndex === -1) {
+    return [
+      ...previous,
+      {
+        id: `interaction-${interaction.id}`,
+        kind: 'interaction',
+        createdAt: new Date().toISOString(),
+        timelineOrder,
+        interaction,
+      },
+    ]
+  }
+
+  return previous.map((entry, index) => {
+    return index === existingIndex ? { ...entry, interaction } : entry
   })
 }
 

@@ -16,6 +16,8 @@ import {
   resolveAgentDefaultExecutorId,
   resolveEffectiveMainChatExecutorId,
   resolveHistoricalAgentName,
+  resolveMainChatSessionCreateExecutorId,
+  shouldBindMainChatSessionToLocalWorker,
 } from './chat-route-helpers'
 
 test('getVisibleMainChatSessions removes sessions bound to deleted Agents', () => {
@@ -346,4 +348,44 @@ test('resolveEffectiveMainChatExecutorId prefers session binding over agent defa
     { executorId: '' } as Parameters<typeof resolveEffectiveMainChatExecutorId>[0],
     agent,
   ), 'agent-default')
+})
+
+test('shouldBindMainChatSessionToLocalWorker binds desktop sessions that are not on the local worker', () => {
+  assert.equal(shouldBindMainChatSessionToLocalWorker({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    sessionExecutorId: 'managed-cloud:auto',
+  }), true)
+  assert.equal(shouldBindMainChatSessionToLocalWorker({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    sessionExecutorId: 'local-exec',
+  }), false)
+  assert.equal(shouldBindMainChatSessionToLocalWorker({
+    isDesktopClient: false,
+    localWorkerExecutorId: 'local-exec',
+    sessionExecutorId: 'managed-cloud:auto',
+  }), false)
+})
+
+test('resolveMainChatSessionCreateExecutorId does not inherit a cloud executor on desktop without a local worker', () => {
+  assert.equal(resolveMainChatSessionCreateExecutorId({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    inheritedExecutorId: 'managed-cloud:auto',
+  }), 'local-exec')
+  assert.equal(resolveMainChatSessionCreateExecutorId({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    inheritedExecutorId: 'managed-cloud:auto',
+    isExecutorVisible: () => false,
+  }), '')
+  assert.equal(resolveMainChatSessionCreateExecutorId({
+    isDesktopClient: true,
+    inheritedExecutorId: 'managed-cloud:auto',
+  }), '')
+  assert.equal(resolveMainChatSessionCreateExecutorId({
+    isDesktopClient: false,
+    inheritedExecutorId: 'existing-executor',
+  }), 'existing-executor')
 })

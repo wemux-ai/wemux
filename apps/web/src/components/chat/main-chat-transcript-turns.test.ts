@@ -44,6 +44,29 @@ test('builds one turn with persisted reasoning, tool calls, and the final answer
   ].join('\n\n'))
 })
 
+test('merges pending interaction timeline entries into the current turn', () => {
+  const messages = chatMessagesToChatBubbleMessages([
+    { id: 'user-1', role: 'user', content: '执行测试', createdAt: '2026-07-21T00:00:00.000Z' },
+  ])
+  const turns = buildMainChatTranscriptTurns(messages, [{
+    id: 'interaction-1',
+    kind: 'interaction',
+    createdAt: '2026-07-21T00:00:01.000Z',
+    timelineOrder: 1.5,
+    interaction: {
+      id: 'interaction-1',
+      type: 'permission',
+      status: 'pending',
+      title: '执行命令：npm test',
+    },
+  }])
+
+  assert.equal(turns.length, 1)
+  assert.deepEqual(turns[0]?.entries.map((entry) => entry.kind), ['interaction'])
+  assert.equal(turns[0]?.entries[0]?.kind, 'interaction')
+  assert.equal(turns[0]?.entries[0]?.interaction.status, 'pending')
+})
+
 test('process filtering removes turns without reasoning or tools', () => {
   const turns = buildMainChatTranscriptTurns(chatMessagesToChatBubbleMessages([
     { id: 'user-1', role: 'user', content: 'hello', createdAt: '2026-07-21T00:00:00.000Z' },

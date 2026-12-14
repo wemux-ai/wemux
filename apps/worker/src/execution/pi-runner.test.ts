@@ -1,7 +1,49 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { McpServerPolicy } from '@shared/mcp'
-import { buildPiSessionToolNames, extractPiAssistantUsage, parsePiSkillPaths, repairPiAssistantMessageForToolCalls, repairPiAssistantStream, resolvePiMcpServers, resolvePiPromptOutput, waitForPiSessionSettled } from './pi-runner'
+import { buildPiSessionToolNames, buildPiToolApprovalInteraction, extractPiAssistantUsage, isPiToolApprovalEnabled, parsePiSkillPaths, repairPiAssistantMessageForToolCalls, repairPiAssistantStream, resolvePiMcpServers, resolvePiPromptOutput, shouldRequirePiToolApproval, waitForPiSessionSettled } from './pi-runner'
+
+test('Pi tool approval gate is enabled only for local prompts with a requestId', () => {
+  assert.equal(isPiToolApprovalEnabled({
+    runtimeEnv: { WEMUX_LOCAL_TOOL_APPROVAL: '1' },
+    requestId: 'request-1',
+  }), true)
+  assert.equal(isPiToolApprovalEnabled({
+    runtimeEnv: { WEMUX_LOCAL_TOOL_APPROVAL: '1' },
+  }), false)
+  assert.equal(isPiToolApprovalEnabled({
+    runtimeEnv: {},
+    requestId: 'request-1',
+  }), false)
+})
+
+test('Pi local gate asks for bash/edit/write but not read-only tools', () => {
+  const base = { runtimeEnv: { WEMUX_LOCAL_TOOL_APPROVAL: '1' }, requestId: 'request-1' }
+  assert.equal(shouldRequirePiToolApproval({ ...base, toolName: 'bash' }), true)
+  assert.equal(shouldRequirePiToolApproval({ ...base, toolName: 'edit' }), true)
+  assert.equal(shouldRequirePiToolApproval({ ...base, toolName: 'write' }), true)
+  assert.equal(shouldRequirePiToolApproval({ ...base, toolName: 'read' }), false)
+  assert.equal(shouldRequirePiToolApproval({ ...base, toolName: 'grep' }), false)
+  assert.equal(shouldRequirePiToolApproval({
+    runtimeEnv: {},
+    requestId: 'request-1',
+    toolName: 'bash',
+  }), false)
+})
+
+test('buildPiToolApprovalInteraction produces a stable permission card', () => {
+  const interaction = buildPiToolApprovalInteraction({
+    type: 'tool_call',
+    toolCallId: 'call-1',
+    toolName: 'bash',
+    input: { command: 'npm test' },
+  })
+
+  assert.equal(interaction.id, 'pi:call-1')
+  assert.equal(interaction.type, 'permission')
+  assert.match(interaction.title, /npm test/)
+  assert.equal(interaction.toolName, 'bash')
+})
 
 test('buildPiSessionToolNames keeps MCP tools enabled alongside built-in tools', () => {
   assert.deepEqual(

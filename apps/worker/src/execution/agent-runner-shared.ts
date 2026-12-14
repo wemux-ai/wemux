@@ -38,6 +38,8 @@ export type WorkerAgentParamsBase = {
 }
 
 export type WorkerAgentPromptParams = WorkerAgentParamsBase & {
+  /** 控制面 prompt requestId；用于把用户对权限确认的响应路由回当前等待点。 */
+  requestId?: string
   resumeSessionId?: string
   prompt: string
   attachments?: TaskChatAttachment[]

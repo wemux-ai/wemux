@@ -1,4 +1,5 @@
 import type { AgentRecord } from '../../lib/api'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import type { AgentRunningStatus, ChatMessage, ToolCall } from '@shared/types'
 
 export type ChatBubbleMessage = ChatMessage & {
@@ -38,6 +39,13 @@ export type ChatTimelineEntry =
       timelineOrder: number
       messageId: string
       text: string
+    }
+  | {
+      id: string
+      kind: 'interaction'
+      createdAt: string
+      timelineOrder: number
+      interaction: ChatTimelineInteraction
     }
 
 export type ChatAgentStatus = AgentRecord['status'] | 'unknown'

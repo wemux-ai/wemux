@@ -109,6 +109,49 @@ test('resolveNewMainChatSessionDefaults falls back to the latest session for the
   assert.equal(defaults.executionModel, 'openai/gpt-5')
 })
 
+test('resolveNewMainChatSessionDefaults does not inherit a cloud executor for desktop local sessions', () => {
+  const sessions = [
+    createSession({
+      id: 'session-cloud',
+      customAgentId: 'agent-local',
+      executorId: 'managed-cloud:auto',
+      executionModel: 'openai/gpt-5',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    }),
+  ]
+
+  const defaults = resolveNewMainChatSessionDefaults({
+    sessions,
+    selectedSessionId: 'session-cloud',
+    customAgentId: 'agent-local',
+    preferLocalExecution: true,
+    preferredLocalExecutorId: 'local-exec',
+  })
+
+  assert.equal(defaults.executorId, 'local-exec')
+  assert.equal(defaults.executionModel, undefined)
+})
+
+test('resolveNewMainChatSessionDefaults leaves executor empty for desktop local sessions without a local worker', () => {
+  const sessions = [
+    createSession({
+      id: 'session-cloud',
+      customAgentId: 'agent-local',
+      executorId: 'managed-cloud:auto',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    }),
+  ]
+
+  const defaults = resolveNewMainChatSessionDefaults({
+    sessions,
+    selectedSessionId: 'session-cloud',
+    customAgentId: 'agent-local',
+    preferLocalExecution: true,
+  })
+
+  assert.equal(defaults.executorId, undefined)
+})
+
 test('createCustomAgentChatSession keeps the target agent while inheriting the model defaults', () => {
   const session = createCustomAgentChatSession('agent-9', '新会话', {
     executorId: 'executor-9',
