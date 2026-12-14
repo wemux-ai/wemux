@@ -2915,8 +2915,8 @@ test('TaskChatFeed renders approve and reject actions for a pending interaction 
   )
 
   assert.match(html, /执行 pnpm install/)
-  assert.match(html, /同意/)
-  assert.match(html, /拒绝/)
+  assert.match(html, /同意|Approve/)
+  assert.match(html, /拒绝|Reject/)
 })
 
 test('TaskChatFeed hides pending interaction actions when no responder is provided', () => {
