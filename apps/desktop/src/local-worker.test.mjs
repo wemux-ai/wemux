@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import {
   buildWorkerConfigCandidates,
@@ -336,4 +339,163 @@ test('startLocalWorkerService prefers an installed Windows scheduled task', asyn
     ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker'],
     ['schtasks.exe', '/run', '/tn', '\\Wemux\\vibemux-worker'],
   ])
+})
+
+const createDetachedChild = () => {
+  const child = new EventEmitter()
+  child.unref = () => {}
+  return child
+}
+
+const createWindowsServiceInstall = (serviceName, env = {}) => ({
+  serviceName,
+  envPath: `C:\\missing\\${serviceName}\\service-env.json`,
+  scheduledTaskName: `\\Wemux\\${serviceName}`,
+  workerPath: '',
+  args: [],
+  env,
+})
+
+test('startLocalWorkerService copies service-env.json to the vibemux CLI service root before spawning supervisor', async () => {
+  const tempHome = mkdtempSync(path.join(os.tmpdir(), 'wemux-desktop-service-env-'))
+  try {
+    const serviceName = 'vibemux-worker-preview'
+    const sourceEnvPath = path.join(tempHome, 'AppData', 'Local', 'Wemux', 'services', serviceName, 'service-env.json')
+    const expectedEnvPath = path.join(tempHome, 'AppData', 'Local', 'Vibemux', 'services', serviceName, 'service-env.json')
+    const workerPath = path.join(tempHome, 'node.exe')
+    const cliPath = path.join(tempHome, 'node_modules', 'vibemux-worker-preview', 'bin', 'cli.mjs')
+    mkdirSync(path.dirname(sourceEnvPath), { recursive: true })
+    mkdirSync(path.dirname(cliPath), { recursive: true })
+    writeFileSync(workerPath, '')
+    writeFileSync(cliPath, '')
+    const serviceEnv = JSON.stringify({
+      workerPath,
+      args: [cliPath],
+      env: { WEMUX_WORKER_HOME: path.join(tempHome, '.wemux-preview') },
+    })
+    writeFileSync(sourceEnvPath, serviceEnv)
+    assert.equal(existsSync(expectedEnvPath), false)
+
+    const commands = []
+    const result = await startLocalWorkerService({
+      platform: 'win32',
+      homedir: tempHome,
+      env: {},
+      installation: {
+        cliPath: null,
+        paired: true,
+        serviceInstalls: [{
+          serviceName,
+          envPath: sourceEnvPath,
+          workerPath,
+          args: [cliPath],
+          env: {},
+        }],
+      },
+      spawnImpl: (command, args) => {
+        commands.push([command, ...args])
+        return createDetachedChild()
+      },
+    })
+
+    assert.deepEqual(result, { started: true, method: 'supervisor', serviceName })
+    assert.equal(readFileSync(expectedEnvPath, 'utf8'), serviceEnv)
+    assert.deepEqual(commands, [[workerPath, cliPath, 'service', 'supervisor', '--name', serviceName]])
+  } finally {
+    rmSync(tempHome, { recursive: true, force: true })
+  }
+})
+
+test('startLocalWorkerService copies service-env.json to the wemux CLI service root for non-vibemux names', async () => {
+  const tempHome = mkdtempSync(path.join(os.tmpdir(), 'wemux-desktop-service-env-'))
+  try {
+    const serviceName = 'wemux-worker'
+    const sourceEnvPath = path.join(tempHome, 'AppData', 'Local', 'Vibemux', 'services', serviceName, 'service-env.json')
+    const expectedEnvPath = path.join(tempHome, 'AppData', 'Local', 'Wemux', 'services', serviceName, 'service-env.json')
+    const workerPath = path.join(tempHome, 'node.exe')
+    const cliPath = path.join(tempHome, 'node_modules', 'wemux-worker', 'bin', 'cli.mjs')
+    mkdirSync(path.dirname(sourceEnvPath), { recursive: true })
+    mkdirSync(path.dirname(cliPath), { recursive: true })
+    writeFileSync(workerPath, '')
+    writeFileSync(cliPath, '')
+    const serviceEnv = JSON.stringify({ workerPath, args: [cliPath], env: {} })
+    writeFileSync(sourceEnvPath, serviceEnv)
+
+    const result = await startLocalWorkerService({
+      platform: 'win32',
+      homedir: tempHome,
+      env: {},
+      installation: {
+        cliPath: null,
+        paired: true,
+        serviceInstalls: [{
+          serviceName,
+          envPath: sourceEnvPath,
+          workerPath,
+          args: [cliPath],
+          env: {},
+        }],
+      },
+      spawnImpl: () => createDetachedChild(),
+    })
+
+    assert.deepEqual(result, { started: true, method: 'supervisor', serviceName })
+    assert.equal(readFileSync(expectedEnvPath, 'utf8'), serviceEnv)
+  } finally {
+    rmSync(tempHome, { recursive: true, force: true })
+  }
+})
+
+test('startLocalWorkerService prioritizes a service install matching the environment', async () => {
+  const runWithEnvironment = async (environment, serviceInstalls) => {
+    const commands = []
+    const result = await startLocalWorkerService({
+      platform: 'win32',
+      environment,
+      env: {},
+      installation: { cliPath: null, paired: true, serviceInstalls },
+      spawnImpl: (command, args) => {
+        commands.push([command, ...args])
+        return createExitChild(0)
+      },
+    })
+    return { result, commands }
+  }
+
+  const preview = await runWithEnvironment('preview', [
+    createWindowsServiceInstall('vibemux-worker'),
+    createWindowsServiceInstall('vibemux-worker-preview'),
+  ])
+  assert.deepEqual(preview.result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker-preview' })
+  assert.deepEqual(preview.commands[0], ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker-preview'])
+
+  const previewByProfile = await runWithEnvironment('preview', [
+    createWindowsServiceInstall('vibemux-worker', { profile: 'preview' }),
+    createWindowsServiceInstall('wemux-worker'),
+  ])
+  assert.deepEqual(previewByProfile.result, {
+    started: true,
+    method: 'scheduled_task',
+    serviceName: 'vibemux-worker',
+  })
+
+  const development = await runWithEnvironment('development', [
+    createWindowsServiceInstall('vibemux-worker-preview'),
+    createWindowsServiceInstall('wemux-worker-dev'),
+  ])
+  assert.deepEqual(development.result, { started: true, method: 'scheduled_task', serviceName: 'wemux-worker-dev' })
+
+  const production = await runWithEnvironment('production', [
+    createWindowsServiceInstall('wemux-worker-dev'),
+    createWindowsServiceInstall('vibemux-worker-preview'),
+    createWindowsServiceInstall('vibemux-worker'),
+  ])
+  assert.deepEqual(production.result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker' })
+
+  const fallback = await runWithEnvironment('preview', [
+    createWindowsServiceInstall('vibemux-worker'),
+    createWindowsServiceInstall('wemux-worker'),
+  ])
+  assert.deepEqual(fallback.result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker' })
+  assert.deepEqual(fallback.commands[0], ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker'])
 })
