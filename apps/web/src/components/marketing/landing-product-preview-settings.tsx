@@ -58,7 +58,7 @@ export function SettingsAppearancePreview({ language }: { language: 'zh' | 'en' 
     <div className="space-y-6 p-6">
       {/* 页面标题 */}
       <div>
-        <h1 className="text-2xl font-semibold text-zinc-100">{language === 'zh' ? '外观' : 'Appearance'}</h1>
+        <div className="text-2xl font-semibold text-zinc-100">{language === 'zh' ? '外观' : 'Appearance'}</div>
         <p className="mt-2 text-sm text-zinc-400">
           {language === 'zh' ? '选择应用的颜色主题。设置会同步到你的账户。' : 'Choose the application color theme. Your choice is synced to your account.'}
         </p>

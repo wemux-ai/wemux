@@ -190,8 +190,8 @@ function WorkerInstallRoute() {
       </MarketingSection>
 
       <MarketingSection
-        description="These links connect install intent back to product framing and beta conversion."
-        title="Related pages"
+        description="Next steps and related guides for pairing a worker and running your first task."
+        title="Next steps"
       >
         <div className="flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
           <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/">

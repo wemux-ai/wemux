@@ -712,7 +712,10 @@ function SiteFooter({ language, text }: { language: Language; text: LandingText 
 
           <FooterLinkGroup title={localize({ zh: '资源', en: 'Resources' }, language)}>
             <a className={footerLinkClass} href="/docs/worker-install">{localize({ zh: '安装 Worker', en: 'Install a worker' }, language)}</a>
-            <a className={footerLinkClass} href="/use-cases/ai-coding-delivery">{localize({ zh: '交付场景', en: 'Delivery use case' }, language)}</a>
+            <a className={footerLinkClass} href="/blog">{localize({ zh: '博客', en: 'Blog' }, language)}</a>
+            <a className={footerLinkClass} href="/compare">{localize({ zh: '对比', en: 'Compare' }, language)}</a>
+            <a className={footerLinkClass} href="/use-cases">{localize({ zh: '场景', en: 'Use cases' }, language)}</a>
+            <a className={footerLinkClass} href="/topics">{localize({ zh: '主题', en: 'Topics' }, language)}</a>
             <a className={footerLinkClass} href="/faq">{localize({ zh: '常见问题', en: 'FAQ' }, language)}</a>
             <a className={footerLinkClass} href="/blog/why-ai-coding-needs-real-workstations">{localize({ zh: '产品观点', en: 'Product notes' }, language)}</a>
           </FooterLinkGroup>

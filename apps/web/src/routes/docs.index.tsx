@@ -10,7 +10,7 @@ export const Route = createFileRoute('/docs/')({
   head: () => ({
     meta: [
       { title: 'Wemux Docs' },
-      { name: 'description', content: 'Wemux documentation: AI coding delivery platform docs.' },
+      { name: 'description', content: 'Wemux documentation for the AI-Native Operating System for your organization.' },
       { name: 'robots', content: 'index, follow' },
     ],
   }),

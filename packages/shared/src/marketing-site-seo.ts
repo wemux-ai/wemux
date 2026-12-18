@@ -5,7 +5,7 @@
 
 import { getMarketingContentEntryByPath, listPublishedMarketingContentEntries, listPublishedMarketingContentEntriesByTopic } from './marketing-content'
 import { listMarketingTopics } from './marketing-topics'
-import { siteSeoLastUpdated } from './site-seo-config'
+import { siteSeoLastUpdated, siteSeoUpdatedAt } from './site-seo-config'
 
 export type IndexedMarketingPage = {
   changeFrequency: 'weekly'
@@ -28,7 +28,7 @@ const staticIndexedMarketingPages = [
   {
     path: '/privacy',
     title: 'wemux Privacy Policy',
-    description: 'How wemux handles account data, repositories, execution logs, worker metadata, and communications for the AI delivery platform.',
+    description: 'How wemux handles account data, repositories, execution logs, worker metadata, and communications for the AI-Native Operating System for organizations.',
     lastModified: siteSeoLastUpdated,
     changeFrequency: 'weekly',
     priority: 0.6,
@@ -44,8 +44,8 @@ const staticIndexedMarketingPages = [
   {
     path: '/',
     title: 'wemux - The AI-Native Operating System for Your Organization',
-    description: 'wemux is the AI-native operating system for your organization: plan tasks on a distributed kanban board, command agent teams, route workers, track execution, and review results across teams, projects, and organizations.',
-    lastModified: siteSeoLastUpdated,
+    description: 'wemux is the AI-Native Operating System for your organization—orchestrate AI agents across real machines, repositories, and persistent team workflows.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 1.0,
   },
@@ -60,16 +60,16 @@ const staticIndexedMarketingPages = [
   {
     path: '/blog',
     title: 'wemux Blog',
-    description: 'wemux founder notes and SEO articles about AI coding delivery, persistent execution, remote handoff, and real workstation workflows.',
-    lastModified: siteSeoLastUpdated,
+    description: 'wemux founder notes and technical articles on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
   {
     path: '/compare',
-    title: 'wemux Compare Pages',
-    description: 'Comparison pages that explain the gap between AI chat output and accountable AI delivery workflows.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Comparisons — AI-Native Organization OS vs Coding Tools',
+    description: 'Compare wemux against Cursor, Claude Code, Codex, Devin, Copilot, and Replit for persistent multi-agent execution and team delivery.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
@@ -92,16 +92,16 @@ const staticIndexedMarketingPages = [
   {
     path: '/use-cases',
     title: 'wemux Use Cases',
-    description: 'Use-case pages for AI coding delivery, multi-agent orchestration, and small engineering team workflows.',
-    lastModified: siteSeoLastUpdated,
+    description: 'See how teams use wemux for AI-native organization workflows, multi-agent orchestration, remote handoff, and persistent execution across real machines.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
   {
     path: '/topics',
-    title: 'wemux SEO Topics',
-    description: 'Topic hubs that connect wemux blog posts, compare pages, and use cases into coherent AI coding SEO clusters.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Topics — AI-Native Organization & Multi-Agent Workflows',
+    description: 'Explore wemux guides, comparisons, and use cases on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
@@ -120,8 +120,11 @@ const topicIndexedMarketingPages = listMarketingTopics().map((topic) => ({
   path: `/topics/${topic.slug}`,
   title: `${topic.title} | wemux Topic`,
   description: topic.description,
-  lastModified: listPublishedMarketingContentEntriesByTopic(topic.slug)
-    .map((entry) => entry.updatedAt)
+  lastModified: [
+    topic.updatedAt,
+    ...listPublishedMarketingContentEntriesByTopic(topic.slug).map((entry) => entry.updatedAt),
+  ]
+    .filter((value): value is string => Boolean(value))
     .sort()
     .at(-1) || siteSeoLastUpdated,
   changeFrequency: 'weekly',

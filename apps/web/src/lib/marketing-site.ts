@@ -74,6 +74,7 @@ export function buildNoIndexHead({ description, title }: { description: string; 
       { title: resolvedTitle },
       { name: 'description', content: description },
       { name: 'robots', content: 'noindex, nofollow' },
+      { name: 'googlebot', content: 'noindex, nofollow' },
     ],
   }
 }
