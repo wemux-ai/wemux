@@ -4,9 +4,13 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute } from '@tanstack/react-router'
+import {
+  buildMarketingOrganizationStructuredData,
+  buildMarketingSoftwareApplicationStructuredData,
+} from '@shared/marketing-structured-data'
 import { requireIndexedMarketingPage } from '@shared/site-seo'
 import { DownloadPage, type DesktopDownloadsManifest } from '../components/download/download-page'
-import { buildMarketingHead, buildPageUrl, marketingSite } from '../lib/marketing-site'
+import { buildMarketingHead, buildPageUrl } from '../lib/marketing-site'
 import downloadsManifest from '../data/desktop-downloads.json'
 
 const seoPage = requireIndexedMarketingPage('/download')
@@ -17,22 +21,13 @@ export const Route = createFileRoute('/download')({
     const structuredData = {
       '@context': 'https://schema.org',
       '@graph': [
-        {
-          '@type': 'SoftwareApplication',
-          name: 'Wemux',
-          applicationCategory: 'DeveloperApplication',
-          operatingSystem: 'macOS, Windows',
-          url: buildPageUrl('/download'),
-          image: marketingSite.ogImageUrl,
+        buildMarketingOrganizationStructuredData(),
+        buildMarketingSoftwareApplicationStructuredData({
           description: seoPage.description,
+          operatingSystem: 'macOS, Windows',
           softwareVersion: manifest.version,
-          offers: {
-            '@type': 'Offer',
-            availability: 'https://schema.org/InStock',
-            price: '0',
-            priceCurrency: 'USD',
-          },
-        },
+          url: buildPageUrl('/download'),
+        }),
       ],
     }
 

@@ -1,3 +1,4 @@
+import { buildMarketingDiscoveryHeadLinks } from '@shared/marketing-head-links'
 import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrigin } from '@shared/site-seo'
 import { withDevDocumentTitlePrefix } from './document-title'
 
@@ -61,7 +62,10 @@ export function buildMarketingHead({
   }
 
   return {
-    links: [{ rel: 'canonical', href: pageUrl }],
+    links: [
+      { rel: 'canonical', href: pageUrl },
+      ...buildMarketingDiscoveryHeadLinks(path),
+    ],
     meta,
   }
 }

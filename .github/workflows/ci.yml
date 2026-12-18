@@ -94,6 +94,11 @@ jobs:
           find . -maxdepth 1 -name '*.tsbuildinfo' -delete
           pnpm typecheck
 
+      - name: SEO content and AI discovery checks
+        run: |
+          pnpm seo:check
+          pnpm seo:lint
+
       - name: Unit tests (shared)
         run: |
           find packages/shared/src -name '*.test.ts' -o -name '*.test.tsx' | xargs pnpm exec tsx --test
