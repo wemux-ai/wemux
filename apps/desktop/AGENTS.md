@@ -7,6 +7,7 @@
 - Exposes only the narrow `window.__WEMUX_DESKTOP__` bridge. Renderer code must not receive Node.js primitives.
 - On launch, probes the local worker console across the environment port candidates (shared contract), then starts an installed and paired worker through its existing Windows scheduled task/supervisor or CLI. `worker_daemon_status` reports the port actually found; `worker_daemon_ensure` / `ensure_local_worker` return `reason` (`not_installed` / `not_paired` / `start_failed`) and never start an already-running worker.
 - Desktop releases use the root product version and `electron-builder`; this package does not own a separate product version.
+- `src/host-remote/` is a dev-gated (`WEMUX_HOST_REMOTE_DEV=1`, `dev:host-remote`) P0 prototype for local host screen capture + outbound WebSocket relay + control-lease-gated input injection; it is isolated from the shipped `src/main.mjs` shell and is not packaged into releases.
 
 ## Security invariants
 
