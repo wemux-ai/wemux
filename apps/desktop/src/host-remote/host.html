@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; img-src 'self' blob: data:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wemux Host Remote Spike - Host</title>
+    <link rel="stylesheet" href="./spike.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <h1>Host Remote Spike - Host</h1>
+        <span id="ws-status" class="badge warn">connecting</span>
+      </header>
+
+      <p class="hint">
+        Dev-only P0 loopback prototype. This window captures the primary display and injects input only while a viewer
+        holds the control lease. No inbound port is opened on the host; the host dials out to the local relay.
+      </p>
+
+      <div class="grid">
+        <section class="panel">
+          <h2>Session</h2>
+          <dl>
+            <dt>Session</dt>
+            <dd id="session-id">-</dd>
+            <dt>Role</dt>
+            <dd>host</dd>
+            <dt>Viewers</dt>
+            <dd id="viewer-count">0</dd>
+            <dt>Controller</dt>
+            <dd id="controller-id">none</dd>
+            <dt>Lease expires</dt>
+            <dd id="lease-expires">-</dd>
+          </dl>
+          <div class="actions">
+            <button id="revoke-control" disabled>Revoke control</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Capture</h2>
+          <dl>
+            <dt>Status</dt>
+            <dd id="capture-status">idle</dd>
+            <dt>Resolution</dt>
+            <dd id="capture-resolution">-</dd>
+            <dt>Encoding</dt>
+            <dd>JPEG over WebSocket (P0 fallback)</dd>
+            <dt>FPS / frames</dt>
+            <dd id="capture-fps">0.0 / 0</dd>
+            <dt>Encode / frame</dt>
+            <dd id="capture-encode">-</dd>
+            <dt>Input injected</dt>
+            <dd id="input-stats">0 ok / 0 failed / 0 skipped</dd>
+          </dl>
+          <div class="actions">
+            <button id="start-capture" class="primary">Start screen capture</button>
+            <button id="stop-capture" disabled>Stop</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <h2>macOS permissions</h2>
+        <dl>
+          <dt>Screen Recording</dt>
+          <dd id="permission-screen">checking...</dd>
+          <dt>Accessibility</dt>
+          <dd id="permission-accessibility">checking...</dd>
+          <dt>Input helper</dt>
+          <dd id="permission-helper">checking...</dd>
+        </dl>
+        <div class="actions">
+          <button id="refresh-permissions">Refresh permissions</button>
+          <button id="prompt-accessibility">Prompt Accessibility</button>
+          <button id="open-screen-settings">Open Screen Recording settings</button>
+          <button id="open-accessibility-settings">Open Accessibility settings</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Host log</h2>
+        <div id="host-log" class="log"></div>
+      </section>
+    </div>
+    <script type="module" src="./host-renderer.js"></script>
+  </body>
+</html>

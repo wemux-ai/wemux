@@ -8,6 +8,10 @@
   "main": "src/main.mjs",
   "scripts": {
     "dev": "node src/dev.mjs",
+    "dev:host-remote": "node src/host-remote/dev-launcher.mjs",
+    "self-check:host-remote": "node src/host-remote/dev-launcher.mjs --self-check",
+    "smoke:host-remote": "node src/host-remote/dev-launcher.mjs --ui-smoke",
+    "test:host-remote": "node --test src/host-remote/*.test.mjs",
     "start": "electron .",
     "build": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:native:web-static && electron-builder --config electron-builder.config.cjs",
     "pack": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:native:web-static && electron-builder --dir --config electron-builder.config.cjs"
