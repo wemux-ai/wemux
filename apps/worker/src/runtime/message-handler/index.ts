@@ -2,6 +2,7 @@ import type { ControlPlaneToExecutorMessage } from '@shared/types'
 import { resolveDecision } from '../../execution/pending-interaction-wait'
 import { handleConfigSyncMessage, syncWorkerAgentConfig, syncWorkerOpenCodeConfig } from './config-sync'
 import { handleCodexOauthMessage } from './codex-oauth'
+import { handleComputerMessage } from './computer'
 import { handleExecutorOpsMessage } from './executor-ops'
 import { handlePreviewMessage } from './preview'
 import { createPromptQueue } from './prompt-queue'
@@ -28,6 +29,10 @@ export const createControlPlaneMessageHandler = (params: ControlPlaneMessageHand
     }
 
     if (handleExecutorOpsMessage(message, params)) {
+      return
+    }
+
+    if (handleComputerMessage(message, params)) {
       return
     }
 

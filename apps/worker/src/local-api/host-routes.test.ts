@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import type http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { handleHostLocalApiRequest, isLoopbackLocalRequest } from './host-routes'
+import { updateWorkerRuntimeState } from '../core/runtime-state'
+
+const createRequest = (method: string, body?: unknown) => {
+  const request = new EventEmitter() as unknown as http.IncomingMessage
+  request.method = method
+  Object.defineProperty(request, 'socket', {
+    value: { remoteAddress: '127.0.0.1' },
+    writable: true,
+  })
+  const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
+  request[Symbol.asyncIterator] = async function* () {
+    for (const chunk of chunks) {
+      yield chunk
+    }
+  }
+  return request
+}
+
+const createResponse = () => {
+  const state: { statusCode: number; payload: unknown } = { statusCode: 0, payload: null }
+  const response = {
+    setHeader() {},
+    end(body?: string) {
+      state.payload = body ? JSON.parse(body.replace(/\n$/, '')) : null
+    },
+    state,
+  } as unknown as http.ServerResponse & { state: typeof state }
+  return response
+}
+
+const readJsonBody = async <T,>(request: http.IncomingMessage) => {
+  const chunks: Buffer[] = []
+  for await (const chunk of request) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string))
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as T
+}
+
+const invokeHostRoute = async (method: string, pathname: string, options: {
+  remoteAddress?: string
+  body?: unknown
+} = {}) => {
+  const request = createRequest(method, options.body)
+  if (options.remoteAddress) {
+    ;(request as unknown as { socket: { remoteAddress?: string } }).socket.remoteAddress = options.remoteAddress
+  }
+  const response = createResponse()
+  const handled = await handleHostLocalApiRequest({
+    request,
+    response,
+    url: new URL(`http://127.0.0.1:48121${pathname}`),
+    sendJson(_res, statusCode, payload) {
+      response.state.statusCode = statusCode
+      response.state.payload = payload
+    },
+    readJsonBody,
+  })
+  return { handled, ...response.state }
+}
+
+const withTempWorkerHome = async (run: () => Promise<void>) => {
+  const previousHome = process.env.WEMUX_WORKER_HOME
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'wemux-host-routes-test-'))
+  process.env.WEMUX_WORKER_HOME = tmp
+  updateWorkerRuntimeState({ config: undefined, paired: false, connected: false, executorId: undefined, featureFlags: undefined })
+  try {
+    await run()
+  } finally {
+    if (previousHome === undefined) {
+      delete process.env.WEMUX_WORKER_HOME
+    } else {
+      process.env.WEMUX_WORKER_HOME = previousHome
+    }
+    await rm(tmp, { recursive: true, force: true })
+  }
+}
+
+test('isLoopbackLocalRequest only accepts loopback socket addresses', () => {
+  assert.equal(isLoopbackLocalRequest('127.0.0.1'), true)
+  assert.equal(isLoopbackLocalRequest('::1'), true)
+  assert.equal(isLoopbackLocalRequest('::ffff:127.0.0.1'), true)
+  assert.equal(isLoopbackLocalRequest('192.168.1.10'), false)
+  assert.equal(isLoopbackLocalRequest(''), false)
+})
+
+test('host local API rejects non-loopback requests and exposes local status/enable gating', async () => {
+  await withTempWorkerHome(async () => {
+    const remote = await invokeHostRoute('GET', '/api/host/status', { remoteAddress: '10.0.0.8' })
+    assert.equal(remote.handled, true)
+    assert.equal(remote.statusCode, 403)
+
+    const status = await invokeHostRoute('GET', '/api/host/status')
+    assert.equal(status.statusCode, 200)
+    assert.equal((status.payload as { hostEnabled: boolean }).hostEnabled, false)
+    assert.equal((status.payload as { reportingActive: boolean }).reportingActive, false)
+
+    const enable = await invokeHostRoute('POST', '/api/host/enable', { body: {} })
+    assert.equal(enable.statusCode, 409)
+
+    const rotate = await invokeHostRoute('POST', '/api/host/approval-code/rotate', { body: {} })
+    assert.equal(rotate.statusCode, 409)
+
+    const enrollMissing = await invokeHostRoute('POST', '/api/host/enroll', { body: {} })
+    assert.equal(enrollMissing.statusCode, 400)
+    assert.match((enrollMissing.payload as { message: string }).message, /enrollmentCode/)
+
+    const emergency = await invokeHostRoute('POST', '/api/host/emergency-stop', { body: {} })
+    assert.equal(emergency.statusCode, 200)
+    assert.equal((emergency.payload as { ok: boolean }).ok, true)
+
+    const unrelated = await handleHostLocalApiRequest({
+      request: createRequest('GET'),
+      response: createResponse(),
+      url: new URL('http://127.0.0.1:48121/api/status'),
+      sendJson() {},
+      readJsonBody,
+    })
+    assert.equal(unrelated, false)
+  })
+})

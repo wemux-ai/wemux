@@ -39,6 +39,7 @@ import { getWorkerMeshStatus, loadWorkerMeshRuntimeConfig, refreshWorkerMeshRunt
 import { registerLocalTerminalDirectStore } from './local-terminal-direct'
 import { PersistentTerminalSessionStore } from './persistent-terminal-session'
 import { getWorkerSshPublicKey } from './ssh-key'
+import { buildHostReportCapabilities } from '../host/host-manager'
 import { openTerminalSession, runTerminalCommand, terminateAllBackgroundTerminalCommands } from './terminal-session'
 import { startTaskLifecycle } from './task-lifecycle'
 import type { WorkerConnection } from './types'
@@ -774,6 +775,7 @@ export const runWorkerDaemon = async () => {
       executorId: config.executorId!,
       includeClosing: true,
     }),
+    host: buildHostReportCapabilities(),
   })
 
   const buildExecutorHeartbeatMessage = (at: string): ExecutorToControlPlaneMessage => ({
@@ -798,6 +800,7 @@ export const runWorkerDaemon = async () => {
       executorId: config.executorId!,
       includeClosing: true,
     }),
+    host: buildHostReportCapabilities(),
   })
 
   const scheduleReconnect = (reason: string) => {

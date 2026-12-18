@@ -14,11 +14,13 @@ import { countExecutorActiveTasks } from '../control-plane/task-dispatch'
 import { executorWsService } from '../control-plane/executor-ws-service'
 import { ensurePasswordUserProfile, isTeamAdmin } from '../repositories/auth'
 import { getUserById } from '../repositories/auth'
-import { deactivateProjectBinding, listProjectBindings } from '../storage/distributed-task-store'
+
 import { createExecutionEvent, listExecutionEvents } from '../storage/execution-event-store'
-import { loadState, saveProject } from '../storage/app-state-store'
+import { loadState } from '../storage/app-state-store'
 import { ensureTeamMember, getScopedState, getUserIdFromHeader, jsonError } from './shared'
 import { executorRegistry } from '../control-plane/executor-registry'
+import { cleanupDeletedExecutorReferences } from '../control-plane/executor-cleanup'
+import { computerRegistryService } from '../services/computer-registry-service'
 import { uploadObject } from '../services/object-storage'
 import { resolveExecutorConnectionRoute } from '../services/executor-connection-route'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
@@ -647,6 +649,10 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
 
     const payload = updateExecutorSchema.parse(await c.req.json())
 
+    if (payload.visibility === 'team' && await computerRegistryService.isComputerExecutor(executorId)) {
+      return c.json({ message: '电脑执行器仅限所有者私有使用，不能共享到团队。' }, 400)
+    }
+
     if (payload.visibility === 'team') {
       const requestedWorkspaceIds = normalizeExecutorWorkspaceIds(payload.workspaceIds, payload.teamId)
       if (requestedWorkspaceIds.length === 0) {
@@ -782,16 +788,7 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
       return c.json({ message: '该工作站仍有运行中任务，暂时不能删除。' }, 409)
     }
 
-    for (const binding of listProjectBindings().filter((item) => item.nodeId === executorId)) {
-      deactivateProjectBinding(binding.projectId, binding.nodeId)
-    }
-
-    for (const project of loadState().projects.filter((item) => item.preferredExecutorId === executorId)) {
-      saveProject({
-        ...project,
-        preferredExecutorId: undefined,
-      })
-    }
+    cleanupDeletedExecutorReferences(executorId)
 
     if (getManagedCloudGate().isManagedExecutor(executor)) {
       await getManagedCloudGate().stopExecutor({

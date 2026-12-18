@@ -10,6 +10,7 @@ export type ExperimentalFeatureFlag =
   | 'railway'
   | 'brain'
   | 'meetingListening'
+  | 'hostComputer'
 
 // 注册表：UI 渲染顺序 + normalize/默认值循环的唯一数据源
 // 新增 flag 时：在这里加 key + 在 interface 加字段（两处同步）
@@ -20,6 +21,7 @@ export const EXPERIMENTAL_FEATURE_FLAG_KEYS: ExperimentalFeatureFlag[] = [
   'railway',
   'brain',
   'meetingListening',
+  'hostComputer',
 ]
 
 export interface UserExperimentalSettings {
@@ -29,6 +31,7 @@ export interface UserExperimentalSettings {
   railway: boolean
   brain: boolean
   meetingListening: boolean
+  hostComputer: boolean
 }
 
 export const defaultUserExperimentalSettings = (): UserExperimentalSettings =>

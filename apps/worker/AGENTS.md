@@ -22,12 +22,13 @@
 | `runtime/` | daemon、doctor、终端（terminal-session/zellij）、消息分发（`message-handler/`）、本地仓库探测、mesh、desktop-sandbox、browser-runner、model-config-export |
 | `local-api/` | 本地 HTTP API + Worker Console 静态资源（默认 48121） |
 | `preview-ingress/` `preview-tunnel/` | 预览入口与隧道（Local Direct / Gateway / Tunnel） |
+| `host/` | Computer 宿主能力探测/本地 opt-in 状态（P1.1）；采集、输入注入与 host 隧道在 P1.2/P1.3 接入 |
 | `update/` `cli/` `web/` `service/` | 版本检查、CLI、控制台 UI、服务安装 |
 
 ## 对外接口
 
 - 对 server：executor WebSocket 协议（注册/heartbeat/task.ack/event/result，响应 `executor.*.request`）。
-- 本地：`local-api`（/api/pair、/api/doctor、/api/status 等）+ Worker Console（48121）。
+- 本地：`local-api`（/api/pair、/api/doctor、/api/status、仅 loopback 的 /api/host/* 等）+ Worker Console（48121）。
 - **只出站连接控制面**，不做入站端口开放（本地控制台除外）。
 
 ## 依赖方向

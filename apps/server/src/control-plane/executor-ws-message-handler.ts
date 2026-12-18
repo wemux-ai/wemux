@@ -22,6 +22,7 @@ import { recoverPendingWorkspacePromptResponse } from '../services/task-chat-dis
 import { recoverPendingMainChatPromptResponse } from '../services/main-chat-prompt-recovery'
 import { probeExecutorPreviewIngress } from '../services/preview-public-proxy'
 import { previewSessionService } from '../services/preview-session-service'
+import { computerRegistryService } from '../services/computer-registry-service'
 import { executorRegistry } from './executor-registry'
 import { executorWsRequests } from './executor-ws-requests'
 import {
@@ -472,6 +473,9 @@ export const registerExecutorMessageHandlerListeners = () => {
       : '执行器已离线，当前会话已失联。'
 
     reconcileLostWorkspaceSessionsForExecutor(executorId, normalizedReason)
+    void computerRegistryService.handleExecutorOffline(executorId, reason).catch((error) => {
+      console.error('[executor-ws] failed to handle computer executor offline', error)
+    })
     if (!reason.includes('heartbeat')) {
       syncExecutorWorkspaceSessionHeartbeats(executorId, [], [], new Date().toISOString())
     }
@@ -559,6 +563,13 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           version: message.version,
           lastSeenAt: receivedAt,
         })
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          hostCapabilities: message.host,
+          at: receivedAt,
+        }).then(() => computerRegistryService.pushApprovalState(message.executorId)).catch((error) => {
+          console.error('[executor-ws] failed to record computer heartbeat', error)
+        })
         refreshExecutorPreviewIngressHealth(message.executorId)
         reconcileExecutorReportedTasks(
           message.executorId,
@@ -604,6 +615,13 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           sshPubkey: message.sshPubkey,
           ...getExecutorHeartbeatVersionPatch(message.version),
           lastSeenAt: message.at,
+        })
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          hostCapabilities: message.host,
+          at: message.at,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to mirror computer heartbeat', error)
         })
         refreshExecutorPreviewIngressHealth(message.executorId)
         logExecutorEvent({
@@ -657,6 +675,35 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         })
         refreshExecutorPreviewIngressHealth(message.executorId)
         executorRegistry.setProjectBindings(message.executorId, message.projectBindings)
+        return
+      }
+      case 'computer.host.capabilities': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          computerId: message.computerId,
+          hostCapabilities: message.capabilities,
+          at: message.at,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to update computer host capabilities', error)
+        })
+        return
+      }
+      case 'computer.desktop.session.status': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void computerRegistryService.handleDesktopSessionStatus({
+          executorId: message.executorId,
+          sessionId: message.sessionId,
+          status: message.status,
+          message: message.message,
+          at: message.at,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to update computer desktop session status', error)
+        })
         return
       }
       case 'preview.tunnel.status': {
