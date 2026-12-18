@@ -49,6 +49,9 @@ export function SiteHeader() {
     "/chat": t("nav.projectManagerAgent"),
     "/settings": t("nav.settings"),
     "/agents": t("nav.agents"),
+    "/integrations": t("nav.integrations"),
+    "/review": t("nav.reviews"),
+    "/actions": t("nav.actions"),
   }
 
   const title = kanbanProjectName

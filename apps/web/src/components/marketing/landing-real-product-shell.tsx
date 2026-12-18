@@ -21,12 +21,10 @@ import {
   BarChart3,
   Bot,
   ChevronLeft,
-  ChevronRight,
   ChevronsUpDown,
   Cloud,
   Clock3,
   Cpu,
-  Github,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
@@ -394,16 +392,6 @@ function DesktopSidebar({
               onClick={() => onNavigate(item.view)}
             />
           ))}
-          <div className="mt-2.5 space-y-0.5 border-t border-zinc-900 pt-2.5">
-            <button
-              type="button"
-              className="group flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100"
-            >
-              <Github size={16} className="mt-0.5" />
-              <span className="flex-1 truncate text-sm font-medium">{t('nav.github')}</span>
-              <ChevronRight size={14} className="shrink-0 text-zinc-600" />
-            </button>
-          </div>
         </section>
 
         {/* 项目 */}
