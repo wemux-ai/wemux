@@ -49,6 +49,8 @@ import {
   handlePreviewMeshBridgeHttp,
   handlePreviewMeshBridgeUpgrade,
 } from './preview-mesh-bridge'
+import { handleHostLocalApiRequest } from './host-routes'
+import { buildHostStatus } from '../host/host-manager'
 import {
   dismissCodexDeviceLogin,
   getCodexDeviceStatus,
@@ -477,6 +479,10 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
         return
       }
 
+      if (await handleHostLocalApiRequest({ request, response, url, sendJson, readJsonBody })) {
+        return
+      }
+
       if (request.method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/assets/'))) {
         serveConsoleAsset(url.pathname, response)
         return
@@ -493,7 +499,11 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
       }
 
       if (request.method === 'GET' && url.pathname === '/api/status') {
-        sendJson(response, 200, { runtime: getSafeWorkerRuntimeState(), mcp: buildMcpPayload() })
+        sendJson(response, 200, {
+          runtime: getSafeWorkerRuntimeState(),
+          mcp: buildMcpPayload(),
+          host: buildHostStatus(),
+        })
         return
       }
 

@@ -314,6 +314,7 @@ export interface WorkerConfig {
   meshEnrollment?: WorkerMeshEnrollmentConfig
   featureFlags?: import('../user-experimental-settings').ExecutorFeatureFlags
   projectBindings?: WorkerProjectBinding[]
+  hostComputer?: import('./computer').WorkerHostLocalState
 }
 
 export interface WorkerProjectBinding {

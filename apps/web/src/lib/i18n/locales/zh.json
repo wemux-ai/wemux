@@ -1049,6 +1049,10 @@
         "meetingListening": {
           "title": "背后听写与端侧会议模型",
           "desc": "在设备本地运行 MOSS 与 MiniCPM5，将有价值的会议文本同步到 Agent Brain。原始音频不会上传。"
+        },
+        "hostComputer": {
+          "title": "电脑主机注册表",
+          "desc": "把本机桌面 worker 注册为账号名下的「电脑」，用于经所有者显式批准的远程桌面会话；还需在本机显式开启，能力仍在建设中。"
         }
       }
     },

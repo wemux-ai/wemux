@@ -1050,6 +1050,10 @@
         "meetingListening": {
           "title": "Background Dictation & On-device Meeting Models",
           "desc": "Run MOSS and MiniCPM5 locally, syncing only valuable meeting text to Agent Brain. Raw audio never leaves the device."
+        },
+        "hostComputer": {
+          "title": "Host Computer Registry",
+          "desc": "Register this desktop worker as a Computer for owner-approved remote desktop sessions. Requires local opt-in in Settings / my computer and is under active development."
         }
       }
     },

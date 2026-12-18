@@ -106,6 +106,12 @@ export const sanitizeWorkerConfig = (config: WorkerConfig): WorkerConfig => ({
     ...server,
     target: server.target?.trim() ? '[redacted]' : server.target,
   })),
+  hostComputer: config.hostComputer
+    ? {
+        ...config.hostComputer,
+        approvalCode: config.hostComputer.approvalCode ? '[redacted]' : undefined,
+      }
+    : undefined,
 })
 
 export const getSafeWorkerRuntimeState = () => {

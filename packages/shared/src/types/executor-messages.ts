@@ -6,6 +6,8 @@ import type { WorkspaceDesktopSandboxRequest, WorkspaceDesktopSandboxResult } fr
 import type { WorkspaceRemoteCodeRequest, WorkspaceRemoteCodeResult } from './remote-code'
 import type { PreviewTunnelClientStatus } from './preview'
 import type { WorkerMeshEnrollmentConfig, WorkerMeshStatus } from './mesh'
+import type { ComputerAccessPolicy, ComputerHostCapabilities } from './computer'
+import type { DesktopSessionConfig } from './computer-desktop'
 import type {
   ExecutorGitBaselineDiffResult,
   ExecutorGitBaselineSnapshotResult,
@@ -122,6 +124,7 @@ export type ExecutorToControlPlaneMessage =
       runningTaskIds?: string[]
       queuedTaskIds?: string[]
       terminalSessions?: WorkspaceTerminalSessionDescriptor[]
+      host?: ComputerHostCapabilities
     }
   | {
       type: 'executor.heartbeat'
@@ -142,6 +145,22 @@ export type ExecutorToControlPlaneMessage =
       telemetry?: ExecutorTelemetrySnapshot
       mesh?: WorkerMeshStatus
       terminalSessions?: WorkspaceTerminalSessionDescriptor[]
+      host?: ComputerHostCapabilities
+    }
+  | {
+      type: 'computer.host.capabilities'
+      executorId: string
+      computerId?: string
+      capabilities: ComputerHostCapabilities
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.status'
+      executorId: string
+      sessionId: string
+      status: 'connecting' | 'open' | 'closed' | 'error'
+      message?: string
+      at: string
     }
   | {
       type: 'executor.latency.pong'
@@ -1073,6 +1092,34 @@ export type ControlPlaneToExecutorMessage =
   | {
       type: 'preview.ingress.unregister'
       previewSessionId: string
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.open'
+      sessionId: string
+      computerId: string
+      tunnelUrl: string
+      tunnelToken: string
+      resume: boolean
+      config: DesktopSessionConfig
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.close'
+      sessionId: string
+      reason: 'viewer_left' | 'owner_closed' | 'computer_revoked' | 'superseded' | 'error'
+      at: string
+    }
+  | {
+      type: 'computer.approval.updated'
+      computerId: string
+      approvalStatus: 'pending_approval' | 'approved' | 'rejected' | 'revoked'
+      accessPolicy?: ComputerAccessPolicy
+      at: string
+    }
+  | {
+      type: 'computer.host.capabilities.request'
+      requestId: string
       at: string
     }
   | {

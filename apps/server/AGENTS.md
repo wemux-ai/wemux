@@ -18,7 +18,8 @@ Hono 控制面：HTTP / WebSocket / SSE、鉴权、调度、状态聚合、聊�
 |------|------|
 | `routes/` | HTTP / WS 路由：项目/任务/工作区/会话/团队/设置/收件箱/自动化/计费/admin 等 |
 | `services/` | 业务服务：聊天编排、调度、收件箱（inbox-*）、自动化（automation-*）、GitHub、Agent 事件和运行时能力等 |
-| `control-plane/` | 执行器控制面：`executor-ws-service`（连接）、`executor-registry`、`scheduler`（调度）、`task-dispatch`、`task-chat-service`、`governance-service` |
+| `control-plane/` | 执行器控制面：`executor-ws-service`（连接）、`executor-registry`、`executor-cleanup`（删除引用清理）、`scheduler`（调度）、`task-dispatch`、`task-chat-service`、`governance-service` |
+| `services/computer-*.ts` + `storage/postgres/computer-store.ts` | Computer 注册表/审批闭环（P1.1）：`computer-registry-service`、`gate/computer-gate`、注册/控制面路由与 6 张核心表存储；远程桌面会话/中继/租约状态机（P1.2）在此扩展 |
 | `integrations/` | 外部集成：telegram / feishu / github / opencode / mcp / agent / coding-agent |
 | `repositories/` + `storage/` | 数据访问层；`storage/postgres`（Drizzle schema/migration）、conversation/distributed-task/execution-event/governance 等 store |
 | `lib/` | filesystem-paths、runtime-paths、system-skills |

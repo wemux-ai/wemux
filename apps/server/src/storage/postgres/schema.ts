@@ -1,4 +1,5 @@
-import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, unique } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { bigint, bigserial, boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 
 import type {
   AgentTaskRunFailureCode,
@@ -25,6 +26,15 @@ import type {
   ProjectPullRequestFileSummary,
   ProjectPullRequestReviewSummary,
   ChatMessage,
+  ComputerAccessPolicy,
+  ComputerApprovalStatus,
+  ComputerAuditActorType,
+  ComputerDesktopClientKind,
+  ComputerDesktopCodecState,
+  ComputerDesktopSessionStatus,
+  ComputerDesktopViewerStatus,
+  ComputerHostCapabilities,
+  DesktopSessionConfig,
   RailwayDeploymentStatus,
   RailwayResourceBindingRole,
   RailwayResourceBindingSource,
@@ -422,6 +432,135 @@ export const executors = pgTable('executors', {
   tokenHash: text('token_hash').notNull().unique(),
 }, (table) => [
   index('executors_owner_idx').on(table.ownerUserId, table.updatedAt.desc()),
+])
+
+export const computers = pgTable('computers', {
+  id: text('id').primaryKey(),
+  ownerUserId: text('owner_user_id').notNull(),
+  name: text('name').notNull(),
+  platform: text('platform').notNull(),
+  osVersion: text('os_version'),
+  arch: text('arch'),
+  approvalStatus: text('approval_status').$type<ComputerApprovalStatus>().notNull(),
+  approvalCodeHash: text('approval_code_hash'),
+  approvalCodeExpiresAt: text('approval_code_expires_at'),
+  approvalAttempts: integer('approval_attempts').notNull().default(0),
+  approvedAt: text('approved_at'),
+  approvedByUserId: text('approved_by_user_id'),
+  rejectedAt: text('rejected_at'),
+  revokedAt: text('revoked_at'),
+  revokedByUserId: text('revoked_by_user_id'),
+  revokedReason: text('revoked_reason'),
+  accessPolicyJson: jsonb('access_policy_json').$type<ComputerAccessPolicy>().notNull(),
+  hostCapabilitiesJson: jsonb('host_capabilities_json').$type<ComputerHostCapabilities>(),
+  leaseEpoch: integer('lease_epoch').notNull().default(0),
+  lastSeenAt: text('last_seen_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('computers_owner_idx').on(table.ownerUserId, table.updatedAt.desc()),
+  index('computers_status_idx').on(table.approvalStatus),
+])
+
+export const computerEnrollments = pgTable('computer_enrollments', {
+  id: text('id').primaryKey(),
+  ownerUserId: text('owner_user_id').notNull(),
+  codeHash: text('code_hash').notNull().unique(),
+  createdByAuthSessionId: text('created_by_auth_session_id'),
+  expiresAt: text('expires_at').notNull(),
+  consumedAt: text('consumed_at'),
+  consumedExecutorId: text('consumed_executor_id'),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('computer_enrollments_owner_idx').on(table.ownerUserId),
+  index('computer_enrollments_expires_at_idx').on(table.expiresAt),
+])
+
+export const computerDesktopSessions = pgTable('computer_desktop_sessions', {
+  id: text('id').primaryKey(),
+  computerId: text('computer_id').notNull(),
+  ownerUserId: text('owner_user_id').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  status: text('status').$type<ComputerDesktopSessionStatus>().notNull(),
+  transport: text('transport').$type<'ws-relay' | 'webrtc'>().notNull(),
+  codec: text('codec').$type<ComputerDesktopCodecState>().notNull(),
+  hostTunnelTokenHash: text('host_tunnel_token_hash').notNull(),
+  hostTunnelConnectionId: text('host_tunnel_connection_id'),
+  nodeId: text('node_id'),
+  hostConnectedAt: text('host_connected_at'),
+  hostDisconnectedAt: text('host_disconnected_at'),
+  configJson: jsonb('config_json').$type<DesktopSessionConfig>().notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  closedAt: text('closed_at'),
+  closeReason: text('close_reason'),
+}, (table) => [
+  uniqueIndex('computer_desktop_sessions_active_computer_uq')
+    .on(table.computerId)
+    .where(sql`${table.closedAt} is null`),
+  index('computer_desktop_sessions_computer_idx').on(table.computerId, table.createdAt.desc()),
+  index('computer_desktop_sessions_owner_idx').on(table.ownerUserId, table.updatedAt.desc()),
+])
+
+export const computerDesktopViewers = pgTable('computer_desktop_viewers', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  ownerUserId: text('owner_user_id').notNull(),
+  clientDeviceId: text('client_device_id'),
+  clientLabel: text('client_label'),
+  clientKind: text('client_kind').$type<ComputerDesktopClientKind>(),
+  status: text('status').$type<ComputerDesktopViewerStatus>().notNull(),
+  viewerTokenHash: text('viewer_token_hash').notNull(),
+  viewerTokenExpiresAt: text('viewer_token_expires_at'),
+  connectionId: text('connection_id'),
+  capabilitiesJson: jsonb('capabilities_json').$type<Record<string, unknown>>(),
+  joinedAt: text('joined_at').notNull(),
+  lastHeartbeatAt: text('last_heartbeat_at'),
+  leftAt: text('left_at'),
+}, (table) => [
+  index('computer_desktop_viewers_session_idx').on(table.sessionId),
+  index('computer_desktop_viewers_owner_idx').on(table.ownerUserId),
+])
+
+export const computerControlLeases = pgTable('computer_control_leases', {
+  id: text('id').primaryKey(),
+  computerId: text('computer_id').notNull(),
+  surface: text('surface').notNull(),
+  holderKind: text('holder_kind').$type<'human' | 'agent'>(),
+  holderUserId: text('holder_user_id'),
+  holderAgentId: text('holder_agent_id'),
+  holderConnectionId: text('holder_connection_id'),
+  holderLabel: text('holder_label'),
+  epoch: integer('epoch').notNull(),
+  acquiredAt: text('acquired_at').notNull(),
+  lastHeartbeatAt: text('last_heartbeat_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  releasedAt: text('released_at'),
+  releaseReason: text('release_reason'),
+}, (table) => [
+  uniqueIndex('computer_control_leases_active_surface_uq')
+    .on(table.computerId, table.surface)
+    .where(sql`${table.releasedAt} is null`),
+  index('computer_control_leases_computer_acquired_idx').on(table.computerId, table.acquiredAt.desc()),
+])
+
+export const computerAuditLogs = pgTable('computer_audit_logs', {
+  id: text('id').primaryKey(),
+  computerId: text('computer_id').notNull(),
+  sessionId: text('session_id'),
+  viewerId: text('viewer_id'),
+  leaseId: text('lease_id'),
+  actorType: text('actor_type').$type<ComputerAuditActorType>().notNull(),
+  actorId: text('actor_id'),
+  eventType: text('event_type').notNull(),
+  surface: text('surface'),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+  ip: text('ip'),
+  userAgent: text('user_agent'),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('computer_audit_logs_computer_created_idx').on(table.computerId, table.createdAt.desc()),
+  index('computer_audit_logs_actor_created_idx').on(table.actorType, table.actorId, table.createdAt.desc()),
 ])
 
 export const projectIssues = pgTable('project_issues', {

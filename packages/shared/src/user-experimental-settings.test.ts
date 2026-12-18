@@ -65,6 +65,13 @@ test('normalize 部分更新不影响其他 flag（PUT partial 语义）', () =>
   assert.equal(normalized.railway, false)
 })
 
+test('hostComputer 默认 false 且可单独开启', () => {
+  assert.equal(defaultUserExperimentalSettings().hostComputer, false)
+  assert.equal(normalizeUserExperimentalSettings({ hostComputer: true }).hostComputer, true)
+  assert.equal(normalizeUserExperimentalSettings({ hostComputer: 'false' }).hostComputer, false)
+  assert.equal(normalizeUserExperimentalSettings({ browserUse: true }).hostComputer, false)
+})
+
 test('defaultExecutorFeatureFlags 与 defaultUserExperimentalSettings 等价', () => {
   assert.deepEqual(defaultExecutorFeatureFlags(), defaultUserExperimentalSettings())
 })
