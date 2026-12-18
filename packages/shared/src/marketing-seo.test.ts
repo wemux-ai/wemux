@@ -2,19 +2,43 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { getMarketingContentEntryByPath } from './marketing-content'
+import { marketingFaqItems } from './marketing-faq'
 import { buildMarketingRssXml } from './marketing-feed'
+import {
+  buildMarketingDiscoveryHeadLinkTags,
+  buildMarketingDiscoveryHeadLinks,
+  buildMarketingLlmsHeadLinks,
+  marketingLlmsDescribeLink,
+  marketingLlmsDescribeLinkTag,
+} from './marketing-head-links'
+import {
+  buildMarketingMarkdownAlternateLink,
+  getMarketingMarkdownPageByRoutePath,
+  listMarketingMarkdownPages,
+} from './marketing-markdown'
 import { getMarketingTopicBySlug, listRelatedMarketingTopics } from './marketing-topics'
 import {
   buildMarketingCollectionStructuredData,
   buildMarketingContentStructuredData,
+  buildMarketingFaqStructuredData,
   buildMarketingHomeStructuredData,
   buildMarketingOrganizationStructuredData,
+  buildMarketingSoftwareApplicationStructuredData,
   buildMarketingTopicDirectoryStructuredData,
   buildMarketingTopicStructuredData,
   marketingOrganizationSameAs,
 } from './marketing-structured-data'
 import { getSeoIndexedMarketingPage } from './marketing-site-seo'
-import { buildIndexedMarketingSitemapXml, buildMarketingRobotsTxt } from './site-seo'
+import {
+  buildIndexedMarketingSitemapXml,
+  buildMarketingRobotsTxt,
+  buildMarketingRobotsTxtForHost,
+  buildNonIndexMarketingRobotsTxt,
+  isMarketingRobotsIndexableHost,
+  marketingRobotsAiCrawlers,
+  marketingRobotsContentSignal,
+  marketingRobotsExplicitPaths,
+} from './site-seo'
 
 const newPaths = [
   '/use-cases/ai-native-organization-os',
@@ -129,9 +153,124 @@ test('new topic links back to multi-agent orchestration', () => {
   )
 })
 
-test('robots.txt keeps Allow: / and the sitemap URL', () => {
+test('robots.txt keeps Content-Signal, Allow rules, sitemap, and explicit AI crawler groups', () => {
   const robots = buildMarketingRobotsTxt()
+
   assert.match(robots, /^User-agent: \*/m)
+  assert.ok(robots.includes(marketingRobotsContentSignal))
+  assert.match(robots, /^Content-Signal: search=yes, ai-input=yes, ai-train=no, use=reference$/m)
   assert.match(robots, /^Allow: \/$/m)
   assert.match(robots, /^Sitemap: https:\/\/wemux\.ai\/sitemap\.xml$/m)
+
+  for (const path of marketingRobotsExplicitPaths) {
+    assert.ok(robots.includes(`Allow: ${path}`), `robots.txt missing Allow: ${path}`)
+  }
+
+  const groups = robots.split('\n\n')
+  for (const crawler of marketingRobotsAiCrawlers) {
+    const group = groups.find((candidate) => candidate.startsWith(`User-agent: ${crawler}\n`))
+    assert.ok(group, `robots.txt missing dedicated group for ${crawler}`)
+    assert.match(group, /^Allow: \/$/m, `${crawler} group missing Allow: /`)
+    for (const path of marketingRobotsExplicitPaths) {
+      assert.ok(group.includes(`Allow: ${path}`), `${crawler} group missing Allow: ${path}`)
+    }
+  }
+
+  for (const crawler of ['OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'ClaudeBot', 'Claude-SearchBot', 'Googlebot']) {
+    assert.ok(marketingRobotsAiCrawlers.includes(crawler as typeof marketingRobotsAiCrawlers[number]))
+  }
+})
+
+test('robots.txt returns Disallow: / for non-index hosts and production rules for wemux.ai', () => {
+  assert.equal(buildNonIndexMarketingRobotsTxt(), 'User-agent: *\nDisallow: /\n')
+  assert.equal(isMarketingRobotsIndexableHost('wemux.ai'), true)
+  assert.equal(isMarketingRobotsIndexableHost('www.wemux.ai:443'), true)
+  assert.equal(isMarketingRobotsIndexableHost('preview.wemux.ai'), false)
+  assert.equal(isMarketingRobotsIndexableHost('localhost:3000'), false)
+  assert.match(buildMarketingRobotsTxtForHost('wemux.ai'), /OAI-SearchBot/)
+  assert.equal(buildMarketingRobotsTxtForHost('preview.wemux.ai'), 'User-agent: *\nDisallow: /\n')
+  assert.equal(buildMarketingRobotsTxtForHost('localhost'), 'User-agent: *\nDisallow: /\n')
+})
+
+test('FAQPage JSON-LD matches the visible shared FAQ content exactly', () => {
+  const faqData = buildMarketingFaqStructuredData()
+  const faqNode = faqData['@graph'].find((node) => node['@type'] === 'FAQPage') as {
+    mainEntity: Array<{
+      acceptedAnswer: { text: string; '@type': string }
+      name: string
+      '@type': string
+    }>
+  } | undefined
+
+  assert.ok(faqNode, 'missing FAQPage node')
+  assert.equal(faqNode.mainEntity.length, marketingFaqItems.length)
+  assert.deepEqual(
+    faqNode.mainEntity.map((item) => ({
+      answer: item.acceptedAnswer.text,
+      question: item.name,
+    })),
+    marketingFaqItems.map((item) => ({
+      answer: item.answer,
+      question: item.question,
+    })),
+  )
+  assert.ok(faqData['@graph'].some((node) => node['@type'] === 'BreadcrumbList'))
+})
+
+test('home and software application JSON-LD expose Organization and SoftwareApplication', () => {
+  const home = buildMarketingHomeStructuredData('homepage description')
+  const types = home['@graph'].map((node) => node['@type'])
+  assert.ok(types.includes('Organization'))
+  assert.ok(types.includes('SoftwareApplication'))
+
+  const software = buildMarketingSoftwareApplicationStructuredData({
+    description: 'download description',
+    operatingSystem: 'macOS, Windows',
+    softwareVersion: '1.2.3',
+    url: 'https://wemux.ai/download',
+  })
+  assert.equal(software['@type'], 'SoftwareApplication')
+  assert.equal(software.softwareVersion, '1.2.3')
+  assert.equal(software.url, 'https://wemux.ai/download')
+})
+
+test('describedby and alternate markdown metadata helpers expose the expected head links', () => {
+  assert.deepEqual(marketingLlmsDescribeLink, {
+    href: '/llms.txt',
+    rel: 'describedby',
+    type: 'text/markdown',
+  })
+  assert.equal(marketingLlmsDescribeLinkTag, '<link rel="describedby" href="/llms.txt" type="text/markdown" />')
+  assert.deepEqual(buildMarketingLlmsHeadLinks(), [marketingLlmsDescribeLink])
+  assert.match(buildMarketingDiscoveryHeadLinkTags('/'), /<link rel="describedby" href="\/llms\.txt" type="text\/markdown" \/>/)
+  assert.match(buildMarketingDiscoveryHeadLinkTags('/'), /<link rel="alternate" href="\/index\.md" type="text\/markdown" \/>/)
+  assert.deepEqual(buildMarketingMarkdownAlternateLink('/pricing'), {
+    href: '/pricing.md',
+    rel: 'alternate',
+    type: 'text/markdown',
+  })
+  assert.deepEqual(buildMarketingDiscoveryHeadLinks('/faq'), [
+    marketingLlmsDescribeLink,
+    { href: '/faq.md', rel: 'alternate', type: 'text/markdown' },
+  ])
+  assert.equal(buildMarketingMarkdownAlternateLink('/blog/what-is-an-ai-native-organization-os'), null)
+})
+
+test('core markdown pages are generated as pure markdown with expected lookup paths', () => {
+  const pages = listMarketingMarkdownPages()
+  assert.ok(pages.length >= 8)
+  for (const page of pages) {
+    assert.equal(page.contentType, 'text/markdown; charset=utf-8')
+    assert.match(page.markdown, /^# /)
+    assert.match(page.markdown, /^Source: https:\/\/wemux\.ai\//m)
+    assert.doesNotMatch(page.markdown, /<!doctype|<html|<head|<body|<script/i)
+    assert.ok(getMarketingMarkdownPageByRoutePath(page.routePath))
+  }
+  assert.equal(getMarketingMarkdownPageByRoutePath('/index.md')?.sourcePath, '/')
+  const faqPage = getMarketingMarkdownPageByRoutePath('/faq.md')
+  assert.ok(faqPage)
+  for (const item of marketingFaqItems) {
+    assert.ok(faqPage.markdown.includes(item.question))
+    assert.ok(faqPage.markdown.includes(item.answer))
+  }
 })

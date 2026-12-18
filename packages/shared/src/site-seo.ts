@@ -63,8 +63,60 @@ export function buildIndexedMarketingSitemapXml() {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
 }
 
-export const marketingRobotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${buildPageUrl('/sitemap.xml')}\n`
+export const marketingRobotsContentSignal = 'Content-Signal: search=yes, ai-input=yes, ai-train=no, use=reference'
+
+export const marketingRobotsExplicitPaths = ['/llms.txt', '/llms-full.txt', '/sitemap.xml'] as const
+
+export const marketingRobotsAiCrawlers = [
+  'OAI-SearchBot',
+  'ChatGPT-User',
+  'PerplexityBot',
+  'ClaudeBot',
+  'Claude-SearchBot',
+  'Googlebot',
+] as const
+
+export const marketingRobotsIndexableHosts = [
+  'wemux.ai',
+  'www.wemux.ai',
+  'vibemux.com',
+  'www.vibemux.com',
+] as const
+
+const buildRobotsGroup = (userAgent: string, includeContentSignal = false) => [
+  `User-agent: ${userAgent}`,
+  ...(includeContentSignal ? [marketingRobotsContentSignal] : []),
+  'Allow: /',
+  ...marketingRobotsExplicitPaths.map((path) => `Allow: ${path}`),
+].join('\n')
+
+export const marketingRobotsDisallowAllTxt = 'User-agent: *\nDisallow: /\n'
+
+export const marketingRobotsTxt = [
+  [
+    buildRobotsGroup('*', true),
+    ...marketingRobotsAiCrawlers.map((crawler) => buildRobotsGroup(crawler)),
+  ].join('\n\n'),
+  '',
+  `Sitemap: ${buildPageUrl('/sitemap.xml')}`,
+  '',
+].join('\n')
 
 export function buildMarketingRobotsTxt() {
   return marketingRobotsTxt
+}
+
+export function buildNonIndexMarketingRobotsTxt() {
+  return marketingRobotsDisallowAllTxt
+}
+
+export function isMarketingRobotsIndexableHost(host: string) {
+  const normalizedHost = host.split(':')[0]?.trim().toLowerCase() ?? ''
+  return (marketingRobotsIndexableHosts as readonly string[]).includes(normalizedHost)
+}
+
+export function buildMarketingRobotsTxtForHost(host: string) {
+  return isMarketingRobotsIndexableHost(host)
+    ? buildMarketingRobotsTxt()
+    : buildNonIndexMarketingRobotsTxt()
 }

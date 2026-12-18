@@ -330,6 +330,10 @@ pnpm exec tsx --test packages/shared/src/task-workspace.test.ts
 - 改 web 路由与关键交互：至少手测对应页面
 - 改 chat/workspace/workspaces 页面时，最好至少验证一次 URL、选择态、加载态、空态没有串页
 
+### AI Discovery 内容同步（硬性规则）
+
+- 每当更新功能、文档、定价或核心站点页面时，必须同步更新 `/llms.txt`、`/llms-full.txt` 与结构化数据（JSON-LD），并运行验证脚本 `pnpm seo:check`；面向运行中的服务时同时运行 `SEO_BASE_URL=<origin> pnpm seo:validate`。更新公开文档后必须先运行 `pnpm seo:llms:sync` 刷新 `packages/shared/src/marketing-docs-content.json`，再通过校验。
+
 ## Open Core 边界
 
 公开核心只提供稳定的 gate、registry 和路由壳；可选扩展在独立工作区实现并在构建时装配。
