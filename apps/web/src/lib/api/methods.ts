@@ -14,6 +14,7 @@ import { workspacesMethods } from './methods/workspaces'
 import { modelsMethods } from './methods/models'
 import { chatMethods } from './methods/chat'
 import { executorsMethods } from './methods/executors'
+import { computersMethods } from './methods/computers'
 import { identityMethods } from './methods/identity'
 import { teamsMethods } from './methods/teams'
 import { agentsMethods } from './methods/agents'
@@ -55,6 +56,7 @@ export const api = {
   ...modelsMethods,
   ...chatMethods,
   ...executorsMethods,
+  ...computersMethods,
   ...identityMethods,
   ...teamsMethods,
   ...agentsMethods,

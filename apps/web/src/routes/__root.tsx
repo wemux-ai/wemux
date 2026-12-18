@@ -113,6 +113,8 @@ function AppShell() {
   const isOnboardingPage = pathname === '/onboarding'
   const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/')
   const isEmbedPage = pathname.startsWith('/embed/')
+  const isComputerConsolePage = pathname.startsWith('/computers/')
+    && pathname.split('/').filter(Boolean).length === 2
 
   useEffect(() => {
     trackGoogleAnalyticsPageView(`${location.pathname}${location.searchStr || ''}`, document.title)
@@ -143,6 +145,10 @@ function AppShell() {
 
   if (!user) {
     return <Navigate to="/login" replace />
+  }
+
+  if (isComputerConsolePage) {
+    return <Outlet />
   }
 
   if (user && appContext.loading) {

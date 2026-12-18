@@ -61,7 +61,223 @@
     "universe": "Agent 宇宙",
     "usage": "用量统计",
     "integrations": "集成",
-    "feedback": "用户反馈"
+    "feedback": "用户反馈",
+    "computers": "我的电脑"
+  },
+  "computers": {
+    "flagGate": {
+      "title": "电脑功能尚未开启",
+      "description": "在设置中开启「电脑主机注册表」实验性功能后，才能查看和管理你的电脑。",
+      "openSettings": "打开实验性功能设置"
+    },
+    "page": {
+      "title": "我的电脑",
+      "description": "管理已注册到你账号的电脑，批准新设备并开启远程桌面。",
+      "loading": "正在加载电脑列表…",
+      "emptyTitle": "还没有电脑",
+      "emptyDescription": "在这台电脑上安装并登录 Wemux 桌面端，然后在「此电脑」中注册；或使用已配对的 Worker 桌面端完成注册。",
+      "emptyDescriptionDesktop": "在上方「此电脑」中注册本机，注册后输入本机显示的批准码完成批准。",
+      "downloadDesktop": "下载桌面端",
+      "ownerOnly": "电脑不存在或无权访问。"
+    },
+    "actions": {
+      "refresh": "刷新",
+      "approve": "批准",
+      "reject": "拒绝",
+      "revoke": "撤销并解绑",
+      "openConsole": "打开控制台",
+      "approving": "批准中…",
+      "working": "处理中…"
+    },
+    "notices": {
+      "approved": "已批准「{{name}}」。",
+      "rejected": "已拒绝「{{name}}」。",
+      "revoked": "已撤销「{{name}}」的访问权限并解绑。",
+      "policyEnabled": "已开启「{{name}}」的远程桌面。",
+      "policyDisabled": "已关闭「{{name}}」的远程桌面。"
+    },
+    "dialogs": {
+      "cancel": "取消",
+      "approvalTitle": "批准这台电脑",
+      "approvalDescription": "「{{name}}」（{{platform}}）正在等待批准。请输入这台电脑本机显示的 8 位批准码。",
+      "approvalCodeLabel": "批准码",
+      "approvalCodePlaceholder": "输入本机显示的批准码",
+      "approvalCodeHelp": "批准码显示在这台电脑的桌面端「此电脑」面板中，10 分钟内有效。批准后，登录此账号的其他设备可远程查看并操作这台电脑。",
+      "approvalCodeRequired": "请输入批准码。",
+      "rejectTitle": "拒绝「{{name}}」？",
+      "rejectDescription": "拒绝后本机 Worker 会解除配对；如需再次使用，请在电脑上重新注册并批准。",
+      "revokeTitle": "撤销并解绑「{{name}}」？",
+      "revokeDescription": "撤销后本机凭证和远程桌面会话会立即失效，已登录设备无法再连接这台电脑。"
+    },
+    "status": {
+      "pending": "待批准",
+      "approved": "已批准",
+      "rejected": "已拒绝",
+      "revoked": "已撤销",
+      "online": "在线",
+      "offline": "离线"
+    },
+    "row": {
+      "allowRemoteDesktop": "允许远程桌面",
+      "remoteDesktopDisabled": "远程桌面访问已关闭。",
+      "permissionWarning": "本机屏幕录制或辅助功能权限未授权，远程控制可能不可用。请在桌面端「此电脑」中打开系统设置授权。",
+      "revokedAt": "撤销于 {{time}}",
+      "rejectedAt": "拒绝于 {{time}}",
+      "lastSeen": "上次在线 {{time}}",
+      "ownerOnly": "仅所有者可操作"
+    },
+    "sections": {
+      "pendingTitle": "待批准",
+      "pendingDescription": "输入那台电脑本机显示的批准码后才会启用远程桌面。",
+      "activeTitle": "已登记电脑",
+      "inactiveTitle": "已拒绝或已撤销"
+    },
+    "console": {
+      "ownerOnlyTitle": "电脑不存在或无权访问",
+      "ownerOnlyDescription": "这台电脑不存在，或当前账号不是它的所有者。",
+      "loadFailedTitle": "无法加载电脑信息",
+      "loadFailedDescription": "请检查网络后重试。",
+      "stageLabel": "{{name}} 的远程桌面画面",
+      "textLabel": "输入要发送到远端的文本",
+      "textPlaceholder": "输入文本并按 Enter 发送",
+      "status": {
+        "idle": "未连接",
+        "joining": "正在创建会话…",
+        "connecting": "正在连接…",
+        "connected": "已连接",
+        "reconnecting": "正在重新连接…",
+        "closed": "会话已结束",
+        "closedHint": "会话已关闭，可重试重新打开控制台。",
+        "error": "连接异常",
+        "waitingHost": "等待主机连接…",
+        "waitingFrame": "等待画面…",
+        "fps": "{{fps}} fps",
+        "kbps": "{{kbps}} kbps",
+        "latency": "{{ms}} ms",
+        "viewers": "{{count}} 人观看",
+        "decodeErrors": "解码错误 {{count}}"
+      },
+      "actions": {
+        "retry": "重试",
+        "refresh": "刷新状态",
+        "backToList": "返回我的电脑",
+        "requestControl": "请求控制",
+        "requesting": "请求中…",
+        "takeover": "接管控制",
+        "takingOver": "接管中…",
+        "releaseControl": "释放控制",
+        "sendText": "发送文本"
+      },
+      "lease": {
+        "youControl": "你正在控制这台电脑",
+        "holderControl": "{{holder}} 正在控制",
+        "free": "当前无人控制",
+        "anotherViewer": "其他观看端",
+        "rejectedBusy": "控制权正由 {{holder}} 持有，暂时无法获取。",
+        "rejectedOther": "无法获取控制权，请稍后重试。",
+        "lostTo": "控制权已被 {{holder}} 接管。",
+        "lostTakeover": "控制权已被接管。",
+        "lostTimeout": "长时间无操作，控制权已释放。",
+        "lostHostDisconnected": "主机断开，控制权已释放。",
+        "lostReleased": "控制权已释放。",
+        "inputRejected": "输入已被拒绝，请重新请求控制。",
+        "inputPaused": "窗口未聚焦，输入已暂停。点击画面可继续控制。"
+      },
+      "blocked": {
+        "title": "暂时无法打开控制台",
+        "pending": "这台电脑尚未批准。请先在「我的电脑」中输入本机批准码。",
+        "rejected": "这台电脑的注册已被拒绝，需要重新注册。",
+        "revoked": "这台电脑已被撤销，需要重新注册并批准。",
+        "policyDisabled": "这台电脑的远程桌面访问已在「我的电脑」中关闭。",
+        "offline": "这台电脑当前离线，请确认本机 Worker 正在运行。"
+      },
+      "mobile": {
+        "controls": "移动端控制",
+        "trackpad": "触控板",
+        "trackpadReady": "拖动移动指针，轻点左键",
+        "trackpadDisabled": "请求控制后可操作",
+        "leftClick": "左键",
+        "rightClick": "右键",
+        "scrollUp": "上滚",
+        "scrollDown": "下滚",
+        "backspace": "退格",
+        "enter": "回车",
+        "textLabel": "发送文本到远端",
+        "textPlaceholder": "输入文本",
+        "sendText": "发送"
+      }
+    },
+    "host": {
+      "title": "此电脑",
+      "description": "管理本机的电脑注册、批准码、共享开关和系统权限。",
+      "loading": "正在读取本机状态…",
+      "unavailable": "无法连接本地 Worker。",
+      "unavailableDescription": "请确认本机已安装并启动 Wemux Worker，然后刷新重试。",
+      "workerConnected": "已连接",
+      "workerDisconnected": "未连接",
+      "unnamedComputer": "未命名电脑",
+      "unregisteredTitle": "这台设备尚未注册为电脑",
+      "unregisteredDescription": "注册后这台电脑会以待批准状态出现在「我的电脑」中，并显示本机批准码。",
+      "approvalCodeTitle": "本机批准码",
+      "approvalCodeUnavailable": "暂不可用",
+      "approvalCodeExpires": "有效期至 {{time}}",
+      "approvalCodeRisk": "批准后，登录此账号的其他设备可远程查看并操作这台电脑。",
+      "approvalCodeOtherDevice": "也可以在另一台已登录设备的「我的电脑」中输入这个批准码完成批准。",
+      "sharingEnabled": "已开启本机共享",
+      "sharingDisabled": "未开启本机共享",
+      "reportingActive": "正在上报主机能力",
+      "featureFlagPending": "本地 Worker 尚未收到「电脑主机注册表」实验开关，请保存设置并等待 Worker 重新连接。",
+      "emergencyStoppedAt": "已于 {{time}} 紧急停止本机共享。",
+      "secureDesktopNotice": "Windows 锁屏和 UAC 安全桌面不支持远程操作。",
+      "rows": {
+        "localWorker": "本地 Worker",
+        "device": "电脑",
+        "hostSharing": "本机共享",
+        "screenRecording": "屏幕录制权限",
+        "accessibility": "辅助功能权限"
+      },
+      "permissions": {
+        "granted": "已授权",
+        "denied": "已拒绝",
+        "notApplicable": "无需授权",
+        "unknown": "待确认"
+      },
+      "actions": {
+        "refresh": "刷新",
+        "register": "注册这台电脑",
+        "enrolling": "注册中…",
+        "approveThisComputer": "批准这台电脑",
+        "approving": "批准中…",
+        "rotateApprovalCode": "刷新批准码",
+        "rotating": "刷新中…",
+        "enableSharing": "开启本机共享",
+        "enabling": "开启中…",
+        "emergencyStop": "紧急停止",
+        "stopping": "停止中…",
+        "unpair": "解绑本机",
+        "unpairing": "解绑中…",
+        "openSystemSettings": "打开系统设置"
+      },
+      "errors": {
+        "enrollFailed": "注册本机失败。",
+        "enableFailed": "开启本机共享失败。",
+        "rotateFailed": "刷新批准码失败。",
+        "approvalCodeMissing": "没有可用的批准码或电脑信息。",
+        "emergencyStopFailed": "紧急停止失败。",
+        "unpairFailed": "解绑本机失败。",
+        "openSettingsFailed": "无法打开系统设置。"
+      },
+      "notices": {
+        "enrolled": "本机已注册，请在下方输入批准码完成批准。",
+        "enabled": "已开启本机共享。",
+        "rotated": "已刷新本机批准码。",
+        "approved": "已批准本机。",
+        "emergencyStopped": "已紧急停止本机共享。",
+        "unpaired": "已解绑本机。"
+      },
+      "unpairConfirmTitle": "解绑这台电脑？",
+      "unpairConfirmDescription": "解绑会清除本机配对凭证并撤销控制面登记，本机将停止共享，重新使用需要再次注册。"
+    }
   },
   "auth": {
     "login": "登录",
