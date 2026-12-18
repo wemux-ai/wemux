@@ -3058,7 +3058,7 @@
       "notConfigured": "未配置",
       "connect": "连接",
       "manage": "管理",
-      "openReviews": "打开 Reviews"
+      "pages": "快捷入口"
     },
     "connector": {
       "name": "官方连接器",

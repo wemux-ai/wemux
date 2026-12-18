@@ -9,13 +9,10 @@ import {
   CircleHelp,
   Clock3,
   Cloud,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
   FileText,
-  Github,
-  GitPullRequest,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
@@ -60,7 +57,7 @@ import { useExperimentalSettings } from '../lib/use-experimental-settings'
 import { getAgentAvatarAccent } from "../lib/agent-avatar"
 import { isNodeVersionOutdated } from "../lib/node-version"
 import { getProjectRuntimeSummary, getProjectWorkspaceUnreadCount, type ProjectRuntimeSummary } from "../lib/runtime-status"
-import { isDevEnvironment, isReviewCenterEnabled } from "../lib/runtime-config"
+import { isDevEnvironment } from "../lib/runtime-config"
 import { isMacNativeClient } from "../lib/native-client"
 import { loadAvailableAgentsCatalog } from "../lib/use-available-agents"
 import { useExecutorRuntimeData } from "../lib/use-executor-runtime-data"
@@ -583,38 +580,6 @@ function SidebarHelpMenu({
   )
 }
 
-function SidebarExpandablePanelButton({
-  expanded,
-  icon: Icon,
-  isActive,
-  label,
-  onClick,
-}: {
-  expanded: boolean
-  icon: typeof LayoutDashboard
-  isActive: boolean
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      onClick={onClick}
-      className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-2 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
-        isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
-      )}
-    >
-      <Icon size={16} className="mt-0.5" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{label}</span>
-      </span>
-      {expanded ? <ChevronDown size={16} className="text-zinc-500" /> : <ChevronRight size={16} className="text-zinc-500" />}
-    </Button>
-  )
-}
-
 function AgentSidebarGroups({
   agents,
   currentPath,
@@ -824,7 +789,6 @@ export function AppSidebar() {
   const { workspaceProjects: workspaceScopedProjects, privateProjects: personalProjects, sharedWithMeProjects } = partitionProjectsByScope(visibleProjects, { currentUserId: user?.id ?? '' })
   const workspaceProjectIdSet = new Set(workspaceScopedProjects.map((project) => project.id))
   const personalProjectIdSet = new Set(personalProjects.map((project) => project.id))
-  const [githubSectionExpanded, setGithubSectionExpanded] = useState(currentPath === '/review' || currentPath === '/actions')
   const editingProject = editingProjectId ? state.projects.find((project) => project.id === editingProjectId) ?? null : null
   const visibleExecutors = executors.filter((executor) => executor.executorSource !== 'managed-cloud' && executor.managedBy !== 'vibemux')
   const onlineExecutorCount = visibleExecutors.filter((executor) => executor.status === "online").length
@@ -833,13 +797,8 @@ export function AppSidebar() {
   const updatableExecutorCount = visibleExecutors.filter((executor) => isNodeVersionOutdated(executor.version)).length
   const isInboxActive = currentPath === '/inbox' || (currentPath === '/agents' && currentSearchParams?.get('tab') === 'inbox')
   const isAutomationVisible = isDevEnvironment()
-  const reviewCenterEnabled = isReviewCenterEnabled()
   // 收件箱未读 group 数（实时 SSE 驱动）。
   const inboxBadgeCount = inboxUnreadGroups
-
-  const isReviewPageActive = currentPath === '/review' && currentSearchParams.get('mode') !== 'issues' && !currentSearchParams.get('issueId')
-  const isIssuesPageActive = currentPath === '/review' && (currentSearchParams.get('mode') === 'issues' || Boolean(currentSearchParams.get('issueId')))
-  const isGithubSectionActive = currentPath === '/review' || currentPath === '/actions'
 
   const workItems: SidebarNavigationItem[] = [
     { label: t("nav.dashboard"), icon: LayoutDashboard, path: "/dashboard" },
@@ -864,19 +823,6 @@ export function AppSidebar() {
       onClick: () => setMobileOpen(false),
     },
   ]
-  const githubItems: SidebarNavigationItem[] = reviewCenterEnabled
-    ? [
-        { label: t("nav.reviews"), icon: GitPullRequest, path: "/review", isActiveOverride: isReviewPageActive },
-        { label: t("nav.actions"), icon: Workflow, path: "/actions" },
-        {
-          label: t("nav.issues"),
-          icon: MessageSquare,
-          path: "/review",
-          search: { mode: 'issues' },
-          isActiveOverride: isIssuesPageActive,
-        },
-      ]
-    : []
   const systemItems: Array<{
     label: string
     icon: typeof LayoutDashboard
@@ -996,15 +942,6 @@ export function AppSidebar() {
         taskId: undefined,
         createTask: undefined,
       },
-    })
-    setMobileOpen(false)
-  }
-
-  const openGitHubSection = () => {
-    setGithubSectionExpanded(true)
-    void navigate({
-      to: '/review' as never,
-      search: {} as never,
     })
     setMobileOpen(false)
   }
@@ -1246,12 +1183,6 @@ export function AppSidebar() {
 
     setMobileOpen(false)
   }, [currentPath, isMobile, setMobileOpen])
-
-  useEffect(() => {
-    if (isGithubSectionActive) {
-      setGithubSectionExpanded(true)
-    }
-  }, [isGithubSectionActive])
 
   useEffect(() => {
     setSidebarSelectedAgentId(consumeSelectedAgentId())
@@ -1616,36 +1547,6 @@ export function AppSidebar() {
                       onClick={item.onClick}
                     />
                   ))}
-                  {githubItems.length > 0 ? (
-                    <div className="mt-2.5 space-y-0.5 border-t border-zinc-900 pt-2.5">
-                      <SidebarExpandablePanelButton
-                        expanded={githubSectionExpanded}
-                        icon={Github}
-                        isActive={isGithubSectionActive}
-                        label={t('nav.github')}
-                        onClick={openGitHubSection}
-                      />
-                      {githubSectionExpanded ? (
-                        <div className="space-y-1 pl-5">
-                          {githubItems.map((item) => (
-                            <SidebarPanelLink
-                              key={getSidebarNavigationItemKey(item, 'github:')}
-                              currentPath={currentPath}
-                              icon={item.icon}
-                              badgeCount={item.badgeCount}
-                              isAlpha={item.isAlpha}
-                              label={item.label}
-                              path={item.path}
-                              meta={item.meta}
-                              search={item.search}
-                              isActiveOverride={item.isActiveOverride}
-                              onClick={item.onClick}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </SidebarSection>
 
                 <SidebarSection
@@ -2132,20 +2033,6 @@ export function AppSidebar() {
                     onClick={item.onClick}
                   />
                 ))}
-                {githubItems.length > 0 ? (
-                  <>
-                    <Separator className="my-1 w-6 bg-zinc-900" />
-                    <SidebarRailLink
-                      key="rail-github"
-                      currentPath={currentPath}
-                      icon={Github}
-                      label={t('nav.github')}
-                      path="/review"
-                      isActiveOverride={isGithubSectionActive}
-                      onClick={openGitHubSection}
-                    />
-                  </>
-                ) : null}
                 <Separator className="my-1 w-6 bg-zinc-900" />
                 {systemItems.map((item) => (
                   <SidebarRailLink
