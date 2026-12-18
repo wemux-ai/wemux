@@ -3,7 +3,7 @@
 // [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -511,6 +511,95 @@ const buildWorkerCliServiceStartArgs = (cliPath) => {
   return baseName === 'wemux' ? ['worker', 'service', 'start'] : ['service', 'start']
 }
 
+const resolveLocalAppDataFromServiceEnvPath = (serviceEnvPath) => {
+  const resolvedPath = path.resolve(serviceEnvPath)
+  const serviceDir = path.dirname(resolvedPath)
+  const servicesDir = path.dirname(serviceDir)
+  const brandDir = path.dirname(servicesDir)
+  const localAppDataDir = path.dirname(brandDir)
+  if (
+    path.basename(resolvedPath).toLowerCase() !== 'service-env.json'
+    || path.basename(servicesDir).toLowerCase() !== 'services'
+    || !['wemux', 'vibemux'].includes(path.basename(brandDir).toLowerCase())
+    || path.basename(localAppDataDir).toLowerCase() !== 'local'
+  ) {
+    return null
+  }
+  return localAppDataDir
+}
+
+const resolveWindowsServiceRoot = ({
+  serviceName,
+  sourceEnvPath,
+  env = process.env,
+  homedir = os.homedir(),
+}) => {
+  const normalizedName = String(serviceName || '').trim()
+  const brand = normalizedName.toLowerCase().startsWith('vibemux') ? 'Vibemux' : 'Wemux'
+  const localAppData = resolveLocalAppDataFromServiceEnvPath(sourceEnvPath)
+    || env?.LOCALAPPDATA?.trim()
+    || path.join(env?.USERPROFILE?.trim() || homedir, 'AppData', 'Local')
+  return path.join(localAppData, brand, 'services', normalizedName)
+}
+
+const normalizeComparablePath = (filePath) => path.resolve(filePath).toLowerCase()
+
+const syncServiceEnvForCli = ({ install, env = process.env, homedir = os.homedir() }) => {
+  const serviceName = install?.serviceName?.trim?.()
+  const sourcePath = install?.envPath?.trim?.()
+  if (!serviceName || !sourcePath) {
+    return
+  }
+  const targetPath = path.join(resolveWindowsServiceRoot({
+    serviceName,
+    sourceEnvPath: sourcePath,
+    env,
+    homedir,
+  }), 'service-env.json')
+  if (normalizeComparablePath(sourcePath) === normalizeComparablePath(targetPath)) {
+    return
+  }
+  if (!existsSync(sourcePath)) {
+    return
+  }
+  mkdirSync(path.dirname(targetPath), { recursive: true })
+  copyFileSync(sourcePath, targetPath)
+}
+
+const serviceInstallMatchesEnvironment = (install, environment) => {
+  const serviceName = String(install?.serviceName || '').toLowerCase()
+  const profile = normalizeWorkerConsolePortEnvironment(install?.env?.profile ?? install?.env?.PROFILE)
+  const isPreview = serviceName.includes('preview') || profile === 'preview'
+  const isDevelopment = serviceName.includes('-dev') || profile === 'development'
+  if (environment === 'preview') {
+    return isPreview
+  }
+  if (environment === 'development') {
+    return isDevelopment
+  }
+  if (environment === 'production') {
+    return !isPreview && !isDevelopment
+  }
+  return false
+}
+
+const orderServiceInstallsForEnvironment = (serviceInstalls, environment) => {
+  const targetEnvironment = normalizeWorkerConsolePortEnvironment(environment)
+  if (!targetEnvironment) {
+    return serviceInstalls
+  }
+  const matching = []
+  const fallback = []
+  for (const install of serviceInstalls) {
+    if (serviceInstallMatchesEnvironment(install, targetEnvironment)) {
+      matching.push(install)
+    } else {
+      fallback.push(install)
+    }
+  }
+  return matching.length > 0 ? [...matching, ...fallback] : serviceInstalls
+}
+
 const startViaCli = ({ cliPath, platform, env, spawnImpl }) => {
   const serviceArgs = buildWorkerCliServiceStartArgs(cliPath)
   const isWindowsScript = platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)
@@ -527,12 +616,17 @@ const startViaCli = ({ cliPath, platform, env, spawnImpl }) => {
  */
 export const startLocalWorkerService = async ({
   installation,
+  environment,
   platform = process.platform,
   env = process.env,
+  homedir = os.homedir(),
   spawnImpl = spawn,
 } = {}) => {
   const errors = []
-  const serviceInstalls = installation?.serviceInstalls ?? []
+  const serviceInstalls = orderServiceInstallsForEnvironment(
+    installation?.serviceInstalls ?? [],
+    environment,
+  )
 
   if (platform === 'win32') {
     for (const install of serviceInstalls) {
@@ -560,6 +654,7 @@ export const startLocalWorkerService = async ({
       const supervisor = readServiceSupervisorCommand(install, env)
       if (supervisor) {
         try {
+          syncServiceEnvForCli({ install, env, homedir })
           spawnDetached({
             command: supervisor.command,
             args: supervisor.args,
