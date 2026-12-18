@@ -30,6 +30,13 @@ import {
   probeWorker,
   resolveDesktopWorkerEnvironment,
 } from './local-worker.mjs'
+import {
+  createComputerHostIpcHandler,
+  isAuthorizedIpcSender,
+  isComputerHostCommand,
+  parseHostRemoteControlState,
+  requestWorkerHostApi,
+} from './computer-host.mjs'
 
 const { autoUpdater } = updater
 const DESKTOP_SCHEME = 'wemux-app'
@@ -93,6 +100,7 @@ let workerTrayStatus = {
 }
 let localWorkerEnsurePromise = null
 let stateSaveTimer = null
+let hostRemoteControlActive = false
 const meetingModelJobs = new Map()
 let meetingRuntime = null
 let meetingRuntimeStarting = null
@@ -513,6 +521,13 @@ const probeWorkerStatus = async () => {
 
 const workerStatus = () => probeWorkerStatus()
 
+async function resolveLocalWorkerPortForHostApi() {
+  // The tray probe already tracks the live worker port; when offline it
+  // falls back to the first candidate, and a local request fails fast
+  // instead of blocking IPC on a full port scan.
+  return typeof workerTrayStatus.port === 'number' ? workerTrayStatus.port : null
+}
+
 const describeWorkerTrayStatus = () => {
   if (workerTrayStatus.running) {
     const location = workerTrayStatus.port
@@ -531,8 +546,55 @@ const describeWorkerTrayStatus = () => {
 
 const updateTrayWorkerStatus = () => {
   if (!tray || tray.isDestroyed()) return
-  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}`)
+  const remoteControlLabel = hostRemoteControlActive ? ' · 正在被远程控制' : ''
+  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}${remoteControlLabel}`)
+  if (isMac && typeof tray.setTitle === 'function') {
+    tray.setTitle(hostRemoteControlActive ? '被控' : '')
+  }
   tray.setContextMenu(createTrayMenu())
+}
+
+const updateHostRemoteControlState = (active) => {
+  const next = Boolean(active)
+  if (next === hostRemoteControlActive) {
+    return
+  }
+  hostRemoteControlActive = next
+  if (next && Notification.isSupported()) {
+    new Notification({
+      title: 'Wemux',
+      body: '这台电脑正在被远程控制',
+    }).show()
+  }
+  updateTrayWorkerStatus()
+}
+
+const refreshHostRemoteControlState = async () => {
+  if (!workerTrayStatus.running || !workerTrayStatus.port) {
+    updateHostRemoteControlState(false)
+    return
+  }
+  const result = await requestWorkerHostApi({
+    port: workerTrayStatus.port,
+    path: '/api/host/status',
+    method: 'GET',
+  })
+  const state = result.ok ? parseHostRemoteControlState(result.data) : { active: false }
+  updateHostRemoteControlState(state.active)
+}
+
+const emergencyStopHostFromTray = async () => {
+  const handler = createComputerHostIpcHandler({
+    resolveWorkerPort: async () => resolveLocalWorkerPortForHostApi(),
+    openExternal: (url) => shell.openExternal(url),
+  })
+  const result = await handler('computer_host_emergency_stop')
+  if (!result.ok) {
+    console.warn('[desktop] failed to emergency stop host from tray', result.error)
+    return
+  }
+  updateHostRemoteControlState(false)
+  updateTrayWorkerStatus()
 }
 
 const ensureLocalWorkerInBackground = () => {
@@ -568,6 +630,17 @@ const ensureLocalWorkerInBackground = () => {
 const createTrayMenu = () => Menu.buildFromTemplate([
   { label: '打开 Wemux', click: showMainWindow },
   { label: describeWorkerTrayStatus(), enabled: false },
+  ...(hostRemoteControlActive
+    ? [
+        { label: '正在被远程控制', enabled: false },
+        {
+          label: '紧急停止远程控制',
+          click: () => {
+            void emergencyStopHostFromTray()
+          },
+        },
+      ]
+    : []),
   { type: 'separator' },
   {
     label: '退出',
@@ -581,6 +654,7 @@ const createTrayMenu = () => Menu.buildFromTemplate([
 const refreshTrayWorkerStatus = async () => {
   try {
     await probeWorkerStatus()
+    await refreshHostRemoteControlState()
   } catch (error) {
     console.warn('[desktop] failed to probe local worker', error)
     workerTrayStatus = {
@@ -590,6 +664,7 @@ const refreshTrayWorkerStatus = async () => {
       reason: 'offline',
       checkedAtMs: Date.now(),
     }
+    updateHostRemoteControlState(false)
   }
   updateTrayWorkerStatus()
 }
@@ -646,7 +721,14 @@ const installDesktopUpdate = async () => {
 
 const registerIpc = () => {
   ipcMain.handle('wemux:invoke', async (event, command, args = {}) => {
-    if (!mainWindow || event.sender !== mainWindow.webContents) throw new Error('unauthorized renderer')
+    if (!isAuthorizedIpcSender(event.sender, mainWindow)) throw new Error('unauthorized renderer')
+    if (isComputerHostCommand(command)) {
+      const computerHostHandler = createComputerHostIpcHandler({
+        resolveWorkerPort: () => resolveLocalWorkerPortForHostApi(),
+        openExternal: (url) => shell.openExternal(url),
+      })
+      return computerHostHandler(command, args)
+    }
     switch (command) {
       case 'app_version':
         return app.getVersion()

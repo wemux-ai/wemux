@@ -61,7 +61,223 @@
     "universe": "Agent Universe",
     "usage": "Usage",
     "integrations": "Integrations",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "computers": "Computers"
+  },
+  "computers": {
+    "flagGate": {
+      "title": "Computer features are off",
+      "description": "Enable the Host Computer Registry experimental feature in Settings to manage your computers.",
+      "openSettings": "Open experimental settings"
+    },
+    "page": {
+      "title": "My Computers",
+      "description": "Manage computers registered to your account, approve new devices, and enable remote desktop.",
+      "loading": "Loading computers…",
+      "emptyTitle": "No computers yet",
+      "emptyDescription": "Install and sign in to the Wemux desktop client on a computer, then register it from This Computer, or register from a desktop worker that is already paired.",
+      "emptyDescriptionDesktop": "Register this computer in This Computer above, then enter the approval code shown on this device.",
+      "downloadDesktop": "Download desktop client",
+      "ownerOnly": "This computer does not exist or you do not have access."
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revoke": "Revoke & unpair",
+      "openConsole": "Open console",
+      "approving": "Approving…",
+      "working": "Working…"
+    },
+    "notices": {
+      "approved": "Approved {{name}}.",
+      "rejected": "Rejected {{name}}.",
+      "revoked": "Revoked access and unpaired {{name}}.",
+      "policyEnabled": "Enabled remote desktop for {{name}}.",
+      "policyDisabled": "Disabled remote desktop for {{name}}."
+    },
+    "dialogs": {
+      "cancel": "Cancel",
+      "approvalTitle": "Approve this computer",
+      "approvalDescription": "{{name}} ({{platform}}) is waiting for approval. Enter the 8-character approval code shown on that computer.",
+      "approvalCodeLabel": "Approval code",
+      "approvalCodePlaceholder": "Enter the code shown on the computer",
+      "approvalCodeHelp": "The approval code is shown in the desktop client's This Computer panel and expires in 10 minutes. After approval, other signed-in devices on this account can view and control this computer.",
+      "approvalCodeRequired": "Enter the approval code.",
+      "rejectTitle": "Reject {{name}}?",
+      "rejectDescription": "Rejecting unpairs the local worker. Register and approve the computer again to use it.",
+      "revokeTitle": "Revoke access and unpair {{name}}?",
+      "revokeDescription": "Revoking immediately invalidates local credentials and remote desktop sessions, and signed-in devices can no longer connect."
+    },
+    "status": {
+      "pending": "Pending approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "revoked": "Revoked",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "row": {
+      "allowRemoteDesktop": "Allow remote desktop",
+      "remoteDesktopDisabled": "Remote desktop access is turned off.",
+      "permissionWarning": "Screen recording or accessibility permission is not granted. Remote control may be unavailable; grant it from system settings via This Computer in the desktop client.",
+      "revokedAt": "Revoked {{time}}",
+      "rejectedAt": "Rejected {{time}}",
+      "lastSeen": "Last seen {{time}}",
+      "ownerOnly": "Owner only"
+    },
+    "sections": {
+      "pendingTitle": "Pending approval",
+      "pendingDescription": "Remote desktop is enabled after entering the approval code shown on that computer.",
+      "activeTitle": "Registered computers",
+      "inactiveTitle": "Rejected or revoked"
+    },
+    "console": {
+      "ownerOnlyTitle": "Computer not found or access denied",
+      "ownerOnlyDescription": "This computer does not exist, or the current account is not its owner.",
+      "loadFailedTitle": "Could not load computer",
+      "loadFailedDescription": "Check your connection and try again.",
+      "stageLabel": "Remote desktop view of {{name}}",
+      "textLabel": "Text to send to the remote computer",
+      "textPlaceholder": "Type text and press Enter to send",
+      "status": {
+        "idle": "Idle",
+        "joining": "Opening session…",
+        "connecting": "Connecting…",
+        "connected": "Connected",
+        "reconnecting": "Reconnecting…",
+        "closed": "Session ended",
+        "closedHint": "The session is closed. Retry to open the console again.",
+        "error": "Connection error",
+        "waitingHost": "Waiting for host…",
+        "waitingFrame": "Waiting for video…",
+        "fps": "{{fps}} fps",
+        "kbps": "{{kbps}} kbps",
+        "latency": "{{ms}} ms",
+        "viewers": "{{count}} viewers",
+        "decodeErrors": "{{count}} decode errors"
+      },
+      "actions": {
+        "retry": "Retry",
+        "refresh": "Refresh status",
+        "backToList": "Back to My Computers",
+        "requestControl": "Request control",
+        "requesting": "Requesting…",
+        "takeover": "Take over control",
+        "takingOver": "Taking over…",
+        "releaseControl": "Release control",
+        "sendText": "Send text"
+      },
+      "lease": {
+        "youControl": "You are controlling this computer",
+        "holderControl": "{{holder}} is controlling",
+        "free": "No one is controlling",
+        "anotherViewer": "another viewer",
+        "rejectedBusy": "{{holder}} currently holds control. Try again later.",
+        "rejectedOther": "Could not get control. Try again.",
+        "lostTo": "{{holder}} took over control.",
+        "lostTakeover": "Control was taken over.",
+        "lostTimeout": "Control was released after inactivity.",
+        "lostHostDisconnected": "Control was released because the host disconnected.",
+        "lostReleased": "Control was released.",
+        "inputRejected": "Input was rejected. Request control again.",
+        "inputPaused": "Window is not focused; input is paused. Click the view to resume."
+      },
+      "blocked": {
+        "title": "Console is not available yet",
+        "pending": "This computer is not approved. Enter its local approval code in My Computers first.",
+        "rejected": "This computer's registration was rejected and must be registered again.",
+        "revoked": "This computer was revoked and must be registered and approved again.",
+        "policyDisabled": "Remote desktop access for this computer is turned off in My Computers.",
+        "offline": "This computer is offline. Make sure the local worker is running."
+      },
+      "mobile": {
+        "controls": "Mobile controls",
+        "trackpad": "Trackpad",
+        "trackpadReady": "Drag to move; tap for left click",
+        "trackpadDisabled": "Request control to interact",
+        "leftClick": "Left click",
+        "rightClick": "Right click",
+        "scrollUp": "Scroll up",
+        "scrollDown": "Scroll down",
+        "backspace": "Backspace",
+        "enter": "Enter",
+        "textLabel": "Send text to remote computer",
+        "textPlaceholder": "Type text",
+        "sendText": "Send"
+      }
+    },
+    "host": {
+      "title": "This Computer",
+      "description": "Manage this device's computer registration, approval code, sharing toggle, and system permissions.",
+      "loading": "Reading local host status…",
+      "unavailable": "Cannot reach the local worker.",
+      "unavailableDescription": "Make sure the Wemux Worker is installed and running on this computer, then refresh.",
+      "workerConnected": "Connected",
+      "workerDisconnected": "Disconnected",
+      "unnamedComputer": "Unnamed computer",
+      "unregisteredTitle": "This device is not registered as a computer yet",
+      "unregisteredDescription": "After registration, this computer appears as pending approval in My Computers and shows a local approval code.",
+      "approvalCodeTitle": "Local approval code",
+      "approvalCodeUnavailable": "Unavailable",
+      "approvalCodeExpires": "Expires {{time}}",
+      "approvalCodeRisk": "After approval, other signed-in devices on this account can view and control this computer.",
+      "approvalCodeOtherDevice": "You can also enter this approval code in My Computers on another signed-in device.",
+      "sharingEnabled": "Local sharing enabled",
+      "sharingDisabled": "Local sharing disabled",
+      "reportingActive": "Reporting host capabilities",
+      "featureFlagPending": "The local worker has not received the Host Computer Registry flag yet. Save settings and wait for the worker to reconnect.",
+      "emergencyStoppedAt": "Local sharing was emergency stopped at {{time}}.",
+      "secureDesktopNotice": "Windows lock screen and UAC secure desktop cannot be controlled remotely.",
+      "rows": {
+        "localWorker": "Local worker",
+        "device": "Computer",
+        "hostSharing": "Local sharing",
+        "screenRecording": "Screen recording permission",
+        "accessibility": "Accessibility permission"
+      },
+      "permissions": {
+        "granted": "Granted",
+        "denied": "Denied",
+        "notApplicable": "Not required",
+        "unknown": "Unknown"
+      },
+      "actions": {
+        "refresh": "Refresh",
+        "register": "Register this computer",
+        "enrolling": "Registering…",
+        "approveThisComputer": "Approve this computer",
+        "approving": "Approving…",
+        "rotateApprovalCode": "Rotate approval code",
+        "rotating": "Rotating…",
+        "enableSharing": "Enable local sharing",
+        "enabling": "Enabling…",
+        "emergencyStop": "Emergency stop",
+        "stopping": "Stopping…",
+        "unpair": "Unpair this computer",
+        "unpairing": "Unpairing…",
+        "openSystemSettings": "Open system settings"
+      },
+      "errors": {
+        "enrollFailed": "Failed to register this computer.",
+        "enableFailed": "Failed to enable local sharing.",
+        "rotateFailed": "Failed to rotate the approval code.",
+        "approvalCodeMissing": "No approval code or computer information is available.",
+        "emergencyStopFailed": "Emergency stop failed.",
+        "unpairFailed": "Failed to unpair this computer.",
+        "openSettingsFailed": "Could not open system settings."
+      },
+      "notices": {
+        "enrolled": "This computer is registered. Enter the approval code below to approve it.",
+        "enabled": "Local sharing enabled.",
+        "rotated": "Approval code rotated.",
+        "approved": "This computer is approved.",
+        "emergencyStopped": "Local sharing was emergency stopped.",
+        "unpaired": "This computer was unpaired."
+      },
+      "unpairConfirmTitle": "Unpair this computer?",
+      "unpairConfirmDescription": "Unpairing clears local pairing credentials and revokes the control-plane registration. This computer stops sharing and must be registered again."
+    }
   },
   "auth": {
     "login": "Login",

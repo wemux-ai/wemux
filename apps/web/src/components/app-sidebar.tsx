@@ -22,6 +22,7 @@ import {
   MessageCircle,
   MessageSquare,
   MessagesSquare,
+  Monitor,
   Orbit,
   PencilLine,
   Plus,
@@ -804,6 +805,9 @@ export function AppSidebar() {
     { label: t("nav.dashboard"), icon: LayoutDashboard, path: "/dashboard" },
     { label: t("nav.workspaces"), icon: LayoutGrid, path: "/workspaces" },
     { label: t("nav.drive"), icon: Cloud, path: "/drive" },
+    ...(experimentalSettings.hostComputer
+      ? [{ label: t("nav.computers"), icon: Monitor, path: "/computers" }]
+      : []),
     ...(experimentalSettings.meetingListening
       ? [{ label: t("nav.meetingRecords"), icon: Radio, path: "/meeting-records" }]
       : []),

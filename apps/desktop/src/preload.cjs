@@ -18,11 +18,34 @@ ipcRenderer.on('wemux:update', (_event, payload) => {
   for (const listener of updateListeners) listener(payload)
 })
 
+const invokeComputerHost = (command, args = {}) => (
+  ipcRenderer.invoke('wemux:invoke', command, args && typeof args === 'object' ? args : {})
+)
+
+const computerHostBridge = Object.freeze({
+  status: () => invokeComputerHost('computer_host_status'),
+  enable: () => invokeComputerHost('computer_host_enable'),
+  getApprovalCode: () => invokeComputerHost('computer_host_get_approval_code'),
+  rotateApprovalCode: () => invokeComputerHost('computer_host_rotate_approval_code'),
+  unpair: () => invokeComputerHost('computer_host_unpair'),
+  openPermissionSettings: (target) => invokeComputerHost('computer_host_open_permission_settings', {
+    target: typeof target === 'string' ? target : '',
+  }),
+  emergencyStop: () => invokeComputerHost('computer_host_emergency_stop'),
+  enroll: (payload) => invokeComputerHost('computer_host_enroll', {
+    enrollmentCode: typeof payload?.enrollmentCode === 'string' ? payload.enrollmentCode : '',
+    name: typeof payload?.name === 'string' ? payload.name : undefined,
+    machineName: typeof payload?.machineName === 'string' ? payload.machineName : undefined,
+    platform: typeof payload?.platform === 'string' ? payload.platform : undefined,
+  }),
+})
+
 const desktopBridge = {
   platform: process.platform,
   invoke(command, args) {
     return ipcRenderer.invoke('wemux:invoke', command, args)
   },
+  computerHost: computerHostBridge,
   onDeepLink(listener) {
     if (typeof listener !== 'function') return () => {}
     deepLinkListeners.add(listener)

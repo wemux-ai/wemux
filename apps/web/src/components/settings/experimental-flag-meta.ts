@@ -21,5 +21,5 @@ export const EXPERIMENTAL_FLAG_META: ExperimentalFlagMeta[] = [
   { key: 'railway', i18nKey: 'railway', wired: true, risk: 'medium' },
   { key: 'brain', i18nKey: 'brain', wired: true, risk: 'medium' },
   { key: 'meetingListening', i18nKey: 'meetingListening', wired: true, risk: 'high' },
-  { key: 'hostComputer', i18nKey: 'hostComputer', wired: false, risk: 'high' },
+  { key: 'hostComputer', i18nKey: 'hostComputer', wired: true, risk: 'high' },
 ]
