@@ -106,8 +106,8 @@ function FaqRoute() {
       </MarketingSection>
 
       <MarketingSection
-        description="These links are the next step for teams that already know the pain and want the product framing behind it."
-        title="Related pages"
+        description="Continue with the homepage, comparisons, and setup guides."
+        title="Continue exploring"
       >
         <div className="flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
           <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/">

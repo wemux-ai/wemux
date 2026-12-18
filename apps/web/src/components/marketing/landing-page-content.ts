@@ -131,7 +131,10 @@ export const navItems: NavItem[] = [
   { label: 'Agent', labelEn: 'Agents', href: '#agents' },
   { label: '节点', labelEn: 'Workers', href: '#workers' },
   { label: '定价', labelEn: 'Pricing', href: '#pricing' },
-  { label: '场景', labelEn: 'Use Cases', href: '#use-cases' },
+  { label: '场景', labelEn: 'Use Cases', href: '/use-cases' },
+  { label: '博客', labelEn: 'Blog', href: '/blog' },
+  { label: '对比', labelEn: 'Compare', href: '/compare' },
+  { label: '主题', labelEn: 'Topics', href: '/topics' },
   { label: '常见问题', labelEn: 'FAQ', href: '#faq' },
 ]
 
@@ -241,7 +244,7 @@ export const landingMeta: Record<Language, { title: string; description: string 
   },
   en: {
     title: 'Wemux - The AI-Native Operating System for Your Organization',
-    description: 'Wemux is the AI-native operating system for your organization: teams and agents collaborate in one system where tasks, agent sessions, documents, and context are shared across teams, projects, and organizations.',
+    description: 'wemux is the AI-Native Operating System for your organization—orchestrate AI agents across real machines, repositories, and persistent team workflows.',
   },
 }
 

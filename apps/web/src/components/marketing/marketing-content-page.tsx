@@ -4,6 +4,29 @@ import remarkGfm from 'remark-gfm'
 import { MarketingSection } from './marketing-page-layout'
 import { getMarketingSiblingDocumentsByTopic, getMarketingTopicsForDocument, type MarketingContentDocument } from '../../lib/marketing-content'
 
+const collectionIndexByCollection = {
+  blog: { label: 'Blog', path: '/blog' },
+  compare: { label: 'Comparisons', path: '/compare' },
+  'use-cases': { label: 'Use Cases', path: '/use-cases' },
+} as const
+
+export function MarketingMarkdown({ markdown }: { markdown: string }) {
+  return (
+    <div className="marketing-markdown max-w-none text-sm leading-8 text-zinc-300">
+      <ReactMarkdown
+        components={{
+          h1: ({ children }) => (
+            <h2 className="mt-8 text-2xl font-medium tracking-[-0.04em] text-white first:mt-0">{children}</h2>
+          ),
+        }}
+        remarkPlugins={[remarkGfm]}
+      >
+        {markdown}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
 export function MarketingContentPage({
   children,
   document,
@@ -18,6 +41,7 @@ export function MarketingContentPage({
   ) : (
     document.author
   )
+  const collectionIndex = collectionIndexByCollection[document.collection]
 
   return (
     <MarketingSection
@@ -27,16 +51,13 @@ export function MarketingContentPage({
       title={document.heroTitle}
     >
       <div className="space-y-8">
-        <div className="grid gap-4 border border-white/[0.08] bg-black/20 p-4 md:grid-cols-2">
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Point of View</p>
-            <p className="mt-2 text-sm leading-7 text-zinc-300">{document.pointOfView}</p>
-          </div>
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Key Claim</p>
-            <p className="mt-2 text-sm leading-7 text-zinc-300">{document.keyClaim}</p>
-          </div>
-        </div>
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 border-y border-white/[0.08] py-3 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+          <a className="transition hover:text-white" href="/">Home</a>
+          <span aria-hidden="true">/</span>
+          <a className="transition hover:text-white" href={collectionIndex.path}>{collectionIndex.label}</a>
+          <span aria-hidden="true">/</span>
+          <span className="text-zinc-300" aria-current="page">{document.heroTitle}</span>
+        </nav>
         <div className="flex flex-wrap gap-2">
           {getMarketingTopicsForDocument(document).map((topic) => (
             <a
@@ -48,15 +69,29 @@ export function MarketingContentPage({
             </a>
           ))}
         </div>
+        <div className="grid gap-4 border border-white/[0.08] bg-black/20 p-4 md:grid-cols-2">
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Point of View</p>
+            <p className="mt-2 text-sm leading-7 text-zinc-300">{document.pointOfView}</p>
+          </div>
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">Key Claim</p>
+            <p className="mt-2 text-sm leading-7 text-zinc-300">{document.keyClaim}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+          <a className="transition hover:text-white" href="/blog">All blog posts</a>
+          <a className="transition hover:text-white" href="/compare">All comparisons</a>
+          <a className="transition hover:text-white" href="/use-cases">All use cases</a>
+          <a className="transition hover:text-white" href="/topics">All topics</a>
+        </div>
         <img
           alt={document.imageAlt}
           className="w-full border border-white/[0.08] bg-black/20 object-cover"
           loading="eager"
           src={document.imagePath}
         />
-        <div className="marketing-markdown max-w-none text-sm leading-8 text-zinc-300">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{document.markdown}</ReactMarkdown>
-        </div>
+        <MarketingMarkdown markdown={document.markdown} />
         {children}
       </div>
     </MarketingSection>
@@ -75,8 +110,8 @@ export function MarketingRelatedLinks({ currentPath, relatedPaths }: { currentPa
 
   return (
     <MarketingSection
-      description="These pages keep the surrounding product story connected, which helps both readers and search engines navigate the topic cluster."
-      title="Related pages"
+      description="Continue with related comparisons, use cases, and setup guides."
+      title="Related reading"
     >
       <div className="flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
         {relatedPages.map((page) => (
@@ -105,8 +140,8 @@ export function MarketingTopicSiblingLinks({ document }: { document: MarketingCo
 
   return (
     <MarketingSection
-      description="These pages are discovered automatically from shared topics, so the internal linking graph grows with the content library instead of depending only on manual curation."
-      title="More on this topic"
+      description="More guides and notes on the same topics."
+      title="Related articles"
     >
       <div className="grid gap-4 md:grid-cols-2">
         {siblingDocuments.map((sibling) => (
@@ -134,8 +169,8 @@ export function MarketingContentIndex({
 }) {
   return (
     <MarketingSection
-      description={`Browse ${collectionLabel.toLowerCase()} content that is organized for reusable SEO pages instead of one-off route components.`}
-      title={`${collectionLabel} library`}
+      description={`Browse ${collectionLabel.toLowerCase()} articles and guides.`}
+      title={`Explore ${collectionLabel}`}
     >
       <div className="grid gap-4 md:grid-cols-2">
         {documents.map((document) => (
@@ -182,7 +217,7 @@ export function MarketingFeaturedContent({
 
   return (
     <MarketingSection
-      description="Featured content gives you an editorial control layer on top of the automatic content graph."
+      description="Selected reading from the team."
       title={title}
     >
       <div className="space-y-4">
@@ -226,8 +261,8 @@ export function MarketingTopicIndex({
 }) {
   return (
     <MarketingSection
-      description="Topic hubs create a stronger internal linking structure than isolated articles. They help readers and crawlers understand the product narrative around Wemux."
-      title="Topic clusters"
+      description="Browse topics that group related guides, comparisons, and use cases."
+      title="Browse by topic"
     >
       <div className="grid gap-4 md:grid-cols-2">
         {topics.map((topic) => (

@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+
+import { handlePageRequest, isConsoleSpaPath, isShellEligiblePath } from './page-fallback'
+import { buildNotFoundShellHtml } from './web-shell'
+
+const indexHtml = readFileSync(path.resolve(process.cwd(), 'apps/web/index.html'), 'utf8')
+const oldFallbackTitle = 'wemux | AI Coding Delivery for Real Repositories and Workers'
+const oldFallbackDescription = 'wemux orchestrates AI coding work across real repositories, workers, branches, logs, and review flows.'
+
+const shellResponse = () => new Response(indexHtml, {
+  headers: { 'Content-Type': 'text/html; charset=utf-8' },
+  status: 200,
+})
+
+const notFoundResponse = () => new Response(buildNotFoundShellHtml(indexHtml), {
+  headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Robots-Tag': 'noindex, nofollow',
+  },
+  status: 404,
+  statusText: 'Not Found',
+})
+
+const createDeps = (overrides: Partial<Parameters<typeof handlePageRequest>[1]> = {}) => ({
+  landingEntries: [],
+  renderNotFoundShellPage: async () => notFoundResponse(),
+  renderShellPage: async () => shellResponse(),
+  servePublicFile: async () => null,
+  ...overrides,
+})
+
+test('default web shell marks itself noindex and drops the old fallback title/description', () => {
+  assert.match(indexHtml, /<meta name="robots" content="noindex, nofollow" \/>/)
+  assert.match(indexHtml, /<meta name="googlebot" content="noindex, nofollow" \/>/)
+  assert.equal(indexHtml.includes(oldFallbackTitle), false)
+  assert.equal(indexHtml.includes(oldFallbackDescription), false)
+})
+
+test('not-found shell injects robots/googlebot noindex,nofollow and removes the old fallback claim', () => {
+  const html = buildNotFoundShellHtml(indexHtml)
+
+  assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/)
+  assert.match(html, /<meta name="googlebot" content="noindex, nofollow" \/>/)
+  assert.equal(html.includes(oldFallbackTitle), false)
+  assert.equal(html.includes(oldFallbackDescription), false)
+})
+
+test('classifies console SPA routes and rejects unrelated paths', () => {
+  const validConsolePaths = [
+    '/login',
+    '/invite/token-123',
+    '/lab',
+    '/projects',
+    '/projects/123',
+    '/workspaces',
+    '/tasks/42',
+    '/agents/developer',
+    '/chat',
+    '/execution',
+    '/settings',
+    '/admin',
+    '/admin/users',
+    '/enterprise',
+    '/enterprise/billing',
+    '/feedback',
+    '/skills',
+    '/mcp',
+    '/actions',
+    '/workspace',
+    '/shared/token-123',
+    '/profile/user-1',
+  ]
+  const invalidConsolePaths = [
+    '/does-not-exist',
+    '/projects-extra',
+    '/login-not-real',
+    '/agents-and-more',
+    '/random/path',
+  ]
+
+  for (const pathname of validConsolePaths) {
+    assert.equal(isConsoleSpaPath(pathname), true, `expected console path ${pathname}`)
+  }
+  for (const pathname of invalidConsolePaths) {
+    assert.equal(isConsoleSpaPath(pathname), false, `expected non-console path ${pathname}`)
+  }
+})
+
+test('shell-eligible paths include console, docs, and indexed marketing pages', () => {
+  const validPaths = [
+    '/login',
+    '/admin/users',
+    '/docs',
+    '/docs/en/docs',
+    '/',
+    '/pricing',
+    '/blog',
+    '/compare',
+    '/use-cases',
+    '/topics',
+    '/download',
+    '/docs/worker-install',
+    '/blog/what-is-an-ai-native-organization-os',
+    '/use-cases/ai-native-organization-os',
+    '/topics/ai-native-organization-os',
+  ]
+  const invalidPaths = [
+    '/definitely-not-a-real-page',
+    '/blog/not-a-real-post',
+    '/compare/not-a-real-comparison',
+    '/use-cases/not-a-real-use-case',
+    '/topics/not-a-real-topic',
+    '/foo/bar',
+  ]
+
+  for (const pathname of validPaths) {
+    assert.equal(isShellEligiblePath(pathname), true, `expected eligible path ${pathname}`)
+  }
+  for (const pathname of invalidPaths) {
+    assert.equal(isShellEligiblePath(pathname), false, `expected ineligible path ${pathname}`)
+  }
+})
+
+test('unknown paths return real 404 HTML with noindex,nofollow', async () => {
+  let shellCalls = 0
+  let notFoundCalls = 0
+  const response = await handlePageRequest(new Request('https://wemux.ai/not-a-real-page'), createDeps({
+    renderNotFoundShellPage: async () => {
+      notFoundCalls += 1
+      return notFoundResponse()
+    },
+    renderShellPage: async () => {
+      shellCalls += 1
+      return shellResponse()
+    },
+  }))
+
+  assert.equal(response.status, 404)
+  assert.equal(shellCalls, 0)
+  assert.equal(notFoundCalls, 1)
+  assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow')
+  const html = await response.text()
+  assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/)
+  assert.match(html, /<meta name="googlebot" content="noindex, nofollow" \/>/)
+  assert.equal(html.includes(oldFallbackTitle), false)
+})
+
+test('valid console routes return the 200 SPA shell with noindex,nofollow', async () => {
+  for (const pathname of ['/login', '/admin/users', '/lab', '/projects/123', '/workspaces', '/tasks/7']) {
+    const response = await handlePageRequest(new Request(`https://wemux.ai${pathname}`), createDeps())
+    assert.equal(response.status, 200, `expected 200 for ${pathname}`)
+    const html = await response.text()
+    assert.match(html, /<meta name="robots" content="noindex, nofollow" \/>/, `missing robots meta for ${pathname}`)
+    assert.match(html, /<meta name="googlebot" content="noindex, nofollow" \/>/, `missing googlebot meta for ${pathname}`)
+  }
+})
+
+test('valid marketing routes return 200 from the landing entry, with a 200 shell fallback in OSS', async () => {
+  const landingRequests: string[] = []
+  const response = await handlePageRequest(new Request('https://wemux.ai/blog/what-is-an-ai-native-organization-os'), createDeps({
+    landingEntries: [{
+      handlePageRequest: async ({ req }) => {
+        landingRequests.push(new URL(req.url).pathname)
+        return new Response('<html><head><meta name="robots" content="index, follow" /></head><body>SSR</body></html>', {
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          status: 200,
+        })
+      },
+    }],
+  }))
+
+  assert.equal(response.status, 200)
+  assert.deepEqual(landingRequests, ['/blog/what-is-an-ai-native-organization-os'])
+
+  const fallbackResponse = await handlePageRequest(new Request('https://wemux.ai/blog'), createDeps())
+  assert.equal(fallbackResponse.status, 200)
+})
+
+test('known marketing routes that the landing entry declines still return the 200 shell, while unknown routes do not', async () => {
+  const landingEntries = [{
+    handlePageRequest: async () => null,
+  }]
+
+  const marketingResponse = await handlePageRequest(new Request('https://wemux.ai/use-cases/ai-native-organization-os'), createDeps({ landingEntries }))
+  assert.equal(marketingResponse.status, 200)
+
+  const unknownResponse = await handlePageRequest(new Request('https://wemux.ai/use-cases/not-real'), createDeps({ landingEntries }))
+  assert.equal(unknownResponse.status, 404)
+})

@@ -1,5 +1,5 @@
 import { getMarketingContentEntryByCollectionSlug, getMarketingContentEntryByPath, listFeaturedMarketingContentEntriesByCollection, listPublishedMarketingContentEntries, listPublishedMarketingContentEntriesByCollection, listPublishedMarketingContentEntriesByTopic, type MarketingContentCollection, type MarketingContentEntry } from '@shared/marketing-content'
-import { getMarketingTopicBySlug, listMarketingTopics } from '@shared/marketing-topics'
+import { getMarketingTopicBySlug, listMarketingTopics, listRelatedMarketingTopics } from '@shared/marketing-topics'
 
 import blogCodexHandoffMarkdown from '../content/blog/codex-handoff-and-persistent-ai-coding.md?raw'
 import blogAiCodingSurvivesSleepMarkdown from '../content/blog/ai-coding-needs-work-that-survives-sleep.md?raw'
@@ -25,6 +25,9 @@ import useCaseRemoteTeamsMarkdown from '../content/use-cases/ai-coding-workflow-
 import useCaseContinueOnAnotherMachineMarkdown from '../content/use-cases/continue-ai-coding-work-on-another-machine.md?raw'
 import useCaseManageMultipleAgentsMarkdown from '../content/use-cases/manage-multiple-ai-coding-agents.md?raw'
 import useCaseSmallTeamsMarkdown from '../content/use-cases/small-engineering-teams.md?raw'
+import useCaseAiNativeOrganizationOsMarkdown from '../content/use-cases/ai-native-organization-os.md?raw'
+import blogAiNativeOrganizationOsMarkdown from '../content/blog/what-is-an-ai-native-organization-os.md?raw'
+import topicAiNativeOrganizationOsMarkdown from '../content/topics/ai-native-organization-os.md?raw'
 
 export type MarketingContentDocument = MarketingContentEntry & {
   markdown: string
@@ -37,6 +40,7 @@ const contentMarkdownByPath = new Map<string, string>([
   ['/blog/how-to-move-ai-coding-beyond-chat', blogBeyondChatMarkdown],
   ['/blog/why-remote-handoff-will-matter-for-ai-agents', blogRemoteHandoffMarkdown],
   ['/blog/why-ai-coding-needs-real-workstations', blogRealWorkstationsMarkdown],
+  ['/blog/what-is-an-ai-native-organization-os', blogAiNativeOrganizationOsMarkdown],
   ['/compare/ai-chat-vs-ai-delivery', compareAiChatVsDeliveryMarkdown],
   ['/compare/best-ai-coding-platform-for-teams', compareBestAiCodingPlatformForTeamsMarkdown],
   ['/compare/best-cursor-alternative-for-teams', compareBestCursorAlternativeForTeamsMarkdown],
@@ -55,7 +59,16 @@ const contentMarkdownByPath = new Map<string, string>([
   ['/use-cases/continue-ai-coding-work-on-another-machine', useCaseContinueOnAnotherMachineMarkdown],
   ['/use-cases/manage-multiple-ai-coding-agents', useCaseManageMultipleAgentsMarkdown],
   ['/use-cases/small-engineering-teams', useCaseSmallTeamsMarkdown],
+  ['/use-cases/ai-native-organization-os', useCaseAiNativeOrganizationOsMarkdown],
 ])
+
+const topicMarkdownBySlug = new Map<string, string>([
+  ['ai-native-organization-os', topicAiNativeOrganizationOsMarkdown],
+])
+
+export function getMarketingTopicMarkdown(slug: string) {
+  return topicMarkdownBySlug.get(slug) ?? null
+}
 
 const materializeDocument = (entry: MarketingContentEntry | null): MarketingContentDocument | null => {
   if (!entry) {
@@ -146,4 +159,8 @@ export function getMarketingSiblingDocumentsByTopic(document: MarketingContentDo
   }
 
   return [...siblingMap.values()].slice(0, maxItems)
+}
+
+export function getMarketingRelatedTopics(slug: string) {
+  return listRelatedMarketingTopics(slug)
 }

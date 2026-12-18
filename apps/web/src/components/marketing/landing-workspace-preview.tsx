@@ -255,9 +255,9 @@ function WorkspacePreviewShellHeader({ language }: { language: Language }) {
       <div className="flex h-11 items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-zinc-50">
+            <div className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-zinc-50">
               auth-flow-fix
-            </h1>
+            </div>
             <Pill tone="emerald">{localize({ zh: '已绑定任务', en: 'Task linked' }, language)}</Pill>
             <Pill tone="zinc">worktree</Pill>
             <Pill tone="zinc">main</Pill>

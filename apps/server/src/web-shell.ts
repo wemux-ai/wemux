@@ -1,6 +1,7 @@
 // [INPUT]: web 构建产物（renderer template / SSR server bundle / 静态资源目录）
-// [OUTPUT]: SSR shell 渲染原语（renderClientShell / renderSsrApp / loadShellHtml / renderShellPage）
-//           与静态文件服务（servePublicFile）；loadShellHtml/renderShellPage 支持 injectHead 注入点
+// [OUTPUT]: SSR shell 渲染原语（renderClientShell / renderSsrApp / loadShellHtml / renderShellPage /
+//           renderNotFoundShellPage）与静态文件服务（servePublicFile）；
+//           loadShellHtml/renderShellPage 支持 injectHead 注入点
 // [POS]: 控制面 web shell 基础设施——不含任何 marketing/docs SEO 逻辑；
 //        marketing/docs 域经 enterprise/marketing-entry 以 injectHead + fallback 工具复用本模块
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -17,6 +18,12 @@ const publicDirPrefix = `${publicDir}${path.sep}`
 const seoBlockPattern = /<!-- wemux-seo:start -->[\s\S]*?<!-- wemux-seo:end -->/
 export const rootMarkupPattern = /<div id="root"><\/div>/
 const htmlLangPattern = /<html lang="[^"]+">/
+const notFoundSeoBlock = [
+  '<meta name="robots" content="noindex, nofollow" />',
+  '<meta name="googlebot" content="noindex, nofollow" />',
+  '<title>Page Not Found | wemux</title>',
+  '<meta name="description" content="The requested page could not be found." />',
+].join('\n')
 
 type RenderIndexHTML = (event: { req: Request }) => Response | Promise<Response>
 type SsrServerHandler = {
@@ -176,6 +183,28 @@ export const renderShellPage = async (
   return new Response(request.method === 'HEAD' ? null : html, {
     status,
     statusText,
+    headers,
+  })
+}
+
+export const buildNotFoundShellHtml = (shellHtml: string) => {
+  if (seoBlockPattern.test(shellHtml)) {
+    return shellHtml.replace(seoBlockPattern, notFoundSeoBlock)
+  }
+
+  return shellHtml.replace('</head>', `${notFoundSeoBlock}\n</head>`)
+}
+
+/** 未知路径返回真实 404 shell，并显式声明 robots/googlebot noindex,nofollow。 */
+export const renderNotFoundShellPage = async (request: Request) => {
+  const { headers, html } = await loadShellHtml(request)
+  const notFoundHtml = buildNotFoundShellHtml(html)
+  headers.set('Content-Type', 'text/html; charset=utf-8')
+  headers.set('X-Robots-Tag', 'noindex, nofollow')
+
+  return new Response(request.method === 'HEAD' ? null : notFoundHtml, {
+    status: 404,
+    statusText: 'Not Found',
     headers,
   })
 }

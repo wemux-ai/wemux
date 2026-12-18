@@ -3,7 +3,7 @@
 // [POS]: 站点 SEO 工具
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrigin } from './site-seo-config'
+import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrganizationSameAs, siteOrigin, siteRepositoryUrl } from './site-seo-config'
 import { listSeoIndexedMarketingPages } from './marketing-site-seo'
 
 export type IndexedMarketingPagePath = string
@@ -23,7 +23,7 @@ const indexedMarketingPageMap = new Map(
   indexedMarketingPages.map((page) => [page.path, page] satisfies [IndexedMarketingPagePath, IndexedMarketingPage]),
 )
 
-export { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrigin }
+export { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrganizationSameAs, siteOrigin, siteRepositoryUrl }
 
 export function getIndexedMarketingPage(path: IndexedMarketingPagePath) {
   return indexedMarketingPageMap.get(path) ?? null
@@ -61,4 +61,10 @@ export function buildIndexedMarketingSitemapXml() {
   ].join('\n')).join('\n')
 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`
+}
+
+export const marketingRobotsTxt = `User-agent: *\nAllow: /\n\nSitemap: ${buildPageUrl('/sitemap.xml')}\n`
+
+export function buildMarketingRobotsTxt() {
+  return marketingRobotsTxt
 }

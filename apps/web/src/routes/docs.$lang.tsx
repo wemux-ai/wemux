@@ -14,8 +14,8 @@ export const Route = createFileRoute('/docs/$lang')({
     return buildMarketingHead({
       description:
         locale === 'zh'
-          ? 'Wemux（AI 编程交付平台）文档：协调真实仓库、Worker、分支、日志与审核流程。'
-          : 'Wemux documentation: an AI coding delivery platform that orchestrates work across real repositories, workers, branches, logs, and review flows.',
+          ? 'Wemux（AI 原生组织操作系统）文档：协调真实仓库、Worker、分支、日志与审核流程。'
+          : 'Wemux documentation: the AI-Native Operating System for your organization, orchestrating work across real repositories, workers, branches, logs, and review flows.',
       path: buildDocsLandingUrl(locale),
       title: locale === 'zh' ? 'Wemux 文档' : 'Wemux Docs',
     })

@@ -4,26 +4,28 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute } from '@tanstack/react-router'
+import { requireIndexedMarketingPage } from '@shared/site-seo'
 import { MarketingContentIndex, MarketingFeaturedContent } from '../components/marketing/marketing-content-page'
 import { MarketingPageLayout } from '../components/marketing/marketing-page-layout'
 import { listFeaturedMarketingContentDocumentsByCollection, listMarketingContentDocumentsByCollection } from '../lib/marketing-content'
 import { buildMarketingCollectionStructuredData } from '../lib/marketing-content-seo'
 import { buildMarketingHead } from '../lib/marketing-site'
 
+const seoPage = requireIndexedMarketingPage('/use-cases')
 const useCaseDocuments = listMarketingContentDocumentsByCollection('use-cases')
 const featuredUseCaseDocuments = listFeaturedMarketingContentDocumentsByCollection('use-cases')
 
 export const Route = createFileRoute('/use-cases/')({
   head: () => buildMarketingHead({
-    description: 'Browse Wemux use-case pages for AI coding delivery, small engineering teams, and multi-agent orchestration.',
+    description: seoPage.description,
     path: '/use-cases',
     structuredData: buildMarketingCollectionStructuredData({
-      description: 'Browse Wemux use-case pages for AI coding delivery, small engineering teams, and multi-agent orchestration.',
+      description: seoPage.description,
       documents: useCaseDocuments,
       path: '/use-cases',
-      title: 'Wemux Use Cases',
+      title: seoPage.title,
     }),
-    title: 'Wemux Use Cases',
+    title: seoPage.title,
   }),
   component: UseCasesIndexRoute,
 })
@@ -31,7 +33,7 @@ export const Route = createFileRoute('/use-cases/')({
 function UseCasesIndexRoute() {
   return (
     <MarketingPageLayout
-      description="Use-case pages explain where Wemux fits best in real engineering teams and AI delivery workflows."
+      description={seoPage.description}
       eyebrow="Library"
       title="Wemux use cases"
     >

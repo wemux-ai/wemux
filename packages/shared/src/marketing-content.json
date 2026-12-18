@@ -105,7 +105,8 @@
     "status": "published",
     "topicSlugs": [
       "ai-coding-delivery",
-      "multi-agent-orchestration"
+      "multi-agent-orchestration",
+      "ai-native-organization-os"
     ],
     "publishedAt": "2026-07-07",
     "updatedAt": "2026-07-07",
@@ -165,7 +166,8 @@
     "status": "published",
     "topicSlugs": [
       "ai-coding-delivery",
-      "multi-agent-orchestration"
+      "multi-agent-orchestration",
+      "ai-native-organization-os"
     ],
     "publishedAt": "2026-05-14",
     "updatedAt": "2026-05-14",
@@ -552,7 +554,8 @@
     "status": "published",
     "topicSlugs": [
       "ai-coding-delivery",
-      "persistent-ai-coding"
+      "persistent-ai-coding",
+      "ai-native-organization-os"
     ],
     "publishedAt": "2026-07-07",
     "updatedAt": "2026-07-07",
@@ -583,7 +586,8 @@
     "topicSlugs": [
       "small-engineering-teams",
       "remote-handoff",
-      "ai-coding-delivery"
+      "ai-coding-delivery",
+      "ai-native-organization-os"
     ],
     "publishedAt": "2026-07-07",
     "updatedAt": "2026-07-07",
@@ -612,7 +616,8 @@
     "status": "published",
     "topicSlugs": [
       "multi-agent-orchestration",
-      "ai-coding-delivery"
+      "ai-coding-delivery",
+      "ai-native-organization-os"
     ],
     "publishedAt": "2026-05-14",
     "updatedAt": "2026-05-14",
@@ -712,5 +717,63 @@
     "author": "wemux Editorial Team",
     "pointOfView": "Cross-machine AI coding should be treated as an operational continuity problem rather than an ad hoc remote access workaround.",
     "keyClaim": "The clean way to continue AI coding on another machine is to move the task with code state and execution context, not to restart from scratch."
+  },
+  {
+    "collection": "use-cases",
+    "slug": "ai-native-organization-os",
+    "path": "/use-cases/ai-native-organization-os",
+    "title": "AI-Native Organization OS for Multi-Agent Teams | wemux",
+    "description": "See how an AI-native organization OS gives teams one place to plan tasks, command agent teams, route workers, and review results with humans in control.",
+    "imageAlt": "wemux workspaces poster showing AI agents and teams working across real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Use Case",
+    "featured": false,
+    "heroTitle": "Run your team and agents on one AI-native organization OS",
+    "heroDescription": "Your team and your agents can work in one system: projects, tasks, agent sessions, and documents shared in one place, not scattered across tools.",
+    "order": 15,
+    "status": "published",
+    "topicSlugs": [
+      "ai-native-organization-os",
+      "multi-agent-orchestration"
+    ],
+    "publishedAt": "2026-12-18",
+    "updatedAt": "2026-12-18",
+    "relatedPaths": [
+      "/use-cases/manage-multiple-ai-coding-agents",
+      "/compare/ai-chat-vs-ai-delivery",
+      "/blog/what-is-an-ai-native-organization-os"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Teams do not need another isolated AI tool; they need one operating layer that keeps tasks, agents, workers, and human approval connected.",
+    "keyClaim": "An AI-native organization OS turns scattered AI output into a reviewable workflow where humans direct, agents execute, and workers run real work."
+  },
+  {
+    "collection": "blog",
+    "slug": "what-is-an-ai-native-organization-os",
+    "path": "/blog/what-is-an-ai-native-organization-os",
+    "title": "What Is an AI-Native Organization Operating System? | wemux",
+    "description": "What is an AI-native organization operating system? A plain definition of the layer that coordinates people, agents, tasks, workers, and human review.",
+    "imageAlt": "wemux editorial illustration showing people and AI agents coordinating tasks across real device nodes.",
+    "imagePath": "/marketing/articles/wemux-one-click-transfer.webp",
+    "eyebrow": "Founder Note",
+    "featured": false,
+    "heroTitle": "What is an AI-native organization operating system?",
+    "heroDescription": "An AI-native organization operating system is the shared layer where a team and its AI agents plan, execute, track, and review work together.",
+    "order": 5,
+    "status": "published",
+    "topicSlugs": [
+      "ai-native-organization-os",
+      "multi-agent-orchestration"
+    ],
+    "publishedAt": "2026-12-18",
+    "updatedAt": "2026-12-18",
+    "relatedPaths": [
+      "/use-cases/ai-native-organization-os",
+      "/blog/how-to-move-ai-coding-beyond-chat",
+      "/compare/ai-chat-vs-ai-delivery"
+    ],
+    "author": "wemux Founding Team",
+    "pointOfView": "An AI-native organization OS is the shared operating layer for people and agents, not a smarter assistant bolted onto an existing workflow.",
+    "keyClaim": "Teams need an operating layer that coordinates people, agents, tasks, and real execution with human review before AI work can scale."
   }
 ]

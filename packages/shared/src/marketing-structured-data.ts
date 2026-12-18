@@ -3,9 +3,45 @@
 // [POS]: 营销结构化数据
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { buildPageUrl } from './site-seo-config'
+import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrganizationSameAs } from './site-seo-config'
 import type { MarketingContentCollection, MarketingContentEntry } from './marketing-content'
 import type { MarketingTopic } from './marketing-topics'
+
+export const marketingOrganizationSameAs = siteOrganizationSameAs
+
+export function buildMarketingOrganizationStructuredData() {
+  return {
+    '@type': 'Organization',
+    logo: siteLogoUrl,
+    name: 'Wemux',
+    sameAs: [...marketingOrganizationSameAs],
+    url: buildPageUrl('/'),
+  }
+}
+
+export function buildMarketingHomeStructuredData(description: string) {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildMarketingOrganizationStructuredData(),
+      {
+        '@type': 'SoftwareApplication',
+        applicationCategory: 'DeveloperApplication',
+        description,
+        image: siteOgImageUrl,
+        name: 'Wemux',
+        offers: {
+          '@type': 'Offer',
+          availability: 'https://schema.org/InStock',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+        operatingSystem: 'Web, macOS, Linux',
+        url: buildPageUrl('/'),
+      },
+    ],
+  }
+}
 
 type MarketingStructuredDataDocument = Pick<
   MarketingContentEntry,
@@ -165,8 +201,8 @@ export function buildMarketingTopicDirectoryStructuredData(topics: MarketingTopi
     '@graph': [
       {
         '@type': 'CollectionPage',
-        description: 'Topic clusters that connect wemux blog posts, use cases, and compare pages into reusable SEO hubs.',
-        name: 'wemux SEO Topics',
+        description: 'Explore wemux guides, comparisons, and use cases on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
+        name: 'wemux Topics — AI-Native Organization & Multi-Agent Workflows',
         url: buildPageUrl('/topics'),
         mainEntity: {
           '@type': 'ItemList',
