@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, Pin, PinOff, Send, Settings, Share2, Smile, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, PanelRightClose, PanelRightOpen, Pin, PinOff, Send, Settings, Share2, Smile, Square, Trash2, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
 import { ChatComposer } from '../../components/chat/chat-composer'
 import { ChatComposerOverlay } from '../../components/chat/chat-composer-overlay'
@@ -30,6 +30,9 @@ type ChatMainPanelProps = {
   isMobile: boolean
   language: Language
   onBackToList?: () => void
+  rightSidebarOpen?: boolean
+  onToggleRightSidebar?: () => void
+  onOpenRightSidebar?: () => void
 }
 
 export function ChatMainPanel({
@@ -37,6 +40,9 @@ export function ChatMainPanel({
   isMobile,
   language,
   onBackToList,
+  rightSidebarOpen = false,
+  onToggleRightSidebar,
+  onOpenRightSidebar,
 }: ChatMainPanelProps) {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -330,6 +336,7 @@ export function ChatMainPanel({
                 loading={false}
                 onConfirm={() => clearTaskProposalRef.current(sourceMessage.id)}
                 onCancel={() => clearTaskProposalRef.current(sourceMessage.id)}
+                onOpenInSidebar={onOpenRightSidebar}
               />
             )
           })() : null
@@ -367,6 +374,7 @@ export function ChatMainPanel({
     controller.messages,
     language,
     messageById,
+    onOpenRightSidebar,
     reactionsOverrides,
     resolveHistoricalAssistantAvatar,
     toggleMainChatReaction,
@@ -415,6 +423,28 @@ export function ChatMainPanel({
 
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
             {controller.isStreaming ? <Loader2 className="size-3 animate-spin text-zinc-500" /> : null}
+            {onToggleRightSidebar ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onToggleRightSidebar}
+                className={cn(
+                  'size-7 rounded-md border bg-zinc-950 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200',
+                  rightSidebarOpen
+                    ? 'border-zinc-700 text-zinc-200'
+                    : 'border-zinc-800',
+                )}
+                aria-label={rightSidebarOpen
+                  ? text(language, '关闭右侧栏', 'Close right sidebar')
+                  : text(language, '打开右侧栏', 'Open right sidebar')}
+                title={rightSidebarOpen
+                  ? text(language, '关闭右侧栏', 'Close right sidebar')
+                  : text(language, '打开右侧栏', 'Open right sidebar')}
+              >
+                {rightSidebarOpen ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
+              </Button>
+            ) : null}
             {controller.activeSession || controller.selectedChatAgent?.id ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

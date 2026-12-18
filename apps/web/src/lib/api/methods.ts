@@ -22,6 +22,7 @@ import { feedbackMethods } from './methods/feedback'
 import { miscMethods } from './methods/misc'
 import { getCommercialApiMethods } from './commercial-api-gate'
 import { driveMethods } from './methods/drive'
+import { documentMethods } from './methods/documents'
 import { overviewMethods } from './methods/overview'
 import { searchMethods } from './methods/search'
 import { profileMethods } from './methods/profiles'
@@ -59,6 +60,7 @@ export const api = {
   ...agentsMethods,
   ...skillsMethods,
   ...driveMethods,
+  ...documentMethods,
   ...overviewMethods,
   ...searchMethods,
   ...profileMethods,

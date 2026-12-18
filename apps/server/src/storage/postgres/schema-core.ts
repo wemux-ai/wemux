@@ -17,6 +17,7 @@ import type {
   DrivePermissionRole,
   DrivePermissionPrincipalType,
   DriveFileShareRecord,
+  DocumentApprovalStatus,
   ConversationMentionScope,
   ConversationMentionStatus,
   ConversationMentionType,
@@ -308,6 +309,53 @@ export const driveFileVersions = pgTable('drive_file_versions', {
   createdAt: text('created_at').notNull(),
 }, (table) => [
   index('drive_file_versions_file_idx').on(table.fileId, table.version),
+])
+
+/**
+ * 文档评论：挂在 Drive 文件（个人或协作空间）上的讨论串。
+ * 权限在路由/服务层按文件读写权限校验。
+ */
+export const documentComments = pgTable('document_comments', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  /** 所属协作组织；null = 个人文档 */
+  workspaceId: text('workspace_id'),
+  authorId: text('author_id').notNull(),
+  authorName: text('author_name').notNull(),
+  authorAvatarUrl: text('author_avatar_url'),
+  content: text('content').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('document_comments_file_idx').on(table.fileId, table.createdAt),
+])
+
+/**
+ * 文档人工审批请求：提交人指定审批人；审批结果与意见持久化记录。
+ * 状态：pending / approved / rejected / cancelled。
+ */
+export const documentApprovals = pgTable('document_approvals', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  /** 所属协作组织；null = 个人文档 */
+  workspaceId: text('workspace_id'),
+  fileName: text('file_name').notNull(),
+  requestedBy: text('requested_by').notNull(),
+  requestedByName: text('requested_by_name').notNull(),
+  approverId: text('approver_id').notNull(),
+  approverName: text('approver_name'),
+  title: text('title').notNull(),
+  note: text('note'),
+  status: text('status').$type<DocumentApprovalStatus>().notNull().default('pending'),
+  decisionComment: text('decision_comment'),
+  decidedBy: text('decided_by'),
+  decidedByName: text('decided_by_name'),
+  decidedAt: text('decided_at'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('document_approvals_approver_idx').on(table.approverId, table.status),
+  index('document_approvals_requester_idx').on(table.requestedBy, table.createdAt),
+  index('document_approvals_file_idx').on(table.fileId, table.createdAt),
 ])
 
 export const driveFilePermissions = pgTable('drive_file_permissions', {

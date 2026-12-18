@@ -1,5 +1,5 @@
 // [INPUT]: 无（纯类型定义）
-// [OUTPUT]: Drive（云盘）领域类型（DriveFileRecord / DriveFileVersionRecord 及 API 载荷）
+// [OUTPUT]: Drive（云盘）领域类型（DriveFileRecord / DriveFileVersionRecord / 文档评论与人工审批 API 载荷）
 // [POS]: Drive 云盘共享契约，跨 server / web / worker 使用；文件挂载在协作组织维度（workspaceId = collab_workspaces.id，NULL = 个人）
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -145,4 +145,46 @@ export interface WorkspaceBrainFile {
 /** 纳入/移出大脑上下文的请求载荷。 */
 export interface SetWorkspaceBrainFileInput {
   enabled: boolean
+}
+
+// ---------- 文档协作（评论 / 人工审批） ----------
+
+export type DocumentApprovalStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+
+export interface DocumentCommentRecord {
+  id: string
+  fileId: string
+  /** 所属协作组织；null = 个人文档 */
+  workspaceId: string | null
+  authorId: string
+  authorName: string
+  authorAvatarUrl?: string
+  content: string
+  createdAt: string
+}
+
+export interface DocumentApprovalRecord {
+  id: string
+  fileId: string
+  /** 所属协作组织；null = 个人文档 */
+  workspaceId: string | null
+  fileName: string
+  requestedBy: string
+  requestedByName: string
+  approverId: string
+  approverName?: string
+  title: string
+  note?: string
+  status: DocumentApprovalStatus
+  decisionComment?: string
+  decidedBy?: string
+  decidedByName?: string
+  decidedAt?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** 审批记录 + 文档快照（列表/详情展示与预览用；文件已删除或不可见时为 null） */
+export interface DocumentApprovalView extends DocumentApprovalRecord {
+  file: DriveFileRecord | null
 }
