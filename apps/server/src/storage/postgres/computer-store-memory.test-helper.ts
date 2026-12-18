@@ -297,6 +297,20 @@ export const createInMemoryComputerStore = () => {
       return closed.map(clone)
     },
 
+    async closeAllActiveDesktopSessions(params) {
+      const computerIds = new Set<string>()
+      for (const session of state.sessions.values()) {
+        if (!session.closedAt) {
+          computerIds.add(session.computerId)
+        }
+      }
+      const closed: ComputerDesktopSessionRecord[] = []
+      for (const computerId of computerIds) {
+        closed.push(...closeSessionArtifacts(computerId, params.closedAt, params.reason))
+      }
+      return closed.map(clone)
+    },
+
     async markActiveDesktopSessionsHostDisconnected(params) {
       const changed: ComputerDesktopSessionRecord[] = []
       for (const session of state.sessions.values()) {

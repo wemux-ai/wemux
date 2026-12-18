@@ -22,10 +22,25 @@ export interface ComputerHostSyncParams {
     metadata?: Record<string, unknown>
     createdAt?: string
   }) => ComputerAuditDraft
+  publishEvent: (event: {
+    type: 'computer_executor_offline'
+    executorId: string
+    computerId: string
+    reason: string
+    at: string
+  }) => Promise<void>
 }
 
 export const createComputerHostSyncMethods = (params: ComputerHostSyncParams) => {
-  const { store, executors, now, lastSeenMirrorThrottleMs, capabilityAuditThrottleMs, createAuditDraft } = params
+  const {
+    store,
+    executors,
+    now,
+    lastSeenMirrorThrottleMs,
+    capabilityAuditThrottleMs,
+    createAuditDraft,
+    publishEvent,
+  } = params
   const lastSeenMirrorAt = new Map<string, number>()
   const lastCapabilityAuditAt = new Map<string, number>()
 
@@ -96,15 +111,25 @@ export const createComputerHostSyncMethods = (params: ComputerHostSyncParams) =>
       }
     },
 
-    async handleExecutorOffline(executorId: string, _reason: string) {
+    async handleExecutorOffline(executorId: string, reason: string) {
       const computer = await store.getComputer(executorId)
       if (!computer) {
         return
       }
-      await store.markActiveDesktopSessionsHostDisconnected({
+      const at = now()
+      const changed = await store.markActiveDesktopSessionsHostDisconnected({
         computerId: computer.id,
-        at: now(),
+        at,
       })
+      if (changed.length > 0) {
+        await publishEvent({
+          type: 'computer_executor_offline',
+          executorId,
+          computerId: computer.id,
+          reason,
+          at,
+        })
+      }
     },
 
     async handleDesktopSessionStatus(input: {

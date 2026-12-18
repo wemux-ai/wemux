@@ -196,6 +196,7 @@ export interface ComputerStore {
   updateDesktopSession(sessionId: string, patch: Partial<Pick<ComputerDesktopSessionRecord, 'status' | 'codec' | 'hostTunnelTokenHash' | 'hostTunnelConnectionId' | 'nodeId' | 'hostConnectedAt' | 'hostDisconnectedAt' | 'config' | 'updatedAt'>>): Promise<ComputerDesktopSessionRecord | null>
   closeDesktopSession(params: { sessionId: string; closedAt: string; reason: string; audit?: ComputerAuditDraft }): Promise<ComputerDesktopSessionRecord | null>
   closeActiveDesktopSessions(params: { computerId: string; closedAt: string; reason: string; audit?: ComputerAuditDraft }): Promise<ComputerDesktopSessionRecord[]>
+  closeAllActiveDesktopSessions(params: { closedAt: string; reason: string }): Promise<ComputerDesktopSessionRecord[]>
   markActiveDesktopSessionsHostDisconnected(params: { computerId: string; at: string }): Promise<ComputerDesktopSessionRecord[]>
 
   createViewer(record: ComputerDesktopViewerRecord): Promise<ComputerDesktopViewerRecord>
