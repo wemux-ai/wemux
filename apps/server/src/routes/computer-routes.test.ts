@@ -6,6 +6,7 @@ import type { ExecutorDescriptor } from '@shared/types'
 import { registerComputerControlPlaneRoutes } from './computer-control-plane-routes'
 import { registerComputerRoutes } from './computer-routes'
 import { createComputerRegistryService, type ComputerExecutorAdapter } from '../services/computer-registry-service'
+import { createComputerDesktopSessionService } from '../services/computer-desktop-session-service'
 import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
 
 const createExecutor = (overrides: Partial<ExecutorDescriptor> = {}): ExecutorDescriptor => ({
@@ -64,6 +65,8 @@ const createTestApp = () => {
     },
   }
   let clock = '2026-12-18T00:00:00.000Z'
+  let sessionIdSequence = 0
+  let sessionTokenSequence = 0
   const service = createComputerRegistryService({
     store,
     executors: adapter,
@@ -74,6 +77,15 @@ const createTestApp = () => {
     })(),
     generateEnrollmentCode: () => 'enrollment-code-1',
     generateApprovalCode: () => 'ABCD2345',
+  })
+  const desktopSessionService = createComputerDesktopSessionService({
+    store,
+    executors: adapter,
+    now: () => clock,
+    generateId: () => `desktop-session-id-${++sessionIdSequence}`,
+    generateToken: () => `desktop-token-${++sessionTokenSequence}`,
+    defaultViewerWsBaseUrl: 'ws://server.example/api/computer-desktop/viewers/ws',
+    defaultTunnelUrl: 'ws://server.example/api/computer-desktop/tunnels/ws',
   })
   const app = new Hono()
   const requireAuth = async (c: any, next: () => Promise<void>) => {
@@ -90,9 +102,10 @@ const createTestApp = () => {
       return executors.get(executorId) ?? null
     },
   })
-  registerComputerRoutes(app, requireAuth as any, service)
+  registerComputerRoutes(app, requireAuth as any, service, desktopSessionService)
   return {
     app,
+    desktopSessionService,
     setOnline(executorId: string, status: ExecutorDescriptor['status']) {
       const executor = executors.get(executorId)
       if (executor) {
@@ -184,13 +197,84 @@ test('owner and control-plane routes complete enrollment, approval, and pending 
   assert.equal(approvedPayload.approvalStatus, 'approved')
   assert.equal(approvedPayload.controllable, true)
 
-  const sessionStillDeferred = await app.request(`/api/computers/${enrolled.executorId}/desktop-sessions`, {
+  const createdSession = await app.request(`/api/computers/${enrolled.executorId}/desktop-sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
-    body: JSON.stringify({ preferredCodec: 'h264' }),
+    body: JSON.stringify({ preferredCodec: 'h264', clientKind: 'web', clientLabel: 'Test Browser' }),
   })
-  assert.equal(sessionStillDeferred.status, 501)
-  assert.equal((await sessionStillDeferred.json() as { code: string }).code, 'computer_desktop_not_implemented')
+  assert.equal(createdSession.status, 200)
+  const sessionPayload = await createdSession.json() as {
+    session: { id: string; status: string; codec: string; computerId: string }
+    viewerId: string
+    token: string
+    wsUrl: string
+    expiresAt: string
+  }
+  assert.equal(sessionPayload.session.computerId, enrolled.executorId)
+  assert.equal(sessionPayload.session.status, 'opening')
+  assert.equal(sessionPayload.session.codec, 'negotiating')
+  assert.equal(sessionPayload.wsUrl.includes('/api/computer-desktop/viewers/ws?'), true)
+  assert.equal(sessionPayload.wsUrl.includes(`token=${sessionPayload.token}`), true)
+  assert.equal(sessionPayload.expiresAt, '2026-12-18T00:10:00.000Z')
+
+  const otherUserJoin = await app.request(`/api/computers/${enrolled.executorId}/desktop-sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-b' },
+    body: JSON.stringify({}),
+  })
+  assert.equal(otherUserJoin.status, 404)
+
+  const renewedToken = await app.request(
+    `/api/computers/${enrolled.executorId}/desktop-sessions/${sessionPayload.session.id}/viewers/${sessionPayload.viewerId}/token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(renewedToken.status, 200)
+  const renewedPayload = await renewedToken.json() as { token: string; wsUrl: string; expiresAt: string }
+  assert.notEqual(renewedPayload.token, sessionPayload.token)
+  assert.equal(renewedPayload.wsUrl.includes(`token=${renewedPayload.token}`), true)
+
+  const otherUserRenew = await app.request(
+    `/api/computers/${enrolled.executorId}/desktop-sessions/${sessionPayload.session.id}/viewers/${sessionPayload.viewerId}/token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-b' },
+      body: JSON.stringify({}),
+    },
+  )
+  assert.equal(otherUserRenew.status, 404)
+
+  const leaveViewer = await app.request(
+    `/api/computers/${enrolled.executorId}/desktop-sessions/${sessionPayload.session.id}/viewers/${sessionPayload.viewerId}`,
+    {
+      method: 'DELETE',
+      headers: { 'x-test-user': 'user-a' },
+    },
+  )
+  assert.equal(leaveViewer.status, 200)
+  assert.deepEqual(await leaveViewer.json(), { ok: true })
+
+  const closeSession = await app.request(
+    `/api/computers/${enrolled.executorId}/desktop-sessions/${sessionPayload.session.id}`,
+    {
+      method: 'DELETE',
+      headers: { 'x-test-user': 'user-a' },
+    },
+  )
+  assert.equal(closeSession.status, 200)
+  assert.deepEqual(await closeSession.json(), { ok: true })
+
+  const secondDeletedSession = await app.request(
+    `/api/computers/${enrolled.executorId}/desktop-sessions/${sessionPayload.session.id}`,
+    {
+      method: 'DELETE',
+      headers: { 'x-test-user': 'user-b' },
+    },
+  )
+  assert.equal(secondDeletedSession.status, 404)
 
   const audit = await app.request(`/api/computers/${enrolled.executorId}/audit?limit=10`, {
     headers: { 'x-test-user': 'user-a' },

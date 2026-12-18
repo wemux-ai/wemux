@@ -6,6 +6,8 @@
 import type { Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { computerRegistryService, type ComputerRegistryService, type ComputerServiceResult } from '../services/computer-registry-service'
+import { computerDesktopSessionService, type ComputerDesktopSessionService } from '../services/computer-desktop-session-service'
+import { toPreviewTunnelWsUrl } from '../services/preview-hostname'
 import { getUserIdFromHeader } from './shared'
 
 const enrollmentSchema = z.object({
@@ -68,10 +70,22 @@ const parseJson = async <T,>(c: Parameters<MiddlewareHandler>[0], schema: z.ZodT
   return schema.safeParse(raw)
 }
 
+const toDesktopWsBaseUrl = (c: Parameters<MiddlewareHandler>[0], path: string) => {
+  const previewWsUrl = new URL(toPreviewTunnelWsUrl({
+    requestUrl: c.req.url,
+    headers: c.req.raw.headers,
+  }))
+  previewWsUrl.pathname = path
+  previewWsUrl.search = ''
+  previewWsUrl.hash = ''
+  return previewWsUrl.toString()
+}
+
 export const registerComputerRoutes = (
   app: Hono,
   requireAuth: MiddlewareHandler,
   service: ComputerRegistryService = computerRegistryService,
+  desktopSessionService: ComputerDesktopSessionService = computerDesktopSessionService,
 ) => {
   app.post('/api/computers/enrollments', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)
@@ -189,16 +203,69 @@ export const registerComputerRoutes = (
       return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
     }
     const computerId = c.req.param('id')?.trim() || ''
-    const result = await service.authorizeDesktopSession(userId, computerId, getClientContext(c))
-    if (!result.ok) {
-      return respondWithResult(c, result)
+    const result = await desktopSessionService.createOrJoinSession({
+      userId,
+      computerId,
+      input: parsed.data,
+      context: getClientContext(c),
+      viewerWsBaseUrl: toDesktopWsBaseUrl(c, '/api/computer-desktop/viewers/ws'),
+      tunnelUrl: toDesktopWsBaseUrl(c, '/api/computer-desktop/tunnels/ws'),
+    })
+    return respondWithResult(c, result)
+  })
+
+  app.post('/api/computers/:id/desktop-sessions/:sessionId/viewers/:viewerId/token', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) {
+      return c.json({ message: '未登录' }, 401)
     }
-    // P1.2 wires session creation, host tunnel/viewer WS and relay. Until then be explicit
-    // instead of issuing tokens that cannot be connected.
-    return c.json({
-      code: 'computer_desktop_not_implemented',
-      message: '远程桌面会话与隧道将在 P1.2 启用。',
-    }, 501)
+    const computerId = c.req.param('id')?.trim() || ''
+    const sessionId = c.req.param('sessionId')?.trim() || ''
+    const viewerId = c.req.param('viewerId')?.trim() || ''
+    const result = await desktopSessionService.renewViewerToken({
+      userId,
+      computerId,
+      sessionId,
+      viewerId,
+      context: getClientContext(c),
+      viewerWsBaseUrl: toDesktopWsBaseUrl(c, '/api/computer-desktop/viewers/ws'),
+    })
+    return respondWithResult(c, result)
+  })
+
+  app.delete('/api/computers/:id/desktop-sessions/:sessionId/viewers/:viewerId', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) {
+      return c.json({ message: '未登录' }, 401)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const sessionId = c.req.param('sessionId')?.trim() || ''
+    const viewerId = c.req.param('viewerId')?.trim() || ''
+    const result = await desktopSessionService.leaveViewer({
+      userId,
+      computerId,
+      sessionId,
+      viewerId,
+      context: getClientContext(c),
+    })
+    return respondWithResult(c, result)
+  })
+
+  app.delete('/api/computers/:id/desktop-sessions/:sessionId', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) {
+      return c.json({ message: '未登录' }, 401)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const sessionId = c.req.param('sessionId')?.trim() || ''
+    const result = await desktopSessionService.closeSession({
+      userId,
+      computerId,
+      sessionId,
+      reason: 'owner_closed',
+      context: getClientContext(c),
+    })
+    return respondWithResult(c, result)
   })
 
   app.get('/api/computers/:id/audit', requireAuth, async (c) => {

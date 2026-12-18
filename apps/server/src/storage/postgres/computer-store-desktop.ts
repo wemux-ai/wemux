@@ -20,7 +20,7 @@ import {
   sameLeaseHolder,
 } from './computer-store-rows'
 
-export const createComputerDesktopMethods = (): Pick<ComputerStore, 'getActiveDesktopSession' | 'getDesktopSession' | 'createDesktopSession' | 'updateDesktopSession' | 'closeDesktopSession' | 'closeActiveDesktopSessions' | 'markActiveDesktopSessionsHostDisconnected' | 'createViewer' | 'getViewer' | 'updateViewer' | 'listViewersForSession' | 'revokeViewer' | 'getActiveControlLease' | 'acquireControlLease' | 'takeoverControlLease' | 'releaseControlLease' | 'heartbeatControlLease' | 'releaseActiveLeasesForComputer' | 'releaseAllActiveLeases'> => ({
+export const createComputerDesktopMethods = (): Pick<ComputerStore, 'getActiveDesktopSession' | 'getDesktopSession' | 'createDesktopSession' | 'updateDesktopSession' | 'closeDesktopSession' | 'closeActiveDesktopSessions' | 'closeAllActiveDesktopSessions' | 'markActiveDesktopSessionsHostDisconnected' | 'createViewer' | 'getViewer' | 'updateViewer' | 'listViewersForSession' | 'revokeViewer' | 'getActiveControlLease' | 'acquireControlLease' | 'takeoverControlLease' | 'releaseControlLease' | 'heartbeatControlLease' | 'releaseActiveLeasesForComputer' | 'releaseAllActiveLeases'> => ({
   async getActiveDesktopSession(computerId) {
     await ensurePostgresReady()
     const rows = await getDrizzleDb()
@@ -145,6 +145,22 @@ export const createComputerDesktopMethods = (): Pick<ComputerStore, 'getActiveDe
         await insertAuditLog(tx, params.audit)
       }
       return sessions.map((session) => cloneRecord(session))
+    })
+  },
+
+  async closeAllActiveDesktopSessions(params) {
+    await ensurePostgresReady()
+    return getDrizzleDb().transaction(async (tx) => {
+      const activeComputerRows = await tx
+        .selectDistinct({ computerId: computerDesktopSessions.computerId })
+        .from(computerDesktopSessions)
+        .where(isNull(computerDesktopSessions.closedAt))
+      const closedSessions = []
+      for (const active of activeComputerRows) {
+        const closed = await revokeSessionArtifactsInTx(tx, active.computerId, params.closedAt, params.reason)
+        closedSessions.push(...closed)
+      }
+      return closedSessions.map((session) => cloneRecord(session))
     })
   },
 

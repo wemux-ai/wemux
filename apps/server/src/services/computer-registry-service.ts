@@ -61,6 +61,23 @@ export type {
   ComputerServiceResult,
 } from './computer-registry-support'
 
+export type ComputerRegistryEvent =
+  | {
+      type: 'computer_sessions_closed'
+      computerId: string
+      reason: string
+      at: string
+    }
+  | {
+      type: 'computer_executor_offline'
+      executorId: string
+      computerId: string
+      reason: string
+      at: string
+    }
+
+export type ComputerRegistryListener = (event: ComputerRegistryEvent) => void | Promise<void>
+
 export const createComputerRegistryService = (deps: ComputerRegistryServiceDependencies = {}) => {
   const store = deps.store ?? postgresComputerStore
   const executors = deps.executors ?? defaultExecutorAdapter
@@ -79,8 +96,23 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
 
   const resolveGate = (): ComputerGate => deps.gate ?? deps.getGate?.() ?? getComputerGate()
   const enrollmentFailures = new Map<string, { count: number; windowStartedAt: number }>()
+  const listeners = new Set<ComputerRegistryListener>()
 
   const nowMs = () => Date.parse(now())
+
+  const publishEvent = async (event: ComputerRegistryEvent) => {
+    for (const listener of listeners) {
+      try {
+        await listener(event)
+      } catch (error) {
+        console.error('[computer-registry] listener failed', {
+          type: event.type,
+          computerId: event.computerId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
 
   const auditDraft = (input: {
     computerId: string
@@ -160,6 +192,13 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
   }
 
   const service = {
+    subscribe(listener: ComputerRegistryListener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+
     async createEnrollment(
       userId: string,
       input: ComputerEnrollmentRequest,
@@ -492,6 +531,12 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       })
       cleanupDeletedExecutorReferences(computerId)
       executors.deleteExecutor(computerId)
+      await publishEvent({
+        type: 'computer_sessions_closed',
+        computerId,
+        reason: 'computer_rejected',
+        at: rejectedAt,
+      })
       return { ok: true, value: buildComputerDto(rejected, null) }
     },
 
@@ -557,6 +602,12 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
             computerId,
             closedAt: updatedAt,
             reason: 'access_policy_changed',
+          })
+          await publishEvent({
+            type: 'computer_sessions_closed',
+            computerId,
+            reason: 'access_policy_changed',
+            at: updatedAt,
           })
         }
         sendExecutorMessage(computerId, {
@@ -626,6 +677,12 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       })
       cleanupDeletedExecutorReferences(computerId)
       executors.deleteExecutor(computerId)
+      await publishEvent({
+        type: 'computer_sessions_closed',
+        computerId,
+        reason: 'computer_revoked',
+        at: revokedAt,
+      })
       return { ok: true, value: buildComputerDto(revoked, null) }
     },
 
@@ -767,6 +824,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       lastSeenMirrorThrottleMs,
       capabilityAuditThrottleMs,
       createAuditDraft: (input) => auditDraft(input),
+      publishEvent: (event) => publishEvent(event),
     }),
   }
 
