@@ -20,9 +20,16 @@ import {
 } from './local-worker.mjs'
 
 test('buildWorkerConfigCandidates honors an explicit worker home', () => {
+  const root = path.parse(process.cwd()).root
+  const explicitHome = path.join(root, 'custom', 'worker-home')
+  const homedir = path.join(root, 'Users', 'demo')
   assert.deepEqual(
-    buildWorkerConfigCandidates({ explicitHome: 'C:\\custom\\worker-home', homedir: 'C:\\Users\\demo' }),
-    ['C:\\custom\\worker-home\\node\\config.json'],
+    buildWorkerConfigCandidates({ explicitHome, homedir }),
+    [path.join(explicitHome, 'node', 'config.json')],
+  )
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: '~/worker-home', homedir }),
+    [path.join(homedir, 'worker-home', 'node', 'config.json')],
   )
 })
 
