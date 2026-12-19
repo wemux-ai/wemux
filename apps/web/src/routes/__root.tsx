@@ -6,7 +6,7 @@
 /// <reference types="vite/client" />
 import { isIndexedMarketingPath } from '@shared/site-seo'
 import { isDocsPath } from '@shared/docs-content'
-import { Navigate, Outlet, createRootRoute, useLocation } from '@tanstack/react-router'
+import { Navigate, Outlet, createRootRoute, useLocation, useRouterState } from '@tanstack/react-router'
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
@@ -35,6 +35,7 @@ import { ThemeProvider, useTheme } from '../components/theme-provider'
 import { PersistentWorkspaceTerminalProvider } from '../components/workspaces/persistent-workspace-terminal'
 import { FloatingAgentChat } from '../components/floating-agent-chat/floating-agent-chat'
 import { GlobalSearchPalette } from '../components/global-search/global-search-palette'
+import { resolveRootShellPathname } from './-root-shell-path'
 
 export const Route = createRootRoute({
   head: () => ({
@@ -107,7 +108,9 @@ function AppShell() {
   const location = useLocation()
   const { loading: authLoading, user } = useAuth()
   const appContext = useApp()
-  const pathname = location.pathname
+  const pathname = useRouterState({
+    select: (state) => resolveRootShellPathname(state.matches, state.location.pathname),
+  })
   const isPublicMarketingPage = isIndexedMarketingPath(pathname) || isDocsPath(pathname)
   const isLoginPage = pathname === '/login'
   const isOnboardingPage = pathname === '/onboarding'
