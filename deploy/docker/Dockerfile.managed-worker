@@ -28,7 +28,7 @@ WORKDIR /app
 
 COPY . .
 
-RUN pnpm build:worker:npm
+RUN pnpm build:worker:installer -- --channel production
 
 FROM base AS runtime
 
@@ -70,4 +70,4 @@ RUN mkdir -p /var/lib/wemux-worker /opt/wemux-worker \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.WEMUX_WORKER_PORT || '48100') + '/api/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["vibemux-worker", "daemon"]
+CMD ["wemux-worker", "daemon"]
