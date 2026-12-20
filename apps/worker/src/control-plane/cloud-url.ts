@@ -62,6 +62,45 @@ export const toExecutorWsUrl = (cloudUrl: string) => {
   return `${base}/api/control-plane/executors/ws`
 }
 
+export const toComputerDesktopTunnelWsUrl = (cloudUrl: string) => {
+  const base = trimTrailingSlash(cloudUrl)
+  if (base.startsWith('https://')) {
+    return `${base.replace('https://', 'wss://')}/api/computer-desktop/tunnels/ws`
+  }
+
+  if (base.startsWith('http://')) {
+    return `${base.replace('http://', 'ws://')}/api/computer-desktop/tunnels/ws`
+  }
+
+  return `${base}/api/computer-desktop/tunnels/ws`
+}
+
+export const resolveComputerDesktopTunnelWsUrl = (params: {
+  cloudUrl: string
+  tunnelUrl?: string | null
+}) => {
+  const fallbackUrl = toComputerDesktopTunnelWsUrl(params.cloudUrl)
+  const candidateUrl = params.tunnelUrl?.trim()
+  if (!candidateUrl) {
+    return fallbackUrl
+  }
+
+  try {
+    const candidate = new URL(candidateUrl)
+    const fallback = new URL(fallbackUrl)
+    if (shouldPreferWorkerCloudUrl({
+      candidateHostname: normalizeHostname(candidate.hostname),
+      fallbackHostname: normalizeHostname(fallback.hostname),
+    })) {
+      return fallbackUrl
+    }
+  } catch {
+    return fallbackUrl
+  }
+
+  return candidateUrl
+}
+
 export const toPreviewTunnelWsUrl = (cloudUrl: string) => {
   const base = trimTrailingSlash(cloudUrl)
   if (base.startsWith('https://')) {

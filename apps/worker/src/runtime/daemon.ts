@@ -39,7 +39,7 @@ import { getWorkerMeshStatus, loadWorkerMeshRuntimeConfig, refreshWorkerMeshRunt
 import { registerLocalTerminalDirectStore } from './local-terminal-direct'
 import { PersistentTerminalSessionStore } from './persistent-terminal-session'
 import { getWorkerSshPublicKey } from './ssh-key'
-import { buildHostReportCapabilities } from '../host/host-manager'
+import { buildHostReportCapabilities, disposeHostRuntime, stopHostRuntime } from '../host/host-manager'
 import { openTerminalSession, runTerminalCommand, terminateAllBackgroundTerminalCommands } from './terminal-session'
 import { startTaskLifecycle } from './task-lifecycle'
 import type { WorkerConnection } from './types'
@@ -496,6 +496,7 @@ export const runWorkerDaemon = async () => {
     terminalSessions.detachPersistentAndCloseOthers()
     await terminateAllBackgroundTerminalCommands()
     await shutdownOpencodeServers()
+    await disposeHostRuntime()
 
     connection?.socket?.close(1000, reason || `worker shutdown: ${signal}`)
     daemonController.connection?.socket?.close(1000, reason || `worker shutdown: ${signal}`)
@@ -923,6 +924,7 @@ export const runWorkerDaemon = async () => {
               terminalSessions.clearClientAttachments({ executorId: config.executorId })
             }
             controlPlaneHandler?.abortActivePrompts()
+            void stopHostRuntime('control_plane_disconnected', { notify: false })
             previewTunnelManager.closeAll('control plane websocket error')
             connection = null
             daemonController.connection = null
@@ -939,6 +941,7 @@ export const runWorkerDaemon = async () => {
               terminalSessions.clearClientAttachments({ executorId: config.executorId })
             }
             controlPlaneHandler?.abortActivePrompts()
+            void stopHostRuntime('control_plane_disconnected', { notify: false })
             previewTunnelManager.closeAll('control plane websocket closed')
             connection = null
             daemonController.connection = null

@@ -1,6 +1,6 @@
 // [INPUT]: Worker persisted host state, feature flags, loopback host commands, and enroll results.
 // [OUTPUT]: Double-opt-in host reporting state, capabilities snapshots, approval status mirror, and local host status.
-// [POS]: Worker-side Computer host lifecycle gate for P1.1 (capture/input sidecar and tunnel stay in P1.2/P1.3).
+// [POS]: Worker-side Computer host lifecycle gate (double opt-in, capability reporting, session runtime wiring, local host status).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type {
@@ -16,8 +16,45 @@ import { loadWorkerConfig, saveWorkerConfig } from '../core/config'
 import { getWorkerVersion } from '../core/app-root'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
 import { buildHostCapabilities } from './host-capabilities'
+import {
+  HostRuntime,
+  type HostSessionOpenMessage,
+  type HostSessionStatusSender,
+} from './host-runtime'
 
 const nowIso = () => new Date().toISOString()
+
+const persistHostCapabilities = (capabilities: ComputerHostCapabilities) => {
+  const current = loadWorkerConfig()
+  const existingHost = current.hostComputer
+  if (!existingHost) {
+    return current
+  }
+  if (JSON.stringify(existingHost.capabilities ?? null) === JSON.stringify(capabilities)) {
+    return current
+  }
+  return persistHostConfig({
+    ...current,
+    hostComputer: {
+      ...existingHost,
+      capabilities,
+      updatedAt: existingHost.updatedAt ?? nowIso(),
+    },
+  })
+}
+
+export const hostRuntime = new HostRuntime({
+  getConfig: () => loadWorkerConfig(),
+  getVersion: () => getWorkerVersion(),
+  onCapabilities: (capabilities) => {
+    persistHostCapabilities(capabilities)
+  },
+  onLog: (message, details) => {
+    console.log('[host-runtime]', message, details ? JSON.stringify(details) : '')
+  },
+})
+
+export const getHostRuntime = () => hostRuntime
 
 const getActiveConfig = () => getWorkerRuntimeState().config ?? loadWorkerConfig()
 
@@ -50,6 +87,8 @@ export const isHostReportingActive = (config: WorkerConfig = getActiveConfig()) 
 export const buildHostStatus = (config: WorkerConfig = getActiveConfig()): WorkerHostStatusResponse => {
   const runtime = getWorkerRuntimeState()
   const host = config.hostComputer
+  const hostRuntimeStatus = hostRuntime.getStatus()
+  const capabilities = host?.capabilities ?? hostRuntimeStatus.capabilities
   return {
     hostEnabled: isHostLocallyEnabled(config),
     featureFlagEnabled: isHostFeatureFlagEnabled(config),
@@ -62,7 +101,15 @@ export const buildHostStatus = (config: WorkerConfig = getActiveConfig()): Worke
     approvalStatus: host?.approvalStatus,
     approvalCode: host?.approvalCode,
     approvalCodeExpiresAt: host?.approvalCodeExpiresAt,
-    capabilities: host?.capabilities,
+    capabilities,
+    permissions: hostRuntimeStatus.permissions ?? (capabilities ? {
+      screenRecording: capabilities.screen.permission,
+      accessibility: capabilities.input.permission,
+    } : undefined),
+    driver: hostRuntimeStatus.driver,
+    sidecarAvailable: hostRuntimeStatus.sidecarAvailable,
+    activeSessionId: hostRuntimeStatus.activeSessionId,
+    remoteControlActive: hostRuntimeStatus.remoteControlActive,
     emergencyStoppedAt: host?.emergencyStoppedAt,
     updatedAt: host?.updatedAt,
   }
@@ -74,7 +121,9 @@ export const buildHostReportCapabilities = (
   if (!isHostReportingActive(config)) {
     return undefined
   }
-  return config.hostComputer?.capabilities ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
+  return hostRuntime.getCapabilitiesSnapshot()
+    ?? config.hostComputer?.capabilities
+    ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
 }
 
 export const applyHostEnrollment = (response: ComputerEnrollExchangeResponse) => {
@@ -117,10 +166,17 @@ export const applyHostApprovalUpdated = (
     enabled: approvalStatus === 'revoked' || approvalStatus === 'rejected' ? false : existingHost.enabled,
     updatedAt: nowIso(),
   }
-  return persistHostConfig({
+  const next = persistHostConfig({
     ...current,
     hostComputer: nextHost,
   })
+  if (approvalStatus === 'revoked' || approvalStatus === 'rejected') {
+    void hostRuntime.stopAll(approvalStatus === 'revoked' ? 'computer_revoked' : 'computer_rejected', {
+      notify: true,
+      status: 'closed',
+    })
+  }
+  return next
 }
 
 export const applyRotatedApprovalCode = (approvalCode: string, expiresAt: string) => {
@@ -181,6 +237,7 @@ export const emergencyStopHostLocally = () => {
 export const clearHostStateLocally = () => {
   const current = loadWorkerConfig()
   const { hostComputer: _hostComputer, ...rest } = current
+  void hostRuntime.stopAll('unpaired', { notify: false })
   return persistHostConfig(rest)
 }
 
@@ -198,4 +255,30 @@ export const refreshHostCapabilitiesLocally = () => {
       updatedAt: nowIso(),
     },
   })
+}
+
+export const refreshHostCapabilitiesFromRuntime = async () => {
+  return hostRuntime.probeCapabilities({ persist: true })
+}
+
+export const openHostSessionFromControlPlane = async (
+  message: HostSessionOpenMessage,
+  sendStatus?: HostSessionStatusSender,
+) => {
+  return hostRuntime.openSession(message, { sendStatus })
+}
+
+export const closeHostSessionFromControlPlane = async (sessionId: string, reason?: string) => {
+  return hostRuntime.closeSession(sessionId, { notify: false, reason })
+}
+
+export const stopHostRuntime = async (
+  reason: string,
+  options: { notify?: boolean; status?: 'closed' | 'error' } = {},
+) => {
+  await hostRuntime.stopAll(reason, options)
+}
+
+export const disposeHostRuntime = async () => {
+  await hostRuntime.dispose()
 }

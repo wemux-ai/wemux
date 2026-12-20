@@ -13,8 +13,8 @@
     "smoke:host-remote": "node src/host-remote/dev-launcher.mjs --ui-smoke",
     "test:host-remote": "node --test src/host-remote/*.test.mjs",
     "start": "electron .",
-    "build": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:native:web-static && electron-builder --config electron-builder.config.cjs",
-    "pack": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:native:web-static && electron-builder --dir --config electron-builder.config.cjs"
+    "build": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:host-native && pnpm --dir ../.. build:native:web-static && electron-builder --config electron-builder.config.cjs",
+    "pack": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:host-native && pnpm --dir ../.. build:native:web-static && electron-builder --dir --config electron-builder.config.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.8.9"

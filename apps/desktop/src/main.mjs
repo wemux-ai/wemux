@@ -25,6 +25,7 @@ import {
 import updater from 'electron-updater'
 import {
   WORKER_HOST,
+  buildHostNativeWorkerEnv,
   buildWorkerPortProbeCandidates,
   ensureLocalWorker,
   probeWorker,
@@ -602,6 +603,12 @@ const ensureLocalWorkerInBackground = () => {
   localWorkerEnsurePromise = ensureLocalWorker({
     environment: resolveWorkerProbeEnvironment(),
     candidates: getWorkerProbeCandidates(),
+    workerEnv: buildHostNativeWorkerEnv({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      desktopRoot,
+      platform: process.platform,
+    }),
   })
     .then((status) => {
       workerTrayStatus = { ...status }

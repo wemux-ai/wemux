@@ -197,6 +197,14 @@ export interface WorkerHostStatusResponse {
   approvalCode?: string
   approvalCodeExpiresAt?: string
   capabilities?: ComputerHostCapabilities
+  permissions?: {
+    screenRecording: ComputerPermissionState
+    accessibility: ComputerPermissionState
+  }
+  driver?: string
+  sidecarAvailable?: boolean
+  activeSessionId?: string
+  remoteControlActive?: boolean
   emergencyStoppedAt?: string
   updatedAt?: string
 }

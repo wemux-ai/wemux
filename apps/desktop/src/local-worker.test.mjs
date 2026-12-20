@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
+  buildHostNativeWorkerEnv,
+  resolveDesktopHostNativeBinary,
   buildWorkerConfigCandidates,
   buildWorkerConsolePortCandidates,
   buildWorkerPortProbeCandidates,
@@ -505,4 +507,67 @@ test('startLocalWorkerService prioritizes a service install matching the environ
   ])
   assert.deepEqual(fallback.result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker' })
   assert.deepEqual(fallback.commands[0], ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker'])
+})
+
+test('host native sidecar path resolves in packaged resources and dev builds', () => {
+  assert.equal(
+    resolveDesktopHostNativeBinary({
+      platform: 'darwin',
+      isPackaged: true,
+      resourcesPath: '/Applications/Wemux.app/Contents/Resources',
+      exists: (filePath) => filePath === '/Applications/Wemux.app/Contents/Resources/host-native/wemux-host-darwin',
+    }),
+    '/Applications/Wemux.app/Contents/Resources/host-native/wemux-host-darwin',
+  )
+  assert.equal(
+    resolveDesktopHostNativeBinary({
+      platform: 'darwin',
+      isPackaged: false,
+      desktopRoot: '/repo/apps/desktop',
+      exists: (filePath) => filePath === '/repo/apps/worker/native/host-darwin/build/wemux-host-darwin',
+    }),
+    '/repo/apps/worker/native/host-darwin/build/wemux-host-darwin',
+  )
+  assert.equal(
+    resolveDesktopHostNativeBinary({
+      platform: 'darwin',
+      isPackaged: true,
+      resourcesPath: '/resources',
+      desktopRoot: '/repo/apps/desktop',
+      exists: () => false,
+    }),
+    null,
+  )
+  assert.equal(resolveDesktopHostNativeBinary({ platform: 'win32', exists: () => true }), null)
+  assert.deepEqual(
+    buildHostNativeWorkerEnv({
+      platform: 'darwin',
+      isPackaged: true,
+      resourcesPath: '/resources',
+      exists: (filePath) => filePath.endsWith('host-native/wemux-host-darwin'),
+    }),
+    { WEMUX_HOST_NATIVE_BINARY: '/resources/host-native/wemux-host-darwin' },
+  )
+})
+
+test('ensureLocalWorker passes the host sidecar environment to the worker launcher', async () => {
+  let seenEnv = null
+  let probeCalls = 0
+  const status = await ensureLocalWorker({
+    probe: async () => {
+      probeCalls += 1
+      return probeCalls >= 2 ? onlineProbe : offlineProbe
+    },
+    installationLoader: () => installedAndPaired,
+    start: async (options) => {
+      seenEnv = options.env
+      return { started: true, method: 'cli' }
+    },
+    workerEnv: { WEMUX_HOST_NATIVE_BINARY: '/resources/host-native/wemux-host-darwin' },
+    attempts: 3,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+  assert.equal(status.reason, 'started')
+  assert.equal(seenEnv?.WEMUX_HOST_NATIVE_BINARY, '/resources/host-native/wemux-host-darwin')
 })
