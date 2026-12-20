@@ -87,8 +87,8 @@ export interface HostComputerDriver {
   getDisplayLayouts(): ComputerDisplayLayout[]
   getPermissions(): ComputerPermissionsSnapshot
   getCursor(): ComputerCursorInfo
-  listWindows(): ComputerWindowInfo[]
-  getActiveWindow(): ComputerWindowInfo | null
+  listWindows(options?: { includeOffscreen?: boolean }): Promise<ComputerWindowInfo[]>
+  getActiveWindow(): Promise<ComputerWindowInfo | null>
   screenshot(request: HostComputerScreenshotRequest): Promise<HostComputerScreenshotResult>
   move(input: { x: number; y: number; displayId?: string }): Promise<{ x: number; y: number; displayId?: string }>
   click(request: HostComputerClickRequest): Promise<{ x: number; y: number; displayId?: string; clickedAt: string }>

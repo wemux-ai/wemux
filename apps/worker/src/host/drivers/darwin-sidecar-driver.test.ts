@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
   buildFailClosedDarwinCapabilities,
   createDarwinSidecarDriver,
+  normalizeSidecarWindowInfo,
   resolveHostNativeBinaryPath,
 } from './darwin-sidecar-driver'
 import type { HostDriverFrame, HostDriverStatusEvent } from './types'
@@ -61,6 +62,53 @@ reader.on('line', (line) => {
   }
   if (command.type === 'permissions') {
     write({ id: command.id, ok: true, screenRecording: 'granted', accessibility: 'granted' })
+    return
+  }
+  if (command.type === 'windows') {
+    logCommand(command)
+    write({
+      id: command.id,
+      ok: true,
+      windows: [
+        {
+          windowId: 101,
+          appName: 'TextEdit',
+          bundleId: 'com.apple.TextEdit',
+          title: 'notes.txt',
+          bounds: { x: 10, y: 20, width: 800, height: 600 },
+          displayId: '1',
+          isActive: true,
+          isOnScreen: true,
+        },
+        {
+          windowId: 'bad-window',
+          appName: 'NoBounds',
+          title: '',
+          bounds: {},
+          isActive: false,
+          isOnScreen: true,
+        },
+      ],
+    })
+    return
+  }
+  if (command.type === 'activeWindow') {
+    logCommand(command)
+    write({
+      id: command.id,
+      ok: true,
+      window: {
+        windowId: '202',
+        appName: 'Safari',
+        bundleId: 'com.apple.Safari',
+        title: 'Docs',
+        bounds: { x: 0, y: 0, width: 1440, height: 900 },
+        displayId: '1',
+        isActive: true,
+        isOnScreen: true,
+      },
+      app: { pid: 42, appName: 'Safari', bundleId: 'com.apple.Safari' },
+    })
     return
   }
   if (command.type === 'startCapture') {
@@ -162,6 +210,31 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       accessibility: 'granted',
     })
 
+    const windows = await driver.listWindows({ includeOffscreen: true })
+    assert.deepEqual(windows, [
+      {
+        windowId: '101',
+        appName: 'TextEdit',
+        bundleId: 'com.apple.TextEdit',
+        title: 'notes.txt',
+        bounds: { x: 10, y: 20, width: 800, height: 600 },
+        displayId: '1',
+        isActive: true,
+        isOnScreen: true,
+      },
+    ])
+    const activeWindow = await driver.getActiveWindow()
+    assert.deepEqual(activeWindow, {
+      windowId: '202',
+      appName: 'Safari',
+      bundleId: 'com.apple.Safari',
+      title: 'Docs',
+      bounds: { x: 0, y: 0, width: 1440, height: 900 },
+      displayId: '1',
+      isActive: true,
+      isOnScreen: true,
+    })
+
     await driver.startCapture({
       onFrame: (frame) => frames.push(frame),
       onStatus: (status) => statusEvents.push(status),
@@ -217,6 +290,9 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       maxWidth: 640,
       maxHeight: 360,
     })
+    const windowsCommand = logged.find((entry) => entry.type === 'windows')
+    assert.equal(windowsCommand?.includeOffscreen, true)
+    assert.equal(logged.some((entry) => entry.type === 'activeWindow'), true)
     const inputs = logged.filter((entry) => entry.type === 'input').map((entry) => entry.input as Record<string, unknown>)
     assert.deepEqual(inputs[0], { kind: 'pointer.move', x: 0.25, y: 0.75 })
     assert.deepEqual(inputs[1], {
@@ -264,6 +340,27 @@ test('darwin sidecar rejects local IPC commands with a wrong token', async () =>
   }
 })
 
+test('sidecar window normalizer rejects malformed bounds and fills required metadata', () => {
+  assert.equal(normalizeSidecarWindowInfo(null), null)
+  assert.equal(normalizeSidecarWindowInfo({ windowId: 'w-1', bounds: { x: 0, y: 0, width: 0, height: 10 } }), null)
+  assert.equal(normalizeSidecarWindowInfo({ appName: 'NoId', bounds: { x: 0, y: 0, width: 10, height: 10 } }), null)
+  assert.deepEqual(normalizeSidecarWindowInfo({
+    windowId: 7,
+    appName: '',
+    title: 'Untitled',
+    bounds: { x: -10, y: 5, width: 400, height: 300 },
+    isActive: false,
+    isOnScreen: true,
+  }), {
+    windowId: '7',
+    appName: 'Unknown',
+    title: 'Untitled',
+    bounds: { x: -10, y: 5, width: 400, height: 300 },
+    isActive: false,
+    isOnScreen: true,
+  })
+})
+
 test('fail-closed darwin capabilities advertise no capture/input support', () => {
   const capabilities = buildFailClosedDarwinCapabilities({ hostVersion: '0.3.132' })
   assert.equal(capabilities.protocolVersion, 'computer-desktop.v1')
@@ -277,7 +374,7 @@ test('fail-closed darwin capabilities advertise no capture/input support', () =>
 
 const realBinaryPath = resolveHostNativeBinaryPath()
 test(
-  'built darwin sidecar binary responds to hello and permissions over token-authenticated IPC',
+  'built darwin sidecar binary responds to hello, permissions, and window info over token-authenticated IPC',
   { skip: realBinaryPath ? false : 'wemux-host-darwin binary not built on this host' },
   async () => {
     const driver = createDarwinSidecarDriver({ binaryPath: realBinaryPath ?? undefined })
@@ -290,6 +387,10 @@ test(
       const permissions = await driver.probePermissions()
       assert.ok(permissions.screenRecording === 'granted' || permissions.screenRecording === 'denied')
       assert.ok(permissions.accessibility === 'granted' || permissions.accessibility === 'denied')
+      const windows = await driver.listWindows()
+      assert.ok(Array.isArray(windows))
+      const activeWindow = await driver.getActiveWindow()
+      assert.ok(activeWindow === null || typeof activeWindow.windowId === 'string')
     } finally {
       await driver.dispose()
     }

@@ -1,11 +1,12 @@
-// [INPUT]: Session config, permission overrides, and explicit synthetic frame triggers from tests.
-// [OUTPUT]: In-memory HostDriver implementation that records input/config/lifecycle calls without touching the OS.
+// [INPUT]: Session config, permission/window overrides, and explicit synthetic frame triggers from tests.
+// [OUTPUT]: In-memory HostDriver implementation that records input/config/lifecycle calls and serves synthetic window metadata without touching the OS.
 // [POS]: CI/test host driver used by WEMUX_HOST_DRIVER=fake and focused host runtime tests.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type {
   ComputerDisplayInfo,
   ComputerHostCapabilities,
+  ComputerWindowInfo,
   DesktopInputEvent,
   DesktopSessionConfig,
 } from '@shared/types'
@@ -30,6 +31,8 @@ const H264_DELTA_PAYLOAD = new Uint8Array([0, 0, 0, 1, 0x41, 0x9a])
 export interface FakeHostDriverOptions {
   permissions?: Partial<HostPermissionSnapshot>
   displays?: ComputerDisplayInfo[]
+  windows?: ComputerWindowInfo[]
+  activeWindow?: ComputerWindowInfo | null
   platform?: NodeJS.Platform
   arch?: string
   osVersion?: string
@@ -41,6 +44,8 @@ export class FakeHostDriver implements HostDriver {
   readonly name = 'fake'
   private permissions: HostPermissionSnapshot
   private displays: ComputerDisplayInfo[]
+  private readonly windows: ComputerWindowInfo[]
+  private readonly activeWindowOverride: ComputerWindowInfo | null | undefined
   private readonly platform: NodeJS.Platform
   private readonly arch: string
   private readonly osVersion: string
@@ -65,6 +70,40 @@ export class FakeHostDriver implements HostDriver {
       accessibility: options.permissions?.accessibility ?? 'granted',
     }
     this.displays = options.displays ?? FAKE_DISPLAYS
+    const displayId = this.displays.find((display) => display.primary)?.id ?? this.displays[0]?.id
+    this.windows = options.windows ?? [
+      {
+        windowId: 'fake-window-1',
+        appName: 'TextEdit',
+        bundleId: 'com.apple.TextEdit',
+        title: 'notes.txt',
+        bounds: { x: 80, y: 80, width: 900, height: 640 },
+        ...(displayId ? { displayId } : {}),
+        isActive: true,
+        isOnScreen: true,
+      },
+      {
+        windowId: 'fake-window-2',
+        appName: 'Safari',
+        bundleId: 'com.apple.Safari',
+        title: 'Docs',
+        bounds: { x: 160, y: 120, width: 1024, height: 720 },
+        ...(displayId ? { displayId } : {}),
+        isActive: false,
+        isOnScreen: true,
+      },
+      {
+        windowId: 'fake-window-3',
+        appName: 'Notes',
+        bundleId: 'com.apple.Notes',
+        title: 'Scratch',
+        bounds: { x: 200, y: 160, width: 720, height: 480 },
+        ...(displayId ? { displayId } : {}),
+        isActive: false,
+        isOnScreen: false,
+      },
+    ]
+    this.activeWindowOverride = options.activeWindow
     this.platform = options.platform ?? 'darwin'
     this.arch = options.arch ?? 'arm64'
     this.osVersion = options.osVersion ?? '15.0'
@@ -118,6 +157,23 @@ export class FakeHostDriver implements HostDriver {
 
   async probePermissions(): Promise<HostPermissionSnapshot> {
     return { ...this.permissions }
+  }
+
+  async listWindows(options: { includeOffscreen?: boolean } = {}): Promise<ComputerWindowInfo[]> {
+    const includeOffscreen = options.includeOffscreen === true
+    return this.windows
+      .filter((window) => includeOffscreen || window.isOnScreen)
+      .map((window) => ({ ...window, bounds: { ...window.bounds } }))
+  }
+
+  async getActiveWindow(): Promise<ComputerWindowInfo | null> {
+    if (this.activeWindowOverride !== undefined) {
+      return this.activeWindowOverride
+        ? { ...this.activeWindowOverride, bounds: { ...this.activeWindowOverride.bounds } }
+        : null
+    }
+    const active = this.windows.find((window) => window.isActive) ?? null
+    return active ? { ...active, bounds: { ...active.bounds } } : null
   }
 
   async startCapture(callbacks: HostDriverCaptureCallbacks, config: DesktopSessionConfig) {

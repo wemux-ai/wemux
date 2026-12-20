@@ -1,5 +1,5 @@
-// [INPUT]: MCP/BOT Computer tool calls, binding/lease/approval services, executor transport, and user feature flags.
-// [OUTPUT]: Policy/rate-limit/approval-gated Computer tool execution with lease fencing, redacted events/audit, and structured errors.
+// [INPUT]: MCP/BOT Computer tool calls, binding/lease/approval services, executor transport (including read-only active-window preflight), and user feature flags.
+// [OUTPUT]: Policy/rate-limit/approval-gated Computer tool execution with lease fencing, active-window risk checks, redacted events/audit, and structured errors.
 // [POS]: Server-authoritative orchestration for Agent Computer tools (P2); never executes OS actions in the control plane.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -468,7 +468,25 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
       activePromptKeyByBot.set(input.botId, promptKey)
 
       const permissions = normalizeComputerPermissions(resolved.binding.permissions)
-      const policy = classifyComputerToolRisk({ tool, args, permissions })
+      let activeWindow: import('@shared/types').ComputerWindowInfo | null = null
+      if (
+        COMPUTER_INPUT_TOOLS.has(tool)
+        && permissions.enabled
+        && permissions.input
+        && typeof executors.getActiveWindow === 'function'
+      ) {
+        try {
+          activeWindow = await executors.getActiveWindow(computerId)
+        } catch {
+          activeWindow = null
+        }
+      }
+      const policy = classifyComputerToolRisk({
+        tool,
+        args,
+        permissions,
+        ...(activeWindow ? { activeWindow } : {}),
+      })
       if (policy.decision === 'deny') {
         return finishFailure(toolError('permission_denied', `当前权限或安全策略禁止该操作（${policy.reason}）。`))
       }

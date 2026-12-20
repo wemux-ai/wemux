@@ -5,6 +5,7 @@ import type {
   ComputerApprovalRequestRecord,
   ComputerToolCallContext,
   ComputerToolResult,
+  ComputerWindowInfo,
   ControlPlaneToExecutorMessage,
   ExecutorDescriptor,
 } from '@shared/types'
@@ -52,7 +53,10 @@ type FakeExecutorHarness = ComputerToolExecutorAdapter & {
   leaseStates: Array<Extract<ControlPlaneToExecutorMessage, { type: 'executor.host-control.lease.state' }>>
 }
 
-const createFakeExecutorAdapter = (online = true): FakeExecutorHarness => {
+const createFakeExecutorAdapter = (
+  online = true,
+  options: { activeWindow?: ComputerWindowInfo | null } = {},
+): FakeExecutorHarness => {
   const calls: FakeExecutorHarness['calls'] = []
   const leaseStates: FakeExecutorHarness['leaseStates'] = []
   const executor = createExecutor({ status: online ? 'online' : 'offline' })
@@ -61,6 +65,9 @@ const createFakeExecutorAdapter = (online = true): FakeExecutorHarness => {
     leaseStates,
     isOnline: () => online,
     getExecutor: () => executor,
+    ...(options.activeWindow !== undefined
+      ? { getActiveWindow: async () => options.activeWindow ?? null }
+      : {}),
     sendLeaseState: (_computerId, message) => {
       leaseStates.push(message)
       return true
@@ -141,6 +148,7 @@ const createHarness = async (options: {
   online?: boolean
   featureEnabled?: boolean
   approvalsTimeoutMs?: number
+  activeWindow?: ComputerWindowInfo | null
 } = {}) => {
   let clock = '2026-12-18T00:00:00.000Z'
   let idSequence = 0
@@ -162,7 +170,9 @@ const createHarness = async (options: {
     ['bot-b', { id: 'bot-b', name: '柴犬', ownerUserId: 'user-a' }],
     ['bot-other', { id: 'bot-other', name: 'Other', ownerUserId: 'user-b' }],
   ])
-  const adapter = createFakeExecutorAdapter(options.online !== false)
+  const adapter = createFakeExecutorAdapter(options.online !== false, {
+    activeWindow: options.activeWindow,
+  })
   const bindings = createComputerBindingService({
     store,
     agents: { getAgent: (agentId) => agents.get(agentId) ?? null },
@@ -450,6 +460,62 @@ test('approval policy asks for launch_app/secret/hotkey, rejects without executi
   if (approvedOutput.ok) assert.equal(approvedOutput.result.launched, true)
   const launchCall = harness.adapter.calls.find((call) => call.call.tool === 'computer.launch_app')
   assert.ok(launchCall?.leaseId)
+})
+
+test('pre-approval risk checks use executor active-window metadata for sensitive and denied apps', async () => {
+  const activeWindow: ComputerWindowInfo = {
+    windowId: 'window-1',
+    appName: '1Password',
+    bundleId: 'com.1password.1password',
+    title: 'Vault',
+    bounds: { x: 100, y: 100, width: 900, height: 600 },
+    displayId: 'main',
+    isActive: true,
+    isOnScreen: true,
+  }
+  const harness = await createHarness({ activeWindow })
+  const pending = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 120, y: 140 },
+    workspaceSessionId: 'session-sensitive',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 1)
+  const approval = harness.approvalNotifierRecords[0]!
+  assert.equal(approval.tool, 'computer.click')
+  assert.equal(approval.reason, 'sensitive_app_requires_approval')
+  const rejected = await harness.approvals.resolveApproval({
+    approvalId: approval.approvalId,
+    decision: 'reject',
+    userId: 'user-a',
+  })
+  assert.equal(rejected.ok, true)
+  const rejectedOutput = await pending
+  assert.equal(rejectedOutput.ok, false)
+  if (!rejectedOutput.ok) assert.equal(rejectedOutput.error.code, 'approval_rejected')
+  assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.click').length, 0)
+
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  if (binding.ok && binding.value.binding) {
+    await harness.bindings.updateBinding('user-a', 'computer-1', binding.value.binding.id, {
+      permissions: { deniedApps: ['1password'] },
+    })
+  }
+  const denied = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 120, y: 140 },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) {
+    assert.equal(denied.error.code, 'permission_denied')
+    assert.match(denied.error.message, /app_denied/)
+  }
+  assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.click').length, 0)
 })
 
 test('takeover while waiting for approval cancels the approval and returns control_lost', async () => {

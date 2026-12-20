@@ -1,7 +1,9 @@
-// [INPUT]: Computer tool feature gate, executor transport adapter, and structured error/lease helpers.
-// [OUTPUT]: Shared helper types/functions used by computer-tool-service without owning orchestration state.
+// [INPUT]: Computer tool feature gate, executor transport adapter, active-window preflight metadata, and structured error/lease helpers.
+// [OUTPUT]: Shared helper types/functions (including redacted preflight active-window lookup) used by computer-tool-service without owning orchestration state.
 // [POS]: Support module split out of computer-tool-service to keep the orchestration service focused.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
+import { randomUUID } from 'node:crypto'
 
 import { getEnv } from '@shared/env'
 import type {
@@ -12,6 +14,7 @@ import type {
   ComputerToolErrorCode,
   ComputerToolName,
   ComputerToolResult,
+  ComputerWindowInfo,
   ControlPlaneToExecutorMessage,
   ExecutorDescriptor,
   LeaseHolderDto,
@@ -74,13 +77,70 @@ export type ComputerToolExecutorAdapter = {
     actionEvents?: ComputerActionEvent[]
     at: string
   }>
+  /** Optional read-only preflight metadata for server-side risk classification. */
+  getActiveWindow?(computerId: string): Promise<ComputerWindowInfo | null>
   sendLeaseState(computerId: string, message: Extract<ControlPlaneToExecutorMessage, { type: 'executor.host-control.lease.state' }>): boolean
+}
+
+const readPreflightWindowInfo = (value: unknown): ComputerWindowInfo | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const record = value as Record<string, unknown>
+  const boundsRecord = record.bounds && typeof record.bounds === 'object' && !Array.isArray(record.bounds)
+    ? record.bounds as Record<string, unknown>
+    : null
+  const x = typeof boundsRecord?.x === 'number' && Number.isFinite(boundsRecord.x) ? boundsRecord.x : 0
+  const y = typeof boundsRecord?.y === 'number' && Number.isFinite(boundsRecord.y) ? boundsRecord.y : 0
+  const width = typeof boundsRecord?.width === 'number' && Number.isFinite(boundsRecord.width) ? boundsRecord.width : 0
+  const height = typeof boundsRecord?.height === 'number' && Number.isFinite(boundsRecord.height) ? boundsRecord.height : 0
+  const appName = typeof record.appName === 'string' ? record.appName : ''
+  const title = typeof record.title === 'string' ? record.title : ''
+  if (!appName && !title) {
+    return null
+  }
+  return {
+    windowId: typeof record.windowId === 'string' || typeof record.windowId === 'number'
+      ? String(record.windowId)
+      : '',
+    appName,
+    ...(typeof record.bundleId === 'string' && record.bundleId ? { bundleId: record.bundleId } : {}),
+    title,
+    bounds: { x, y, width, height },
+    ...(typeof record.displayId === 'string' && record.displayId ? { displayId: record.displayId } : {}),
+    isActive: record.isActive === true,
+    isOnScreen: record.isOnScreen === true,
+  }
 }
 
 export const defaultComputerToolExecutorAdapter: ComputerToolExecutorAdapter = {
   isOnline: (computerId) => executorRegistry.getExecutor(computerId)?.status === 'online',
   getExecutor: (computerId) => executorRegistry.getExecutor(computerId),
   executeTool: (computerId, payload) => executorWsService.requestComputerTool(computerId, payload),
+  async getActiveWindow(computerId) {
+    const at = new Date().toISOString()
+    try {
+      const response = await executorWsService.requestComputerTool(computerId, {
+        call: {
+          requestId: randomUUID(),
+          computerId,
+          botId: 'risk-preflight',
+          ownerUserId: 'risk-preflight',
+          tool: 'computer.active_window',
+          arguments: {},
+          timeoutMs: 3_000,
+          at,
+        },
+        timeoutMs: 3_000,
+      })
+      if (!response.ok) {
+        return null
+      }
+      return readPreflightWindowInfo(response.result?.window)
+    } catch {
+      return null
+    }
+  },
   sendLeaseState: (computerId, message) => dispatchExecutorTaskMessage(computerId, message),
 }
 

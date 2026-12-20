@@ -1,5 +1,5 @@
-// [INPUT]: executor.computer.request messages, lease-state updates, and a HostComputerDriver.
-// [OUTPUT]: Idempotent Computer tool execution, redacted action events, structured errors, and control_lost cancellation.
+// [INPUT]: executor.computer.request messages, lease-state updates, and async HostComputerDriver window metadata.
+// [OUTPUT]: Idempotent Computer tool execution (including read-only window/active-window info), redacted action events, structured errors, and control_lost cancellation.
 // [POS]: Worker-side Computer tool controller; bridges executor transport to fake/native drivers with lease fencing.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -188,15 +188,24 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
     }
 
     const tool = call.tool
+    const readActiveWindowSafe = async () => {
+      try {
+        return await driver.getActiveWindow()
+      } catch {
+        return null
+      }
+    }
+
     if (tool === 'computer.info') {
       const include = new Set<string>(Array.isArray(args.include) ? args.include as string[] : ['displays', 'cursor', 'activeWindow', 'permissions', 'lease'])
+      const activeWindow = include.has('activeWindow') ? await readActiveWindowSafe() : undefined
       const result: ComputerToolResult = {
         actionId,
         coordinateSpace: 'logical',
         displays: include.has('displays') ? displays : [],
         ...(include.has('permissions') ? { permissions: driver.getPermissions() } : {}),
         ...(include.has('cursor') ? { cursor: driver.getCursor() } : {}),
-        ...(include.has('activeWindow') ? { activeWindow: driver.getActiveWindow() } : {}),
+        ...(include.has('activeWindow') ? { activeWindow } : {}),
         ...(include.has('lease') ? { lease: leaseGuard.getState() } : {}),
       }
       return { result, events }
@@ -208,14 +217,15 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
 
     if (tool === 'computer.list_windows') {
       const filter = typeof args.app === 'string' ? args.app.trim().toLowerCase() : ''
-      const windows = driver.listWindows()
+      const includeOffscreen = args.includeOffscreen === true
+      const windows = (await driver.listWindows({ includeOffscreen }))
         .filter((window) => !filter || `${window.appName} ${window.bundleId ?? ''}`.toLowerCase().includes(filter))
-        .filter((window) => args.includeOffscreen === true || window.isOnScreen)
+        .filter((window) => includeOffscreen || window.isOnScreen)
       return { result: { actionId, windows }, events }
     }
 
     if (tool === 'computer.active_window') {
-      return { result: { actionId, window: driver.getActiveWindow() }, events }
+      return { result: { actionId, window: await driver.getActiveWindow() }, events }
     }
 
     if (tool === 'computer.screenshot') {
@@ -272,7 +282,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
           imageBase64: screenshot.imageBase64,
           mimeType: screenshot.mimeType,
           cursor: driver.getCursor(),
-          activeWindow: driver.getActiveWindow(),
+          activeWindow: await readActiveWindowSafe(),
           ...(region ? { region } : {}),
         },
         events,
@@ -344,7 +354,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
 
     if (tool === 'computer.type') {
       const text = String(args.text ?? '')
-      const activeWindow = driver.getActiveWindow()
+      const activeWindow = await readActiveWindowSafe()
       const typingResult = await driver.typeText({
         text,
         intervalMs: typeof args.intervalMs === 'number' ? args.intervalMs : undefined,
@@ -565,8 +575,8 @@ const createUnavailableHostComputerDriver = (hostVersion?: string): HostComputer
     getDisplayLayouts: () => [],
     getPermissions: () => ({ screenRecording: false, accessibility: false }),
     getCursor: () => ({ x: 0, y: 0, coordinateSpace: 'logical' }),
-    listWindows: () => [],
-    getActiveWindow: () => null,
+    listWindows: async () => [],
+    getActiveWindow: async () => null,
     async screenshot() { return unavailable() },
     async move() { return unavailable() },
     async click() { return unavailable() },
