@@ -103,6 +103,7 @@ let workerTrayStatus = {
 let localWorkerEnsurePromise = null
 let stateSaveTimer = null
 let hostTrayState = parseHostTrayState(null)
+let hostTrayStateSerialized = JSON.stringify(hostTrayState)
 let lastHostPendingApprovalNoticeKey = ''
 const meetingModelJobs = new Map()
 let meetingRuntime = null
@@ -636,6 +637,11 @@ const updateTrayWorkerStatus = () => {
 }
 
 const updateHostTrayState = (nextState) => {
+  const nextSerialized = JSON.stringify(nextState)
+  if (nextSerialized === hostTrayStateSerialized) {
+    return
+  }
+  hostTrayStateSerialized = nextSerialized
   const previous = hostTrayState
   hostTrayState = nextState
   if (nextState.active && !previous.active) {
