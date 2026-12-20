@@ -12,9 +12,25 @@ import { ErrorCode, McpError } from './sdk'
 
 export const JSON_MIME_TYPE = 'application/json'
 
+export type WemuxMcpComputerContext = {
+  enabled: boolean
+  reason?: string
+  summary?: string
+  executorId?: string
+  workspaceId?: string
+  workspaceSessionId?: string
+  promptRequestId?: string
+}
+
 export type WemuxMcpContext = {
   userId: string
   runtimeAgentId?: string
+  executorId?: string
+  computerContext?: WemuxMcpComputerContext
+  callComputerTool?: (input: {
+    tool: import('@shared/types').ComputerToolName
+    args: Record<string, unknown>
+  }) => Promise<import('../../services/computer-tool-service').ComputerToolCallOutput>
   getState: () => AppState
   getConversations: () => ConversationListItem[]
 }

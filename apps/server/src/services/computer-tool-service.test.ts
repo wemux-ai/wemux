@@ -1,0 +1,544 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import type {
+  ComputerApprovalRequestRecord,
+  ComputerToolCallContext,
+  ComputerToolResult,
+  ControlPlaneToExecutorMessage,
+  ExecutorDescriptor,
+} from '@shared/types'
+import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
+import { createComputerApprovalService } from './computer-approval-service'
+import { createComputerBindingService } from './computer-binding-service'
+import { createComputerControlLeaseService } from './computer-control-lease-service'
+import { createComputerEventService } from './computer-event-service'
+import { createComputerToolService, type ComputerToolExecutorAdapter } from './computer-tool-service'
+
+const createExecutor = (overrides: Partial<ExecutorDescriptor> = {}): ExecutorDescriptor => ({
+  executorId: 'computer-1',
+  machineId: 'machine-1',
+  machineName: 'mac-mini',
+  name: 'Studio Mac',
+  ownerUserId: 'user-a',
+  visibility: 'private',
+  status: 'online',
+  workspaceRoot: '/tmp/wemux',
+  maxConcurrency: 5,
+  capabilities: ['code-execution', 'host.computer', 'experimental.computerUse'],
+  labels: [],
+  createdAt: '2026-12-18T00:00:00.000Z',
+  lastSeenAt: '2026-12-18T00:00:00.000Z',
+  ...overrides,
+})
+
+const permissions = {
+  enabled: true,
+  screenshot: true,
+  windowInfo: true,
+  input: true,
+  launchApps: 'ask' as const,
+  sensitiveActions: 'ask' as const,
+}
+
+type FakeExecutorHarness = ComputerToolExecutorAdapter & {
+  calls: Array<{
+    computerId: string
+    call: ComputerToolCallContext
+    leaseId?: string
+    leaseGeneration?: number
+    leaseEpoch?: number
+  }>
+  leaseStates: Array<Extract<ControlPlaneToExecutorMessage, { type: 'executor.host-control.lease.state' }>>
+}
+
+const createFakeExecutorAdapter = (online = true): FakeExecutorHarness => {
+  const calls: FakeExecutorHarness['calls'] = []
+  const leaseStates: FakeExecutorHarness['leaseStates'] = []
+  const executor = createExecutor({ status: online ? 'online' : 'offline' })
+  return {
+    calls,
+    leaseStates,
+    isOnline: () => online,
+    getExecutor: () => executor,
+    sendLeaseState: (_computerId, message) => {
+      leaseStates.push(message)
+      return true
+    },
+    async executeTool(computerId, payload) {
+      calls.push({
+        computerId,
+        call: payload.call,
+        leaseId: payload.leaseId,
+        leaseGeneration: payload.leaseGeneration,
+        leaseEpoch: payload.leaseEpoch,
+      })
+      const { tool, arguments: args, botId, requestId } = payload.call
+      let result: ComputerToolResult = { actionId: `action-${calls.length}` }
+      if (tool === 'computer.screenshot') {
+        result = {
+          actionId: `action-${calls.length}`,
+          screenshotId: 'shot-1',
+          imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          mimeType: 'image/png',
+          imageWidth: 1280,
+          imageHeight: 800,
+          logicalWidth: 1280,
+          logicalHeight: 800,
+          scaleFactor: 1,
+          displayId: 'fake-display-1',
+          coordinateSpace: 'logical',
+          capturedAt: '2026-12-18T00:00:00.000Z',
+        }
+      } else if (tool === 'computer.type') {
+        result = {
+          actionId: `action-${calls.length}`,
+          typedChars: String(args.text ?? '').length,
+          redacted: true,
+        }
+      } else if (tool === 'computer.click' || tool === 'computer.double_click' || tool === 'computer.right_click') {
+        result = {
+          actionId: `action-${calls.length}`,
+          cursor: { x: args.x ?? 0, y: args.y ?? 0, displayId: 'fake-display-1' },
+          clickedAt: '2026-12-18T00:00:00.000Z',
+        }
+      } else if (tool === 'computer.launch_app') {
+        result = {
+          actionId: `action-${calls.length}`,
+          launched: true,
+          pid: 42,
+          waitedMs: 0,
+        }
+      } else if (tool === 'computer.info') {
+        result = {
+          actionId: `action-${calls.length}`,
+          displays: [],
+          coordinateSpace: 'logical',
+        }
+      }
+      return {
+        ok: true,
+        actionId: result.actionId ?? `action-${calls.length}`,
+        result,
+        actionEvents: [{
+          id: `event-${calls.length}`,
+          computerId,
+          seq: 0,
+          at: '2026-12-18T00:00:00.000Z',
+          type: 'click',
+          actor: { actorType: 'bot', id: botId },
+          requestId,
+          actionId: result.actionId ?? `action-${calls.length}`,
+          data: tool === 'computer.type' ? { chars: String(args.text ?? '').length, redacted: true, typing: true } : { tool },
+        }],
+        at: '2026-12-18T00:00:00.000Z',
+      }
+    },
+  }
+}
+
+const createHarness = async (options: {
+  online?: boolean
+  featureEnabled?: boolean
+  approvalsTimeoutMs?: number
+} = {}) => {
+  let clock = '2026-12-18T00:00:00.000Z'
+  let idSequence = 0
+  const { store, state } = createInMemoryComputerStore()
+  await store.createOrUpdateComputer({
+    id: 'computer-1',
+    ownerUserId: 'user-a',
+    name: 'Studio Mac',
+    platform: 'macos',
+    approvalStatus: 'approved',
+    approvalAttempts: 0,
+    accessPolicy: { allowRemoteDesktop: true, allowAgentControl: true },
+    leaseEpoch: 0,
+    createdAt: clock,
+    updatedAt: clock,
+  })
+  const agents = new Map([
+    ['bot-a', { id: 'bot-a', name: '狸猫', ownerUserId: 'user-a' }],
+    ['bot-b', { id: 'bot-b', name: '柴犬', ownerUserId: 'user-a' }],
+    ['bot-other', { id: 'bot-other', name: 'Other', ownerUserId: 'user-b' }],
+  ])
+  const adapter = createFakeExecutorAdapter(options.online !== false)
+  const bindings = createComputerBindingService({
+    store,
+    agents: { getAgent: (agentId) => agents.get(agentId) ?? null },
+    executors: {
+      getExecutor: adapter.getExecutor,
+      isOnline: adapter.isOnline,
+    },
+    now: () => clock,
+    generateId: () => `binding-${++idSequence}`,
+  })
+  const leases = createComputerControlLeaseService({
+    store,
+    now: () => clock,
+    generateId: () => `lease-${++idSequence}`,
+  })
+  const approvalNotifierRecords: ComputerApprovalRequestRecord[] = []
+  const approvals = createComputerApprovalService({
+    now: () => clock,
+    generateId: () => `approval-${++idSequence}`,
+    approvalTimeoutMs: options.approvalsTimeoutMs ?? 5_000,
+    notifier: ({ record }) => {
+      approvalNotifierRecords.push(record)
+    },
+    publishInteractionEvent: () => undefined,
+  })
+  const events = createComputerEventService({
+    now: () => clock,
+    generateId: () => `event-id-${++idSequence}`,
+  })
+  const toolService = createComputerToolService({
+    store,
+    bindings,
+    leases,
+    approvals,
+    events,
+    executors: adapter,
+    featureGate: () => options.featureEnabled === false
+      ? { enabled: false, reason: 'experimental.computerUse.disabled_by_user' }
+      : { enabled: true },
+    now: () => clock,
+    generateId: () => `id-${++idSequence}`,
+    sleep: async (ms) => {
+      clock = new Date(Date.parse(clock) + ms).toISOString()
+    },
+    agentNameResolver: (agentId) => agents.get(agentId)?.name,
+  })
+  await bindings.createBinding('user-a', 'computer-1', { agentId: 'bot-a', permissions })
+  await bindings.createBinding('user-a', 'computer-1', { agentId: 'bot-b', permissions })
+  return {
+    store,
+    state,
+    adapter,
+    bindings,
+    leases,
+    approvals,
+    approvalNotifierRecords,
+    events,
+    toolService,
+    getClock: () => clock,
+    setClock: (value: string) => { clock = value },
+    advanceClock: (ms: number) => { clock = new Date(Date.parse(clock) + ms).toISOString() },
+  }
+}
+
+test('read-only screenshot runs without lease, screenshot is size checked, and audit/events are redacted', async () => {
+  const harness = await createHarness()
+  const output = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.screenshot',
+    args: { maxLongEdge: 1280 },
+    workspaceId: 'ws-1',
+    workspaceSessionId: 'session-1',
+  })
+  assert.equal(output.ok, true)
+  if (!output.ok) return
+  assert.equal(typeof output.result.imageBase64, 'string')
+  assert.equal(harness.adapter.calls.length, 1)
+  assert.equal(harness.adapter.calls[0]?.leaseId, undefined)
+  assert.equal(harness.adapter.calls[0]?.call.tool, 'computer.screenshot')
+
+  const recent = harness.events.getRecentEvents('computer-1', 20)
+  assert.ok(recent.some((event) => event.type === 'action_start'))
+  assert.ok(recent.some((event) => event.type === 'action_end'))
+  const audits = await harness.state.audits
+  const actionAudit = audits.find((audit) => audit.eventType === 'computer.action')
+  assert.ok(actionAudit)
+  assert.equal(auditContainsSecret(actionAudit, output.result.imageBase64 as string), false)
+})
+
+test('computer.type never writes typed text into audits, events or response', async () => {
+  const harness = await createHarness()
+  const secretText = 'hunter2-secret-密码'
+  const output = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.type',
+    args: { text: secretText },
+    workspaceSessionId: 'session-1',
+  })
+  assert.equal(output.ok, true)
+  if (!output.ok) return
+  assert.deepEqual(output.result, {
+    actionId: output.actionId,
+    typedChars: secretText.length,
+    redacted: true,
+  })
+  assert.equal(JSON.stringify(output).includes(secretText), false)
+
+  const audits = await harness.state.audits
+  assert.equal(JSON.stringify(audits).includes(secretText), false)
+  const typeAudit = audits.find((audit) => audit.eventType === 'computer.action' && audit.metadata?.tool === 'computer.type')
+  assert.ok(typeAudit)
+  assert.deepEqual(typeAudit.metadata?.argsSummary, { length: secretText.length, secret: false, submit: false })
+
+  const events = harness.events.getRecentEvents('computer-1', 50)
+  assert.equal(JSON.stringify(events).includes(secretText), false)
+  assert.ok(events.some((event) => event.type === 'type' && event.data?.chars === secretText.length && event.data?.redacted === true))
+})
+
+test('input tools auto-acquire lease, second BOT gets control_busy, human takeover yields BOT and blocks reacquire until explicit request', async () => {
+  const harness = await createHarness()
+  const first = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 100, y: 120 },
+    promptRequestId: 'prompt-1',
+  })
+  assert.equal(first.ok, true)
+  assert.ok(harness.adapter.calls[0]?.leaseId)
+  assert.equal(harness.adapter.calls[0]?.leaseGeneration, 1)
+
+  const busy = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-b',
+    tool: 'computer.click',
+    args: { x: 100, y: 120 },
+    promptRequestId: 'prompt-b',
+  })
+  assert.equal(busy.ok, false)
+  if (!busy.ok) {
+    assert.equal(busy.error.code, 'control_busy')
+    assert.equal(busy.error.retryable, true)
+    assert.equal(busy.error.details?.holder?.actorType, 'bot')
+    assert.equal(busy.error.details?.holder?.id, 'bot-a')
+  }
+
+  const takeover = await harness.leases.takeover({
+    computerId: 'computer-1',
+    requester: { kind: 'human', userId: 'user-a', connectionId: 'viewer-1', label: 'Owner Mac' },
+  })
+  assert.equal(takeover.ok, true)
+  assert.equal(takeover.ok && takeover.lease.epoch, 2)
+
+  const afterTakeover = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 100, y: 120 },
+    promptRequestId: 'prompt-1',
+  })
+  assert.equal(afterTakeover.ok, false)
+  if (!afterTakeover.ok) assert.equal(afterTakeover.error.code, 'control_lost')
+
+  const humanRelease = await harness.leases.release({
+    computerId: 'computer-1',
+    holderKind: 'human',
+    holderUserId: 'user-a',
+    holderConnectionId: 'viewer-1',
+    reason: 'released',
+  })
+  assert.equal(humanRelease.ok, true)
+
+  // Same prompt turn stays yielded after the human releases.
+  const stillYielded = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 100, y: 120 },
+    promptRequestId: 'prompt-1',
+  })
+  assert.equal(stillYielded.ok, false)
+  if (!stillYielded.ok) assert.equal(stillYielded.error.code, 'control_lost')
+
+  // Explicit request_control (or next prompt turn) can reacquire once the human released.
+  const requestControl = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.request_control',
+    args: {},
+    promptRequestId: 'prompt-1',
+  })
+  assert.equal(requestControl.ok, true)
+  if (requestControl.ok) {
+    assert.equal(typeof requestControl.result.leaseId, 'string')
+    assert.equal(requestControl.result.epoch, 3)
+  }
+
+  const afterExplicit = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 100, y: 120 },
+    promptRequestId: 'prompt-1',
+  })
+  assert.equal(afterExplicit.ok, true)
+
+  // While human holds the lease, BOT request_control also gets control_busy and never preempts.
+  const humanAgain = await harness.leases.takeover({
+    computerId: 'computer-1',
+    requester: { kind: 'human', userId: 'user-a', connectionId: 'viewer-1', label: 'Owner Mac' },
+  })
+  assert.equal(humanAgain.ok, true)
+  const botRequest = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-b',
+    tool: 'computer.request_control',
+    args: { waitForFreeMs: 300 },
+    promptRequestId: 'prompt-b',
+  })
+  assert.equal(botRequest.ok, false)
+  if (!botRequest.ok) {
+    assert.equal(botRequest.error.code, 'control_busy')
+    assert.equal(botRequest.error.details?.holder?.actorType, 'human')
+  }
+  const leaseState = await harness.leases.getLeaseState({ computerId: 'computer-1' })
+  assert.equal(leaseState.status, 'controlled')
+  assert.equal(leaseState.holder?.kind, 'human')
+})
+
+test('approval policy asks for launch_app/secret/hotkey, rejects without executing, and approves with lease recheck', async () => {
+  const harness = await createHarness()
+  const rejectedPromise = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.launch_app',
+    args: { app: 'Safari' },
+    sessionId: 'session-main-1',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 1)
+  const firstApproval = harness.approvalNotifierRecords[0]!
+  assert.equal(firstApproval.tool, 'computer.launch_app')
+  assert.match(firstApproval.title, /Safari/)
+  const rejected = await harness.approvals.resolveApproval({
+    approvalId: firstApproval.approvalId,
+    decision: 'reject',
+    userId: 'user-a',
+  })
+  assert.equal(rejected.ok, true)
+  const rejectedOutput = await rejectedPromise
+  assert.equal(rejectedOutput.ok, false)
+  if (!rejectedOutput.ok) assert.equal(rejectedOutput.error.code, 'approval_rejected')
+  assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.launch_app').length, 0)
+
+  const approvedPromise = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.launch_app',
+    args: { app: 'Safari' },
+    sessionId: 'session-main-1',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 2)
+  const secondApproval = harness.approvalNotifierRecords[1]!
+  // A second concurrent approval for the same BOT is rate limited while one is pending.
+  const concurrent = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.type',
+    args: { text: 'secret', secret: true },
+  })
+  assert.equal(concurrent.ok, false)
+  if (!concurrent.ok) assert.equal(concurrent.error.code, 'rate_limited')
+
+  const approvedResolution = harness.approvals.resolveApproval({
+    approvalId: secondApproval.approvalId,
+    decision: 'approve',
+    userId: 'user-a',
+  })
+  assert.equal(approvedResolution.ok, true)
+  const approvedOutput = await approvedPromise
+  assert.equal(approvedOutput.ok, true)
+  if (approvedOutput.ok) assert.equal(approvedOutput.result.launched, true)
+  const launchCall = harness.adapter.calls.find((call) => call.call.tool === 'computer.launch_app')
+  assert.ok(launchCall?.leaseId)
+})
+
+test('takeover while waiting for approval cancels the approval and returns control_lost', async () => {
+  const harness = await createHarness()
+  const pending = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.type',
+    args: { text: 'hunter2', secret: true },
+    promptRequestId: 'prompt-secret',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 1)
+  const takeover = await harness.leases.takeover({
+    computerId: 'computer-1',
+    requester: { kind: 'human', userId: 'user-a', connectionId: 'viewer-1', label: 'Owner' },
+  })
+  assert.equal(takeover.ok, true)
+  const output = await pending
+  assert.equal(output.ok, false)
+  if (!output.ok) assert.equal(output.error.code, 'control_lost')
+  const audits = await harness.state.audits
+  assert.equal(JSON.stringify(audits).includes('hunter2'), false)
+})
+
+test('feature gate, executor mismatch, permission scope and rate limits produce structured errors', async () => {
+  const disabled = await createHarness({ featureEnabled: false })
+  const disabledOutput = await disabled.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.info',
+    args: {},
+  })
+  assert.equal(disabledOutput.ok, false)
+  if (!disabledOutput.ok) assert.equal(disabledOutput.error.code, 'feature_disabled')
+
+  const harness = await createHarness()
+  const mismatch = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    executorId: 'other-executor',
+    tool: 'computer.info',
+    args: {},
+  })
+  assert.equal(mismatch.ok, false)
+  if (!mismatch.ok) assert.equal(mismatch.error.code, 'computer_owner_mismatch')
+
+  const wrongOwner = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-b',
+    botId: 'bot-other',
+    tool: 'computer.info',
+    args: {},
+  })
+  assert.equal(wrongOwner.ok, false)
+  if (!wrongOwner.ok) assert.ok(['computer_not_bound', 'computer_owner_mismatch'].includes(wrongOwner.error.code))
+
+  // Narrow binding permissions and assert denial applies on the next call.
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  if (binding.ok && binding.value.binding) {
+    await harness.bindings.updateBinding('user-a', 'computer-1', binding.value.binding.id, {
+      permissions: { input: false },
+    })
+  }
+  const denied = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.click',
+    args: { x: 1, y: 2 },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) assert.equal(denied.error.code, 'permission_denied')
+
+  // Screenshot rate limit: 2/sec on bot-b (bot-a permissions have screenshot enabled).
+  await harness.bindings.updateBinding('user-a', 'computer-1', binding.ok && binding.value.binding ? binding.value.binding.id : 'binding-1', {
+    permissions: { input: true, screenshot: true },
+  })
+  const first = await harness.toolService.handleToolCall({ ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.screenshot', args: {} })
+  const second = await harness.toolService.handleToolCall({ ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.screenshot', args: {} })
+  const third = await harness.toolService.handleToolCall({ ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.screenshot', args: {} })
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  assert.equal(third.ok, false)
+  if (!third.ok) {
+    assert.equal(third.error.code, 'rate_limited')
+    assert.ok((third.error.details?.retryAfterMs ?? 0) > 0)
+  }
+})
+
+const auditContainsSecret = (audit: { metadata?: Record<string, unknown> }, secret: string) => (
+  JSON.stringify(audit.metadata ?? {}).includes(secret)
+)

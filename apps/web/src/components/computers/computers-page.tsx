@@ -237,6 +237,34 @@ export function ComputersPage() {
     }
   }
 
+  const handleToggleAgentControl = async (computer: ComputerDto, nextValue: boolean) => {
+    if (nextValue) {
+      const confirmed = await confirm({
+        title: t('computers.dialogs.agentControlTitle'),
+        description: t('computers.dialogs.agentControlDescription', { name: computer.name }),
+        confirmText: t('computers.actions.enableAgentControl'),
+        cancelText: t('computers.dialogs.cancel'),
+        tone: 'danger',
+      })
+      if (!confirmed) return
+    }
+    setBusyComputerId(computer.id)
+    try {
+      const updated = await api.updateComputer(computer.id, {
+        accessPolicy: { allowAgentControl: nextValue },
+      })
+      upsertComputer(updated)
+      toast.success(nextValue
+        ? t('computers.notices.agentControlEnabled', { name: computer.name })
+        : t('computers.notices.agentControlDisabled', { name: computer.name }))
+    } catch (error) {
+      toast.error(readErrorMessage(error))
+      await loadComputers({ silent: true })
+    } finally {
+      setBusyComputerId(null)
+    }
+  }
+
   if (!featureEnabled) {
     return (
       <div className="min-h-full bg-background text-foreground">
@@ -313,6 +341,13 @@ export function ComputersPage() {
                 {t('computers.row.lastSeen', { time: formatTimestamp(computer.lastSeenAt, language) })}
               </p>
             ) : null}
+            {variant === 'active' && computer.boundBots.length > 0 ? (
+              <p className="mt-1 truncate text-xs text-muted-foreground">
+                {t('computers.row.boundBots', {
+                  bots: computer.boundBots.map((bot) => bot.agentName || bot.agentId).join('、'),
+                })}
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -348,6 +383,18 @@ export function ComputersPage() {
                 disabled={!actions.isOwner || busy}
                 onCheckedChange={(next) => void handleToggleRemoteDesktop(computer, next)}
                 aria-label={t('computers.row.allowRemoteDesktop')}
+              />
+            </label>
+          ) : null}
+
+          {computer.approvalStatus === 'approved' && actions.isOwner ? (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">{t('computers.row.allowAgentControl')}</span>
+              <Switch
+                checked={computer.accessPolicy.allowAgentControl === true}
+                disabled={!actions.isOwner || busy}
+                onCheckedChange={(next) => void handleToggleAgentControl(computer, next)}
+                aria-label={t('computers.row.allowAgentControl')}
               />
             </label>
           ) : null}

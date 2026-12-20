@@ -32,7 +32,8 @@ import {
   resolveWorkspaceAutoCommitEnabled,
   setWorkspaceRuntimeSessionId,
 } from '@shared/task-workspace'
-import type { AppState, ExecutionModelOption, ExecutorAgentPromptAbortReason, ExecutorAgentPromptEvent, ExecutorAgentPromptResult, ExecutorWorkspaceOperationEvent, OpenCodeExecutionConfig, Project, ResolvedModelImportBinding, Task, Workspace, WorkspaceSession } from '@shared/types'
+import type { AppState, ExecutionModelOption, ExecutorAgentPromptAbortReason, ExecutorAgentPromptEvent, ExecutorAgentPromptResult, ExecutorComputerContext, ExecutorWorkspaceOperationEvent, OpenCodeExecutionConfig, Project, ResolvedModelImportBinding, Task, Workspace, WorkspaceSession } from '@shared/types'
+import { computerBindingService } from '../computer-binding-service'
 import { getTaskConversationWithMessages } from '../../control-plane/conversation-service'
 import { listAvailableModels as listAgentModels } from '../../integrations/coding-agent/registry'
 import { normalizeModelResponse } from '../../integrations/opencode/core'
@@ -747,10 +748,11 @@ const resolveWorkspaceChatWorkingDirectory = (params: {
   project: Project
   session: WorkspaceSession
   executorId: string
+  workspaceRootOverride?: string
   workspace?: { id: string; ownerUserId?: string; repoPath?: string; executorNodeId?: string | null; workingDirectoryMode?: WorkspaceSession['workingDirectoryMode'] } | null
 }) => {
   const executorWorkspaceRoot = executorRegistry.getExecutor(params.executorId)?.workspaceRoot?.trim()
-  const workspaceRoot = executorWorkspaceRoot || params.state.config.workspaceRoot
+  const workspaceRoot = params.workspaceRootOverride?.trim() || executorWorkspaceRoot || params.state.config.workspaceRoot
   const effectiveWorktreeSession = resolveEffectiveWorkspaceWorktreeSession(params.taskId, params.session, params.workspace?.executorNodeId)
   const { directory } = resolveWorkspaceSessionDirectoryView(
     params.session,
@@ -884,6 +886,7 @@ const ensureWorkspaceDirectoryReady = async (params: {
   session: WorkspaceSession
   executorId: string
   cwd: string
+  workspaceRootOverride?: string
   preferredBranch?: string
   branchName: string
   workingDirectoryMode: Workspace['workingDirectoryMode']
@@ -894,7 +897,7 @@ const ensureWorkspaceDirectoryReady = async (params: {
     ? undefined
     : resolveWorkspaceRepoPath({
         project: params.project,
-        workspaceRoot: executorRegistry.getExecutor(params.executorId)?.workspaceRoot,
+        workspaceRoot: params.workspaceRootOverride?.trim() || executorRegistry.getExecutor(params.executorId)?.workspaceRoot,
         workspace: params.workspace,
         session: params.session,
       })
@@ -1109,7 +1112,30 @@ export const ensureWorkspaceChatTaskReady = async (params: {
     workspaceId: params.workspaceId,
     workspaceSessionId: params.workspaceSessionId,
   })
-  const executorId = sessionExecutor.executorId
+  const botId = sessionExecutor.workspaceSession?.customAgentId?.trim()
+  let executorId = sessionExecutor.executorId
+  let botWorkspaceRoot: string | undefined
+  if (botId) {
+    const dispatch = await computerBindingService.resolveDispatchForBot({
+      ownerUserId: params.userId,
+      botId,
+      requestedExecutorId: executorId,
+      workspaceId: params.workspaceId,
+      workspaceSessionId: sessionExecutor.workspaceSession?.id ?? params.workspaceSessionId,
+    })
+    if (!dispatch.ok) {
+      const error = buildFailedWorkspaceMessageResult(dispatch.message, params.turnId)
+      return {
+        task: params.task,
+        ...(sessionExecutor.workspaceSession ? { session: sessionExecutor.workspaceSession } : {}),
+        error,
+      }
+    }
+    if (dispatch.bound) {
+      executorId = dispatch.executorId
+      botWorkspaceRoot = dispatch.botWorkspaceRoot
+    }
+  }
   if (!executorId) {
     const error = buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
     return {
@@ -1126,6 +1152,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
     sessionExecutorNodeId: sessionExecutor.workspaceSession?.executorNodeId ?? '',
     sessionRuntimeOwnerExecutorId: sessionExecutor.workspaceSession?.runtimeOwnerExecutorId ?? '',
     workspaceExecutorNodeId: workspace.executorNodeId ?? '',
+    botWorkspaceRoot: botWorkspaceRoot ?? null,
     turnId: params.turnId ?? null,
   }))
 
@@ -1167,6 +1194,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
     project: effectiveProject,
     session: baseSession,
     executorId,
+    workspaceRootOverride: botWorkspaceRoot,
     workspace,
   })
   if (!cwd) {
@@ -1256,6 +1284,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
       session: effectiveWorktreeSession,
       executorId,
       cwd,
+      workspaceRootOverride: botWorkspaceRoot,
       preferredBranch,
       branchName: workspaceCodeBranchName,
       workingDirectoryMode,
@@ -1447,11 +1476,46 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     return buildFailedWorkspaceMessageResult('工作区不存在或无权访问。', params.turnId)
   }
 
-  const executorId = resolveWorkspaceSessionExecutorId(params.session, workspace.executorNodeId)
+  const requestedExecutorId = resolveWorkspaceSessionExecutorId(params.session, workspace.executorNodeId)
+  let executorId = requestedExecutorId
+  let computerContext: ExecutorComputerContext | undefined
+  const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
+  const botId = params.session.customAgentId?.trim()
+  if (botId) {
+    const dispatch = await computerBindingService.resolveDispatchForBot({
+      ownerUserId: params.userId,
+      botId,
+      requestedExecutorId,
+      workspaceId: params.workspaceId,
+      workspaceSessionId: workspaceInteractionSessionId,
+    })
+    if (!dispatch.ok) {
+      return buildFailedWorkspaceMessageResult(dispatch.message, params.turnId)
+    }
+    if (dispatch.bound) {
+      executorId = dispatch.executorId
+      computerContext = dispatch.context
+    }
+  }
   if (!executorId) {
     return buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
   }
-  const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
+  let initialPromptCwd = params.cwd
+  if (computerContext) {
+    const directoryView = resolveWorkspaceSessionDirectoryView(
+      params.session,
+      workspace,
+      workspace.executorNodeId,
+      undefined,
+      params.project.id,
+    )
+    initialPromptCwd = resolveWorkspaceDirectoryCwd(
+      computerContext.botWorkspaceRoot,
+      params.project,
+      directoryView.directory,
+      workspace,
+    ) || params.cwd
+  }
   const requestWorkspaceAgentPrompt = async (
     promptPayload: Parameters<typeof executorWsService.requestAgentPrompt>[1],
   ) => {
@@ -2000,7 +2064,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     const requestPrompt = async (resumeId?: string) => {
       const prompt = buildPromptForAttempt(resumeId)
 
-      let promptCwd = params.cwd
+      let promptCwd = initialPromptCwd
 
       console.log('[workspace-chat] request', JSON.stringify({
         taskId: params.task.id,
@@ -2019,8 +2083,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       let response = await requestWorkspaceAgentPrompt({
         agentType: effectiveAgentType,
         actingUserId: params.userId,
+        runtimeAgentId: botId,
         resumeSessionId: resumeId,
         cwd: promptCwd,
+        computer: computerContext,
         title: `Workspace Chat: ${params.task.title}`,
         prompt,
         attachments: params.attachments,
@@ -2067,6 +2133,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
           session: retryWorktreeSession,
           executorId,
           cwd: promptCwd,
+          workspaceRootOverride: computerContext?.botWorkspaceRoot,
           preferredBranch: retryPreferredBranch,
           branchName: retryWorktreeSession.branchName,
           workingDirectoryMode: retryWorkingDirectoryMode,

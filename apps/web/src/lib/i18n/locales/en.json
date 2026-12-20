@@ -87,14 +87,17 @@
       "revoke": "Revoke & unpair",
       "openConsole": "Open console",
       "approving": "Approving…",
-      "working": "Working…"
+      "working": "Working…",
+      "enableAgentControl": "Allow BOT control"
     },
     "notices": {
       "approved": "Approved {{name}}.",
       "rejected": "Rejected {{name}}.",
       "revoked": "Revoked access and unpaired {{name}}.",
       "policyEnabled": "Enabled remote desktop for {{name}}.",
-      "policyDisabled": "Disabled remote desktop for {{name}}."
+      "policyDisabled": "Disabled remote desktop for {{name}}.",
+      "agentControlEnabled": "Enabled BOT control for {{name}}.",
+      "agentControlDisabled": "Disabled BOT control for {{name}} and revoked its BOT bindings."
     },
     "dialogs": {
       "cancel": "Cancel",
@@ -107,7 +110,9 @@
       "rejectTitle": "Reject {{name}}?",
       "rejectDescription": "Rejecting unpairs the local worker. Register and approve the computer again to use it.",
       "revokeTitle": "Revoke access and unpair {{name}}?",
-      "revokeDescription": "Revoking immediately invalidates local credentials and remote desktop sessions, and signed-in devices can no longer connect."
+      "revokeDescription": "Revoking immediately invalidates local credentials and remote desktop sessions, and signed-in devices can no longer connect.",
+      "agentControlTitle": "Allow BOTs to operate {{name}}?",
+      "agentControlDescription": "Bound BOTs can screenshot, click, type, launch apps, and request approvals on this computer. They share the local OS user, installed tools, and browser login state; workspace/worktree/memory paths stay isolated per BOT. You can take over control at any time from the console."
     },
     "status": {
       "pending": "Pending approval",
@@ -124,7 +129,9 @@
       "revokedAt": "Revoked {{time}}",
       "rejectedAt": "Rejected {{time}}",
       "lastSeen": "Last seen {{time}}",
-      "ownerOnly": "Owner only"
+      "ownerOnly": "Owner only",
+      "allowAgentControl": "Allow BOT control",
+      "boundBots": "Bound bots: {{bots}}"
     },
     "sections": {
       "pendingTitle": "Pending approval",
@@ -166,7 +173,9 @@
         "takeover": "Take over control",
         "takingOver": "Taking over…",
         "releaseControl": "Release control",
-        "sendText": "Send text"
+        "sendText": "Send text",
+        "bindings": "BOT bindings",
+        "close": "Close"
       },
       "lease": {
         "youControl": "You are controlling this computer",
@@ -205,6 +214,16 @@
         "textLabel": "Send text to remote computer",
         "textPlaceholder": "Type text",
         "sendText": "Send"
+      },
+      "bindingsTitle": "BOT ↔ Computer",
+      "overlay": {
+        "botOperating": "{{holder}} is operating this computer",
+        "botFallback": "BOT",
+        "waitingApproval": "BOT is waiting for your approval",
+        "botActive": "A BOT is operating",
+        "watching": "You are watching · take over anytime",
+        "approve": "Approve",
+        "reject": "Reject"
       }
     },
     "host": {
@@ -277,6 +296,39 @@
       },
       "unpairConfirmTitle": "Unpair this computer?",
       "unpairConfirmDescription": "Unpairing clears local pairing credentials and revokes the control-plane registration. This computer stops sharing and must be registered again."
+    },
+    "bindings": {
+      "title": "Bound BOTs",
+      "description": "Bind same-account BOTs to this computer and tune per-BOT tool permissions.",
+      "allowAgentControlOff": "Turn on \"Allow BOT control\" for this computer before binding a BOT.",
+      "loading": "Loading bindings…",
+      "selectAgent": "Select BOT",
+      "noAvailableBots": "No available same-account BOTs",
+      "bindBot": "Bind BOT",
+      "empty": "No BOTs bound to this computer yet.",
+      "unbind": "Unbind",
+      "isolationNote": "Each BOT uses an isolated workspace root (~/.wemux/computers/<computerId>/bots/<botId>/). The local disk, toolchains, and browser login state are shared intentionally with the same account owner.",
+      "notices": {
+        "bound": "BOT bound to this computer.",
+        "revoked": "BOT unbound from this computer."
+      },
+      "permissions": {
+        "enabled": "Enabled",
+        "screenshot": "Screenshot",
+        "windowInfo": "Window info",
+        "input": "Mouse & keyboard",
+        "launchApps": "Launch apps",
+        "sensitiveActions": "Sensitive actions"
+      },
+      "launchApps": {
+        "deny": "Deny",
+        "ask": "Ask",
+        "allow": "Allow"
+      },
+      "sensitiveActions": {
+        "ask": "Ask each time",
+        "deny": "Deny"
+      }
     }
   },
   "auth": {

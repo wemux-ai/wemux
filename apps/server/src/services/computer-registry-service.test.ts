@@ -505,9 +505,16 @@ test('updateComputer renames, toggles remote desktop, closes active sessions, an
   const agentControl = await service.updateComputer('user-a', computerId, {
     accessPolicy: { allowAgentControl: true },
   })
-  assert.equal(agentControl.ok, false)
-  if (!agentControl.ok) {
-    assert.equal(agentControl.code, 'agent_control_not_supported')
+  assert.equal(agentControl.ok, true)
+  if (agentControl.ok) {
+    assert.equal(agentControl.value.accessPolicy.allowAgentControl, true)
+  }
+  const agentControlOff = await service.updateComputer('user-a', computerId, {
+    accessPolicy: { allowAgentControl: false },
+  })
+  assert.equal(agentControlOff.ok, true)
+  if (agentControlOff.ok) {
+    assert.equal(agentControlOff.value.accessPolicy.allowAgentControl, false)
   }
 
   const renamed = await service.updateComputer('user-a', computerId, { name: 'Studio Mac' })

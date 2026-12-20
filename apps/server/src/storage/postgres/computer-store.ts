@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type { ComputerStore } from './computer-store-types'
+import { createComputerBindingMethods } from './computer-store-bindings'
 import { createComputerCoreMethods } from './computer-store-core'
 import { createComputerDesktopMethods } from './computer-store-desktop'
 
@@ -11,6 +12,9 @@ export type {
   ComputerAuditCursor,
   ComputerAuditDraft,
   ComputerAuditLogRecord,
+  ComputerBotBindingCreateResult,
+  ComputerBotBindingRecord,
+  ComputerBotBindingUpdateInput,
   ComputerControlLeaseRecord,
   ComputerDesktopSessionRecord,
   ComputerDesktopViewerRecord,
@@ -29,6 +33,7 @@ export { buildComputerAuditCursor, parseComputerAuditCursor } from './computer-s
 export const createPostgresComputerStore = (): ComputerStore => ({
   ...createComputerCoreMethods(),
   ...createComputerDesktopMethods(),
+  ...createComputerBindingMethods(),
 })
 
 export const postgresComputerStore = createPostgresComputerStore()

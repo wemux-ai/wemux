@@ -71,11 +71,308 @@ export interface ComputerCapabilitiesDto {
   task: string[]
 }
 
+export type BotComputerBindingStatus = 'active' | 'suspended' | 'revoked'
+
+export interface BotComputerPermissions {
+  /** Binding-level master switch. Defaults to true when an owner creates a binding. */
+  enabled: boolean
+  screenshot: boolean
+  windowInfo: boolean
+  input: boolean
+  launchApps: 'deny' | 'ask' | 'allow'
+  sensitiveActions: 'deny' | 'ask'
+  allowedApps?: string[]
+  deniedApps?: string[]
+  allowedDisplays?: number[]
+  maxInputActionsPerMinute?: number
+}
+
+export const DEFAULT_BOT_COMPUTER_PERMISSIONS: BotComputerPermissions = {
+  enabled: true,
+  screenshot: true,
+  windowInfo: true,
+  input: true,
+  launchApps: 'ask',
+  sensitiveActions: 'ask',
+}
+
+export interface BotComputerBinding {
+  id: string
+  ownerUserId: string
+  botId: string
+  computerId: string
+  status: BotComputerBindingStatus
+  permissions: BotComputerPermissions
+  createdByUserId: string
+  createdAt: string
+  updatedAt: string
+  revokedAt?: string
+  revokedByUserId?: string
+  revokeReason?: string
+}
+
 export interface ComputerBotBindingDto {
+  bindingId?: string
   agentId: string
   agentName?: string
   boundAt: string
+  status?: BotComputerBindingStatus
+  permissions?: BotComputerPermissions
+  updatedAt?: string
 }
+
+export interface BotComputerPermissionsPatch {
+  enabled?: boolean
+  screenshot?: boolean
+  windowInfo?: boolean
+  input?: boolean
+  launchApps?: BotComputerPermissions['launchApps']
+  sensitiveActions?: BotComputerPermissions['sensitiveActions']
+  allowedApps?: string[]
+  deniedApps?: string[]
+  allowedDisplays?: number[]
+  maxInputActionsPerMinute?: number
+}
+
+export interface ComputerBotBindingCreateRequest {
+  agentId: string
+  permissions?: BotComputerPermissionsPatch
+}
+
+export interface BotComputerBindingSummary {
+  bound: boolean
+  binding?: BotComputerBinding
+  computer?: {
+    id: string
+    name: string
+    platform: string
+    online: boolean
+    approvalStatus: ComputerApprovalStatus
+    allowAgentControl: boolean
+    capabilities?: ComputerHostCapabilities
+  }
+  botWorkspaceRoot?: string
+}
+
+export interface ComputerBindingListResponse {
+  bindings: ComputerBotBindingDto[]
+}
+
+export interface ComputerDisplayLayout {
+  displayId: string
+  primary: boolean
+  origin: { x: number; y: number }
+  logicalWidth: number
+  logicalHeight: number
+  pixelWidth: number
+  pixelHeight: number
+  scaleFactor: number
+}
+
+export type ComputerCoordinateSpace = 'logical' | 'normalized'
+
+export interface ComputerCursorInfo {
+  x: number
+  y: number
+  displayId?: string
+  coordinateSpace: 'logical'
+}
+
+export interface ComputerWindowInfo {
+  windowId: string
+  appName: string
+  bundleId?: string
+  title: string
+  bounds: { x: number; y: number; width: number; height: number }
+  displayId?: string
+  isActive: boolean
+  isOnScreen: boolean
+}
+
+export interface ComputerPermissionsSnapshot {
+  screenRecording: boolean
+  accessibility: boolean
+}
+
+export type ComputerToolName =
+  | 'computer.info'
+  | 'computer.screenshot'
+  | 'computer.cursor'
+  | 'computer.list_windows'
+  | 'computer.active_window'
+  | 'computer.move'
+  | 'computer.click'
+  | 'computer.double_click'
+  | 'computer.right_click'
+  | 'computer.type'
+  | 'computer.key'
+  | 'computer.scroll'
+  | 'computer.launch_app'
+  | 'computer.wait'
+  | 'computer.request_control'
+  | 'computer.release_control'
+
+export type ComputerToolErrorCode =
+  | 'computer_not_bound'
+  | 'computer_offline'
+  | 'computer_owner_mismatch'
+  | 'feature_disabled'
+  | 'permission_denied'
+  | 'screen_permission_denied'
+  | 'accessibility_permission_denied'
+  | 'secure_desktop_unavailable'
+  | 'control_busy'
+  | 'control_lost'
+  | 'approval_required'
+  | 'approval_rejected'
+  | 'approval_timeout'
+  | 'invalid_coordinates'
+  | 'display_not_found'
+  | 'window_not_found'
+  | 'app_not_found'
+  | 'unsupported_platform'
+  | 'rate_limited'
+  | 'timeout'
+  | 'action_failed'
+  | 'invalid_arguments'
+
+export interface ComputerToolError {
+  code: ComputerToolErrorCode
+  message: string
+  retryable?: boolean
+  details?: {
+    holder?: { actorType: 'human' | 'bot'; id: string; name?: string }
+    retryAfterMs?: number
+    actionId?: string
+    partial?: boolean
+  }
+}
+
+export interface ComputerToolResult {
+  actionId?: string
+  [key: string]: unknown
+}
+
+export interface ComputerToolCallContext {
+  requestId: string
+  computerId: string
+  botId: string
+  ownerUserId: string
+  workspaceId?: string
+  workspaceSessionId?: string
+  promptRequestId?: string
+  tool: ComputerToolName
+  arguments: Record<string, unknown>
+  timeoutMs: number
+  at: string
+}
+
+export interface ExecutorComputerContext {
+  computerId: string
+  botId: string
+  ownerUserId: string
+  botWorkspaceRoot: string
+  permissions: BotComputerPermissions
+  workspaceId?: string
+  workspaceSessionId?: string
+  promptRequestId?: string
+}
+
+export type ComputerActionEventType =
+  | 'cursor'
+  | 'click'
+  | 'type'
+  | 'key'
+  | 'scroll'
+  | 'window'
+  | 'launch'
+  | 'action_start'
+  | 'action_end'
+  | 'lease'
+  | 'state'
+  | 'control_lost'
+  | 'approval'
+
+export interface ComputerActionActor {
+  actorType: 'bot' | 'human'
+  id: string
+  name?: string
+  avatarUrl?: string
+}
+
+export interface ComputerActionEvent {
+  id: string
+  computerId: string
+  seq: number
+  at: string
+  type: ComputerActionEventType
+  actor: ComputerActionActor
+  workspaceId?: string
+  workspaceSessionId?: string
+  requestId?: string
+  actionId?: string
+  displayId?: string
+  data?: Record<string, unknown>
+}
+
+export interface ComputerApprovalRequestRecord {
+  approvalId: string
+  interactionId: string
+  computerId: string
+  ownerUserId: string
+  botId: string
+  sessionId?: string
+  workspaceId?: string
+  workspaceSessionId?: string
+  tool: ComputerToolName
+  title: string
+  prompt?: string
+  reason: string
+  argsSummary: Record<string, unknown>
+  createdAt: string
+  expiresAt: string
+}
+
+export type ComputerApprovalResolveDecision = 'approve' | 'reject'
+
+export interface ComputerApprovalResolveRequest {
+  decision: ComputerApprovalResolveDecision
+}
+
+export interface ComputerApprovalResolveResponse {
+  ok: true
+  approvalId: string
+  decision: ComputerApprovalResolveDecision
+}
+
+export interface ComputerPendingApprovalListResponse {
+  approvals: ComputerApprovalRequestRecord[]
+}
+
+export interface ComputerActionEventEnvelope {
+  type: 'computer.action.event'
+  computerId: string
+  event: ComputerActionEvent
+}
+
+export interface ComputerLeaseEventEnvelope {
+  type: 'computer.lease.event'
+  computerId: string
+  lease: import('./computer-desktop').LeaseStateDto
+  reason?: string
+}
+
+export interface ComputerEventWsSnapshotMessage {
+  type: 'computer.snapshot'
+  computerId: string
+  events: ComputerActionEvent[]
+  lease: import('./computer-desktop').LeaseStateDto
+}
+
+export type ComputerEventWsServerMessage =
+  | ComputerEventWsSnapshotMessage
+  | ComputerActionEventEnvelope
+  | ComputerLeaseEventEnvelope
 
 export interface ComputerDto {
   id: string

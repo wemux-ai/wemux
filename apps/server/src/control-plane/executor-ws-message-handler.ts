@@ -36,6 +36,7 @@ import {
   pendingAgentWorkdirDownloads,
   pendingAgentWorkdirReads,
   pendingAgentWorkdirRequests,
+  pendingComputerRequests,
   pendingDesktopSandboxRequests,
   pendingRemoteCodeRequests,
   pendingConfigExports,
@@ -1492,6 +1493,42 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         clearTimeout(pending.timer)
         pendingHttpProbes.delete(message.requestId)
         pending.resolve(message.result)
+        return
+      }
+      case 'executor.computer.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        const pending = pendingComputerRequests.get(message.requestId)
+        if (!pending || pending.executorId !== message.executorId) {
+          return
+        }
+        clearTimeout(pending.timer)
+        pendingComputerRequests.delete(message.requestId)
+        pending.resolve({
+          ok: message.ok,
+          actionId: message.actionId,
+          result: message.result,
+          error: message.error,
+          actionEvents: message.actionEvents,
+          at: message.at,
+        })
+        return
+      }
+      case 'executor.computer.event': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void import('../services/computer-event-service').then(({ computerEventService }) => {
+          for (const event of message.events ?? []) {
+            computerEventService.publishActionEvent({
+              ...event,
+              computerId: event.computerId || message.computerId,
+            })
+          }
+        }).catch((error) => {
+          console.error('[executor-ws] failed to publish computer event', error)
+        })
         return
       }
       case 'executor.desktop-sandbox.response': {

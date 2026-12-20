@@ -11,6 +11,7 @@ import { createWemuxMcpServer } from '../integrations/mcp/wemux-mcp-server'
 import { normalizeMcpArguments } from '../integrations/mcp/wemux-mcp-chat-tools'
 import { WebStandardStreamableHTTPServerTransport } from '../integrations/mcp/sdk'
 import { executorRegistry } from '../control-plane/executor-registry'
+import { computerToolService } from '../services/computer-tool-service'
 import { loadState } from '../storage/app-state-store'
 import { ensureTeamMember, getScopedState, getUserIdFromHeader, getUserIdFromHeaderAsync } from './shared'
 
@@ -87,9 +88,129 @@ export const registerMcpRoutes = (app: Hono, requireAuth: MiddlewareHandler) => 
 
     const userId = actingUserId || executor.ownerUserId
     const runtimeAgentId = c.req.header('x-wemux-runtime-agent')?.trim()
+    const workspaceId = c.req.header('x-wemux-workspace')?.trim() || undefined
+    const workspaceSessionId = c.req.header('x-wemux-workspace-session')?.trim() || undefined
+    const promptRequestId = c.req.header('x-wemux-prompt-request')?.trim() || undefined
+    const sameOwnerActing = !actingUserId || actingUserId === executor.ownerUserId
+    let computerContext: {
+      enabled: boolean
+      reason?: string
+      summary?: string
+      executorId: string
+      workspaceId?: string
+      workspaceSessionId?: string
+      promptRequestId?: string
+    } = {
+      enabled: false,
+      reason: 'computer_not_bound',
+      executorId: executor.executorId,
+      workspaceId,
+      workspaceSessionId,
+      promptRequestId,
+    }
+    if (!sameOwnerActing) {
+      computerContext = {
+        ...computerContext,
+        enabled: false,
+        reason: 'computer_owner_mismatch',
+      }
+    } else if (runtimeAgentId) {
+      try {
+        const availability = await computerToolService.resolveToolAvailability({
+          ownerUserId: userId,
+          botId: runtimeAgentId,
+          workspaceId,
+          workspaceSessionId,
+        })
+        const resolvedExecutorMatches = availability.enabled
+          && availability.context?.computerId === executor.executorId
+        if (availability.enabled && !resolvedExecutorMatches) {
+          computerContext = {
+            ...computerContext,
+            enabled: false,
+            reason: 'computer_owner_mismatch',
+          }
+        } else if (availability.enabled) {
+          computerContext = {
+            enabled: true,
+            summary: availability.summary,
+            executorId: executor.executorId,
+            workspaceId,
+            workspaceSessionId,
+            promptRequestId,
+          }
+        } else {
+          computerContext = {
+            ...computerContext,
+            enabled: false,
+            reason: availability.reason,
+          }
+        }
+      } catch (error) {
+        console.error('[mcp] computer availability resolution failed', error instanceof Error ? error.message : String(error))
+        computerContext = {
+          ...computerContext,
+          enabled: false,
+          reason: 'feature_disabled',
+        }
+      }
+    }
+
+    // Direct computer.* tool calls when the binding/feature gate is inactive should return
+    // a structured ComputerToolError rather than an opaque MCP "unknown/disabled tool" error.
+    if (!computerContext.enabled && runtimeAgentId) {
+      const request = c.req.raw
+      if (request.method === 'POST' && (request.headers.get('content-type') || '').includes('application/json')) {
+        const rawBody = await request.clone().text()
+        try {
+          const payload = JSON.parse(rawBody) as { id?: unknown; method?: string; params?: { name?: string } }
+          const toolName = payload?.params?.name
+          if (payload?.method === 'tools/call' && typeof toolName === 'string' && toolName.startsWith('computer.')) {
+            const code = computerContext.reason === 'computer_offline'
+              ? 'computer_offline'
+              : computerContext.reason === 'computer_owner_mismatch'
+                ? 'computer_owner_mismatch'
+                : computerContext.reason === 'computer_not_bound'
+                  ? 'computer_not_bound'
+                  : computerContext.reason === 'permission_denied'
+                    || computerContext.reason === 'agent_control_disabled'
+                    || computerContext.reason === 'computer_not_approved'
+                    ? 'permission_denied'
+                    : 'feature_disabled'
+            return c.json({
+              jsonrpc: '2.0',
+              id: payload.id ?? null,
+              result: {
+                isError: true,
+                content: [{
+                  type: 'text',
+                  text: JSON.stringify({
+                    code,
+                    message: code === 'computer_owner_mismatch'
+                      ? '当前 BOT、用户与电脑归属不一致，不能操作该电脑。'
+                      : code === 'computer_offline'
+                        ? '绑定的电脑当前离线。'
+                        : code === 'computer_not_bound'
+                          ? '当前 BOT 尚未绑定电脑。'
+                          : code === 'permission_denied'
+                            ? '当前电脑或绑定权限不允许 BOT 操作。'
+                            : '电脑工具未开启或当前节点不支持。',
+                  }),
+                }],
+              },
+            })
+          }
+        } catch {
+          // Fall through to normal MCP handling for malformed payloads.
+        }
+      }
+    }
+
     const server = createWemuxMcpServer({
       userId,
       runtimeAgentId,
+      executorId: executor.executorId,
+      computerContext,
       getState: () => getScopedState(loadState(), userId),
     })
     const transport = new WebStandardStreamableHTTPServerTransport({

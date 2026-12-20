@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Link } from '@tanstack/react-router'
 import {
   ArrowLeft,
+  Bot,
   CircleAlert,
   LoaderCircle,
   Monitor,
@@ -16,7 +17,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react'
-import type { ComputerDto, DesktopMediaFrameHeader } from '@shared/types'
+import type { ComputerApprovalRequestRecord, ComputerDto, DesktopMediaFrameHeader } from '@shared/types'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { useExperimentalSettings } from '../../lib/use-experimental-settings'
@@ -34,6 +35,10 @@ import {
   sanitizeDesktopTextEvent,
 } from './computer-desktop-protocol'
 import { useComputerDesktop } from './use-computer-desktop'
+import { useComputerEvents } from './use-computer-events'
+import { ComputerActionOverlay } from './computer-action-overlay'
+import { ComputerLeaseBanner } from './computer-lease-banner'
+import { ComputerBotBindingsPanel } from './computer-bot-bindings-panel'
 import {
   ComputerConsoleMobileControls,
   type MobileKeyboardModifiers,
@@ -92,6 +97,9 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const [isTouchDevice, setIsTouchDevice] = useState(false)
   const [isNarrowViewport, setIsNarrowViewport] = useState(false)
   const [desktopTextDraft, setDesktopTextDraft] = useState('')
+  const [bindingsOpen, setBindingsOpen] = useState(false)
+  const [pendingApprovals, setPendingApprovals] = useState<ComputerApprovalRequestRecord[]>([])
+  const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null)
   const [rendererStats, setRendererStats] = useState<{
     decodedFrames: number
     droppedFrames: number
@@ -116,6 +124,15 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
       setLoadState('error')
       setLoadError(readErrorMessage(error))
       setLoadStatus(readErrorStatus(error) ?? null)
+    }
+  }, [computerId])
+
+  const refreshApprovals = useCallback(async () => {
+    try {
+      const response = await api.listComputerApprovals(computerId)
+      setPendingApprovals(response.approvals ?? [])
+    } catch {
+      // Approvals endpoint is best-effort; console connection state remains authoritative.
     }
   }, [computerId])
 
@@ -173,6 +190,26 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
     connectionKey: connectionNonce,
     onFrame: handleFrame,
   })
+
+  const computerEvents = useComputerEvents({
+    computerId,
+    enabled: canConnect,
+    onApprovalSignal: () => void refreshApprovals(),
+  })
+
+  useEffect(() => {
+    if (!canConnect) {
+      setPendingApprovals([])
+      return
+    }
+    void refreshApprovals()
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshApprovals()
+      }
+    }, 4_000)
+    return () => clearInterval(interval)
+  }, [canConnect, refreshApprovals, computerEvents.approvalSignal])
 
   const {
     phase,
@@ -393,6 +430,18 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
     releaseControl()
   }
 
+  const respondApproval = async (approvalId: string, decision: 'approve' | 'reject') => {
+    setApprovalBusyId(approvalId)
+    try {
+      await api.respondComputerApproval(computerId, approvalId, decision)
+      await refreshApprovals()
+    } catch (error) {
+      setLoadError(readErrorMessage(error))
+    } finally {
+      setApprovalBusyId(null)
+    }
+  }
+
   const handleMobileMove = useCallback((deltaX: number, deltaY: number) => {
     const next = mapTrackpadDelta(lastPointerRef.current, deltaX, deltaY)
     lastPointerRef.current = next
@@ -557,6 +606,15 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const displayResolution = stats.width && stats.height ? `${stats.width} × ${stats.height}` : '—'
   const focusActive = windowFocused
   const showMobileControls = isTouchDevice || isNarrowViewport
+  const primaryDisplay = computer?.capabilities.host?.screen?.displays?.find((display) => display.primary)
+    ?? computer?.capabilities.host?.screen?.displays?.[0]
+  const primaryScale = primaryDisplay?.scale && primaryDisplay.scale > 0 ? primaryDisplay.scale : 1
+  const overlayLogicalWidth = primaryDisplay ? Math.max(1, Math.round(primaryDisplay.width / primaryScale)) : 1920
+  const overlayLogicalHeight = primaryDisplay ? Math.max(1, Math.round(primaryDisplay.height / primaryScale)) : 1080
+  const pendingApproval = pendingApprovals[0] ?? null
+  const overlayActorName = computerEvents.overlay.cursor?.actor.name
+    ?? computerEvents.overlay.activeActor?.name
+    ?? (lease.status === 'controlled' ? lease.holder?.name ?? lease.holder?.id : undefined)
 
   if (!featureEnabled) {
     return (
@@ -661,6 +719,16 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
               {viewerCount > 1 ? <span>{t('computers.console.status.viewers', { count: viewerCount })}</span> : null}
             </span>
           ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setBindingsOpen((open) => !open)}
+            aria-pressed={bindingsOpen}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            {t('computers.console.actions.bindings')}
+          </Button>
           <span className={cn(
             'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]',
             computer.online
@@ -672,6 +740,23 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
           </span>
         </div>
       </header>
+
+      {bindingsOpen ? (
+        <aside className="absolute right-3 top-14 z-20 max-h-[calc(100dvh-80px)] w-[380px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-lg border border-border bg-background/95 p-4 shadow-xl backdrop-blur">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted-foreground">{t('computers.console.bindingsTitle')}</span>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setBindingsOpen(false)}>
+              {t('computers.console.actions.close')}
+            </Button>
+          </div>
+          <ComputerBotBindingsPanel
+            computer={computer}
+            onBindingsChanged={() => {
+              void loadComputer()
+            }}
+          />
+        </aside>
+      ) : null}
 
       {blockedReason ? (
         <main className="flex flex-1 items-center justify-center px-6">
@@ -692,6 +777,23 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
         </main>
       ) : (
         <>
+          <ComputerLeaseBanner
+            lease={lease}
+            holdingControl={holdingControl}
+            overlayState={computerEvents.overlay.state}
+            overlayActorName={overlayActorName}
+            pendingApproval={pendingApproval}
+            approvalBusy={approvalBusyId !== null}
+            onTakeover={() => {
+              takeoverControl()
+            }}
+            onRespondApproval={(decision) => {
+              if (pendingApproval) {
+                void respondApproval(pendingApproval.approvalId, decision)
+              }
+            }}
+            canTakeover={phaseConnected && !leaseActionPending}
+          />
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-background px-3 py-2 sm:px-4">
             <div className="flex min-w-0 items-center gap-2.5">
               <MousePointer2 className={cn('h-4 w-4 shrink-0', holdingControl ? 'text-emerald-500' : 'text-muted-foreground')} />
@@ -753,24 +855,31 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
           ) : null}
 
           <main className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
-            <canvas
-              ref={canvasRef}
-              tabIndex={0}
-              aria-label={t('computers.console.stageLabel', { name: computer.name })}
-              className={cn(
-                'block max-h-full max-w-full touch-none select-none outline-none',
-                captureActive ? 'cursor-crosshair' : 'cursor-default',
-              )}
-              onPointerMove={handleCanvasPointerMove}
-              onPointerDown={handleCanvasPointerDown}
-              onPointerUp={handleCanvasPointerUp}
-              onPointerCancel={handleCanvasPointerUp}
-              onContextMenu={(event) => {
-                if (captureActive) {
-                  event.preventDefault()
-                }
-              }}
-            />
+            <div className="relative inline-flex max-h-full max-w-full">
+              <canvas
+                ref={canvasRef}
+                tabIndex={0}
+                aria-label={t('computers.console.stageLabel', { name: computer.name })}
+                className={cn(
+                  'block max-h-full max-w-full touch-none select-none outline-none',
+                  captureActive ? 'cursor-crosshair' : 'cursor-default',
+                )}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerUp={handleCanvasPointerUp}
+                onPointerCancel={handleCanvasPointerUp}
+                onContextMenu={(event) => {
+                  if (captureActive) {
+                    event.preventDefault()
+                  }
+                }}
+              />
+              <ComputerActionOverlay
+                overlay={computerEvents.overlay}
+                logicalWidth={overlayLogicalWidth}
+                logicalHeight={overlayLogicalHeight}
+              />
+            </div>
             {renderStageOverlay()}
             {rendererStats && rendererStats.decodeErrors > 0 ? (
               <div className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-rose-500/30 bg-black/70 px-2 py-1 text-[11px] text-rose-200">

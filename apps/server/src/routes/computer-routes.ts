@@ -7,6 +7,10 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { computerRegistryService, type ComputerRegistryService, type ComputerServiceResult } from '../services/computer-registry-service'
 import { computerDesktopSessionService, type ComputerDesktopSessionService } from '../services/computer-desktop-session-service'
+import { computerBindingService, type ComputerBindingService } from '../services/computer-binding-service'
+import { computerApprovalService, type ComputerApprovalService } from '../services/computer-approval-service'
+import { computerControlLeaseService, type ComputerControlLeaseService } from '../services/computer-control-lease-service'
+import { computerEventService, type ComputerEventService } from '../services/computer-event-service'
 import { toPreviewTunnelWsUrl } from '../services/preview-hostname'
 import { getUserIdFromHeader } from './shared'
 
@@ -50,6 +54,44 @@ const desktopSessionRequestSchema = z.object({
   preferredCodec: z.enum(['h264', 'jpeg']).optional(),
 })
 
+const botComputerPermissionsPatchSchema = z.object({
+  enabled: z.boolean().optional(),
+  screenshot: z.boolean().optional(),
+  windowInfo: z.boolean().optional(),
+  input: z.boolean().optional(),
+  launchApps: z.enum(['deny', 'ask', 'allow']).optional(),
+  sensitiveActions: z.enum(['deny', 'ask']).optional(),
+  allowedApps: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
+  deniedApps: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
+  allowedDisplays: z.array(z.number().int().min(0)).max(16).optional(),
+  maxInputActionsPerMinute: z.number().int().min(1).max(600).optional(),
+})
+
+const createBindingSchema = z.object({
+  agentId: z.string().trim().min(1).max(128),
+  permissions: botComputerPermissionsPatchSchema.optional(),
+})
+
+const updateBindingSchema = z.object({
+  permissions: botComputerPermissionsPatchSchema.optional(),
+  status: z.enum(['active', 'suspended']).optional(),
+})
+
+const approvalRespondSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
+})
+
+const controlTakeoverSchema = z.object({
+  sessionId: z.string().trim().max(128).optional(),
+})
+
+export interface ComputerRouteOptions {
+  bindingService?: ComputerBindingService
+  approvalService?: ComputerApprovalService
+  leaseService?: ComputerControlLeaseService
+  eventService?: ComputerEventService
+}
+
 const getClientContext = (c: Parameters<MiddlewareHandler>[0]) => {
   const forwardedFor = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
   return {
@@ -86,7 +128,12 @@ export const registerComputerRoutes = (
   requireAuth: MiddlewareHandler,
   service: ComputerRegistryService = computerRegistryService,
   desktopSessionService: ComputerDesktopSessionService = computerDesktopSessionService,
+  options: ComputerRouteOptions = {},
 ) => {
+  const bindingService = options.bindingService ?? computerBindingService
+  const approvalService = options.approvalService ?? computerApprovalService
+  const leaseService = options.leaseService ?? computerControlLeaseService
+  const eventService = options.eventService ?? computerEventService
   app.post('/api/computers/enrollments', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)
     if (!userId) {
@@ -266,6 +313,187 @@ export const registerComputerRoutes = (
       context: getClientContext(c),
     })
     return respondWithResult(c, result)
+  })
+
+  const requireOwnedComputer = async (c: Parameters<MiddlewareHandler>[0], userId: string, computerId: string) => {
+    const result = await service.getComputer(userId, computerId)
+    if (!result.ok) {
+      return { ok: false as const, response: respondWithResult(c, result) }
+    }
+    return { ok: true as const, computer: result.value }
+  }
+
+  app.get('/api/computers/:id/bindings', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const computerId = c.req.param('id')?.trim() || ''
+    const includeRevoked = c.req.query('includeRevoked') === '1'
+    const result = await bindingService.listBindings(userId, computerId, { includeRevoked })
+    if (!result.ok) return respondWithResult(c, result)
+    return c.json({ bindings: result.value })
+  })
+
+  app.post('/api/computers/:id/bindings', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const parsed = await parseJson(c, createBindingSchema)
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const result = await bindingService.createBinding(userId, computerId, parsed.data, getClientContext(c))
+    return respondWithResult(c, result)
+  })
+
+  const handleUpdateBinding = async (c: Parameters<MiddlewareHandler>[0]) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const parsed = await parseJson(c, updateBindingSchema)
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const bindingId = c.req.param('bindingId')?.trim() || ''
+    const result = await bindingService.updateBinding(userId, computerId, bindingId, parsed.data, getClientContext(c))
+    return respondWithResult(c, result)
+  }
+
+  const handleDeleteBinding = async (c: Parameters<MiddlewareHandler>[0]) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const parsed = await parseJson(c, revokeSchema)
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const bindingId = c.req.param('bindingId')?.trim() || ''
+    const result = await bindingService.revokeBinding(userId, computerId, bindingId, parsed.data, getClientContext(c))
+    return respondWithResult(c, result)
+  }
+
+  app.patch('/api/computers/:id/bot-bindings/:bindingId', requireAuth, handleUpdateBinding)
+  app.patch('/api/computers/:id/bindings/:bindingId', requireAuth, handleUpdateBinding)
+  app.delete('/api/computers/:id/bot-bindings/:bindingId', requireAuth, handleDeleteBinding)
+  app.delete('/api/computers/:id/bindings/:bindingId', requireAuth, handleDeleteBinding)
+
+  const handleBotComputer = async (c: Parameters<MiddlewareHandler>[0]) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const botId = c.req.param('botId')?.trim() || c.req.param('agentId')?.trim() || ''
+    if (!botId) return c.json({ code: 'invalid_request', message: '缺少 BOT ID。' }, 400)
+    const result = await bindingService.getBotComputer(userId, botId)
+    if (!result.ok) return respondWithResult(c, result)
+    return c.json(result.value)
+  }
+  app.get('/api/bots/:botId/computer', requireAuth, handleBotComputer)
+  app.get('/api/agents/:agentId/computer', requireAuth, handleBotComputer)
+
+  app.get('/api/computers/:id/approvals', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const computerId = c.req.param('id')?.trim() || ''
+    const owned = await requireOwnedComputer(c, userId, computerId)
+    if (!owned.ok) return owned.response
+    return c.json(approvalService.listPendingForComputer(computerId))
+  })
+
+  app.post('/api/computers/:id/approvals/:approvalId/respond', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const parsed = await parseJson(c, approvalRespondSchema)
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const approvalId = c.req.param('approvalId')?.trim() || ''
+    const owned = await requireOwnedComputer(c, userId, computerId)
+    if (!owned.ok) return owned.response
+    const resolved = approvalService.resolveApproval({
+      approvalId,
+      decision: parsed.data.decision,
+      userId,
+    })
+    if (!resolved.ok) {
+      return c.json(
+        { code: resolved.reason === 'forbidden' ? 'forbidden' : 'approval_not_found', message: '审批不存在或已结束。' },
+        resolved.reason === 'forbidden' ? 403 : 404,
+      )
+    }
+    return c.json({
+      ok: true,
+      approvalId: resolved.record.approvalId,
+      decision: resolved.decision,
+    })
+  })
+
+  app.post('/api/computers/:id/control/takeover', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const parsed = await parseJson(c, controlTakeoverSchema)
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const computerId = c.req.param('id')?.trim() || ''
+    const owned = await requireOwnedComputer(c, userId, computerId)
+    if (!owned.ok) return owned.response
+    if (owned.computer.approvalStatus !== 'approved') {
+      return c.json({ code: 'computer_not_approved', message: '电脑尚未通过批准。' }, 403)
+    }
+    const result = await leaseService.takeover({
+      computerId,
+      sessionId: parsed.data.sessionId,
+      requester: {
+        kind: 'human',
+        userId,
+        connectionId: `owner:${userId}`,
+        label: 'Owner',
+      },
+      context: getClientContext(c),
+    })
+    if (!result.ok) {
+      const status = result.reason === 'computer_not_found' ? 404 : 409
+      return c.json({
+        code: result.reason,
+        message: result.reason === 'control_busy' ? '当前无法接管电脑控制权。' : '接管失败。',
+        ...(result.holder ? { holder: result.holder } : {}),
+      }, status)
+    }
+    return c.json({
+      ok: true,
+      lease: result.state,
+      holder: result.state.holder,
+    })
+  })
+
+  app.post('/api/computers/:id/control/release', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const computerId = c.req.param('id')?.trim() || ''
+    const owned = await requireOwnedComputer(c, userId, computerId)
+    if (!owned.ok) return owned.response
+    const result = await leaseService.release({
+      computerId,
+      holderKind: 'human',
+      holderUserId: userId,
+      reason: 'released',
+      actorType: 'user',
+      actorId: userId,
+      context: getClientContext(c),
+    })
+    return c.json({ ok: result.ok, released: result.ok })
+  })
+
+  app.get('/api/computers/:id/events/recent', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return c.json({ message: '未登录' }, 401)
+    const computerId = c.req.param('id')?.trim() || ''
+    const owned = await requireOwnedComputer(c, userId, computerId)
+    if (!owned.ok) return owned.response
+    const limit = Math.max(1, Math.min(120, Number(c.req.query('limit') || 40) || 40))
+    return c.json({
+      events: eventService.getRecentEvents(computerId, limit),
+      lease: await leaseService.getLeaseState({ computerId }),
+    })
   })
 
   app.get('/api/computers/:id/audit', requireAuth, async (c) => {

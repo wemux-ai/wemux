@@ -64,6 +64,63 @@ export const getWorkspaceSharedScopeDir = (workspaceRoot?: string, workspaceId?:
   return joinSegments([normalizeWorkspaceRoot(workspaceRoot), 'workspaces', requireScopeId(workspaceId, 'workspaceId')])
 }
 
+/**
+ * P2 BOT isolation root on a Computer:
+ * `<workspaceRoot>/computers/<computerId>/bots/<botId>`.
+ * Existing workspace/agent path helpers treat this root as their `workspaceRoot`,
+ * so one BOT cannot share repo/worktree/agent workdir paths with another BOT.
+ */
+export const buildBotComputerWorkspaceRoot = (
+  workspaceRoot: string | undefined,
+  computerId: string | undefined,
+  botId: string | undefined,
+) => {
+  const normalizedComputerId = sanitizePathSegment(computerId ?? '')
+  const normalizedBotId = sanitizePathSegment(botId ?? '')
+  if (!normalizedComputerId || normalizedComputerId === INVALID_SCOPE_PLACEHOLDER || /^\.+$/.test(normalizedComputerId)) {
+    throw new Error('computerId is required to create a BOT Computer workspace root.')
+  }
+  if (!normalizedBotId || normalizedBotId === INVALID_SCOPE_PLACEHOLDER || /^\.+$/.test(normalizedBotId)) {
+    throw new Error('botId is required to create a BOT Computer workspace root.')
+  }
+  return joinSegments([
+    normalizeWorkspaceRoot(workspaceRoot),
+    'computers',
+    normalizedComputerId,
+    'bots',
+    normalizedBotId,
+  ])
+}
+
+/**
+ * Portable path containment check used by worker dispatch validation.
+ * Rejects `..` traversal, absolute-path escapes and prefix siblings (e.g. `/root/bot-2` vs `/root/bot`).
+ */
+const normalizeScopePath = (value?: string) => (
+  trimTrailingSlash((value || '').trim().replace(/\\/g, '/').replace(/\/+/g, '/'))
+)
+
+export const isPathWithinScopeRoot = (scopeRoot: string | undefined, candidatePath: string | undefined) => {
+  const root = normalizeScopePath(scopeRoot)
+  const candidate = normalizeScopePath(candidatePath)
+  if (!root || !candidate) {
+    return false
+  }
+  const rootSegments = root.split('/')
+  const candidateSegments = candidate.split('/')
+  if (rootSegments.includes('..') || candidateSegments.includes('..')) {
+    return false
+  }
+  return candidate === root || candidate.startsWith(`${root}/`)
+}
+
+export const resolvePathWithinScopeRoot = (scopeRoot: string | undefined, candidatePath: string | undefined) => {
+  if (!isPathWithinScopeRoot(scopeRoot, candidatePath)) {
+    return null
+  }
+  return normalizeScopePath(candidatePath)
+}
+
 export const getWorkspaceScopeDir = (workspaceRoot?: string, workspaceId?: string, userId?: string) => {
   const normalizedWorkspaceId = normalizeWorkspaceId(workspaceId)
   return normalizedWorkspaceId

@@ -5,6 +5,7 @@
 
 import type {
   ComputerAuditLogRecord,
+  ComputerBotBindingRecord,
   ComputerControlLeaseRecord,
   ComputerDesktopSessionRecord,
   ComputerDesktopViewerRecord,
@@ -23,6 +24,7 @@ type MemoryState = {
   sessions: Map<string, ComputerDesktopSessionRecord>
   viewers: Map<string, ComputerDesktopViewerRecord>
   leases: Map<string, ComputerControlLeaseRecord>
+  bindings: Map<string, ComputerBotBindingRecord>
   audits: ComputerAuditLogRecord[]
 }
 
@@ -32,6 +34,7 @@ const createState = (): MemoryState => ({
   sessions: new Map(),
   viewers: new Map(),
   leases: new Map(),
+  bindings: new Map(),
   audits: [],
 })
 
@@ -526,6 +529,92 @@ export const createInMemoryComputerStore = () => {
         }
       }
       return released
+    },
+
+    async createBotBinding(record, audit) {
+      const activeConflict = [...state.bindings.values()].find((item) => (
+        item.agentId === record.agentId && !item.revokedAt
+      ))
+      if (activeConflict) {
+        return { ok: false, reason: 'agent_already_bound', binding: clone(activeConflict) }
+      }
+      state.bindings.set(record.id, clone(record))
+      if (audit) {
+        appendAudit(audit)
+      }
+      return { ok: true, binding: clone(record) }
+    },
+
+    async getBotBinding(bindingId) {
+      const record = state.bindings.get(bindingId)
+      return record ? clone(record) : null
+    },
+
+    async getActiveBotBindingForAgent(agentId) {
+      const record = [...state.bindings.values()].find((item) => item.agentId === agentId && !item.revokedAt)
+      return record ? clone(record) : null
+    },
+
+    async listBotBindingsForComputer(computerId) {
+      return [...state.bindings.values()]
+        .filter((item) => item.computerId === computerId)
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+        .map(clone)
+    },
+
+    async listActiveBotBindingsForOwner(ownerUserId) {
+      return [...state.bindings.values()]
+        .filter((item) => item.ownerUserId === ownerUserId && !item.revokedAt)
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+        .map(clone)
+    },
+
+    async updateBotBinding(input) {
+      const current = state.bindings.get(input.bindingId)
+      if (!current) {
+        return null
+      }
+      if (input.permissions !== undefined) current.permissions = clone(input.permissions)
+      if (input.status !== undefined) current.status = input.status
+      if (input.revokedAt !== undefined) current.revokedAt = input.revokedAt
+      if (input.revokedByUserId !== undefined) current.revokedByUserId = input.revokedByUserId
+      if (input.revokeReason !== undefined) current.revokeReason = input.revokeReason
+      current.updatedAt = input.updatedAt
+      if (input.audit) {
+        appendAudit(input.audit)
+      }
+      return clone(current)
+    },
+
+    async revokeBotBinding(params) {
+      const current = state.bindings.get(params.bindingId)
+      if (!current || current.revokedAt) {
+        return null
+      }
+      current.status = 'revoked'
+      current.revokedAt = params.revokedAt
+      current.revokedByUserId = params.revokedByUserId
+      current.revokeReason = params.reason
+      current.updatedAt = params.revokedAt
+      if (params.audit) {
+        appendAudit(params.audit)
+      }
+      return clone(current)
+    },
+
+    async revokeActiveBotBindingsForComputer(params) {
+      const revoked: ComputerBotBindingRecord[] = []
+      for (const binding of state.bindings.values()) {
+        if (binding.computerId === params.computerId && !binding.revokedAt) {
+          binding.status = 'revoked'
+          binding.revokedAt = params.revokedAt
+          binding.revokedByUserId = params.revokedByUserId
+          binding.revokeReason = params.reason
+          binding.updatedAt = params.revokedAt
+          revoked.push(clone(binding))
+        }
+      }
+      return revoked
     },
 
     async appendAuditLog(record) {

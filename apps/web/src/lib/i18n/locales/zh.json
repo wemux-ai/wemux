@@ -87,14 +87,17 @@
       "revoke": "撤销并解绑",
       "openConsole": "打开控制台",
       "approving": "批准中…",
-      "working": "处理中…"
+      "working": "处理中…",
+      "enableAgentControl": "允许 BOT 操作"
     },
     "notices": {
       "approved": "已批准「{{name}}」。",
       "rejected": "已拒绝「{{name}}」。",
       "revoked": "已撤销「{{name}}」的访问权限并解绑。",
       "policyEnabled": "已开启「{{name}}」的远程桌面。",
-      "policyDisabled": "已关闭「{{name}}」的远程桌面。"
+      "policyDisabled": "已关闭「{{name}}」的远程桌面。",
+      "agentControlEnabled": "已为 {{name}} 开启 BOT 操作能力。",
+      "agentControlDisabled": "已关闭 {{name}} 的 BOT 操作能力并解绑全部 BOT。"
     },
     "dialogs": {
       "cancel": "取消",
@@ -107,7 +110,9 @@
       "rejectTitle": "拒绝「{{name}}」？",
       "rejectDescription": "拒绝后本机 Worker 会解除配对；如需再次使用，请在电脑上重新注册并批准。",
       "revokeTitle": "撤销并解绑「{{name}}」？",
-      "revokeDescription": "撤销后本机凭证和远程桌面会话会立即失效，已登录设备无法再连接这台电脑。"
+      "revokeDescription": "撤销后本机凭证和远程桌面会话会立即失效，已登录设备无法再连接这台电脑。",
+      "agentControlTitle": "允许 BOT 操作「{{name}}」？",
+      "agentControlDescription": "绑定后的 BOT 可截屏、点击、输入文本、启动应用并在敏感操作前请求审批。多个 BOT 会共享本机 OS 用户、已安装工具和浏览器登录态，但工作区/worktree/记忆按 BOT 隔离；你随时可在控制台接管。"
     },
     "status": {
       "pending": "待批准",
@@ -124,7 +129,9 @@
       "revokedAt": "撤销于 {{time}}",
       "rejectedAt": "拒绝于 {{time}}",
       "lastSeen": "上次在线 {{time}}",
-      "ownerOnly": "仅所有者可操作"
+      "ownerOnly": "仅所有者可操作",
+      "allowAgentControl": "允许 BOT 操作",
+      "boundBots": "已绑定 BOT：{{bots}}"
     },
     "sections": {
       "pendingTitle": "待批准",
@@ -166,7 +173,9 @@
         "takeover": "接管控制",
         "takingOver": "接管中…",
         "releaseControl": "释放控制",
-        "sendText": "发送文本"
+        "sendText": "发送文本",
+        "bindings": "BOT 绑定",
+        "close": "关闭"
       },
       "lease": {
         "youControl": "你正在控制这台电脑",
@@ -205,6 +214,16 @@
         "textLabel": "发送文本到远端",
         "textPlaceholder": "输入文本",
         "sendText": "发送"
+      },
+      "bindingsTitle": "BOT ↔ 电脑",
+      "overlay": {
+        "botOperating": "{{holder}} 正在操作此电脑",
+        "botFallback": "BOT",
+        "waitingApproval": "BOT 正在等待你的确认",
+        "botActive": "BOT 正在操作",
+        "watching": "你正在观看 · 可随时接管",
+        "approve": "同意",
+        "reject": "拒绝"
       }
     },
     "host": {
@@ -277,6 +296,39 @@
       },
       "unpairConfirmTitle": "解绑这台电脑？",
       "unpairConfirmDescription": "解绑会清除本机配对凭证并撤销控制面登记，本机将停止共享，重新使用需要再次注册。"
+    },
+    "bindings": {
+      "title": "已绑定 BOT",
+      "description": "把同账号 BOT 绑定到这台电脑，并按 BOT 调整工具权限。",
+      "allowAgentControlOff": "请先为本机开启「允许 BOT 操作」，再绑定 BOT。",
+      "loading": "正在读取绑定…",
+      "selectAgent": "选择 BOT",
+      "noAvailableBots": "没有可绑定的同账号 BOT",
+      "bindBot": "绑定 BOT",
+      "empty": "这台电脑还没有绑定 BOT。",
+      "unbind": "解绑",
+      "isolationNote": "每个 BOT 使用独立工作根目录（~/.wemux/computers/<computerId>/bots/<botId>/）。本机磁盘、工具链与浏览器登录态按同账号设计共享。",
+      "notices": {
+        "bound": "已绑定 BOT 到这台电脑。",
+        "revoked": "已解绑该 BOT。"
+      },
+      "permissions": {
+        "enabled": "启用",
+        "screenshot": "截屏",
+        "windowInfo": "窗口信息",
+        "input": "鼠标键盘",
+        "launchApps": "启动应用",
+        "sensitiveActions": "敏感操作"
+      },
+      "launchApps": {
+        "deny": "禁止",
+        "ask": "每次询问",
+        "allow": "允许"
+      },
+      "sensitiveActions": {
+        "ask": "每次询问",
+        "deny": "禁止"
+      }
     }
   },
   "auth": {

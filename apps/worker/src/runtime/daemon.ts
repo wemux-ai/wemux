@@ -39,7 +39,7 @@ import { getWorkerMeshStatus, loadWorkerMeshRuntimeConfig, refreshWorkerMeshRunt
 import { registerLocalTerminalDirectStore } from './local-terminal-direct'
 import { PersistentTerminalSessionStore } from './persistent-terminal-session'
 import { getWorkerSshPublicKey } from './ssh-key'
-import { buildHostReportCapabilities, disposeHostRuntime, stopHostRuntime } from '../host/host-manager'
+import { buildHostReportCapabilities, buildWorkerReportedCapabilities, disposeHostRuntime, stopHostRuntime } from '../host/host-manager'
 import { openTerminalSession, runTerminalCommand, terminateAllBackgroundTerminalCommands } from './terminal-session'
 import { startTaskLifecycle } from './task-lifecycle'
 import type { WorkerConnection } from './types'
@@ -753,7 +753,7 @@ export const runWorkerDaemon = async () => {
   const buildExecutorRegisterMessage = (): ExecutorToControlPlaneMessage => ({
     type: 'executor.register',
     executorId: config.executorId!,
-    capabilities: config.capabilities,
+    capabilities: buildWorkerReportedCapabilities(config),
     labels: config.labels,
     workspaceRoot: config.workspaceRoot,
     maxConcurrency: config.maxConcurrency,

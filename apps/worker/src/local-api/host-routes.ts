@@ -19,6 +19,7 @@ import { buildHostCapabilities } from '../host/host-capabilities'
 import {
   applyHostEnrollment,
   applyRotatedApprovalCode,
+  buildEnrollmentReportedCapabilities,
   buildHostStatus,
   clearHostStateLocally,
   emergencyStopHostLocally,
@@ -97,7 +98,7 @@ export const handleHostLocalApiRequest = async (params: {
         name: payload.name?.trim() || current.executorName?.trim() || current.machineName,
         workspaceRoot: current.workspaceRoot,
         maxConcurrency: current.maxConcurrency,
-        capabilities: current.capabilities,
+        capabilities: buildEnrollmentReportedCapabilities(current),
         labels: current.labels,
         platform: payload.platform?.trim() || process.platform,
         version: getWorkerVersion(),

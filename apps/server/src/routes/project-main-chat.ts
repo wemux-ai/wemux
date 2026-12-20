@@ -42,6 +42,8 @@ import type {
   ToolCall,
 } from '@shared/types'
 import { executorWsService } from '../control-plane/executor-ws-service'
+import { executorRegistry } from '../control-plane/executor-registry'
+import { computerBindingService } from '../services/computer-binding-service'
 import { resolveMentionedConversationIdsForUser, resolveMentionedWorkspaceIds } from '../control-plane/conversation-service'
 import { listUserWorkspaces } from '../repositories/workspace'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
@@ -328,6 +330,41 @@ const resolveMainChatExecutor = async (
     isManagedCloudExecutorId,
   })
 
+  if (customAgent?.agent.id) {
+    const requestedExecutorId = target.kind === 'executor' || target.kind === 'local-unavailable'
+      ? target.executorId
+      : undefined
+    const dispatch = await computerBindingService.resolveDispatchForBot({
+      ownerUserId: userId,
+      botId: customAgent.agent.id,
+      requestedExecutorId,
+      workspaceId: session.workspaceId?.trim() || undefined,
+      promptRequestId: undefined,
+    })
+    if (!dispatch.ok) {
+      return {
+        ok: false as const,
+        status: dispatch.code === 'computer_offline' ? 503 as const : 403 as const,
+        message: dispatch.message,
+      }
+    }
+    if (dispatch.bound) {
+      const executor = visibleExecutorById.get(dispatch.executorId) ?? executorRegistry.getExecutor(dispatch.executorId)
+      if (!executor) {
+        return {
+          ok: false as const,
+          status: 503 as const,
+          message: '当前 BOT 绑定的电脑执行节点不可用。',
+        }
+      }
+      return {
+        ok: true as const,
+        executor,
+        computerContext: dispatch.context,
+      }
+    }
+  }
+
   if (target.kind === 'executor') {
     const executor = visibleExecutorById.get(target.executorId)
     if (!executor) {
@@ -341,6 +378,7 @@ const resolveMainChatExecutor = async (
     return {
       ok: true as const,
       executor,
+      computerContext: undefined,
     }
   }
 
@@ -371,6 +409,7 @@ const resolveMainChatExecutor = async (
     return {
       ok: true as const,
       executor: result.executor,
+      computerContext: undefined,
     }
   } catch (error) {
     if (getManagedCloudGate().isUsageLimitError(error)) {
@@ -388,6 +427,7 @@ const resolveMainChatExecutor = async (
       return {
         ok: true as const,
         executor: onlineExecutor,
+        computerContext: undefined,
       }
     }
 
@@ -939,7 +979,9 @@ export const requestMainChatExecutorReply = async (params: {
 
   const customAgent = resolveCustomChatAgent(targetSession, params.userId)
   const cwd = customAgent
-    ? buildAgentWorkdirPromptPath(customAgent.agent.id)
+    ? executorResult.computerContext?.botWorkspaceRoot
+      ? `${executorResult.computerContext.botWorkspaceRoot}/agents/${sanitizeAgentWorkdirId(customAgent.agent.id)}/workdir`
+      : buildAgentWorkdirPromptPath(customAgent.agent.id)
     : targetSession.cwd?.trim() || executorResult.executor.workspaceRoot?.trim()
   if (!cwd) {
     return {
@@ -1109,6 +1151,7 @@ export const requestMainChatExecutorReply = async (params: {
       resumeSessionId: getMainChatRuntimeSessionId(targetSession, continuationScope),
       cwd,
       agentWorkdir: customAgent ? { agentId: customAgent.agent.id, sessionId: targetSession.id, workspaceId: targetSession.workspaceId } : undefined,
+      computer: executorResult.computerContext,
       title: customAgent ? `wemux Agent Chat · ${customAgent.agent.name}` : 'wemux Main Agent Chat',
       prompt,
       executionModel,
