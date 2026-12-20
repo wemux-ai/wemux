@@ -1,6 +1,6 @@
-// [INPUT]: Control-plane Computer messages and current worker host/feature-flag config.
-// [OUTPUT]: Worker host approval mirror, capability responses, and explicit session-open denial when inactive.
-// [POS]: Worker message-dispatch boundary for Computer registry/host messages (P1.1; tunnel runtime is P1.2).
+// [INPUT]: Control-plane Computer messages, worker host/feature-flag config, and host runtime.
+// [OUTPUT]: Worker host approval mirror, capability responses, session open/close routing, and fail-closed denial when inactive.
+// [POS]: Worker message-dispatch boundary for Computer registry/host/desktop-session messages (P1.1-P1.3).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type { ControlPlaneToExecutorMessage } from '@shared/types'
@@ -9,9 +9,16 @@ import { getWorkerVersion } from '../../core/app-root'
 import { buildHostCapabilities } from '../../host/host-capabilities'
 import {
   applyHostApprovalUpdated,
+  closeHostSessionFromControlPlane,
   isHostReportingActive,
+  openHostSessionFromControlPlane,
+  refreshHostCapabilitiesFromRuntime,
 } from '../../host/host-manager'
 import type { ControlPlaneMessageHandlerParams } from './types'
+
+const logComputerMessageError = (stage: string, error: unknown) => {
+  console.warn('[worker-computer]', stage, error instanceof Error ? error.message : String(error))
+}
 
 export const handleComputerMessage = (
   message: ControlPlaneToExecutorMessage,
@@ -34,48 +41,90 @@ export const handleComputerMessage = (
     if (!isHostReportingActive(config) || !config.executorId) {
       return true
     }
-    const capabilities = config.hostComputer?.capabilities ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
-    params.send({
-      type: 'computer.host.capabilities',
-      executorId: config.executorId,
-      computerId: config.hostComputer?.computerId,
-      capabilities,
-      at: new Date().toISOString(),
-    })
+    const executorId = config.executorId
+    const computerId = config.hostComputer?.computerId
+    void refreshHostCapabilitiesFromRuntime()
+      .then((capabilities) => {
+        const latest = loadWorkerConfig()
+        params.setConfig(latest)
+        params.syncRuntimeState()
+        params.send({
+          type: 'computer.host.capabilities',
+          executorId: latest.executorId ?? executorId,
+          computerId: latest.hostComputer?.computerId ?? computerId,
+          capabilities,
+          at: new Date().toISOString(),
+        })
+      })
+      .catch((error) => {
+        logComputerMessageError('capabilities.request failed', error)
+        const fallback = config.hostComputer?.capabilities
+          ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
+        params.send({
+          type: 'computer.host.capabilities',
+          executorId,
+          computerId,
+          capabilities: fallback,
+          at: new Date().toISOString(),
+        })
+      })
     return true
   }
 
   if (message.type === 'computer.desktop.session.open') {
     const config = loadWorkerConfig()
-    const at = new Date().toISOString()
-    if (!isHostReportingActive(config) || !config.executorId) {
+    params.setConfig(config)
+    const executorId = config.executorId
+    if (!isHostReportingActive(config) || !executorId) {
+      if (executorId) {
+        params.send({
+          type: 'computer.desktop.session.status',
+          executorId,
+          sessionId: message.sessionId,
+          status: 'error',
+          message: 'host_disabled',
+          at: new Date().toISOString(),
+        })
+      }
       return true
     }
-    // Native capture/input and host tunnel are implemented in P1.2/P1.3.
-    params.send({
-      type: 'computer.desktop.session.status',
-      executorId: config.executorId,
-      sessionId: message.sessionId,
-      status: 'error',
-      message: 'host_runtime_not_implemented',
-      at,
+    const sendStatus: Parameters<typeof openHostSessionFromControlPlane>[1] = (status, detail) => {
+      params.send({
+        type: 'computer.desktop.session.status',
+        executorId,
+        sessionId: message.sessionId,
+        status,
+        ...(detail ? { message: detail } : {}),
+        at: new Date().toISOString(),
+      })
+    }
+    void openHostSessionFromControlPlane(message, sendStatus).catch((error) => {
+      logComputerMessageError('desktop session open failed', error)
+      sendStatus('error', error instanceof Error ? error.message : 'host_session_open_failed')
     })
     return true
   }
 
   if (message.type === 'computer.desktop.session.close') {
     const config = loadWorkerConfig()
-    if (!config.executorId) {
+    const executorId = config.executorId
+    if (!executorId) {
       return true
     }
-    params.send({
-      type: 'computer.desktop.session.status',
-      executorId: config.executorId,
-      sessionId: message.sessionId,
-      status: 'closed',
-      message: message.reason,
-      at: message.at,
-    })
+    void closeHostSessionFromControlPlane(message.sessionId, message.reason)
+      .catch((error) => {
+        logComputerMessageError('desktop session close failed', error)
+      })
+      .finally(() => {
+        params.send({
+          type: 'computer.desktop.session.status',
+          executorId,
+          sessionId: message.sessionId,
+          status: 'closed',
+          message: message.reason,
+          at: message.at,
+        })
+      })
     return true
   }
 

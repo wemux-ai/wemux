@@ -62,6 +62,7 @@
     "build:native:web-static": "pnpm build:client && pnpm exec tsx scripts/export-native-web-static.mjs",
     "build:desktop": "pnpm --dir apps/desktop build",
     "build:meeting-runtime": "node scripts/build-meeting-runtime.mjs",
+    "build:host-native": "node scripts/build-host-native.mjs",
     "build:mobile": "pnpm --dir apps/mobile export",
     "build:native": "pnpm build:desktop",
     "desktop:release": "node scripts/desktop-release.mjs",

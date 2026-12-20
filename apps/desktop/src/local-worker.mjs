@@ -8,6 +8,38 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+
+
+const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
+const defaultDesktopRoot = path.resolve(moduleDirectory, '..')
+
+export const HOST_NATIVE_BINARY_NAME = 'wemux-host-darwin'
+
+export const resolveDesktopHostNativeBinary = ({
+  platform = process.platform,
+  isPackaged = false,
+  resourcesPath,
+  desktopRoot = defaultDesktopRoot,
+  exists = existsSync,
+} = {}) => {
+  if (platform !== 'darwin') {
+    return null
+  }
+  const candidates = []
+  if (isPackaged && typeof resourcesPath === 'string' && resourcesPath.trim()) {
+    candidates.push(path.join(resourcesPath.trim(), 'host-native', HOST_NATIVE_BINARY_NAME))
+  }
+  if (desktopRoot) {
+    candidates.push(path.resolve(desktopRoot, '../worker/native/host-darwin/build', HOST_NATIVE_BINARY_NAME))
+  }
+  return candidates.find((candidate) => exists(candidate)) ?? null
+}
+
+export const buildHostNativeWorkerEnv = (options = {}) => {
+  const binaryPath = resolveDesktopHostNativeBinary(options)
+  return binaryPath ? { WEMUX_HOST_NATIVE_BINARY: binaryPath } : {}
+}
 
 export const WORKER_HOST = '127.0.0.1'
 
@@ -728,6 +760,7 @@ export const ensureLocalWorker = async ({
   intervalMs = DEFAULT_START_INTERVAL_MS,
   sleepImpl = sleep,
   platform = process.platform,
+  workerEnv = {},
 } = {}) => {
   const probeOnce = probe ?? (() => probeWorker({ candidates, host }))
   let installation
@@ -765,7 +798,8 @@ export const ensureLocalWorker = async ({
 
   let startResult
   try {
-    startResult = await start({ installation, environment, platform })
+    const mergedEnv = { ...process.env, ...workerEnv }
+    startResult = await start({ installation, environment, platform, env: mergedEnv })
   } catch (error) {
     startResult = { started: false, error: error instanceof Error ? error.message : String(error) }
   }

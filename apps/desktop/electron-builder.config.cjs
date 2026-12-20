@@ -1,8 +1,10 @@
 const path = require('node:path')
-const { readFileSync } = require('node:fs')
+const { existsSync, readFileSync } = require('node:fs')
 
 const repoRoot = path.resolve(__dirname, '../..')
 const productPackage = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
+const hostNativeBinary = path.join(repoRoot, 'apps/worker/native/host-darwin/build/wemux-host-darwin')
+const includeHostNative = process.platform === 'darwin' && existsSync(hostNativeBinary)
 const runtimeBinary = process.platform === 'win32'
   ? path.join(repoRoot, 'apps/meeting-runtime/native/build/Release/wemux-meeting-runtime.exe')
   : path.join(repoRoot, 'apps/meeting-runtime/native/build/wemux-meeting-runtime')
@@ -58,6 +60,12 @@ module.exports = {
       from: runtimeBinary,
       to: `meeting-runtime/${path.basename(runtimeBinary)}`,
     },
+    ...(includeHostNative
+      ? [{
+          from: hostNativeBinary,
+          to: 'host-native/wemux-host-darwin',
+        }]
+      : []),
   ],
   protocols: [
     {

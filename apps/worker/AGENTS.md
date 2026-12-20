@@ -22,7 +22,7 @@
 | `runtime/` | daemon、doctor、终端（terminal-session/zellij）、消息分发（`message-handler/`）、本地仓库探测、mesh、desktop-sandbox、browser-runner、model-config-export |
 | `local-api/` | 本地 HTTP API + Worker Console 静态资源（默认 48121） |
 | `preview-ingress/` `preview-tunnel/` | 预览入口与隧道（Local Direct / Gateway / Tunnel） |
-| `host/` | Computer 宿主能力探测/本地 opt-in 状态（P1.1）；采集、输入注入与 host 隧道在 P1.2/P1.3 接入 |
+| `host/` | Computer 宿主运行时：双 opt-in、能力/权限探测、fake/darwin sidecar 驱动、输入租约二次校验、出站 host 隧道；macOS 原生侧车在 `native/host-darwin/`（P1.3），Windows 延后 P1.4 |
 | `update/` `cli/` `web/` `service/` | 版本检查、CLI、控制台 UI、服务安装 |
 
 ## 对外接口

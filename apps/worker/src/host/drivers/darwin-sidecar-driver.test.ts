@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import {
+  buildFailClosedDarwinCapabilities,
+  createDarwinSidecarDriver,
+  resolveHostNativeBinaryPath,
+} from './darwin-sidecar-driver'
+import type { HostDriverFrame, HostDriverStatusEvent } from './types'
+
+const waitFor = async <T,>(probe: () => T | undefined | false | null, label = 'condition', timeoutMs = 3_000): Promise<T> => {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = probe()
+    if (value) {
+      return value
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  throw new Error(`timed out waiting for ${label}`)
+}
+
+const FIXTURE_SCRIPT = `
+import fs from 'node:fs'
+import readline from 'node:readline'
+
+const token = process.env.WEMUX_HOST_NATIVE_TOKEN
+const logPath = process.env.FAKE_SIDECAR_LOG
+const write = (object) => process.stdout.write(JSON.stringify(object) + '\\n')
+const logCommand = (command) => {
+  if (logPath) fs.appendFileSync(logPath, JSON.stringify(command) + '\\n')
+}
+
+const reader = readline.createInterface({ input: process.stdin })
+reader.on('line', (line) => {
+  let command
+  try {
+    command = JSON.parse(line)
+  } catch {
+    write({ id: null, ok: false, error: 'invalid_json' })
+    return
+  }
+  if (command.token !== token) {
+    write({ id: command.id ?? null, ok: false, error: 'unauthorized' })
+    return
+  }
+  if (command.type === 'hello') {
+    write({
+      id: command.id,
+      ok: true,
+      protocolVersion: 'wemux-host-darwin.v1',
+      screenRecording: 'granted',
+      accessibility: 'granted',
+      displays: [{ id: '1', width: 1512, height: 982, scale: 2, primary: true }],
+      encoders: ['h264', 'jpeg'],
+    })
+    return
+  }
+  if (command.type === 'permissions') {
+    write({ id: command.id, ok: true, screenRecording: 'granted', accessibility: 'granted' })
+    return
+  }
+  if (command.type === 'startCapture') {
+    logCommand(command)
+    write({ id: command.id, ok: true })
+    write({
+      type: 'event',
+      event: 'frame',
+      header: {
+        codec: command.config.codec,
+        keyframe: true,
+        tsMs: 1234,
+        width: 640,
+        height: 360,
+        displayId: '1',
+      },
+      dataBase64: Buffer.from([1, 2, 3]).toString('base64'),
+    })
+    return
+  }
+  if (command.type === 'configure' || command.type === 'input' || command.type === 'releaseAllInput' || command.type === 'stopCapture') {
+    logCommand(command)
+    write({ id: command.id, ok: true })
+    return
+  }
+  if (command.type === 'stop') {
+    logCommand(command)
+    write({ id: command.id, ok: true })
+    reader.close()
+    return
+  }
+  write({ id: command.id, ok: false, error: 'unknown_command' })
+})
+`
+
+test('resolveHostNativeBinaryPath honors explicit env paths and macOS-only candidates', () => {
+  assert.equal(resolveHostNativeBinaryPath({ platform: 'linux', env: {}, exists: () => true }), null)
+  assert.equal(
+    resolveHostNativeBinaryPath({
+      platform: 'darwin',
+      env: { WEMUX_HOST_NATIVE_BINARY: '/custom/bin/wemux-host-darwin' },
+      exists: (filePath) => filePath === '/custom/bin/wemux-host-darwin',
+    }),
+    '/custom/bin/wemux-host-darwin',
+  )
+  assert.equal(
+    resolveHostNativeBinaryPath({
+      platform: 'darwin',
+      env: { WEMUX_HOST_NATIVE_BINARY: '/missing/wemux-host-darwin' },
+      exists: () => false,
+      homedir: '/tmp/home',
+    }),
+    null,
+  )
+  assert.equal(
+    resolveHostNativeBinaryPath({
+      platform: 'darwin',
+      env: { WEMUX_HOST_NATIVE_DIR: '/sidecar-dir' },
+      exists: (filePath) => filePath === '/sidecar-dir/wemux-host-darwin',
+    }),
+    '/sidecar-dir/wemux-host-darwin',
+  )
+  const fallback = resolveHostNativeBinaryPath({
+    platform: 'darwin',
+    env: {},
+    exists: (filePath) => filePath.endsWith('/apps/worker/native/host-darwin/build/wemux-host-darwin'),
+    homedir: '/tmp/home',
+  })
+  assert.ok(fallback?.endsWith('/apps/worker/native/host-darwin/build/wemux-host-darwin'))
+})
+
+test('darwin sidecar driver speaks token-authenticated local IPC, frames, and mapped input', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'wemux-darwin-driver-test-'))
+  const fixturePath = path.join(directory, 'fake-sidecar.mjs')
+  const logPath = path.join(directory, 'commands.log')
+  await writeFile(fixturePath, FIXTURE_SCRIPT, 'utf8')
+  const driver = createDarwinSidecarDriver({
+    binaryPath: process.execPath,
+    spawnArgs: [fixturePath],
+    env: { FAKE_SIDECAR_LOG: logPath },
+    requestTimeoutMs: 2_000,
+  })
+  const frames: HostDriverFrame[] = []
+  const statusEvents: HostDriverStatusEvent[] = []
+  try {
+    assert.equal(driver.isAvailable(), true)
+    const capabilities = await driver.getCapabilities({ hostVersion: '0.3.132' })
+    assert.equal(capabilities.screen.available, true)
+    assert.equal(capabilities.screen.permission, 'granted')
+    assert.deepEqual(capabilities.screen.displays, [
+      { id: '1', width: 1512, height: 982, scale: 2, primary: true },
+    ])
+    assert.deepEqual(capabilities.screen.encoders, ['h264', 'jpeg'])
+    assert.equal(capabilities.input.available, true)
+    assert.equal(capabilities.input.permission, 'granted')
+
+    assert.deepEqual(await driver.probePermissions(), {
+      screenRecording: 'granted',
+      accessibility: 'granted',
+    })
+
+    await driver.startCapture({
+      onFrame: (frame) => frames.push(frame),
+      onStatus: (status) => statusEvents.push(status),
+    }, {
+      codec: 'jpeg',
+      maxFps: 10,
+      maxBitrateKbps: 1_500,
+      maxWidth: 640,
+      maxHeight: 360,
+    })
+    const frame = await waitFor(() => frames[0], 'captured frame')
+    assert.equal(frame.codec, 'jpeg')
+    assert.equal(frame.keyframe, true)
+    assert.equal(frame.tsMs, 1234)
+    assert.equal(frame.width, 640)
+    assert.equal(frame.displayId, '1')
+    assert.deepEqual(Array.from(frame.payload), [1, 2, 3])
+
+    assert.deepEqual(await driver.injectInput({ kind: 'pointer.move', x: 0.25, y: 0.75 }), { ok: true })
+    assert.deepEqual(await driver.injectInput({ kind: 'pointer.wheel', x: 0.5, y: 0.5, deltaX: 10, deltaY: -20 }), { ok: true })
+    assert.deepEqual(await driver.injectInput({
+      kind: 'key.down',
+      code: 'KeyA',
+      modifiers: ['meta', 'shift'],
+    }), { ok: true })
+    assert.deepEqual(await driver.injectInput({ kind: 'text', text: '中文abc' }), { ok: true })
+    assert.deepEqual(await driver.injectInput({ kind: 'key.down', code: 'NotAKey' }), {
+      ok: false,
+      reason: 'unsupported_event',
+      message: 'unsupported_key_code',
+    })
+
+    await driver.configure({
+      codec: 'h264',
+      maxFps: 20,
+      maxBitrateKbps: 2_500,
+      maxWidth: 1_280,
+      maxHeight: 720,
+    })
+    await driver.releaseAllInput()
+    await driver.stopCapture()
+    await driver.dispose()
+
+    const logged = (await readFile(logPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+    const startCapture = logged.find((entry) => entry.type === 'startCapture')
+    assert.deepEqual(startCapture?.config, {
+      codec: 'jpeg',
+      maxFps: 10,
+      maxBitrateKbps: 1_500,
+      maxWidth: 640,
+      maxHeight: 360,
+    })
+    const inputs = logged.filter((entry) => entry.type === 'input').map((entry) => entry.input as Record<string, unknown>)
+    assert.deepEqual(inputs[0], { kind: 'pointer.move', x: 0.25, y: 0.75 })
+    assert.deepEqual(inputs[1], {
+      kind: 'pointer.wheel',
+      x: 0.5,
+      y: 0.5,
+      deltaX: 10,
+      deltaY: -20,
+    })
+    assert.deepEqual(inputs[2], { kind: 'key', action: 'down', keyCode: 0, flags: ['cmd', 'shift'] })
+    assert.deepEqual(inputs[3], { kind: 'text', text: '中文abc' })
+    assert.equal(logged.some((entry) => entry.type === 'releaseAllInput'), true)
+    assert.equal(logged.some((entry) => entry.type === 'configure' && (entry.config as { codec?: string }).codec === 'h264'), true)
+    assert.equal(statusEvents.length, 0)
+  } finally {
+    await driver.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('darwin sidecar rejects local IPC commands with a wrong token', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'wemux-darwin-token-test-'))
+  const fixturePath = path.join(directory, 'fake-sidecar.mjs')
+  await writeFile(fixturePath, FIXTURE_SCRIPT, 'utf8')
+  try {
+    const child = spawn(process.execPath, [fixturePath], {
+      env: { ...process.env, WEMUX_HOST_NATIVE_TOKEN: 'expected-token' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    try {
+      let output = ''
+      child.stdout.on('data', (chunk) => {
+        output += String(chunk)
+      })
+      child.stdin.write(`${JSON.stringify({ id: 1, token: 'wrong-token', type: 'hello' })}\n`)
+      await waitFor(() => output.includes('\n'), 'unauthorized response')
+      const response = JSON.parse(output.split('\n')[0] ?? '{}') as { ok?: boolean; error?: string }
+      assert.equal(response.ok, false)
+      assert.equal(response.error, 'unauthorized')
+    } finally {
+      child.kill('SIGTERM')
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('fail-closed darwin capabilities advertise no capture/input support', () => {
+  const capabilities = buildFailClosedDarwinCapabilities({ hostVersion: '0.3.132' })
+  assert.equal(capabilities.protocolVersion, 'computer-desktop.v1')
+  assert.equal(capabilities.screen.available, false)
+  assert.equal(capabilities.screen.permission, 'unknown')
+  assert.deepEqual(capabilities.screen.encoders, [])
+  assert.equal(capabilities.input.available, false)
+  assert.deepEqual(capabilities.input.methods, [])
+  assert.equal(capabilities.hostVersion, '0.3.132')
+})
+
+const realBinaryPath = resolveHostNativeBinaryPath()
+test(
+  'built darwin sidecar binary responds to hello and permissions over token-authenticated IPC',
+  { skip: realBinaryPath ? false : 'wemux-host-darwin binary not built on this host' },
+  async () => {
+    const driver = createDarwinSidecarDriver({ binaryPath: realBinaryPath ?? undefined })
+    try {
+      const capabilities = await driver.getCapabilities({ hostVersion: '0.3.132' })
+      assert.equal(capabilities.os.family, 'macos')
+      assert.equal(capabilities.hostVersion, '0.3.132')
+      assert.deepEqual(capabilities.screen.encoders, ['h264', 'jpeg'])
+      assert.equal(capabilities.input.available, capabilities.input.permission === 'granted')
+      const permissions = await driver.probePermissions()
+      assert.ok(permissions.screenRecording === 'granted' || permissions.screenRecording === 'denied')
+      assert.ok(permissions.accessibility === 'granted' || permissions.accessibility === 'denied')
+    } finally {
+      await driver.dispose()
+    }
+  },
+)

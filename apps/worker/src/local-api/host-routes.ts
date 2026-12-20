@@ -23,6 +23,8 @@ import {
   clearHostStateLocally,
   emergencyStopHostLocally,
   enableHostLocally,
+  refreshHostCapabilitiesFromRuntime,
+  stopHostRuntime,
 } from '../host/host-manager'
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
@@ -84,6 +86,10 @@ export const handleHostLocalApiRequest = async (params: {
     }
     const current = loadWorkerConfig()
     try {
+      // Capabilities are only reported when the local host opt-in is already enabled.
+      const hostCapabilities = current.hostComputer?.enabled
+        ? await refreshHostCapabilitiesFromRuntime().catch(() => buildHostCapabilities({ hostVersion: getWorkerVersion() }))
+        : undefined
       const enrolled = await enrollComputerWithControlPlane({
         enrollmentCode,
         machineId: current.machineId,
@@ -95,10 +101,7 @@ export const handleHostLocalApiRequest = async (params: {
         labels: current.labels,
         platform: payload.platform?.trim() || process.platform,
         version: getWorkerVersion(),
-        // Capabilities are only reported when the local host opt-in is already enabled.
-        hostCapabilities: current.hostComputer?.enabled
-          ? buildHostCapabilities({ hostVersion: getWorkerVersion() })
-          : undefined,
+        hostCapabilities,
       }, current.cloudUrl)
       const next = applyHostEnrollment(enrolled)
       updateWorkerRuntimeState({
@@ -148,12 +151,20 @@ export const handleHostLocalApiRequest = async (params: {
       sendJson(response, 409, { message: 'Worker is not enrolled as a Computer yet.' })
       return true
     }
-    sendJson(response, 200, buildHostStatus(next))
+    try {
+      await refreshHostCapabilitiesFromRuntime()
+    } catch {
+      // Local opt-in still succeeds; the host status reports fail-closed capabilities.
+    }
+    const latest = loadWorkerConfig()
+    updateWorkerRuntimeState({ config: latest })
+    sendJson(response, 200, buildHostStatus(latest))
     return true
   }
 
   if (request.method === 'POST' && url.pathname === '/api/host/unpair') {
     const config = loadWorkerConfig()
+    await stopHostRuntime('unpaired', { notify: false })
     if (config.executorToken?.trim() && config.executorId?.trim()) {
       try {
         await unpairComputerFromControlPlane(config.executorToken, config.cloudUrl)
@@ -180,6 +191,7 @@ export const handleHostLocalApiRequest = async (params: {
   }
 
   if (request.method === 'POST' && url.pathname === '/api/host/emergency-stop') {
+    await stopHostRuntime('emergency_stop', { notify: true, status: 'closed' })
     const next = emergencyStopHostLocally()
     updateWorkerRuntimeState({ config: next })
     sendJson(response, 200, {
