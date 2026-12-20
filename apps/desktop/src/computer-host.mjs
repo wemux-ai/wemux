@@ -1,6 +1,6 @@
 // [INPUT]: Worker loopback port resolution, /api/host/* requests, Electron shell/notification hooks, and IPC command arguments.
-// [OUTPUT]: Validated computer_host_* IPC command handler, host permission system-settings deep links, and remote-control tray state parsing.
-// [POS]: Desktop main-process bridge to the existing local worker host API (PR #126); safe degradation when worker/host APIs are unavailable.
+// [OUTPUT]: Validated computer_host_* IPC command handler, host permission system-settings deep links, remote-control/tray host state parsing (including approval/permission/control holder), and local stop/emergency-stop/enroll commands.
+// [POS]: Desktop main-process bridge to the existing local worker host API (PR #126); safe degradation when worker/host APIs are unavailable; never logs approval codes or tokens.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 
 export const COMPUTER_HOST_COMMANDS = Object.freeze([
@@ -10,6 +10,7 @@ export const COMPUTER_HOST_COMMANDS = Object.freeze([
   'computer_host_rotate_approval_code',
   'computer_host_unpair',
   'computer_host_open_permission_settings',
+  'computer_host_stop',
   'computer_host_emergency_stop',
   'computer_host_enroll',
 ])
@@ -102,6 +103,26 @@ export const requestWorkerHostApi = async ({
   }
 }
 
+const normalizeHostControlState = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const status = value.status === 'controlled' || value.status === 'yielded' || value.status === 'free'
+    ? value.status
+    : 'free'
+  const holderActorType = value.holderActorType === 'human' || value.holderActorType === 'bot'
+    ? value.holderActorType
+    : undefined
+  const holderActorId = typeof value.holderActorId === 'string' && value.holderActorId.trim()
+    ? value.holderActorId.trim().slice(0, 128)
+    : undefined
+  return {
+    status,
+    ...(holderActorType ? { holderActorType } : {}),
+    ...(holderActorId ? { holderActorId } : {}),
+  }
+}
+
 export const parseHostRemoteControlState = (status) => {
   if (!status || typeof status !== 'object' || Array.isArray(status)) {
     return { active: false }
@@ -113,11 +134,20 @@ export const parseHostRemoteControlState = (status) => {
       : typeof status.sessionStatus === 'string'
         ? status.sessionStatus
         : undefined
+  const control = normalizeHostControlState(status.control)
+  const controlActive = control?.status === 'controlled'
+  const holderActorType = controlActive ? control?.holderActorType : undefined
   const active = status.remoteControlActive === true
     || status.beingControlled === true
     || status.desktopSessionActive === true
     || sessionStatus === 'active'
-  return { active, ...(sessionStatus ? { sessionStatus } : {}) }
+    || controlActive
+  return {
+    active,
+    ...(sessionStatus ? { sessionStatus } : {}),
+    ...(controlActive ? { controlActive: true } : {}),
+    ...(holderActorType ? { holderActorType } : {}),
+  }
 }
 
 const sanitizeOptionalString = (value, maxLength) => {
@@ -129,6 +159,65 @@ const sanitizeOptionalString = (value, maxLength) => {
     return undefined
   }
   return trimmed.slice(0, maxLength)
+}
+
+const HOST_PERMISSION_VALUES = new Set(['granted', 'denied', 'unknown', 'not_applicable'])
+const HOST_APPROVAL_STATUSES = new Set(['pending_approval', 'approved', 'rejected', 'revoked'])
+
+const normalizePermissionState = (value) => (
+  typeof value === 'string' && HOST_PERMISSION_VALUES.has(value) ? value : 'unknown'
+)
+
+export const parseHostTrayState = (status) => {
+  if (!status || typeof status !== 'object' || Array.isArray(status)) {
+    return {
+      available: false,
+      ...parseHostRemoteControlState(null),
+      hostEnabled: false,
+      featureFlagEnabled: false,
+      reportingActive: false,
+      paired: false,
+      connected: false,
+      approvalStatus: undefined,
+      computerId: undefined,
+      name: undefined,
+      approvalCode: undefined,
+      approvalCodeExpiresAt: undefined,
+      screenRecording: 'unknown',
+      accessibility: 'unknown',
+      emergencyStoppedAt: undefined,
+      driver: undefined,
+      sidecarAvailable: false,
+      control: null,
+    }
+  }
+  const remote = parseHostRemoteControlState(status)
+  const permissions = status.permissions && typeof status.permissions === 'object' && !Array.isArray(status.permissions)
+    ? status.permissions
+    : {}
+  const approvalStatus = typeof status.approvalStatus === 'string' && HOST_APPROVAL_STATUSES.has(status.approvalStatus)
+    ? status.approvalStatus
+    : undefined
+  return {
+    available: true,
+    ...remote,
+    hostEnabled: status.hostEnabled === true,
+    featureFlagEnabled: status.featureFlagEnabled === true,
+    reportingActive: status.reportingActive === true,
+    paired: status.paired === true,
+    connected: status.connected === true,
+    approvalStatus,
+    computerId: sanitizeOptionalString(status.computerId, 128),
+    name: sanitizeOptionalString(status.name, 120),
+    approvalCode: sanitizeOptionalString(status.approvalCode, 32),
+    approvalCodeExpiresAt: sanitizeOptionalString(status.approvalCodeExpiresAt, 64),
+    screenRecording: normalizePermissionState(permissions.screenRecording ?? status.capabilities?.screen?.permission),
+    accessibility: normalizePermissionState(permissions.accessibility ?? status.capabilities?.input?.permission),
+    emergencyStoppedAt: sanitizeOptionalString(status.emergencyStoppedAt, 64),
+    driver: sanitizeOptionalString(status.driver, 64),
+    sidecarAvailable: status.sidecarAvailable === true,
+    control: normalizeHostControlState(status.control),
+  }
 }
 
 export const createComputerHostIpcHandler = ({
@@ -215,6 +304,10 @@ export const createComputerHostIpcHandler = ({
 
   if (command === 'computer_host_unpair') {
     return request('/api/host/unpair', 'POST', {})
+  }
+
+  if (command === 'computer_host_stop') {
+    return request('/api/host/stop', 'POST', {})
   }
 
   if (command === 'computer_host_emergency_stop') {

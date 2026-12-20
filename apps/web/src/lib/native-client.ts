@@ -37,6 +37,7 @@ type NativeComputerHostBridge = {
   rotateApprovalCode?: () => Promise<unknown>
   unpair?: () => Promise<unknown>
   openPermissionSettings?: (target: string) => Promise<unknown>
+  stop?: () => Promise<unknown>
   emergencyStop?: () => Promise<unknown>
   enroll?: (payload: ComputerHostEnrollLocalRequest) => Promise<unknown>
 }
@@ -325,6 +326,15 @@ export const openComputerHostPermissionSettingsNative = (target: NativeComputerH
     { target },
     (host) => host.openPermissionSettings?.(target),
   )
+
+export const stopComputerHostNative = () => invokeNativeComputerHost<{
+  ok?: boolean
+  status?: WorkerHostStatusResponse
+}>(
+  'computer_host_stop',
+  undefined,
+  (host) => host.stop?.(),
+)
 
 export const emergencyStopComputerHostNative = () => invokeNativeComputerHost<{
   ok?: boolean

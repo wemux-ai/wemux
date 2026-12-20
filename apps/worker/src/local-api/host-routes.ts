@@ -1,10 +1,10 @@
-// [INPUT]: Loopback worker local API host requests and host/enroll client helpers.
-// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status, rotate, enable, unpair, emergency-stop.
-// [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1).
+// [INPUT]: Loopback worker local API host requests, active computer lease state, and host/enroll client helpers.
+// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop.
+// [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1/P2).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type http from 'node:http'
-import type { ComputerHostEnrollLocalRequest } from '@shared/types'
+import type { ComputerHostEnrollLocalRequest, WorkerHostStatusResponse } from '@shared/types'
 import { getWorkerVersion } from '../core/app-root'
 import { clearWorkerPairing, loadWorkerConfig } from '../core/config'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
@@ -16,6 +16,7 @@ import {
 import { RequestJsonError } from '../control-plane/request-json'
 import { disconnectWorkerControlPlane, reconnectWorkerControlPlane } from '../runtime/daemon'
 import { buildHostCapabilities } from '../host/host-capabilities'
+import { clearHostComputerRuntime, getActiveHostComputerController } from '../host/computer/runtime'
 import {
   applyHostEnrollment,
   applyRotatedApprovalCode,
@@ -27,6 +28,22 @@ import {
   refreshHostCapabilitiesFromRuntime,
   stopHostRuntime,
 } from '../host/host-manager'
+
+const attachHostControlState = (status: WorkerHostStatusResponse): WorkerHostStatusResponse => {
+  const controller = getActiveHostComputerController(loadWorkerConfig())
+  const lease = controller?.leaseGuard.getState()
+  if (!lease) {
+    return status
+  }
+  return {
+    ...status,
+    control: {
+      status: lease.status,
+      ...(lease.holderActorType ? { holderActorType: lease.holderActorType } : {}),
+      ...(lease.holderActorId ? { holderActorId: lease.holderActorId } : {}),
+    },
+  }
+}
 
 const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
@@ -68,7 +85,7 @@ export const handleHostLocalApiRequest = async (params: {
   }
 
   if (request.method === 'GET' && url.pathname === '/api/host/status') {
-    sendJson(response, 200, buildHostStatus())
+    sendJson(response, 200, attachHostControlState(buildHostStatus()))
     return true
   }
 
@@ -159,7 +176,18 @@ export const handleHostLocalApiRequest = async (params: {
     }
     const latest = loadWorkerConfig()
     updateWorkerRuntimeState({ config: latest })
-    sendJson(response, 200, buildHostStatus(latest))
+    sendJson(response, 200, attachHostControlState(buildHostStatus(latest)))
+    return true
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/host/stop') {
+    await stopHostRuntime('local_stop', { notify: true, status: 'closed' })
+    clearHostComputerRuntime()
+    const config = loadWorkerConfig()
+    sendJson(response, 200, {
+      ok: true,
+      status: attachHostControlState(buildHostStatus(config)),
+    })
     return true
   }
 
@@ -187,17 +215,19 @@ export const handleHostLocalApiRequest = async (params: {
       routeSelection: undefined,
       lastError: 'Local host unpair completed.',
     })
-    sendJson(response, 200, { ok: true, status: buildHostStatus(cleared) })
+    clearHostComputerRuntime()
+    sendJson(response, 200, { ok: true, status: attachHostControlState(buildHostStatus(cleared)) })
     return true
   }
 
   if (request.method === 'POST' && url.pathname === '/api/host/emergency-stop') {
     await stopHostRuntime('emergency_stop', { notify: true, status: 'closed' })
+    clearHostComputerRuntime()
     const next = emergencyStopHostLocally()
     updateWorkerRuntimeState({ config: next })
     sendJson(response, 200, {
       ok: true,
-      status: buildHostStatus(next),
+      status: attachHostControlState(buildHostStatus(next)),
       runtime: getWorkerRuntimeState().daemonMode,
     })
     return true
