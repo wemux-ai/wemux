@@ -3,6 +3,7 @@
 .github
 .turbo
 .pnpm-store
+.artifacts
 node_modules
 dist
 dist-server
@@ -14,3 +15,6 @@ Dockerfile*
 docs
 *.log
 coverage
+apps/mobile
+apps/desktop
+apps/meeting-runtime
