@@ -430,15 +430,15 @@ const resolveClaudeBinding = (config: WorkerConfig): ResolvedModelImportBinding[
   }
 }
 
-const resolvePiBinding = (config: WorkerConfig): ResolvedModelImportBinding[] => {
+const resolvePiBinding = (config: WorkerConfig): Promise<ResolvedModelImportBinding[]> => {
   return resolvePiModelBindings(config)
 }
 
-export const resolveExportedModelBindings = (params: {
+export const resolveExportedModelBindings = async (params: {
   config: WorkerConfig
   agentType?: 'OpenCode' | 'Codex' | 'ClaudeCode' | 'Pi'
   availableModels: ExecutionModelOption[]
-}) => {
+}): Promise<ResolvedModelImportBinding[]> => {
   if (params.agentType === 'OpenCode') {
     return parseOpenCodeBindings(params.config, params.availableModels)
   }

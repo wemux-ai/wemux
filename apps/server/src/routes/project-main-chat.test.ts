@@ -3,6 +3,7 @@ import test from 'node:test'
 import type { AppState, MainChatSession } from '@shared/types'
 import {
   buildMainChatMissingWorkingDirectoryMessage,
+  normalizeMainChatPersistedReply,
   removeMainChatSessionsForDeletedAgent,
   resolveFallbackOnlineExecutor,
   resolveMainChatExecutorTarget,
@@ -127,4 +128,16 @@ test('buildMainChatMissingWorkingDirectoryMessage includes the recovery hint', (
 
   assert.match(message, /当前会话绑定的工作目录/)
   assert.match(message, /请先在该节点准备仓库/)
+})
+
+test('normalizeMainChatPersistedReply replaces raw Pi missing-key errors with friendly guidance', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/wemux-worker/node_modules/@mariozechner/pi-coding-agent/docs/providers.md .../models.md'
+  const reply = normalizeMainChatPersistedReply(raw, '你好', true)
+  assert.equal(reply, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+  assert.doesNotMatch(reply, /\/opt\/|node_modules|providers\.md|\/login/i)
+})
+
+test('normalizeMainChatPersistedReply leaves normal assistant replies intact', () => {
+  const reply = '已为你检查项目结构，主要入口在 apps/web/src/routes/chat.tsx。'
+  assert.equal(normalizeMainChatPersistedReply(reply, '看看项目', true), reply)
 })

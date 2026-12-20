@@ -153,7 +153,7 @@ export function ChatTargetSidebar({
     })
   }, [groupState.groups, normalizedQuery])
   const sessionDigestByAgentId = useMemo(
-    () => buildMainChatAgentSessionDigests(controller.mainChatSessions),
+    () => buildMainChatAgentSessionDigests(controller.mainChatSessions, language),
     [controller.mainChatSessions],
   )
   const sessionIdsByAgentId = useMemo(() => {
@@ -163,7 +163,7 @@ export function ChatTargetSidebar({
       map[agentId] = [...(map[agentId] ?? []), session.id]
     }
     return map
-  }, [controller.mainChatSessions])
+  }, [controller.mainChatSessions, language])
   const unreadCountByAgentId = useMemo(() => {
     const counts: Record<string, number> = {}
     for (const [agentId, sessionIds] of Object.entries(sessionIdsByAgentId)) {

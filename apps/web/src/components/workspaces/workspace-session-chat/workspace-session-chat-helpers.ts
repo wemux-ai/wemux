@@ -5,6 +5,7 @@
 import { mergeAgentRuntimeSettings, normalizeAgentSettings } from '@shared/agent-config'
 import { VIBEMUX_MCP_SERVER_ID, type McpServerPolicy } from '@shared/mcp'
 import { isOpenCodeMissingTextOutput } from '@shared/opencode-message-output'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import { resolveProjectEnvironmentPreview } from '@shared/project-environment-template'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { SubagentEnvironmentContext, TaskSubagentObservation } from '@shared/subagent-role'
@@ -36,6 +37,7 @@ import {
 } from '@shared/timeline'
 import type { ConversationMessageRecord } from '../../../lib/api'
 import { buildTaskAgentOptions } from '../../../lib/agent-runtime-options'
+import { getCurrentLanguage } from '../../../lib/i18n'
 import type { ChatTimelineEvent } from '../../../lib/workspace-session-chat-ui'
 import type { ChatTranscriptTurnEntry } from '../../chat/chat-transcript'
 import { buildWorkspaceWorktreePath } from '@shared/workspace-paths'
@@ -253,7 +255,7 @@ export const aggregateTimelineForDisplay = (
       const message = {
         id: entry.messageId,
         role: 'assistant' as const,
-        text: entry.text,
+        text: normalizePersistedChatContent(entry.text, getCurrentLanguage()),
         createdAt: entry.ts,
         authorName: entry.authorName,
         executionModel: entry.executionModel,
@@ -402,7 +404,8 @@ export const aggregateTimelineForDisplay = (
     }
 
     if (isErrorEvent(entry)) {
-      turn.error = entry
+      const message = normalizeUserFacingError(entry.message, { language: getCurrentLanguage(), mode: 'auto' }).message
+      turn.error = message === entry.message ? entry : { ...entry, message }
     }
   }
 
@@ -575,11 +578,7 @@ export const prependNotice = (prev: NoticeItem[], notice: NoticeItem) => {
 export const agentOptions = buildTaskAgentOptions()
 
 export const normalizeChatErrorMessage = (message: string) => {
-  if (message.includes('does not support image input')) {
-    return '当前模型不支持图片输入，请移除图片后重试，或切换到支持图片的模型。'
-  }
-
-  return message
+  return normalizeUserFacingError(message, { language: getCurrentLanguage(), mode: 'auto' }).message
 }
 
 export const isTaskChatSocketNotReadyError = (error: unknown) => {

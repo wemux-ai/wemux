@@ -11,6 +11,7 @@ import {
   getMainChatSessionPreview,
   getMainChatSessionActivityState,
   getVisibleMainChatSessions,
+  normalizeChatErrorMessage,
   isMainChatSessionBusy,
   resolveAvailableChatAgentId,
   resolveAgentDefaultExecutorId,
@@ -388,4 +389,46 @@ test('resolveMainChatSessionCreateExecutorId does not inherit a cloud executor o
     isDesktopClient: false,
     inheritedExecutorId: 'existing-executor',
   }), 'existing-executor')
+})
+
+test('normalizeChatErrorMessage maps raw model errors to localized friendly text', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/pi-coding-agent/docs/providers.md'
+  const zh = normalizeChatErrorMessage(raw, 'zh')
+  const en = normalizeChatErrorMessage(raw, 'en')
+  assert.equal(zh, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+  assert.equal(en, 'This model does not have an API key configured yet. Add one in Settings → Models and try again.')
+  assert.doesNotMatch(zh, /\/opt\/|node_modules|providers\.md|\/login/i)
+  assert.doesNotMatch(en, /\/opt\/|node_modules|providers\.md|\/login/i)
+  assert.equal(normalizeChatErrorMessage('401 Unauthorized: invalid api key', 'zh'), '模型 API 密钥无效或已过期，请到「设置 → 模型」检查或更新。')
+  assert.equal(normalizeChatErrorMessage('429 Too Many Requests', 'en'), 'The model service is rate-limited or out of quota. Try again later or check your model account quota.')
+  assert.equal(normalizeChatErrorMessage('fetch failed: ECONNREFUSED', 'zh'), '连接模型服务失败，请稍后重试或检查网络与模型地址。')
+  assert.equal(normalizeChatErrorMessage('Model deepseek/deepseek-flash not found', 'zh'), '当前选择的模型不可用，请在「设置 → 模型」中重新选择。')
+  assert.equal(normalizeChatErrorMessage('当前工作目录不存在：/tmp/demo', 'zh'), '当前工作目录不存在：/tmp/demo')
+})
+
+test('getMainChatSessionPreview normalizes raw persisted error previews in zh/en', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/pi-coding-agent/docs/providers.md'
+  const session = {
+    messages: [{ id: 'm-err', role: 'assistant' as const, content: raw, createdAt: '' }],
+  }
+  assert.equal(
+    getMainChatSessionPreview(session as Parameters<typeof getMainChatSessionPreview>[0], 'zh'),
+    '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。',
+  )
+  assert.equal(
+    getMainChatSessionPreview({ messages: [], latestMessagePreview: raw }, 'en'),
+    'This model does not have an API key configured yet. Add one in Settings → Models and try again.',
+  )
+})
+
+test('buildMessagesFromSession normalizes raw persisted assistant error content', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key.'
+  const messages = buildMessagesFromSession({
+    messages: [
+      { id: 'u1', role: 'user', content: '你好', createdAt: '' },
+      { id: 'a1', role: 'assistant', content: raw, createdAt: '' },
+    ],
+  } as MainChatSession, 'en')
+  assert.equal(messages[1]?.content, 'This model does not have an API key configured yet. Add one in Settings → Models and try again.')
+  assert.equal(messages[0]?.content, '你好')
 })

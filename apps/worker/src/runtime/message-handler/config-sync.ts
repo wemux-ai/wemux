@@ -231,7 +231,7 @@ export const handleConfigSyncMessage = (
   if (message.type === 'config.export.request') {
     config = loadWorkerConfig()
     params.setConfig(config)
-    void listWorkerAvailableModels(message.agentType).then((modelSnapshot: Awaited<ReturnType<typeof listWorkerAvailableModels>>) => {
+    void listWorkerAvailableModels(message.agentType).then(async (modelSnapshot: Awaited<ReturnType<typeof listWorkerAvailableModels>>) => {
       const localOpencodeConfigContent = getWorkerLocalOpencodeConfigContent()
       const localCodexConfigContent = getWorkerLocalCodexConfigContent()
       const localCodexAuthContent = getWorkerLocalCodexAuthContent()
@@ -255,7 +255,7 @@ export const handleConfigSyncMessage = (
         agentSettings: config.agentSettings,
         availableModels: modelSnapshot.models,
         resolvedModelBindings: message.includeResolvedModelBindings
-          ? resolveExportedModelBindings({
+          ? await resolveExportedModelBindings({
               config: exportConfig,
               agentType: message.agentType,
               availableModels: modelSnapshot.models,

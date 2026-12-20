@@ -123,7 +123,31 @@ test('resolvePiPromptOutput uses the assistant message captured from current tur
   assert.equal(output, '我是当前会话里的 Pi。')
 })
 
-test('resolvePiPromptOutput returns current-turn Pi error messages instead of empty output', () => {
+test('resolvePiPromptOutput normalizes Pi provider errors into friendly text', () => {
+  const raw = 'No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /opt/wemux-worker/lib/node_modules/wemux-worker/node_modules/@mariozechner/pi-coding-agent/docs/providers.md\n  /opt/wemux-worker/lib/node_modules/wemux-worker/node_modules/@mariozechner/pi-coding-agent/docs/models.md'
+  const output = resolvePiPromptOutput([
+    {
+      role: 'user',
+      content: [{ type: 'text', text: '看看这是一个什么项目' }],
+    },
+    {
+      role: 'assistant',
+      content: [],
+      stopReason: 'error',
+      errorMessage: raw,
+    },
+  ], 0, {
+    activeAssistantMessageId: 'pi:4',
+    assistantCounter: 4,
+    reasoningParts: new Map(),
+    textParts: new Map(),
+  })
+
+  assert.equal(output, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+  assert.doesNotMatch(output, /\/opt\/|node_modules|providers\.md|\/login/i)
+})
+
+test('resolvePiPromptOutput replaces unknown raw Pi errors with a generic friendly message', () => {
   const output = resolvePiPromptOutput([
     {
       role: 'user',
@@ -142,7 +166,8 @@ test('resolvePiPromptOutput returns current-turn Pi error messages instead of em
     textParts: new Map(),
   })
 
-  assert.equal(output, "400 Invalid 'input[6].call_id': empty string.")
+  assert.equal(output, '本次执行没有完成，请稍后重试；如果问题持续，请检查模型设置或执行日志。')
+  assert.doesNotMatch(output, /input\[6\]|call_id/i)
 })
 
 test('waitForPiSessionSettled waits for the sdk event queue to drain', async () => {
