@@ -16,6 +16,7 @@ import { CustomAgentChatPanel } from './custom-agent-chat-panel'
 import { AgentMindPanel } from './agent-mind-panel'
 import { AgentFilesPanel } from './agent-files-panel'
 import { AgentHeartbeatSchedulePanel } from './agent-heartbeat-schedule-panel'
+import { BotComputerBindingCard } from './bot-computer-binding-card'
 import { CustomAgentInboxPanel } from './custom-agent-inbox-panel'
 import { FeishuQrBindingDialog } from './feishu-qr-binding-dialog'
 import { WechatQrBindingDialog } from './wechat-qr-binding-dialog'
@@ -582,6 +583,7 @@ export function CustomAgentDetailPanel({
                 onChange={(value) => onDraftChange((current) => ({ ...current, defaultExecutorId: value }))}
               />
             </Field>
+            {selectedAgent ? <BotComputerBindingCard agentId={selectedAgent.id} /> : null}
           </section>
         ) : null}
 

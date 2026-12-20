@@ -8,6 +8,7 @@ import { registerWemuxMcpWorkspaceSessionTools } from './wemux-mcp-workspace-ses
 import { registerWemuxMcpAgentRuntimeTools } from './wemux-mcp-agent-runtime-tools'
 import { registerWemuxMcpDriveTools } from './wemux-mcp-drive-tools'
 import { registerWemuxMcpInboxTools } from './wemux-mcp-inbox-tools'
+import { registerWemuxMcpComputerTools } from './wemux-mcp-computer-tools'
 import type { WemuxMcpContext } from './wemux-mcp-context'
 import { enterpriseMcpToolRegistrations } from '../../extension-registry'
 
@@ -21,6 +22,9 @@ export const registerWemuxMcpTools = (server: McpServer, ctx: WemuxMcpContext) =
   registerWemuxMcpDriveTools(server, ctx)
   registerWemuxMcpInboxTools(server, ctx)
   registerWemuxMcpSkillTools(server, ctx)
+  if (ctx.computerContext) {
+    registerWemuxMcpComputerTools(server, ctx)
+  }
   for (const registerEnterpriseMcp of enterpriseMcpToolRegistrations) {
     registerEnterpriseMcp(server, ctx)
   }

@@ -6,7 +6,15 @@ import type { WorkspaceDesktopSandboxRequest, WorkspaceDesktopSandboxResult } fr
 import type { WorkspaceRemoteCodeRequest, WorkspaceRemoteCodeResult } from './remote-code'
 import type { PreviewTunnelClientStatus } from './preview'
 import type { WorkerMeshEnrollmentConfig, WorkerMeshStatus } from './mesh'
-import type { ComputerAccessPolicy, ComputerHostCapabilities } from './computer'
+import type {
+  ComputerAccessPolicy,
+  ComputerActionEvent,
+  ComputerHostCapabilities,
+  ComputerToolCallContext,
+  ComputerToolError,
+  ComputerToolResult,
+  ExecutorComputerContext,
+} from './computer'
 import type { DesktopSessionConfig } from './computer-desktop'
 import type {
   ExecutorGitBaselineDiffResult,
@@ -152,6 +160,24 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       computerId?: string
       capabilities: ComputerHostCapabilities
+      at: string
+    }
+  | {
+      type: 'executor.computer.response'
+      executorId: string
+      requestId: string
+      ok: boolean
+      actionId: string
+      result?: ComputerToolResult
+      error?: ComputerToolError
+      actionEvents?: ComputerActionEvent[]
+      at: string
+    }
+  | {
+      type: 'executor.computer.event'
+      executorId: string
+      computerId: string
+      events: ComputerActionEvent[]
       at: string
     }
   | {
@@ -871,6 +897,7 @@ export type ControlPlaneToExecutorMessage =
         sessionId?: string
         workspaceId?: string
       }
+      computer?: ExecutorComputerContext
       title: string
       prompt: string
       attachments?: TaskChatAttachment[]
@@ -1120,6 +1147,33 @@ export type ControlPlaneToExecutorMessage =
   | {
       type: 'computer.host.capabilities.request'
       requestId: string
+      at: string
+    }
+  | {
+      type: 'executor.host-control.lease.state'
+      computerId: string
+      surface: 'pointer'
+      status: 'free' | 'controlled' | 'yielded'
+      leaseId?: string
+      generation?: number
+      epoch?: number
+      holder?: {
+        actorType: 'human' | 'bot'
+        actorId: string
+        actorName?: string
+      }
+      reason?: string
+      expiresAt?: string
+      at: string
+    }
+  | {
+      type: 'executor.computer.request'
+      executorId: string
+      requestId: string
+      call: ComputerToolCallContext
+      leaseId?: string
+      leaseGeneration?: number
+      leaseEpoch?: number
       at: string
     }
   | {

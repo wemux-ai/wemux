@@ -5,6 +5,7 @@ import { registerExecutorWsRoute } from './routes/executor-ws-route'
 import { registerPreviewGatewayWsRoute } from './routes/preview-gateway-routes'
 import { registerPreviewTunnelWsRoute } from './routes/preview-tunnel-ws-route'
 import { registerComputerDesktopWsRoutes } from './routes/computer-desktop-ws-routes'
+import { registerComputerEventsWsRoute } from './routes/computer-events-ws-route'
 import { assertBetterAuthSecretConfigured } from './services/auth-secrets'
 import { assertSharedTokenSecretConfigured } from './services/token-secret'
 import { registerTaskChatWsRoute } from './routes/task-chat-ws-route'
@@ -25,6 +26,7 @@ export const createApp = async () => {
   registerExecutorWsRoute(app, webSocket.upgradeWebSocket)
   registerPreviewTunnelWsRoute(app, webSocket.upgradeWebSocket)
   registerComputerDesktopWsRoutes(app, webSocket.upgradeWebSocket)
+  registerComputerEventsWsRoute(app, webSocket.upgradeWebSocket)
   registerTaskChatWsRoute(app, webSocket.upgradeWebSocket)
   registerWorkspaceSessionHistoryWsRoute(app, webSocket.upgradeWebSocket)
   registerMainChatWsRoute(app, webSocket.upgradeWebSocket)

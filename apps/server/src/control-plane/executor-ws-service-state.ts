@@ -336,6 +336,22 @@ export const pendingRemoteCodeRequests = new Map<string, {
   timer: ReturnType<typeof setTimeout>
 }>()
 
+export type PendingComputerRequestResult = {
+  ok: boolean
+  actionId: string
+  result?: import('@shared/types').ComputerToolResult
+  error?: import('@shared/types').ComputerToolError
+  actionEvents?: import('@shared/types').ComputerActionEvent[]
+  at: string
+}
+
+export const pendingComputerRequests = new Map<string, {
+  executorId: string
+  resolve: (value: PendingComputerRequestResult) => void
+  reject: (reason?: unknown) => void
+  timer: ReturnType<typeof setTimeout>
+}>()
+
 export const pendingTerminalSessionLists = new Map<string, {
   executorId: string
   resolve: (value: ExecutorTerminalSessionsResult) => void

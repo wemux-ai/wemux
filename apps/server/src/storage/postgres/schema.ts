@@ -28,6 +28,8 @@ import type {
   ChatMessage,
   ComputerAccessPolicy,
   ComputerApprovalStatus,
+  BotComputerBindingStatus,
+  BotComputerPermissions,
   ComputerAuditActorType,
   ComputerDesktopClientKind,
   ComputerDesktopCodecState,
@@ -542,6 +544,27 @@ export const computerControlLeases = pgTable('computer_control_leases', {
     .on(table.computerId, table.surface)
     .where(sql`${table.releasedAt} is null`),
   index('computer_control_leases_computer_acquired_idx').on(table.computerId, table.acquiredAt.desc()),
+])
+
+export const computerBotBindings = pgTable('computer_bot_bindings', {
+  id: text('id').primaryKey(),
+  computerId: text('computer_id').notNull(),
+  agentId: text('agent_id').notNull(),
+  ownerUserId: text('owner_user_id').notNull(),
+  status: text('status').$type<BotComputerBindingStatus>().notNull(),
+  permissionsJson: jsonb('permissions_json').$type<BotComputerPermissions>().notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  revokedAt: text('revoked_at'),
+  revokedByUserId: text('revoked_by_user_id'),
+  revokeReason: text('revoke_reason'),
+}, (table) => [
+  uniqueIndex('computer_bot_bindings_active_agent_uq')
+    .on(table.agentId)
+    .where(sql`${table.revokedAt} is null`),
+  index('computer_bot_bindings_computer_idx').on(table.computerId, table.updatedAt.desc()),
+  index('computer_bot_bindings_owner_agent_idx').on(table.ownerUserId, table.agentId),
 ])
 
 export const computerAuditLogs = pgTable('computer_audit_logs', {

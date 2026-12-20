@@ -546,6 +546,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
         continue
       }
 
+      const normalizedBuiltinWorkspaceId = workspaceId?.trim()
       env[VIBEMUX_MCP_EXECUTOR_TOKEN_ENV] = config.executorToken.trim()
       env[VIBEMUX_MCP_CLOUD_URL_ENV] = config.cloudUrl.trim()
       if (runtimeActingUserId) {
@@ -553,6 +554,9 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
       }
       if (normalizedRuntimeAgentId) {
         env[VIBEMUX_MCP_RUNTIME_AGENT_ENV] = normalizedRuntimeAgentId
+      }
+      if (normalizedBuiltinWorkspaceId) {
+        env[VIBEMUX_MCP_WORKSPACE_ENV] = normalizedBuiltinWorkspaceId
       }
 
       sections.push(
@@ -565,6 +569,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
         `${VIBEMUX_MCP_CLOUD_URL_ENV} = "${escapeTomlString(config.cloudUrl.trim())}"`,
         ...(runtimeActingUserId ? [`${VIBEMUX_MCP_ACTING_USER_ENV} = "${escapeTomlString(runtimeActingUserId)}"`] : []),
         ...(normalizedRuntimeAgentId ? [`${VIBEMUX_MCP_RUNTIME_AGENT_ENV} = "${escapeTomlString(normalizedRuntimeAgentId)}"`] : []),
+        ...(normalizedBuiltinWorkspaceId ? [`${VIBEMUX_MCP_WORKSPACE_ENV} = "${escapeTomlString(normalizedBuiltinWorkspaceId)}"`] : []),
         '',
       )
       continue

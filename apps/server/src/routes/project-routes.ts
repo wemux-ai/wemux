@@ -1166,6 +1166,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
       sessionId,
       interactionId,
       decision: payload.decision,
+      userId,
       publishInteractionEvent: !workspaceSessionId,
     })
     if (!result.ok) {

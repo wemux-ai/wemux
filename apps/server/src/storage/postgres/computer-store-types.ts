@@ -4,6 +4,8 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type {
+  BotComputerBindingStatus,
+  BotComputerPermissions,
   ComputerAccessPolicy,
   ComputerApprovalStatus,
   ComputerAuditActorType,
@@ -112,6 +114,36 @@ export type ComputerControlLeaseRecord = {
   releaseReason?: string
 }
 
+export type ComputerBotBindingRecord = {
+  id: string
+  computerId: string
+  agentId: string
+  ownerUserId: string
+  status: BotComputerBindingStatus
+  permissions: BotComputerPermissions
+  createdByUserId: string
+  createdAt: string
+  updatedAt: string
+  revokedAt?: string
+  revokedByUserId?: string
+  revokeReason?: string
+}
+
+export type ComputerBotBindingCreateResult =
+  | { ok: true; binding: ComputerBotBindingRecord }
+  | { ok: false; reason: 'agent_already_bound'; binding?: ComputerBotBindingRecord }
+
+export type ComputerBotBindingUpdateInput = {
+  bindingId: string
+  permissions?: BotComputerPermissions
+  status?: BotComputerBindingStatus
+  updatedAt: string
+  revokedAt?: string
+  revokedByUserId?: string
+  revokeReason?: string
+  audit?: ComputerAuditDraft
+}
+
 export type ComputerAuditLogRecord = ComputerAuditEvent
 
 export type ComputerAuditDraft = Omit<ComputerAuditLogRecord, 'sessionId' | 'viewerId' | 'leaseId'> & {
@@ -212,6 +244,26 @@ export interface ComputerStore {
   heartbeatControlLease(params: { computerId: string; surface: string; leaseId: string; epoch: number; heartbeatAt: string; expiresAt: string }): Promise<ComputerControlLeaseRecord | null>
   releaseActiveLeasesForComputer(params: { computerId: string; releasedAt: string; reason: string; audit?: ComputerAuditDraft }): Promise<ComputerControlLeaseRecord[]>
   releaseAllActiveLeases(params: { releasedAt: string; reason: string }): Promise<ComputerControlLeaseRecord[]>
+
+  createBotBinding(record: ComputerBotBindingRecord, audit?: ComputerAuditDraft): Promise<ComputerBotBindingCreateResult>
+  getBotBinding(bindingId: string): Promise<ComputerBotBindingRecord | null>
+  getActiveBotBindingForAgent(agentId: string): Promise<ComputerBotBindingRecord | null>
+  listBotBindingsForComputer(computerId: string): Promise<ComputerBotBindingRecord[]>
+  listActiveBotBindingsForOwner(ownerUserId: string): Promise<ComputerBotBindingRecord[]>
+  updateBotBinding(input: ComputerBotBindingUpdateInput): Promise<ComputerBotBindingRecord | null>
+  revokeBotBinding(params: {
+    bindingId: string
+    revokedAt: string
+    revokedByUserId?: string
+    reason?: string
+    audit?: ComputerAuditDraft
+  }): Promise<ComputerBotBindingRecord | null>
+  revokeActiveBotBindingsForComputer(params: {
+    computerId: string
+    revokedAt: string
+    revokedByUserId?: string
+    reason?: string
+  }): Promise<ComputerBotBindingRecord[]>
 
   appendAuditLog(record: ComputerAuditLogRecord): Promise<void>
   listAuditLogs(params: { computerId: string; limit?: number; cursor?: ComputerAuditCursor }): Promise<{ items: ComputerAuditLogRecord[]; nextCursor?: string }>

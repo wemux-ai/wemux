@@ -6,6 +6,7 @@
  */
 
 import { executorWsService } from '../control-plane/executor-ws-service'
+import { computerApprovalService } from './computer-approval-service'
 import { publishMainChatEvent } from './main-chat-ws-service'
 import {
   resolveMainChatInteractionDecisionStatus,
@@ -17,6 +18,7 @@ export const respondToMainChatInteraction = (params: {
   sessionId: string
   interactionId: string
   decision: 'approve' | 'reject'
+  userId?: string
   /** 工作区会话时间线由调用方自行更新时关闭主聊天 WS 推送。 */
   publishInteractionEvent?: boolean
   sendInteractionResponse?: (
@@ -29,6 +31,32 @@ export const respondToMainChatInteraction = (params: {
     interactionId: params.interactionId,
   })
   if (!target) {
+    const computerApproval = computerApprovalService.resolveApproval({
+      interactionId: params.interactionId,
+      decision: params.decision,
+      userId: params.userId,
+    })
+    if (computerApproval.ok) {
+      return {
+        ok: true as const,
+        interaction: {
+          id: computerApproval.record.interactionId,
+          type: 'permission' as const,
+          status: params.decision === 'approve' ? 'answered' as const : 'cancelled' as const,
+          title: computerApproval.record.title,
+          prompt: computerApproval.record.prompt,
+          provider: 'wemux-computer',
+          toolName: computerApproval.record.tool,
+        },
+      }
+    }
+    if (!computerApproval.ok && computerApproval.reason === 'forbidden') {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        message: '当前用户无权处理该电脑操作审批。',
+      }
+    }
     return {
       ok: false as const,
       status: 404 as const,

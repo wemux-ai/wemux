@@ -56,6 +56,18 @@ export const hostRuntime = new HostRuntime({
 
 export const getHostRuntime = () => hostRuntime
 
+/**
+ * Agent computer tools are supported on the fake driver (CI/dev proof) and on the
+ * P1.3 macOS native sidecar driver when its sidecar binary is available.
+ */
+export const isHostComputerToolDriverAvailable = () => {
+  const driver = hostRuntime.getDriver()
+  if (!driver || !driver.isAvailable()) {
+    return false
+  }
+  return driver.name === 'fake' || driver.name === 'darwin'
+}
+
 const getActiveConfig = () => getWorkerRuntimeState().config ?? loadWorkerConfig()
 
 const persistHostConfig = (next: WorkerConfig) => {
@@ -124,6 +136,30 @@ export const buildHostReportCapabilities = (
   return hostRuntime.getCapabilitiesSnapshot()
     ?? config.hostComputer?.capabilities
     ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
+}
+
+export const buildWorkerReportedCapabilities = (
+  config: WorkerConfig = getActiveConfig(),
+): string[] => {
+  const base = Array.isArray(config.capabilities) ? config.capabilities : []
+  const extras: string[] = []
+  if (isHostReportingActive(config) && isHostComputerToolDriverAvailable()) {
+    extras.push('host.computer', 'experimental.computerUse')
+  }
+  return Array.from(new Set([...base, ...extras]))
+}
+
+export const buildEnrollmentReportedCapabilities = (
+  config: WorkerConfig = getActiveConfig(),
+): string[] => {
+  const base = Array.isArray(config.capabilities) ? config.capabilities : []
+  const hostOptIn = config.hostComputer?.enabled === true
+    || Boolean(config.hostComputer?.computerId)
+    || config.featureFlags?.hostComputer === true
+  const extras = hostOptIn && isHostComputerToolDriverAvailable()
+    ? ['host.computer', 'experimental.computerUse']
+    : []
+  return Array.from(new Set([...base, ...extras]))
 }
 
 export const applyHostEnrollment = (response: ComputerEnrollExchangeResponse) => {

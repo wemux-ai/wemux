@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { ensureAgentWorkdirLayout, touchAgentWorkdirSession } from '@shared/agent-workdir'
+import { isPathWithinScopeRoot } from '@shared/workspace-paths'
 import { loadWorkerRuntimeConfig } from '../../core/runtime-cloud-url'
 import { runWorkerAgentPrompt } from '../../execution/agent-runner'
 import { clearPromptInteractions } from '../../execution/pending-interaction-wait'
@@ -71,20 +72,51 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
       promptPreview: message.prompt.slice(0, 160),
     }))
 
+    const botWorkspaceRoot = message.computer?.botWorkspaceRoot?.trim() || undefined
+    if (message.computer && !botWorkspaceRoot) {
+      config = params.getConfig()
+      params.send({
+        type: 'executor.agent.prompt.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        result: {
+          ok: false,
+          output: 'BOT 电脑上下文缺少隔离工作目录根，已拒绝启动。',
+        },
+        at: new Date().toISOString(),
+      })
+      finishPromptExecution(message.requestId)
+      return
+    }
     const effectiveCwd = message.agentWorkdir?.agentId
       ? (() => {
           const workspaceId = message.agentWorkdir?.workspaceId?.trim() || undefined
-          const ensured = ensureAgentWorkdirLayout(message.agentWorkdir.agentId, undefined, workspaceId)
+          const ensured = ensureAgentWorkdirLayout(message.agentWorkdir.agentId, botWorkspaceRoot, workspaceId)
           touchAgentWorkdirSession(
             message.agentWorkdir.agentId,
             message.agentWorkdir.sessionId?.trim() || message.requestId,
-            undefined,
+            botWorkspaceRoot,
             workspaceId,
           )
           return ensured.summary.workDirPath
         })()
       : message.cwd
     const resolvedCwd = remapManagedProjectPath(config.workspaceRoot, effectiveCwd) || effectiveCwd
+    if (botWorkspaceRoot && !isPathWithinScopeRoot(botWorkspaceRoot, resolvedCwd)) {
+      config = params.getConfig()
+      params.send({
+        type: 'executor.agent.prompt.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        result: {
+          ok: false,
+          output: `当前工作目录不在 BOT 绑定的电脑隔离目录内：${resolvedCwd}`,
+        },
+        at: new Date().toISOString(),
+      })
+      finishPromptExecution(message.requestId)
+      return
+    }
 
     const abortController = new AbortController()
     pendingPromptAborts.set(message.requestId, abortController)

@@ -8,6 +8,7 @@ import { cloneJson } from './helpers'
 import { getDrizzleDb, type DrizzleDb } from './drizzle-db'
 import {
   computerAuditLogs,
+  computerBotBindings,
   computerControlLeases,
   computerDesktopSessions,
   computerDesktopViewers,
@@ -17,6 +18,7 @@ import {
 import type {
   ComputerAuditDraft,
   ComputerAuditLogRecord,
+  ComputerBotBindingRecord,
   ComputerControlLeaseRecord,
   ComputerDesktopSessionRecord,
   ComputerDesktopViewerRecord,
@@ -29,6 +31,7 @@ export type EnrollmentRow = typeof computerEnrollments.$inferSelect
 export type DesktopSessionRow = typeof computerDesktopSessions.$inferSelect
 export type ViewerRow = typeof computerDesktopViewers.$inferSelect
 export type LeaseRow = typeof computerControlLeases.$inferSelect
+export type BotBindingRow = typeof computerBotBindings.$inferSelect
 export type AuditRow = typeof computerAuditLogs.$inferSelect
 export type ComputerStoreTx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0]
 
@@ -120,6 +123,21 @@ export const mapLeaseRow = (row: LeaseRow): ComputerControlLeaseRecord => ({
   expiresAt: row.expiresAt,
   releasedAt: row.releasedAt ?? undefined,
   releaseReason: row.releaseReason ?? undefined,
+})
+
+export const mapBotBindingRow = (row: BotBindingRow): ComputerBotBindingRecord => ({
+  id: row.id,
+  computerId: row.computerId,
+  agentId: row.agentId,
+  ownerUserId: row.ownerUserId,
+  status: row.status,
+  permissions: row.permissionsJson,
+  createdByUserId: row.createdByUserId,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+  revokedAt: row.revokedAt ?? undefined,
+  revokedByUserId: row.revokedByUserId ?? undefined,
+  revokeReason: row.revokeReason ?? undefined,
 })
 
 export const mapAuditRow = (row: AuditRow): ComputerAuditLogRecord => ({
@@ -214,6 +232,18 @@ export const updateComputerRowFields = async (
 }
 
 export const revokeSessionArtifactsInTx = async (tx: ComputerStoreTx, computerId: string, at: string, reason: string) => {
+  await tx
+    .update(computerBotBindings)
+    .set({
+      status: 'revoked',
+      revokedAt: at,
+      revokeReason: reason,
+      updatedAt: at,
+    })
+    .where(and(
+      eq(computerBotBindings.computerId, computerId),
+      isNull(computerBotBindings.revokedAt),
+    ))
   const closedSessions = await tx
     .update(computerDesktopSessions)
     .set({

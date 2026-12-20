@@ -8,6 +8,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type {
   ComputerAccessPolicy,
   ComputerAuditEvent,
+  ComputerBotBindingDto,
   ComputerDto,
   ComputerHostCapabilities,
   ControlPlaneToExecutorMessage,
@@ -156,6 +157,7 @@ export const safeHashEquals = (left: string, right: string) => {
 export const buildComputerDto = (
   record: ComputerRecord,
   executor: ExecutorDescriptor | null,
+  boundBots: ComputerBotBindingDto[] = [],
 ): ComputerDto => {
   const host = record.hostCapabilities
   const platform = record.platform || host?.os.family || executor?.platform || 'unknown'
@@ -180,7 +182,7 @@ export const buildComputerDto = (
     online,
     controllable: record.approvalStatus === 'approved' && online && record.accessPolicy.allowRemoteDesktop,
     lastSeenAt: record.lastSeenAt ?? executor?.lastSeenAt,
-    boundBots: [],
+    boundBots,
     approvedAt: record.approvedAt,
     rejectedAt: record.rejectedAt,
     revokedAt: record.revokedAt,

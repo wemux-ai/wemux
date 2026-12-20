@@ -69,6 +69,7 @@ import {
   pendingAgentWorkdirDownloads,
   pendingAgentWorkdirReads,
   pendingAgentWorkdirRequests,
+  pendingComputerRequests,
   pendingDesktopSandboxRequests,
   pendingRemoteCodeRequests,
   pendingConfigExports,
@@ -1143,6 +1144,7 @@ export const executorWsRequests = {
       sessionId?: string
       workspaceId?: string
     }
+    computer?: import('@shared/types').ExecutorComputerContext
     title: string
     prompt: string
     attachments?: import('@shared/task-chat-attachment').TaskChatAttachment[]
@@ -1317,6 +1319,7 @@ export const executorWsRequests = {
         resumeSessionId: payload.resumeSessionId,
         cwd: payload.cwd,
         agentWorkdir: payload.agentWorkdir,
+        computer: payload.computer,
         title: payload.title,
         prompt: payload.prompt,
         attachments: payload.attachments,
@@ -1704,6 +1707,37 @@ export const executorWsRequests = {
         type: 'executor.desktop-sandbox.request',
         requestId,
         request: payload.request,
+        at: new Date().toISOString(),
+      }),
+    })
+  },
+
+  requestComputerTool(executorId: string, payload: {
+    call: import('@shared/types').ComputerToolCallContext
+    leaseId?: string
+    leaseGeneration?: number
+    leaseEpoch?: number
+    timeoutMs?: number
+  }) {
+    const timeoutMs = payload.timeoutMs ?? payload.call.timeoutMs ?? 15_000
+    return requestOnLocalExecutor<import('./executor-ws-service-state').PendingComputerRequestResult>({
+      executorId,
+      pending: pendingComputerRequests,
+      timeoutMs: Math.max(1_000, timeoutMs + 1_000),
+      offlineMessage: '电脑当前离线，无法执行电脑操作。',
+      timeoutMessage: '电脑操作超时，请稍后重试。',
+      buildMessage: (requestId) => ({
+        type: 'executor.computer.request',
+        executorId,
+        requestId,
+        call: {
+          ...payload.call,
+          requestId,
+          at: new Date().toISOString(),
+        },
+        leaseId: payload.leaseId,
+        leaseGeneration: payload.leaseGeneration,
+        leaseEpoch: payload.leaseEpoch,
         at: new Date().toISOString(),
       }),
     })

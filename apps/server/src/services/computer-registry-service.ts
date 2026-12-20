@@ -22,6 +22,7 @@ import type {
 } from '@shared/types'
 import { DEFAULT_PENDING_COMPUTER_ACCESS_POLICY } from '@shared/types'
 import { cleanupDeletedExecutorReferences } from '../control-plane/executor-cleanup'
+import { getAgent } from '../repositories/agent'
 import { postgresComputerStore, parseComputerAuditCursor, type ComputerAuditDraft, type ComputerRecord } from '../storage/postgres/computer-store'
 import { getComputerGate, type ComputerGate } from './gate/computer-gate'
 import { createComputerHostSyncMethods } from './computer-registry-host-sync'
@@ -165,6 +166,31 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
     }
     return { ok: true, computer }
   }
+
+  const buildBoundBotsForComputer = async (computer: ComputerRecord) => {
+    if (!store.listBotBindingsForComputer) {
+      return []
+    }
+    const bindings = await store.listBotBindingsForComputer(computer.id)
+    return bindings
+      .filter((binding) => !binding.revokedAt && binding.ownerUserId === computer.ownerUserId)
+      .map((binding) => {
+        const agent = getAgent(binding.agentId)
+        return {
+          bindingId: binding.id,
+          agentId: binding.agentId,
+          ...(agent?.ownerUserId === computer.ownerUserId && agent.name ? { agentName: agent.name } : {}),
+          boundAt: binding.createdAt,
+          status: binding.status,
+          permissions: binding.permissions,
+          updatedAt: binding.updatedAt,
+        }
+      })
+  }
+
+  const buildComputerDtoWithBindings = async (record: ComputerRecord, executor: ExecutorDescriptor | null) => (
+    buildComputerDto(record, executor, await buildBoundBotsForComputer(record))
+  )
 
   const getEnrollmentRateLimit = (key: string) => {
     const entry = enrollmentFailures.get(key)
@@ -381,15 +407,13 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
 
     async listComputers(userId: string): Promise<ComputerServiceResult<ComputerDto[]>> {
       const records = await store.listComputersByOwner(userId)
-      const dtos = records
-        .map((record) => {
-          const executor = executors.getExecutor(record.id)
-          if (executor && executor.ownerUserId !== record.ownerUserId) {
-            return null
-          }
-          return buildComputerDto(record, executor)
-        })
-        .filter((dto): dto is ComputerDto => Boolean(dto))
+      const dtos = (await Promise.all(records.map(async (record) => {
+        const executor = executors.getExecutor(record.id)
+        if (executor && executor.ownerUserId !== record.ownerUserId) {
+          return null
+        }
+        return buildComputerDtoWithBindings(record, executor)
+      }))).filter((dto): dto is ComputerDto => Boolean(dto))
       return { ok: true, value: dtos }
     },
 
@@ -402,7 +426,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       if (executor && executor.ownerUserId !== owned.computer.ownerUserId) {
         return notFound()
       }
-      return { ok: true, value: buildComputerDto(owned.computer, executor) }
+      return { ok: true, value: await buildComputerDtoWithBindings(owned.computer, executor) }
     },
 
     async approveComputer(
@@ -478,7 +502,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         accessPolicy: approved.accessPolicy,
         at: approvedAt,
       })
-      return { ok: true, value: buildComputerDto(approved, executors.getExecutor(computerId)) }
+      return { ok: true, value: await buildComputerDtoWithBindings(approved, executors.getExecutor(computerId)) }
     },
 
     async rejectComputer(
@@ -537,7 +561,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         reason: 'computer_rejected',
         at: rejectedAt,
       })
-      return { ok: true, value: buildComputerDto(rejected, null) }
+      return { ok: true, value: await buildComputerDtoWithBindings(rejected, null) }
     },
 
     async updateComputer(
@@ -555,26 +579,20 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       if (!nextName) {
         return approvalFailure(400, 'invalid_name', '电脑名称不能为空。')
       }
-      if (input.accessPolicy?.allowAgentControl === true) {
-        return approvalFailure(400, 'agent_control_not_supported', 'P1 尚不支持开启 Agent 控制。')
-      }
+      const nextAllowRemoteDesktop = input.accessPolicy?.allowRemoteDesktop ?? computer.accessPolicy.allowRemoteDesktop
+      const nextAllowAgentControl = input.accessPolicy?.allowAgentControl ?? computer.accessPolicy.allowAgentControl === true
       const policyChanged = input.accessPolicy !== undefined && (
-        input.accessPolicy.allowRemoteDesktop !== undefined
-        && input.accessPolicy.allowRemoteDesktop !== computer.accessPolicy.allowRemoteDesktop
+        nextAllowRemoteDesktop !== computer.accessPolicy.allowRemoteDesktop
+        || nextAllowAgentControl !== (computer.accessPolicy.allowAgentControl === true)
       )
-      const nextPolicy: ComputerAccessPolicy = policyChanged
-        ? {
-            ...computer.accessPolicy,
-            allowRemoteDesktop: input.accessPolicy?.allowRemoteDesktop === true,
-            allowAgentControl: false,
-          }
-        : {
-            ...computer.accessPolicy,
-            allowAgentControl: false,
-          }
+      const nextPolicy: ComputerAccessPolicy = {
+        ...computer.accessPolicy,
+        allowRemoteDesktop: nextAllowRemoteDesktop,
+        allowAgentControl: nextAllowAgentControl,
+      }
       const nameChanged = nextName !== computer.name
       if (!nameChanged && !policyChanged) {
-        return { ok: true, value: buildComputerDto(computer, executors.getExecutor(computerId)) }
+        return { ok: true, value: await buildComputerDtoWithBindings(computer, executors.getExecutor(computerId)) }
       }
       const updatedAt = now()
       const updated = await store.updateComputerFields(computerId, {
@@ -610,6 +628,29 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
             at: updatedAt,
           })
         }
+        if (!nextPolicy.allowAgentControl) {
+          const revokedBindings = await store.revokeActiveBotBindingsForComputer({
+            computerId,
+            revokedAt: updatedAt,
+            revokedByUserId: userId,
+            reason: 'access_policy_changed',
+          })
+          for (const binding of revokedBindings) {
+            await store.appendAuditLog(auditDraft({
+              computerId,
+              actorType: 'system',
+              actorId: userId,
+              eventType: 'computer.bot_binding.revoked',
+              metadata: {
+                bindingId: binding.id,
+                agentId: binding.agentId,
+                reason: 'access_policy_changed',
+              },
+              context,
+              createdAt: updatedAt,
+            }))
+          }
+        }
         sendExecutorMessage(computerId, {
           type: 'computer.approval.updated',
           computerId,
@@ -618,7 +659,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
           at: updatedAt,
         })
       }
-      return { ok: true, value: buildComputerDto(updated, executors.getExecutor(computerId)) }
+      return { ok: true, value: await buildComputerDtoWithBindings(updated, executors.getExecutor(computerId)) }
     },
 
     async revokeComputer(
@@ -632,7 +673,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         return owned
       }
       if (owned.computer.approvalStatus === 'revoked') {
-        return { ok: true, value: buildComputerDto(owned.computer, null) }
+        return { ok: true, value: await buildComputerDtoWithBindings(owned.computer, null) }
       }
       const executor = executors.getExecutor(computerId)
       if (executor && executor.ownerUserId !== owned.computer.ownerUserId) {
@@ -660,7 +701,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         if (!latest || latest.ownerUserId !== userId) {
           return notFound()
         }
-        return { ok: true, value: buildComputerDto(latest, executors.getExecutor(computerId)) }
+        return { ok: true, value: await buildComputerDtoWithBindings(latest, executors.getExecutor(computerId)) }
       }
       sendExecutorMessage(computerId, {
         type: 'computer.approval.updated',
@@ -683,7 +724,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         reason: 'computer_revoked',
         at: revokedAt,
       })
-      return { ok: true, value: buildComputerDto(revoked, null) }
+      return { ok: true, value: await buildComputerDtoWithBindings(revoked, null) }
     },
 
     async unpairByExecutorToken(executorId: string, context?: ComputerActorContext): Promise<ComputerServiceResult<{ ok: true }>> {
@@ -784,7 +825,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       return {
         ok: true,
         value: {
-          computer: buildComputerDto(computer, executor),
+          computer: await buildComputerDtoWithBindings(computer, executor),
           executor,
         },
       }
