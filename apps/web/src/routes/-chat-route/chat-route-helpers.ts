@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { isCustomAgentEnabled, readCustomAgentConfig } from '@shared/custom-agent'
 import { sortMainChatSessions } from '@shared/main-chat-session'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import type { ChatTranscriptTurn } from '../../components/chat/chat-transcript'
 import { getAgentAvatarAccent } from '../../lib/agent-avatar'
 import { getCurrentLanguage, type Language } from '../../lib/i18n'
@@ -307,13 +308,21 @@ export type MainChatAgentSessionDigest = {
  */
 export const getMainChatSessionPreview = (
   session: Partial<Pick<MainChatSession, 'messages' | 'latestMessagePreview'>>,
+  language: Language = getCurrentLanguage(),
 ) => {
   const latestMessage = [...(session.messages ?? [])]
     .reverse()
     .find((message) => message.role === 'assistant' || message.role === 'user')
-  return latestMessage?.content.replace(/\s+/g, ' ').trim()
+  const rawPreview = latestMessage?.content.replace(/\s+/g, ' ').trim()
     || session.latestMessagePreview?.replace(/\s+/g, ' ').trim()
     || ''
+  if (!rawPreview) {
+    return ''
+  }
+  if (latestMessage && latestMessage.role !== 'assistant' && session.messages?.length) {
+    return rawPreview
+  }
+  return normalizePersistedChatContent(rawPreview, language).replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -322,6 +331,7 @@ export const getMainChatSessionPreview = (
  */
 export const buildMainChatAgentSessionDigests = (
   sessions: readonly MainChatSession[],
+  language: Language = getCurrentLanguage(),
 ): Record<string, MainChatAgentSessionDigest> => {
   const digests: Record<string, MainChatAgentSessionDigest> = {}
   const latestMsByAgentId: Record<string, number> = {}
@@ -336,7 +346,7 @@ export const buildMainChatAgentSessionDigests = (
     digests[agentId] = {
       sessionCount: (existing?.sessionCount ?? 0) + 1,
       summary: isNewer
-        ? getMainChatSessionPreview(session) || session.title.trim()
+        ? getMainChatSessionPreview(session, language) || session.title.trim()
         : existing.summary,
       updatedAt: isNewer ? timestamp : existing.updatedAt,
     }
@@ -356,6 +366,9 @@ export const buildMessagesFromSession = (
   if (session?.messages && session.messages.length > 0) {
     return session.messages.map((message, index) => ({
       ...message,
+      content: message.role === 'assistant'
+        ? normalizePersistedChatContent(message.content, language)
+        : message.content,
       // Persisted main-chat history should reopen as static content. The live
       // stream state only exists in local route state during an active reply.
       streaming: false,
@@ -381,15 +394,8 @@ export const normalizeChatErrorMessage = (
   message: string,
   language: Language = getCurrentLanguage(),
 ) => {
-  if (message.includes('does not support image input')) {
-    return text(
-      language,
-      '当前模型不支持图片输入，请移除图片后重试，或切换到支持图片的模型。',
-      'The current model does not support image input. Remove the images and retry, or switch to a model that supports images.',
-    )
-  }
-
-  return message
+  const normalized = normalizeUserFacingError(message, { language, mode: 'auto' })
+  return normalized.message
 }
 
 export const consumeLeadingUserEcho = (remainingEcho: string, incoming: string) => {

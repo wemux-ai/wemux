@@ -29,7 +29,7 @@ import { buildMessageChrome as sharedBuildMessageChrome, type MessageChromeInput
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { buildMainChatTranscriptTurns, chatMessagesToChatBubbleMessages } from '../chat/main-chat-transcript-turns'
 import { useRealtimeMainChat } from '../../lib/realtime/useRealtime'
-import { applyStateSelection } from '../../routes/-chat-route/chat-route-helpers'
+import { applyStateSelection, normalizeChatErrorMessage } from '../../routes/-chat-route/chat-route-helpers'
 import type { ChatBubbleMessage } from '../../routes/-chat-route/chat-route-types'
 import { SkillMentionPicker } from '../chat/skill-mention-picker'
 import { getAgentInitials } from './custom-agent-detail-panel-shared'
@@ -748,7 +748,7 @@ export function CustomAgentChatPanel({
 
         if (event.type === 'error') {
           thread.settleOptimistic(clientMessageId)
-          setStreamError(event.content)
+          setStreamError(normalizeChatErrorMessage(event.content || '', language))
         }
       }, abortController.signal, attachments, clientMessageId, replyTo)
 
@@ -756,7 +756,10 @@ export function CustomAgentChatPanel({
         throw new Error(result.output)
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('agents.custom.chat.errors.sendFailed')
+      const message = normalizeChatErrorMessage(
+        error instanceof Error ? error.message : t('agents.custom.chat.errors.sendFailed'),
+        language,
+      )
       thread.settleOptimistic(clientMessageId)
       setStreamError(message)
       toast.error(message)

@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createAgentSession, DefaultResourceLoader, type AgentSessionEvent, type ExtensionFactory, type ToolCallEvent } from '@mariozechner/pi-coding-agent'
 import { LOCAL_PI_TOOL_APPROVAL_ENV } from '@shared/agent-config'
+import { normalizeUserFacingError } from '@shared/user-facing-error'
 import type { McpServerPolicy } from '@shared/mcp'
 import type { PiAgentSettings, ModelTokenUsage } from '@shared/types'
 import { createPiMcpTools } from './pi-mcp-tools'
@@ -397,6 +398,10 @@ const extractAssistantError = (message: unknown) => {
   return typeof record.errorMessage === 'string' ? record.errorMessage.trim() : ''
 }
 
+const normalizePiErrorMessage = (raw: string) => {
+  return normalizeUserFacingError(raw, { language: 'zh', mode: 'generic' }).message
+}
+
 const getLatestAssistantMessage = (messages: unknown[]) => {
   for (const message of [...messages].reverse()) {
     if ((message as { role?: string })?.role === 'assistant') {
@@ -654,7 +659,9 @@ const handlePiSessionEvent = (params: WorkerAgentPromptParams, state: PiStreamin
 
 const getLatestAssistantOutput = (messages: unknown[]) => {
   for (const message of [...messages].reverse()) {
-    const output = extractAssistantText(message) || extractAssistantError(message)
+    const text = extractAssistantText(message)
+    const rawError = text ? '' : extractAssistantError(message)
+    const output = text || (rawError ? normalizePiErrorMessage(rawError) : '')
     if (output) {
       return output
     }
@@ -673,7 +680,9 @@ const getCurrentTurnTextFromStream = (state: PiStreamingState) => {
 }
 
 export const resolvePiPromptOutput = (messages: unknown[], turnStartIndex: number, state: PiStreamingState) => {
-  const eventOutput = extractAssistantText(state.latestAssistantMessage) || extractAssistantError(state.latestAssistantMessage)
+  const eventText = extractAssistantText(state.latestAssistantMessage)
+  const eventRawError = eventText ? '' : extractAssistantError(state.latestAssistantMessage)
+  const eventOutput = eventText || (eventRawError ? normalizePiErrorMessage(eventRawError) : '')
   if (eventOutput) {
     return eventOutput
   }
@@ -833,14 +842,25 @@ const runPiPromptWithPatchedFetch = async (params: WorkerAgentPromptParams): Pro
       throw toAbortError(params.signal)
     }
 
+    const rawErrorMessage = error instanceof Error ? error.message : 'Pi 执行失败'
+    const normalizedError = normalizeUserFacingError(rawErrorMessage, { language: 'zh', mode: 'generic' })
+    if (!normalizedError.known || normalizedError.rewritten) {
+      console.error('[worker-pi] execution failed', JSON.stringify({
+        category: normalizedError.category,
+        detail: normalizedError.detail,
+      }))
+    }
     emitAgentEvent('Pi', params.onEvent, {
       type: 'session.error',
       properties: {
-        error: error instanceof Error ? error.message : 'Pi 执行失败',
-        message: error instanceof Error ? error.message : 'Pi 执行失败',
+        error: normalizedError.message,
+        message: normalizedError.message,
       },
     })
-    throw error
+    const friendlyError = new Error(normalizedError.message)
+    ;(friendlyError as Error & { category?: string; detail?: string }).category = normalizedError.category
+    ;(friendlyError as Error & { category?: string; detail?: string }).detail = normalizedError.detail
+    throw friendlyError
   } finally {
     params.signal?.removeEventListener('abort', abortHandler)
     unsubscribe()

@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { resolveNextDisplayOrder, sortWorkspacesByDisplayOrder } from '@shared/project-workspace-order'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import {
   buildWorkspaceTaskExecutionView,
   buildWorkspaceSessionTitle,
@@ -1279,7 +1280,21 @@ export const persistTaskConversationTurn = async (params: {
       params.workspaceSessionId ?? '',
       collapseDuplicateAssistantEvents(params.result.conversationTimeline ?? []),
     ),
-  ], params.result)
+  ], params.result).map((event) => {
+    if (event.kind === 'assistant_message') {
+      const text = normalizePersistedChatContent(event.text, 'zh')
+      return text === event.text ? event : { ...event, text }
+    }
+    if (event.kind === 'error') {
+      const message = normalizeUserFacingError(event.message, { language: 'zh', mode: 'auto' }).message
+      return message === event.message ? event : { ...event, message }
+    }
+    if (event.kind === 'system_message') {
+      const message = normalizePersistedChatContent(event.message, 'zh')
+      return message === event.message ? event : { ...event, message }
+    }
+    return event
+  })
   const { conversation } = appendTaskConversationMessage({
     task: params.task,
     project: params.project,

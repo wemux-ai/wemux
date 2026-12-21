@@ -6,6 +6,7 @@ import {
   isAutoRenameableWorkspaceSessionTitleOrigin,
   isTaskChatSocketNotReadyError,
   isRenderableWorkspaceAssistantMessage,
+  normalizeChatErrorMessage,
   prependNotice,
   removeTaskChatTurnEvents,
   resolveWorkspaceSessionScopedRuntimeConfig,
@@ -639,4 +640,53 @@ test('isTaskChatSocketNotReadyError matches the transient realtime connection gu
     isTaskChatSocketNotReadyError('实时连接尚未建立，请稍后重试。'),
     false,
   )
+})
+
+test('normalizeChatErrorMessage maps raw provider errors to friendly text', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/pi-coding-agent/docs/providers.md'
+  const normalized = normalizeChatErrorMessage(raw)
+  assert.doesNotMatch(normalized, /\/opt\/|node_modules|providers\.md|\/login/i)
+  assert.match(normalized, /API 密钥|API key/)
+})
+
+test('aggregateTimelineForDisplay normalizes raw assistant and error timeline messages', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/pi-coding-agent/docs/providers.md'
+  const timeline: ChatTimelineEvent[] = [
+    {
+      id: 'turn-1-user',
+      ts: '2026-12-20T00:00:00.000Z',
+      turnId: 'turn-1',
+      seq: 1,
+      kind: 'user_message',
+      messageId: 'user-1',
+      text: '你好',
+    },
+    {
+      id: 'turn-1-assistant',
+      ts: '2026-12-20T00:00:01.000Z',
+      turnId: 'turn-1',
+      seq: 2,
+      kind: 'assistant_message',
+      messageId: 'assistant-1',
+      text: raw,
+    },
+    {
+      id: 'turn-1-error',
+      ts: '2026-12-20T00:00:02.000Z',
+      turnId: 'turn-1',
+      seq: 3,
+      kind: 'error',
+      message: raw,
+    },
+  ]
+  const turns = aggregateTimelineForDisplay(timeline, false)
+  assert.equal(turns.length, 1)
+  const assistantEntry = turns[0]?.entries.find((entry) => entry.kind === 'assistant')
+  assert.ok(assistantEntry?.kind === 'assistant')
+  if (assistantEntry?.kind === 'assistant') {
+    assert.doesNotMatch(assistantEntry.message.text, /\/opt\/|node_modules|providers\.md|\/login/i)
+    assert.match(assistantEntry.message.text, /API 密钥|API key/)
+  }
+  assert.ok(turns[0]?.error?.message)
+  assert.doesNotMatch(turns[0]?.error?.message ?? '', /\/opt\/|node_modules|providers\.md|\/login/i)
 })

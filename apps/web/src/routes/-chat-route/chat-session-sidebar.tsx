@@ -162,7 +162,7 @@ function AgentTargetSessions({
     return {
       id: session.id,
       title: session.title || text(language, '新会话', 'New Session'),
-      preview: getMainChatSessionPreview(session)
+      preview: getMainChatSessionPreview(session, language)
         || text(language, '空会话', 'Empty session'),
       timeLabel: formatChatListTimestamp(session.updatedAt || session.createdAt, language),
       isActive,

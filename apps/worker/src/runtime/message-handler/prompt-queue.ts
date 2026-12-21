@@ -6,6 +6,7 @@
  */
 import { ensureAgentWorkdirLayout, touchAgentWorkdirSession } from '@shared/agent-workdir'
 import { isPathWithinScopeRoot } from '@shared/workspace-paths'
+import { normalizeUserFacingError } from '@shared/user-facing-error'
 import { loadWorkerRuntimeConfig } from '../../core/runtime-cloud-url'
 import { runWorkerAgentPrompt } from '../../execution/agent-runner'
 import { clearPromptInteractions } from '../../execution/pending-interaction-wait'
@@ -176,10 +177,19 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
       const abortReason = error instanceof Error
         ? (error as Error & { abortReason?: ExecutorAgentPromptAbortReason }).abortReason
         : undefined
+      const rawErrorMessage = error instanceof Error ? error.message : `${message.agentType} 执行失败。`
+      const normalizedError = normalizeUserFacingError(rawErrorMessage, { language: 'zh', mode: 'auto' })
+      if (normalizedError.rewritten) {
+        console.warn('[worker-agent] prompt error normalized', JSON.stringify({
+          requestId: message.requestId,
+          category: normalizedError.category,
+          detail: normalizedError.detail,
+        }))
+      }
       console.log('[worker-agent] prompt response', JSON.stringify({
         requestId: message.requestId,
         ok: false,
-        error: error instanceof Error ? error.message : `${message.agentType} 执行失败。`,
+        error: normalizedError.message,
         abortReason: abortReason ?? null,
       }))
       params.send({
@@ -188,7 +198,7 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
         requestId: message.requestId,
         result: {
           ok: false,
-          output: error instanceof Error ? error.message : `${message.agentType} 执行失败。`,
+          output: normalizedError.message,
           ...(abortReason ? { aborted: true, abortReason } : {}),
         },
         at: new Date().toISOString(),

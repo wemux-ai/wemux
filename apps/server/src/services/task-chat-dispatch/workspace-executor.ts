@@ -14,6 +14,7 @@ import {
   resolveMatchingAgentExecutionModelOptionId,
 } from '@shared/model-profile'
 import { isOpenCodeMissingTextOutput } from '@shared/opencode-message-output'
+import { normalizePersistedChatContent, normalizeUserFacingError, redactUserFacingErrorDetail } from '@shared/user-facing-error'
 import { parseOpencodeConfigContent } from '@shared/opencode-config'
 import { mergeOpenCodeExecutionConfig } from '@shared/opencode-execution-config'
 import type { RuntimeEnvironmentExecutionPayload } from '@shared/runtime-environment'
@@ -801,7 +802,11 @@ const getRenderableWorkspaceAssistantOutput = (output?: string) => {
     return ''
   }
 
-  return isOpenCodeMissingTextOutput(normalized) ? '' : normalized
+  if (isOpenCodeMissingTextOutput(normalized)) {
+    return ''
+  }
+
+  return normalizePersistedChatContent(normalized, 'zh')
 }
 
 const getWorkspacePromptInterruptionMessage = (
@@ -1754,11 +1759,21 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     }
 
     if (event.type === 'session.error') {
-      const errorMessage = typeof event.properties.error === 'string'
+      const rawErrorMessage = typeof event.properties.error === 'string'
         ? event.properties.error
         : typeof event.properties.message === 'string'
           ? event.properties.message
           : `${runtimeLabel} 执行失败`
+      const normalizedError = normalizeUserFacingError(rawErrorMessage, { language: 'zh', mode: 'auto' })
+      if (normalizedError.rewritten) {
+        console.warn('[workspace-chat] session.error normalized', JSON.stringify({
+          taskId: params.task.id,
+          workspaceId: params.workspaceId,
+          category: normalizedError.category,
+          detail: normalizedError.detail,
+        }))
+      }
+      const errorMessage = normalizedError.message
       currentStatus = 'error'
       currentStep = '工作区对话失败'
       createWorkspaceStatusEvent(currentStatus, currentStep, new Date().toISOString())
@@ -2495,28 +2510,31 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       finishActiveParts(writer, activeReasoningParts, 'reasoning')
     }
     const executorName = executorRegistry.getExecutor(executorId)?.name || workspace.executorName || executorId
+    const rawErrorMessage = error instanceof Error ? error.message : String(error)
+    const normalizedError = normalizeUserFacingError(rawErrorMessage, { language: 'zh', mode: 'auto' })
     console.warn('[workspace-chat] error', JSON.stringify({
       taskId: params.task.id,
       workspaceId: params.workspaceId,
       executorId,
       executorName,
       cwd: params.cwd,
-      error: error instanceof Error ? error.message : String(error),
+      category: normalizedError.category,
+      error: redactUserFacingErrorDetail(rawErrorMessage),
     }))
-    const rawErrorMessage = error instanceof Error ? error.message : String(error)
+    const friendlyErrorMessage = normalizedError.message
     const abortReason = getAbortErrorReason(error)
     const interruptionMessage = abortReason
-      ? rawErrorMessage.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')
+      ? friendlyErrorMessage.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')
       : ''
     const stoppedByUser = abortReason === 'user_stop'
     if (interruptionMessage) {
       createSystemMessageEvent(timeline, interruptionMessage, new Date().toISOString(), abortReason)
     } else {
-      createErrorEvent(timeline, rawErrorMessage, new Date().toISOString())
+      createErrorEvent(timeline, friendlyErrorMessage, new Date().toISOString())
     }
     return {
       ok: false as const,
-      output: rawErrorMessage,
+      output: friendlyErrorMessage,
       turnId: params.turnId,
       executionModel: turnExecutionModel,
       toolCalls: [...toolCallMap.values()],

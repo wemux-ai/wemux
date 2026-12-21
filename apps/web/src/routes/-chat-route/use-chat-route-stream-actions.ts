@@ -198,8 +198,14 @@ export function useChatRouteStreamActions({
           }
 
           if (event.type === 'error') {
-            const nextStep = event.currentStep?.trim()
-              || event.content?.trim()
+            const normalizedErrorContent = event.content
+              ? normalizeChatErrorMessage(event.content, language)
+              : ''
+            const normalizedCurrentStep = event.currentStep?.trim()
+              ? normalizeChatErrorMessage(event.currentStep.trim(), language)
+              : ''
+            const nextStep = normalizedCurrentStep
+              || normalizedErrorContent
               || text(language, 'Agent 系统对话失败', 'Agent system conversation failed')
             if (event.state) {
               applyStateSelection(event.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
@@ -211,7 +217,7 @@ export function useChatRouteStreamActions({
             )
             routeState.upsertStreamingAssistant((current) => ({
               ...current,
-              content: event.content || current.content || nextStep,
+              content: normalizedErrorContent || current.content || nextStep,
               streaming: false,
               authorType: 'agent',
               authorId: assistantAuthorId,
@@ -231,7 +237,10 @@ export function useChatRouteStreamActions({
       )
 
       if (result.aborted) {
-        const abortMessage = result.output || text(language, '本次生成已停止', 'This generation was stopped')
+        const abortMessage = normalizeChatErrorMessage(
+          result.output || text(language, '本次生成已停止', 'This generation was stopped'),
+          language,
+        )
         routeState.appendStatusEntry('error', abortMessage)
         routeState.upsertStreamingAssistant((current) => ({
           ...current,

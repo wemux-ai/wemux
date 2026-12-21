@@ -12,6 +12,7 @@ import { isManagedCloudAutoExecutorId, isManagedCloudExecutor } from '@shared/ma
 import { normalizeMainChatSessionState } from '@shared/main-chat-session'
 import { findMatchingAgentExecutionModelOption, resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import { normalizeAssistantReplyText } from '@shared/task-chat'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import type { ChatTimelineInteraction } from '@shared/timeline'
 import { publishMainChatEvent } from '../services/main-chat-ws-service'
 import {
@@ -125,6 +126,15 @@ export const sanitizeMainChatReply = (reply: string, userMessage: string, fallba
   return reply.trim()
     ? '本次回复被系统提示词回显污染，请重试。'
     : '未生成有效回复，请重试。'
+}
+
+export const normalizeMainChatPersistedReply = (reply: string, userMessage: string, fallback = false) => {
+  const normalizedReply = normalizePersistedChatContent(reply, 'zh')
+  return sanitizeMainChatReply(normalizedReply, userMessage, fallback)
+}
+
+const normalizeMainChatErrorMessage = (raw: string) => {
+  return normalizeUserFacingError(raw, { language: 'zh', mode: 'auto' }).message
 }
 
 const resolveChatAgentType = (session: MainChatSession, userId: string) => {
@@ -816,14 +826,15 @@ export const executeMainAgentChat = async (
     toolCalls: prepared.toolCalls,
     usage: prepared.usage,
   }
-  const nextState = appendChatMessages(normalizedState, userId, message, prepared.output, assistantPatch, sessionId, attachments)
+  const normalizedOutput = normalizePersistedChatContent(prepared.output, 'zh')
+  const nextState = appendChatMessages(normalizedState, userId, message, normalizedOutput, assistantPatch, sessionId, attachments)
   const stateWithRuntimeSession = updateMainChatRuntimeSession(
     nextState,
     sessionId,
     prepared.continuationScope,
     prepared.sessionId,
   )
-  const response = await withState(stateWithRuntimeSession, prepared.output, userId)
+  const response = await withState(stateWithRuntimeSession, normalizedOutput, userId)
 
   // 统一 usage 事件：main chat / 直接 Agent 会话链路（fire-and-forget，不阻塞回复）。
   const targetSessionId = sessionId?.trim() || nextState.selectedMainChatSessionId
@@ -1356,7 +1367,7 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: result.ok,
       status: result.ok ? (200 as const) : (503 as const),
-      output: sanitizeMainChatReply(result.output, params.message, true),
+      output: normalizeMainChatPersistedReply(result.output, params.message, true),
       sessionId: result.sessionId,
       agentType: effectiveAgentType,
       continuationScope,
@@ -1371,7 +1382,7 @@ export const requestMainChatExecutorReply = async (params: {
         ok: false as const,
         aborted: true as const,
         abortReason,
-        output: error.message?.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止'),
+        output: normalizeMainChatErrorMessage(error.message?.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')),
         /**
          * 中止前已经流出去的正文。output 是状态文案（「已停止」），不是内容；
          * 两者分开返回，调用方才能把片段落库、把状态文案留给运行态字段。
@@ -1388,7 +1399,7 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: false as const,
       status: 503 as const,
-      output: error instanceof Error ? error.message : 'Agent 系统对话失败。',
+      output: normalizeMainChatErrorMessage(error instanceof Error ? error.message : 'Agent 系统对话失败。'),
       sessionId: undefined,
       agentType: effectiveAgentType,
       continuationScope,
@@ -1549,7 +1560,7 @@ export const streamMainChatResponse = async (params: {
       const partialOutput = streamResult.partialOutput?.trim() ?? ''
 
       if (streamResult.abortReason && streamResult.abortReason !== 'user_stop') {
-        const errorMessage = streamResult.output?.trim() || '本次回复已中止'
+        const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || '本次回复已中止')
         const stateWithAbortMessage = updateMainChatSessionRuntimeState(
           appendAssistantChatMessage(
             stateWithRunningSession,
@@ -1616,7 +1627,7 @@ export const streamMainChatResponse = async (params: {
     }
 
     if (!streamResult.ok) {
-      const errorMessage = streamResult.output?.trim() || 'Agent 系统对话失败'
+      const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || 'Agent 系统对话失败')
       const stateWithErrorMessage = updateMainChatSessionRuntimeState(
         appendAssistantChatMessage(
           stateWithRunningSession,
