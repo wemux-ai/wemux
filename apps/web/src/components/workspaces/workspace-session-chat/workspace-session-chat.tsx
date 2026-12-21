@@ -1,6 +1,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-// INPUT: workspace session props, state/action hooks, and workspace-level callbacks
-// OUTPUT: complete workspace-session chat surface and imperative composer handle
+// INPUT: workspace session props, state/action hooks, bound BOT custom-agent id, and workspace-level callbacks
+// OUTPUT: complete workspace-session chat surface (including the bound Computer status panel) and imperative composer handle
 // POS: composition root for a single workspace session chat
 
 import { useNavigate } from '@tanstack/react-router'
@@ -11,6 +11,7 @@ import { buildWorkspaceTaskExecutionView } from '@shared/task-workspace'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { WorkspaceSessionEventRecord } from '@shared/workspace-session-history'
 import type { Project, Task } from '@shared/types'
+import { WorkspaceSessionComputerPanel } from '../../computers/workspace-session-computer-panel'
 import { Card, CardContent } from '../../ui/card'
 import { useAppDialog } from '../../ui/app-dialog-provider'
 import { useSidebar } from '../../ui/sidebar'
@@ -739,6 +740,22 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
           </div>
         </div>
       ) : null}
+      {(() => {
+        const boundBotId = state.chatSession?.runtime.customAgentId?.trim()
+          || props.workspaceSession?.customAgentId?.trim()
+          || ''
+        if (!boundBotId) {
+          return null
+        }
+        return (
+          <WorkspaceSessionComputerPanel
+            botId={boundBotId}
+            botName={state.boundCustomAgentName || props.workspaceSession?.customAgentName}
+            workspaceSessionId={props.workspaceSessionId?.trim() || props.workspaceSession?.id?.trim() || ''}
+            sessionBusy={state.isSessionBusy}
+          />
+        )
+      })()}
 
       <TaskChatSurface
         scrollRef={state.scrollRef}

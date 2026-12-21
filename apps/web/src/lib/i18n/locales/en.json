@@ -329,6 +329,28 @@
         "ask": "Ask each time",
         "deny": "Deny"
       }
+    },
+    "workspacePanel": {
+      "openConsole": "Open console",
+      "boundBot": "BOT · {{bot}}",
+      "agentControlOff": "BOT control is off for this computer",
+      "takeover": "Take over",
+      "takingOver": "Taking over…",
+      "approve": "Approve",
+      "reject": "Reject",
+      "live": "Live",
+      "agentStatus": {
+        "controlling": "{{holder}} is operating this computer",
+        "waitingApproval": "{{holder}} is waiting for your approval",
+        "humanControlled": "Manual control in progress",
+        "running": "Local Agent is running in this session",
+        "idle": "Local Agent idle"
+      },
+      "overlay": {
+        "typing": "Typing…",
+        "waitingApproval": "Waiting for approval",
+        "acting": "Operating"
+      }
     }
   },
   "auth": {

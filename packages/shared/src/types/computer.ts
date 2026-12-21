@@ -481,6 +481,12 @@ export interface WorkerHostLocalState {
   updatedAt?: string
 }
 
+export interface WorkerHostControlState {
+  status: 'free' | 'controlled' | 'yielded'
+  holderActorType?: 'human' | 'bot'
+  holderActorId?: string
+}
+
 export interface WorkerHostStatusResponse {
   hostEnabled: boolean
   featureFlagEnabled: boolean
@@ -502,6 +508,7 @@ export interface WorkerHostStatusResponse {
   sidecarAvailable?: boolean
   activeSessionId?: string
   remoteControlActive?: boolean
+  control?: WorkerHostControlState
   emergencyStoppedAt?: string
   updatedAt?: string
 }

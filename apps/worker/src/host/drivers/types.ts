@@ -1,5 +1,5 @@
-// [INPUT]: Computer host capabilities, desktop session config, captured frames, and desktop input events.
-// [OUTPUT]: HostDriver contract shared by the fake, darwin sidecar, and future win32 platform drivers.
+// [INPUT]: Computer host capabilities, desktop session config, captured frames, desktop input events, and window metadata.
+// [OUTPUT]: HostDriver contract (including read-only window info) shared by the fake, darwin sidecar, and future win32 platform drivers.
 // [POS]: Worker host native-driver abstraction; capture/input side effects stay behind this interface.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -7,6 +7,7 @@ import type {
   ComputerDisplayInfo,
   ComputerHostCapabilities,
   ComputerPermissionState,
+  ComputerWindowInfo,
   DesktopCodec,
   DesktopInputEvent,
   DesktopSessionConfig,
@@ -55,6 +56,8 @@ export interface HostDriver {
   getDetail?(): string | undefined
   getCapabilities(params: { hostVersion: string }): Promise<ComputerHostCapabilities>
   probePermissions(): Promise<HostPermissionSnapshot>
+  listWindows(options?: { includeOffscreen?: boolean }): Promise<ComputerWindowInfo[]>
+  getActiveWindow(): Promise<ComputerWindowInfo | null>
   startCapture(params: HostDriverCaptureCallbacks, config: DesktopSessionConfig): Promise<void>
   configure(config: DesktopSessionConfig): Promise<void>
   stopCapture(): Promise<void>

@@ -116,6 +116,19 @@ const runOpenCommand = (args: string[]): Promise<void> => new Promise((resolve, 
   })
 })
 
+const mapWindowInfoError = (error: unknown): HostComputerDriverError => {
+  if (error instanceof HostComputerDriverError) {
+    return error
+  }
+  const code = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined
+  if (code === 'accessibility_not_trusted') {
+    return new HostComputerDriverError('accessibility_permission_denied', '辅助功能权限未授予。')
+  }
+  return new HostComputerDriverError('action_failed', error instanceof Error ? error.message : '读取窗口信息失败。')
+}
+
 export const createHostDriverComputerToolAdapter = (params: {
   driver: HostDriver
   capabilities: ComputerHostCapabilities
@@ -183,8 +196,20 @@ export const createHostDriverComputerToolAdapter = (params: {
     getDisplayLayouts: () => displays,
     getPermissions: permissions,
     getCursor: () => ({ ...cursor }),
-    listWindows: (): ComputerWindowInfo[] => [],
-    getActiveWindow: () => null,
+    listWindows: async (options): Promise<ComputerWindowInfo[]> => {
+      try {
+        return await driver.listWindows(options)
+      } catch (error) {
+        throw mapWindowInfoError(error)
+      }
+    },
+    getActiveWindow: async (): Promise<ComputerWindowInfo | null> => {
+      try {
+        return await driver.getActiveWindow()
+      } catch (error) {
+        throw mapWindowInfoError(error)
+      }
+    },
     async screenshot(request: HostComputerScreenshotRequest): Promise<HostComputerScreenshotResult> {
       if (!permissions().screenRecording) {
         throw new HostComputerDriverError('screen_permission_denied', '屏幕录制权限未授予。')

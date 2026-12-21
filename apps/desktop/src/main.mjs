@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   globalShortcut,
   ipcMain,
@@ -35,7 +36,7 @@ import {
   createComputerHostIpcHandler,
   isAuthorizedIpcSender,
   isComputerHostCommand,
-  parseHostRemoteControlState,
+  parseHostTrayState,
   requestWorkerHostApi,
 } from './computer-host.mjs'
 
@@ -101,7 +102,9 @@ let workerTrayStatus = {
 }
 let localWorkerEnsurePromise = null
 let stateSaveTimer = null
-let hostRemoteControlActive = false
+let hostTrayState = parseHostTrayState(null)
+let hostTrayStateSerialized = JSON.stringify(hostTrayState)
+let lastHostPendingApprovalNoticeKey = ''
 const meetingModelJobs = new Map()
 let meetingRuntime = null
 let meetingRuntimeStarting = null
@@ -545,34 +548,120 @@ const describeWorkerTrayStatus = () => {
   return `本地 Worker: 离线 (${reasonLabels[workerTrayStatus.reason] || '离线'})`
 }
 
+const HOST_APPROVAL_LABELS = {
+  pending_approval: '待批准',
+  approved: '已批准',
+  rejected: '已拒绝',
+  revoked: '已撤销',
+}
+
+const HOST_PERMISSION_LABELS = {
+  granted: '已授权',
+  denied: '未授权',
+  unknown: '待确认',
+  not_applicable: '无需授权',
+}
+
+const describeHostControlShort = () => {
+  if (!hostTrayState.active) {
+    return ''
+  }
+  return hostTrayState.holderActorType === 'bot' ? 'BOT 正在操作' : '正在被远程控制'
+}
+
+const describeHostTrayStatus = () => {
+  if (!hostTrayState.available) {
+    return workerTrayStatus.running ? '此电脑：状态不可用' : '此电脑：本地 Worker 离线'
+  }
+  if (!hostTrayState.computerId) {
+    return '此电脑：未注册'
+  }
+  const approval = HOST_APPROVAL_LABELS[hostTrayState.approvalStatus] || '未知状态'
+  const sharing = hostTrayState.hostEnabled
+    ? (hostTrayState.reportingActive ? '共享中' : '共享已开启')
+    : '共享已关闭'
+  return `此电脑：${approval} · ${sharing}`
+}
+
+const describeHostPermission = (permission) => HOST_PERMISSION_LABELS[permission] || '待确认'
+
+const createHostNotification = ({ body, onClick, actions }) => {
+  if (!Notification.isSupported()) {
+    return null
+  }
+  const notification = new Notification({
+    title: 'Wemux',
+    body,
+    ...(actions ? { actions } : {}),
+  })
+  if (onClick) {
+    notification.on('click', onClick)
+  }
+  return notification
+}
+
+const showHostControlNotification = (state) => {
+  const body = state.holderActorType === 'bot' ? 'BOT 正在操作这台电脑' : '这台电脑正在被远程控制'
+  const notification = createHostNotification({
+    body,
+    onClick: showMainWindow,
+    ...(isMac ? { actions: [{ type: 'button', text: '停止当前控制' }] } : {}),
+  })
+  if (!notification) {
+    return
+  }
+  if (isMac) {
+    notification.on('action', () => {
+      void stopHostFromTray({ emergency: false })
+    })
+  }
+  notification.show()
+}
+
+const showHostPendingApprovalNotification = () => {
+  const notification = createHostNotification({
+    body: '这台电脑等待批准，可在托盘菜单查看并复制审批码',
+    onClick: showMainWindow,
+  })
+  notification?.show()
+}
+
 const updateTrayWorkerStatus = () => {
   if (!tray || tray.isDestroyed()) return
-  const remoteControlLabel = hostRemoteControlActive ? ' · 正在被远程控制' : ''
-  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}${remoteControlLabel}`)
+  const controlLabel = describeHostControlShort()
+  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}${controlLabel ? ` · ${controlLabel}` : ''}`)
   if (isMac && typeof tray.setTitle === 'function') {
-    tray.setTitle(hostRemoteControlActive ? '被控' : '')
+    tray.setTitle(hostTrayState.active ? '被控' : '')
   }
   tray.setContextMenu(createTrayMenu())
 }
 
-const updateHostRemoteControlState = (active) => {
-  const next = Boolean(active)
-  if (next === hostRemoteControlActive) {
+const updateHostTrayState = (nextState) => {
+  const nextSerialized = JSON.stringify(nextState)
+  if (nextSerialized === hostTrayStateSerialized) {
     return
   }
-  hostRemoteControlActive = next
-  if (next && Notification.isSupported()) {
-    new Notification({
-      title: 'Wemux',
-      body: '这台电脑正在被远程控制',
-    }).show()
+  hostTrayStateSerialized = nextSerialized
+  const previous = hostTrayState
+  hostTrayState = nextState
+  if (nextState.active && !previous.active) {
+    showHostControlNotification(nextState)
+  }
+  if (nextState.approvalStatus === 'pending_approval') {
+    const pendingKey = `${nextState.computerId || ''}:${nextState.approvalStatus}`
+    if (pendingKey !== lastHostPendingApprovalNoticeKey) {
+      lastHostPendingApprovalNoticeKey = pendingKey
+      showHostPendingApprovalNotification()
+    }
+  } else {
+    lastHostPendingApprovalNoticeKey = ''
   }
   updateTrayWorkerStatus()
 }
 
-const refreshHostRemoteControlState = async () => {
+const refreshHostTrayState = async () => {
   if (!workerTrayStatus.running || !workerTrayStatus.port) {
-    updateHostRemoteControlState(false)
+    updateHostTrayState(parseHostTrayState(null))
     return
   }
   const result = await requestWorkerHostApi({
@@ -580,22 +669,41 @@ const refreshHostRemoteControlState = async () => {
     path: '/api/host/status',
     method: 'GET',
   })
-  const state = result.ok ? parseHostRemoteControlState(result.data) : { active: false }
-  updateHostRemoteControlState(state.active)
+  updateHostTrayState(result.ok ? parseHostTrayState(result.data) : parseHostTrayState(null))
 }
 
-const emergencyStopHostFromTray = async () => {
+const invokeHostCommandFromTray = async (command, args) => {
   const handler = createComputerHostIpcHandler({
     resolveWorkerPort: async () => resolveLocalWorkerPortForHostApi(),
     openExternal: (url) => shell.openExternal(url),
   })
-  const result = await handler('computer_host_emergency_stop')
+  return handler(command, args)
+}
+
+const stopHostFromTray = async ({ emergency }) => {
+  const command = emergency ? 'computer_host_emergency_stop' : 'computer_host_stop'
+  const result = await invokeHostCommandFromTray(command)
   if (!result.ok) {
-    console.warn('[desktop] failed to emergency stop host from tray', result.error)
+    console.warn(`[desktop] failed to ${emergency ? 'emergency stop' : 'stop'} host from tray`, result.error)
     return
   }
-  updateHostRemoteControlState(false)
-  updateTrayWorkerStatus()
+  await refreshHostTrayState()
+}
+
+const rotateApprovalCodeFromTray = async () => {
+  const result = await invokeHostCommandFromTray('computer_host_rotate_approval_code')
+  if (!result.ok) {
+    console.warn('[desktop] failed to rotate host approval code from tray', result.error)
+    return
+  }
+  await refreshHostTrayState()
+}
+
+const openPermissionSettingsFromTray = async (target) => {
+  const result = await invokeHostCommandFromTray('computer_host_open_permission_settings', { target })
+  if (!result.ok) {
+    console.warn('[desktop] failed to open host permission settings from tray', result.error)
+  }
 }
 
 const ensureLocalWorkerInBackground = () => {
@@ -634,34 +742,95 @@ const ensureLocalWorkerInBackground = () => {
   return localWorkerEnsurePromise
 }
 
-const createTrayMenu = () => Menu.buildFromTemplate([
-  { label: '打开 Wemux', click: showMainWindow },
-  { label: describeWorkerTrayStatus(), enabled: false },
-  ...(hostRemoteControlActive
-    ? [
-        { label: '正在被远程控制', enabled: false },
-        {
-          label: '紧急停止远程控制',
+const createTrayMenu = () => {
+  const items = [
+    { label: '打开 Wemux', click: showMainWindow },
+    { label: describeWorkerTrayStatus(), enabled: false },
+    { label: describeHostTrayStatus(), enabled: false },
+  ]
+  if (hostTrayState.available) {
+    if (hostTrayState.computerId) {
+      if (hostTrayState.approvalStatus === 'pending_approval' && hostTrayState.approvalCode) {
+        items.push({
+          label: `审批码：${hostTrayState.approvalCode}（点击复制）`,
           click: () => {
-            void emergencyStopHostFromTray()
+            clipboard.writeText(hostTrayState.approvalCode || '')
           },
-        },
-      ]
-    : []),
-  { type: 'separator' },
-  {
+        })
+        items.push({
+          label: '刷新批准码',
+          click: () => {
+            void rotateApprovalCodeFromTray()
+          },
+        })
+      }
+      items.push({
+        label: `屏幕录制权限：${describeHostPermission(hostTrayState.screenRecording)}`,
+        enabled: false,
+      })
+      if (hostTrayState.screenRecording !== 'granted' && hostTrayState.screenRecording !== 'not_applicable') {
+        items.push({
+          label: '打开屏幕录制设置…',
+          click: () => {
+            void openPermissionSettingsFromTray('screenRecording')
+          },
+        })
+      }
+      items.push({
+        label: `辅助功能权限：${describeHostPermission(hostTrayState.accessibility)}`,
+        enabled: false,
+      })
+      if (hostTrayState.accessibility !== 'granted' && hostTrayState.accessibility !== 'not_applicable') {
+        items.push({
+          label: '打开辅助功能设置…',
+          click: () => {
+            void openPermissionSettingsFromTray('accessibility')
+          },
+        })
+      }
+      if (hostTrayState.emergencyStoppedAt) {
+        items.push({ label: '本机共享已紧急停止', enabled: false })
+      }
+    } else {
+      items.push({ label: '此设备尚未注册为电脑', enabled: false })
+    }
+  }
+  items.push({ type: 'separator' })
+  if (hostTrayState.active) {
+    items.push({
+      label: hostTrayState.holderActorType === 'bot' ? 'BOT 正在操作此电脑' : '正在被远程控制',
+      enabled: false,
+    })
+    items.push({
+      label: '停止当前控制',
+      click: () => {
+        void stopHostFromTray({ emergency: false })
+      },
+    })
+  }
+  if (hostTrayState.hostEnabled || hostTrayState.active) {
+    items.push({
+      label: '紧急停止本机共享',
+      click: () => {
+        void stopHostFromTray({ emergency: true })
+      },
+    })
+  }
+  items.push({ type: 'separator' })
+  items.push({
     label: '退出',
     click: () => {
       isQuitting = true
       app.quit()
     },
-  },
-])
+  })
+  return Menu.buildFromTemplate(items)
+}
 
 const refreshTrayWorkerStatus = async () => {
   try {
     await probeWorkerStatus()
-    await refreshHostRemoteControlState()
+    await refreshHostTrayState()
   } catch (error) {
     console.warn('[desktop] failed to probe local worker', error)
     workerTrayStatus = {
@@ -671,7 +840,7 @@ const refreshTrayWorkerStatus = async () => {
       reason: 'offline',
       checkedAtMs: Date.now(),
     }
-    updateHostRemoteControlState(false)
+    updateHostTrayState(parseHostTrayState(null))
   }
   updateTrayWorkerStatus()
 }
@@ -684,6 +853,11 @@ const createTray = () => {
   tray.setContextMenu(createTrayMenu())
   void refreshTrayWorkerStatus()
   setInterval(() => void refreshTrayWorkerStatus(), 15_000).unref()
+  setInterval(() => {
+    if (workerTrayStatus.running) {
+      void refreshHostTrayState()
+    }
+  }, 5_000).unref()
 }
 
 const emitUpdate = (payload) => sendRendererEvent('wemux:update', payload)

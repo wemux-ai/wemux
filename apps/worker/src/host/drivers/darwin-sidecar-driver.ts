@@ -1,5 +1,5 @@
-// [INPUT]: macOS host sidecar command protocol, display/permission snapshots, and normalized desktop input events.
-// [OUTPUT]: HostDriver that launches the wemux-host-darwin sidecar with a random local IPC token and adapts NDJSON frames/commands.
+// [INPUT]: macOS host sidecar command protocol, display/permission/window snapshots, and normalized desktop input events.
+// [OUTPUT]: HostDriver that launches the wemux-host-darwin sidecar with a random local IPC token and adapts NDJSON frames/commands/window metadata.
 // [POS]: Worker-side darwin native driver boundary; ScreenCaptureKit/VideoToolbox/CGEvent work lives in the sidecar binary.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -14,6 +14,7 @@ import type {
   ComputerDisplayInfo,
   ComputerEncoder,
   ComputerHostCapabilities,
+  ComputerWindowInfo,
   DesktopInputEvent,
   DesktopSessionConfig,
 } from '@shared/types'
@@ -168,6 +169,60 @@ const normalizeEncoders = (value: unknown): ComputerEncoder[] => {
   }
   const encoders = value.filter((item): item is ComputerEncoder => item === 'h264' || item === 'jpeg')
   return encoders.length > 0 ? encoders : ['h264', 'jpeg']
+}
+
+const normalizeOptionalText = (value: unknown): string | undefined => (
+  typeof value === 'string' && value.trim() ? value.trim() : undefined
+)
+
+export const normalizeSidecarWindowInfo = (value: unknown): ComputerWindowInfo | null => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const record = value as Record<string, unknown>
+  const rawWindowId = typeof record.windowId === 'number' && Number.isFinite(record.windowId)
+    ? String(Math.round(record.windowId))
+    : normalizeOptionalText(record.windowId)
+  if (!rawWindowId) {
+    return null
+  }
+  const boundsRecord = record.bounds && typeof record.bounds === 'object' && !Array.isArray(record.bounds)
+    ? record.bounds as Record<string, unknown>
+    : null
+  const x = typeof boundsRecord?.x === 'number' && Number.isFinite(boundsRecord.x) ? boundsRecord.x : null
+  const y = typeof boundsRecord?.y === 'number' && Number.isFinite(boundsRecord.y) ? boundsRecord.y : null
+  const width = typeof boundsRecord?.width === 'number' && Number.isFinite(boundsRecord.width) ? boundsRecord.width : null
+  const height = typeof boundsRecord?.height === 'number' && Number.isFinite(boundsRecord.height) ? boundsRecord.height : null
+  if (x === null || y === null || width === null || height === null || width <= 0 || height <= 0) {
+    return null
+  }
+  const appName = normalizeOptionalText(record.appName) ?? normalizeOptionalText(record.bundleId) ?? 'Unknown'
+  const bundleId = normalizeOptionalText(record.bundleId)
+  const displayId = normalizeOptionalText(record.displayId)
+  return {
+    windowId: rawWindowId,
+    appName,
+    ...(bundleId ? { bundleId } : {}),
+    title: typeof record.title === 'string' ? record.title : '',
+    bounds: { x, y, width, height },
+    ...(displayId ? { displayId } : {}),
+    isActive: record.isActive === true,
+    isOnScreen: record.isOnScreen === true,
+  }
+}
+
+const normalizeSidecarWindows = (value: unknown): ComputerWindowInfo[] => {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const windows: ComputerWindowInfo[] = []
+  for (const item of value) {
+    const normalized = normalizeSidecarWindowInfo(item)
+    if (normalized) {
+      windows.push(normalized)
+    }
+  }
+  return windows
 }
 
 const decodeBase64Payload = (value: unknown): Uint8Array | null => {
@@ -544,6 +599,25 @@ export class DarwinSidecarDriver implements HostDriver {
       })
       return { ...this.cachedPermissions }
     }
+  }
+
+  async listWindows(options: { includeOffscreen?: boolean } = {}): Promise<ComputerWindowInfo[]> {
+    if (!this.isAvailable()) {
+      return []
+    }
+    const response = await this.request<SidecarResponse & { windows?: unknown }>({
+      type: 'windows',
+      includeOffscreen: options.includeOffscreen === true,
+    })
+    return normalizeSidecarWindows(response.windows)
+  }
+
+  async getActiveWindow(): Promise<ComputerWindowInfo | null> {
+    if (!this.isAvailable()) {
+      return null
+    }
+    const response = await this.request<SidecarResponse & { window?: unknown }>({ type: 'activeWindow' })
+    return normalizeSidecarWindowInfo(response.window)
   }
 
   private serializeConfig(config: DesktopSessionConfig) {

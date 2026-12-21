@@ -64,6 +64,26 @@ export const createFakeHostComputerDriver = (options: {
       isActive: true,
       isOnScreen: true,
     },
+    {
+      windowId: 'fake-window-2',
+      appName: 'Safari',
+      bundleId: 'com.apple.Safari',
+      title: 'Docs',
+      bounds: { x: 160, y: 120, width: 1024, height: 720 },
+      displayId: primaryDisplay?.displayId,
+      isActive: false,
+      isOnScreen: true,
+    },
+    {
+      windowId: 'fake-window-3',
+      appName: 'Notes',
+      bundleId: 'com.apple.Notes',
+      title: 'Scratch',
+      bounds: { x: 200, y: 160, width: 720, height: 480 },
+      displayId: primaryDisplay?.displayId,
+      isActive: false,
+      isOnScreen: false,
+    },
   ]
   let foregroundApp: { appName: string; bundleId?: string; title: string } = {
     appName: 'TextEdit',
@@ -112,10 +132,15 @@ export const createFakeHostComputerDriver = (options: {
       accessibility: capabilities.input.permission === 'granted' && capabilities.input.available,
     }),
     getCursor: () => ({ ...cursor }),
-    listWindows: () => windows.map((window) => ({ ...window })),
-    getActiveWindow: () => {
+    async listWindows(options) {
+      const includeOffscreen = options?.includeOffscreen === true
+      return windows
+        .filter((window) => includeOffscreen || window.isOnScreen)
+        .map((window) => ({ ...window, bounds: { ...window.bounds } }))
+    },
+    async getActiveWindow() {
       const active = windows.find((window) => window.isActive) ?? null
-      return active ? { ...active } : null
+      return active ? { ...active, bounds: { ...active.bounds } } : null
     },
     async screenshot(request: HostComputerScreenshotRequest): Promise<HostComputerScreenshotResult> {
       if (!driver.getPermissions().screenRecording) {

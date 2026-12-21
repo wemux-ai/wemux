@@ -17,7 +17,7 @@ React + Vite + TanStack Start 前端控制台：UI、路由、交互状态、表
 | 成员 | 职责 |
 |------|------|
 | `routes/` | 页面路由：chat / workspace / workspaces / computers（`/computers` 我的电脑列表与 `/computers/$computerId` 全屏控制台）/ kanban / execution / inbox / agents / models / skills / mcp / teams / settings / admin / onboarding / automations / review / marketing（blog/faq/compare/use-cases…）/ docs（`/docs` 文档站，内容在 `content/docs`，由 `lib/docs/*` 驱动） |
-| `components/` | UI 组件（按域分目录）：chat / kanban / workspace / computers（我的电脑列表、桌面壳本机面板、远程桌面控制台、viewer hook 与协议/渲染辅助、P2 BOT 绑定面板与操作 overlay/事件 hook）/ execution / inbox / agents / skills / mcp / marketing / admin / settings / dashboard / terminal / github / onboarding / automations… |
+| `components/` | UI 组件（按域分目录）：chat / kanban / workspace / computers（我的电脑列表、桌面壳本机面板、远程桌面控制台、viewer hook 与协议/渲染辅助、P2 BOT 绑定面板与操作 overlay/事件 hook、工作区会话电脑状态条 workspace-session-computer-panel）/ execution / inbox / agents / skills / mcp / marketing / admin / settings / dashboard / terminal / github / onboarding / automations… |
 | `lib/` | 客户端逻辑：API client、状态、工具函数、Electron/RN 原生桥适配 |
 | `components/commercial-*-gate.ts` | 可选扩展 UI/路由注册边界；默认为空注册表，由独立扩展按需注入 |
 | `content/` `data/` | 静态内容与数据（营销内容、`docs/` 文档站 MDX） |

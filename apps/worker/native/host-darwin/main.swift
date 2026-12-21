@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import CoreImage
@@ -12,6 +13,7 @@ import VideoToolbox
 // Wemux Host Darwin sidecar.
 // Local IPC: NDJSON over stdin/stdout authenticated with WEMUX_HOST_NATIVE_TOKEN.
 // Capture: ScreenCaptureKit -> VideoToolbox H.264 (Annex-B) with JPEG fallback.
+// Window info: CGWindowList + NSWorkspace metadata for read-only risk checks.
 // Input: CGEvent injection, fail-closed without Accessibility permission.
 
 let sidecarProtocolVersion = "wemux-host-darwin.v1"
@@ -139,6 +141,164 @@ func listDisplays() -> [[String: Any]] {
         return (left["id"] as? String ?? "") < (right["id"] as? String ?? "")
     }
     return displays
+}
+
+func frontmostApplicationInfo() -> (pid: Int, appName: String, bundleId: String?) {
+    guard let app = NSWorkspace.shared.frontmostApplication else {
+        return (0, "", nil)
+    }
+    let bundleId = app.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let resolvedName: String
+    if let name = name, !name.isEmpty {
+        resolvedName = name
+    } else if let bundleId = bundleId, !bundleId.isEmpty {
+        resolvedName = bundleId
+    } else {
+        resolvedName = "Unknown"
+    }
+    let resolvedBundleId = (bundleId?.isEmpty == false) ? bundleId : nil
+    return (Int(app.processIdentifier), resolvedName, resolvedBundleId)
+}
+
+func parseWindowBounds(_ raw: Any?) -> CGRect? {
+    guard let dict = raw as? [String: Any] else {
+        return nil
+    }
+    let x = doubleValue(dict["X"]) ?? 0
+    let y = doubleValue(dict["Y"]) ?? 0
+    let width = doubleValue(dict["Width"]) ?? 0
+    let height = doubleValue(dict["Height"]) ?? 0
+    guard x.isFinite, y.isFinite, width.isFinite, height.isFinite, width > 1, height > 1 else {
+        return nil
+    }
+    return CGRect(x: x, y: y, width: width, height: height)
+}
+
+func displayIdForWindowBounds(_ bounds: CGRect) -> String? {
+    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    var bestDisplay: CGDirectDisplayID?
+    var bestArea: CGFloat = 0
+    for id in activeDisplayIds() {
+        let displayBounds = CGDisplayBounds(id)
+        if displayBounds.contains(center) {
+            return String(id)
+        }
+        let intersection = displayBounds.intersection(bounds)
+        if !intersection.isNull && !intersection.isEmpty {
+            let area = intersection.width * intersection.height
+            if bestDisplay == nil || area > bestArea {
+                bestDisplay = id
+                bestArea = area
+            }
+        }
+    }
+    return bestDisplay.map { String($0) }
+}
+
+// Read-only window metadata for computer.info / list_windows / active_window risk checks.
+func collectWindowInfo(includeOffscreen: Bool) -> [[String: Any]] {
+    let options: CGWindowListOption = includeOffscreen
+        ? [.optionAll, .excludeDesktopElements]
+        : [.optionOnScreenOnly, .excludeDesktopElements]
+    guard let rawWindows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+        return []
+    }
+    let frontmostPid = frontmostApplicationInfo().pid
+    var appNameCache: [Int: String] = [:]
+    var windows: [[String: Any]] = []
+    var activeWindowId: String?
+    for raw in rawWindows {
+        let layer = intValue(raw[kCGWindowLayer as String]) ?? 0
+        guard layer == 0 else { continue }
+        let alpha = doubleValue(raw[kCGWindowAlpha as String]) ?? 1.0
+        guard alpha > 0.01 else { continue }
+        guard let bounds = parseWindowBounds(raw[kCGWindowBounds as String]) else { continue }
+        let windowNumber = intValue(raw[kCGWindowNumber as String])
+        guard let windowNumber = windowNumber else { continue }
+        let windowId = String(windowNumber)
+        if windowId.isEmpty { continue }
+        let pid = intValue(raw[kCGWindowOwnerPID as String]) ?? 0
+        let ownerName = (raw[kCGWindowOwnerName as String] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let appName: String = {
+            if let ownerName = ownerName, !ownerName.isEmpty {
+                return ownerName
+            }
+            if pid > 0, let cached = appNameCache[pid] {
+                return cached
+            }
+            if pid > 0, let app = NSRunningApplication(processIdentifier: pid_t(pid)) {
+                let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let bundle = app.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let resolved = !name.isEmpty ? name : (!bundle.isEmpty ? bundle : "Unknown")
+                appNameCache[pid] = resolved
+                return resolved
+            }
+            return "Unknown"
+        }()
+        let bundleId: String? = {
+            guard pid > 0 else { return nil }
+            let candidate = NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return (candidate?.isEmpty == false) ? candidate : nil
+        }()
+        let title = (raw[kCGWindowName as String] as? String) ?? ""
+        let onScreen: Bool = {
+            if let number = raw[kCGWindowIsOnscreen as String] as? NSNumber {
+                return number.boolValue
+            }
+            if let flag = raw[kCGWindowIsOnscreen as String] as? Bool {
+                return flag
+            }
+            return !includeOffscreen
+        }()
+        var isActive = false
+        if frontmostPid > 0 && pid == frontmostPid && onScreen && activeWindowId == nil {
+            activeWindowId = windowId
+            isActive = true
+        }
+        var entry: [String: Any] = [
+            "windowId": windowId,
+            "appName": appName,
+            "title": title,
+            "bounds": [
+                "x": Double(bounds.origin.x),
+                "y": Double(bounds.origin.y),
+                "width": Double(bounds.width),
+                "height": Double(bounds.height),
+            ],
+            "isActive": isActive,
+            "isOnScreen": onScreen,
+        ]
+        if let bundleId = bundleId {
+            entry["bundleId"] = bundleId
+        }
+        if let displayId = displayIdForWindowBounds(bounds) {
+            entry["displayId"] = displayId
+        }
+        windows.append(entry)
+    }
+    if let activeWindowId = activeWindowId {
+        for index in windows.indices {
+            windows[index]["isActive"] = (windows[index]["windowId"] as? String) == activeWindowId
+        }
+    }
+    return windows
+}
+
+func activeWindowSnapshot() -> (window: Any, app: [String: Any]) {
+    let frontmost = frontmostApplicationInfo()
+    let windows = collectWindowInfo(includeOffscreen: false)
+    let activeWindow = windows.first { ($0["isActive"] as? Bool) == true }
+    var app: [String: Any] = [:]
+    if frontmost.pid > 0 {
+        app["pid"] = frontmost.pid
+        app["appName"] = frontmost.appName
+        if let bundleId = frontmost.bundleId {
+            app["bundleId"] = bundleId
+        }
+    }
+    return (activeWindow ?? NSNull(), app)
 }
 
 final class InputInjector {
@@ -1032,6 +1192,14 @@ func handleCommand(_ type: String, _ command: [String: Any], _ requestId: Any?) 
 
     case "displays":
         respond(requestId, ok: true, extra: ["displays": listDisplays()])
+
+    case "windows":
+        let includeOffscreen = (command["includeOffscreen"] as? Bool) ?? false
+        respond(requestId, ok: true, extra: ["windows": collectWindowInfo(includeOffscreen: includeOffscreen)])
+
+    case "activeWindow":
+        let snapshot = activeWindowSnapshot()
+        respond(requestId, ok: true, extra: ["window": snapshot.window, "app": snapshot.app])
 
     case "startCapture":
         let parsedConfig = CaptureConfig.parse(command["config"])

@@ -6,6 +6,7 @@ import {
   isAuthorizedIpcSender,
   isComputerHostCommand,
   parseHostRemoteControlState,
+  parseHostTrayState,
   requestWorkerHostApi,
   resolvePermissionSettingsUrl,
 } from './computer-host.mjs'
@@ -122,6 +123,12 @@ test('host IPC handler extracts approval code, enrolls, unpairs, and opens permi
   const unpair = await handler('computer_host_unpair')
   assert.equal(unpair.ok, true)
 
+  const stop = await handler('computer_host_stop')
+  assert.equal(stop.ok, true)
+  assert.equal(calls.at(-1)?.url, 'http://127.0.0.1:48121/api/host/stop')
+  assert.equal(calls.at(-1)?.method, 'POST')
+  assert.deepEqual(calls.at(-1)?.body, {})
+
   const permission = await handler('computer_host_open_permission_settings', { target: 'accessibility' })
   assert.equal(permission.ok, true)
   assert.deepEqual(opened, ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'])
@@ -162,4 +169,72 @@ test('remote-control state parser accepts optional planned fields and tolerates 
     sessionStatus: 'active',
   })
   assert.deepEqual(parseHostRemoteControlState({ beingControlled: true }), { active: true })
+  assert.deepEqual(parseHostRemoteControlState({
+    control: { status: 'controlled', holderActorType: 'bot', holderActorId: 'bot-a' },
+  }), {
+    active: true,
+    controlActive: true,
+    holderActorType: 'bot',
+  })
+  assert.deepEqual(parseHostRemoteControlState({ control: { status: 'yielded' } }), { active: false })
+})
+
+test('tray state parser extracts host approval, permission, and control holder state without arbitrary fields', () => {
+  const state = parseHostTrayState({
+    hostEnabled: true,
+    featureFlagEnabled: true,
+    reportingActive: true,
+    paired: true,
+    connected: true,
+    approvalStatus: 'pending_approval',
+    computerId: ' computer-1 ',
+    name: ' My Mac ',
+    approvalCode: ' ABCD2345 ',
+    approvalCodeExpiresAt: '2026-12-18T01:00:00.000Z',
+    permissions: { screenRecording: 'granted', accessibility: 'denied' },
+    control: { status: 'controlled', holderActorType: 'bot', holderActorId: 'bot-a' },
+    emergencyStoppedAt: '2026-12-18T00:30:00.000Z',
+    driver: 'darwin',
+    sidecarAvailable: true,
+    token: 'secret-token',
+    executorToken: 'secret-executor-token',
+  })
+  assert.equal(state.available, true)
+  assert.equal(state.active, true)
+  assert.equal(state.controlActive, true)
+  assert.equal(state.holderActorType, 'bot')
+  assert.equal(state.hostEnabled, true)
+  assert.equal(state.reportingActive, true)
+  assert.equal(state.approvalStatus, 'pending_approval')
+  assert.equal(state.computerId, 'computer-1')
+  assert.equal(state.name, 'My Mac')
+  assert.equal(state.approvalCode, 'ABCD2345')
+  assert.equal(state.screenRecording, 'granted')
+  assert.equal(state.accessibility, 'denied')
+  assert.equal(state.control.status, 'controlled')
+  assert.equal(state.control.holderActorType, 'bot')
+  assert.equal(state.control.holderActorId, 'bot-a')
+  assert.equal(state.sidecarAvailable, true)
+  assert.equal('token' in state, false)
+  assert.equal('executorToken' in state, false)
+  assert.equal(JSON.stringify(state).includes('secret'), false)
+
+  const legacy = parseHostTrayState({
+    hostEnabled: false,
+    capabilities: {
+      screen: { permission: 'denied' },
+      input: { permission: 'granted' },
+    },
+    permissions: { screenRecording: 'bogus' },
+  })
+  assert.equal(legacy.available, true)
+  assert.equal(legacy.active, false)
+  assert.equal(legacy.screenRecording, 'unknown')
+  assert.equal(legacy.accessibility, 'granted')
+  assert.equal(legacy.control, null)
+
+  const empty = parseHostTrayState(null)
+  assert.equal(empty.available, false)
+  assert.equal(empty.active, false)
+  assert.equal(empty.screenRecording, 'unknown')
 })

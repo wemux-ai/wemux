@@ -65,6 +65,7 @@ const compileArgs = [
   '-framework', 'ImageIO',
   '-framework', 'UniformTypeIdentifiers',
   '-framework', 'ApplicationServices',
+  '-framework', 'AppKit',
   '-framework', 'Foundation',
 ]
 if (swiftTarget) {

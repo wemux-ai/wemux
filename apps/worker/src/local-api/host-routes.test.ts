@@ -6,7 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { handleHostLocalApiRequest, isLoopbackLocalRequest } from './host-routes'
+import { loadWorkerConfig } from '../core/config'
 import { updateWorkerRuntimeState } from '../core/runtime-state'
+import { getHostComputerController, resetHostComputerRuntimeForTests } from '../host/computer/runtime'
 
 const createRequest = (method: string, body?: unknown) => {
   const request = new EventEmitter() as unknown as http.IncomingMessage
@@ -112,6 +114,10 @@ test('host local API rejects non-loopback requests and exposes local status/enab
     assert.equal(enrollMissing.statusCode, 400)
     assert.match((enrollMissing.payload as { message: string }).message, /enrollmentCode/)
 
+    const stop = await invokeHostRoute('POST', '/api/host/stop', { body: {} })
+    assert.equal(stop.statusCode, 200)
+    assert.equal((stop.payload as { ok: boolean }).ok, true)
+
     const emergency = await invokeHostRoute('POST', '/api/host/emergency-stop', { body: {} })
     assert.equal(emergency.statusCode, 200)
     assert.equal((emergency.payload as { ok: boolean }).ok, true)
@@ -124,5 +130,41 @@ test('host local API rejects non-loopback requests and exposes local status/enab
       readJsonBody,
     })
     assert.equal(unrelated, false)
+  })
+})
+
+test('host status exposes active control holder and local stop clears it fail-closed', async () => {
+  await withTempWorkerHome(async () => {
+    resetHostComputerRuntimeForTests()
+    try {
+      const controller = getHostComputerController(loadWorkerConfig(), { computerId: 'computer-1', driver: 'fake' })
+      controller.applyLeaseState({
+        status: 'controlled',
+        leaseId: 'lease-1',
+        generation: 1,
+        epoch: 1,
+        holderActorType: 'bot',
+        holderActorId: 'bot-a',
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      })
+      const status = await invokeHostRoute('GET', '/api/host/status')
+      assert.equal(status.statusCode, 200)
+      assert.deepEqual((status.payload as { control?: unknown }).control, {
+        status: 'controlled',
+        holderActorType: 'bot',
+        holderActorId: 'bot-a',
+      })
+
+      const stop = await invokeHostRoute('POST', '/api/host/stop', { body: {} })
+      assert.equal(stop.statusCode, 200)
+      const stopStatus = stop.payload as { ok: boolean; status: { control?: unknown } }
+      assert.equal(stopStatus.ok, true)
+      assert.equal(stopStatus.status.control, undefined)
+
+      const afterStop = await invokeHostRoute('GET', '/api/host/status')
+      assert.equal((afterStop.payload as { control?: unknown }).control, undefined)
+    } finally {
+      resetHostComputerRuntimeForTests()
+    }
   })
 })

@@ -329,6 +329,28 @@
         "ask": "每次询问",
         "deny": "禁止"
       }
+    },
+    "workspacePanel": {
+      "openConsole": "打开控制台",
+      "boundBot": "BOT · {{bot}}",
+      "agentControlOff": "此电脑未开启「允许 BOT 操作」",
+      "takeover": "接管控制",
+      "takingOver": "接管中…",
+      "approve": "同意",
+      "reject": "拒绝",
+      "live": "实时",
+      "agentStatus": {
+        "controlling": "{{holder}} 正在操作此电脑",
+        "waitingApproval": "{{holder}} 正在等待你的确认",
+        "humanControlled": "正在人工控制",
+        "running": "本地 Agent 正在此会话中运行",
+        "idle": "本地 Agent 空闲"
+      },
+      "overlay": {
+        "typing": "正在输入…",
+        "waitingApproval": "等待你的确认",
+        "acting": "正在操作"
+      }
     }
   },
   "auth": {
