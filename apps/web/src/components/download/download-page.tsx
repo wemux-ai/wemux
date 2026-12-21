@@ -315,8 +315,13 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
               </p>
               <p>
                 {language === 'zh'
-                  ? '当前 macOS 包尚未完成 Developer ID 公证，首次安装可能需要在系统设置中允许打开。'
-                  : 'The current macOS artifacts are not yet notarized with Developer ID; macOS may ask you to allow the first launch.'}
+                  ? '当前 macOS 安装包已使用 Developer ID 签名并完成 Apple 公证，可直接安装打开。'
+                  : 'macOS installers are signed with Developer ID and notarized by Apple, so they open directly.'}
+              </p>
+              <p>
+                {language === 'zh'
+                  ? 'Windows 目前使用未签名安装包；如果系统弹出 SmartScreen 提示，请选择「更多信息」，然后点击「仍要运行」。'
+                  : 'Windows currently uses an unsigned installer; if SmartScreen prompts, choose "More info" and then "Run anyway".'}
               </p>
             </div>
           </div>
