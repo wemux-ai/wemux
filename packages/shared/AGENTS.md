@@ -17,6 +17,7 @@
 |------|------|
 | `types/` | 核心类型：`task-domain.ts`（Task/Workspace/Session/DistributedTask/Automation…）、`executor.ts` + `executor-messages.ts`（executor 双向协议）、`computer.ts`（Computer DTO/审批/宿主能力契约）、`computer-desktop.ts`（远程桌面协议与二进制媒体帧编解码）、`core.ts`、`desktop-sandbox.ts`、`preview.ts`、`remote-code.ts`、`mesh.ts` |
 | `agent-type.ts` / `custom-agent.ts` | Runtime（OpenCode/Codex/ClaudeCode/Pi）与自定义 Agent 契约 |
+| `bot.ts` / `bot-placement.ts` | 统一 BOT 只读契约（`botId = agents.id`）、`BotWorkItemKind`、`BotDto` 投影，以及 A1/P3 共用的 `BotTarget`/策略 DTO/错误码与纯函数 `resolveBotPlacement`（默认 `cloud-headless`，兼容旧 `defaultExecutorId` 与 P2 电脑绑定） |
 | `workspace-paths.ts` | worker 本地路径 helper（node/users/workspaces 分层 + playground 自由工作区路径 + P2 `computers/<cid>/bots/<bid>` BOT 隔离根与路径包含校验） |
 | `computer-policy.ts` / `computer-coordinates.ts` / `computer-tool-args.ts` | P2 电脑工具共享安全策略/脱敏/参数校验、逻辑与归一化坐标/DPI 换算 |
 | `playground-workspace.ts` | 无项目自由工作区虚拟项目常量 / worktreeId 标识 / 判定（`__playground__`） |

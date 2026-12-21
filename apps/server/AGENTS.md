@@ -20,6 +20,7 @@ Hono 控制面：HTTP / WebSocket / SSE、鉴权、调度、状态聚合、聊�
 | `services/` | 业务服务：聊天编排、调度、收件箱（inbox-*）、自动化（automation-*）、GitHub、Agent 事件和运行时能力等 |
 | `control-plane/` | 执行器控制面：`executor-ws-service`（连接）、`executor-registry`、`executor-cleanup`（删除引用清理）、`scheduler`（调度）、`task-dispatch`、`task-chat-service`、`governance-service` |
 | `services/computer-*.ts` + `storage/postgres/computer-store*.ts` | Computer 注册表/审批闭环（P1.1）与远程桌面/租约（P1.2）；P2 新增 BOT 绑定（`computer-binding-service`）、电脑工具编排与审批/事件（`computer-tool-service`、`computer-approval-service`、`computer-event-service`）、`executor.computer.*` 与 owner 事件 WS |
+| `services/bot-placement-service.ts` + `storage/postgres/bot-policy-store.ts` + `routes/bot-routes.ts` | A1 BOT 契约与策略：`bot_runtime_policies` 读写、有效策略解析、`BotDto` 投影、`/api/bots` CRUD 别名与 `/api/bots/:botId/placement-policy`（不改变现有 `/api/agents` 与运行时路由） |
 | `integrations/` | 外部集成：telegram / feishu / github / opencode / mcp / agent / coding-agent |
 | `repositories/` + `storage/` | 数据访问层；`storage/postgres`（Drizzle schema/migration）、conversation/distributed-task/execution-event/governance 等 store |
 | `lib/` | filesystem-paths、runtime-paths、system-skills |

@@ -11,6 +11,7 @@ import { hashStatePayload } from '@shared/state-payload-hash'
 import { loadState, getMeta } from '../storage/app-state-store'
 import { registerExecutorControlPlaneRoutes } from './executor-control-plane-routes'
 import { registerComputerControlPlaneRoutes } from './computer-control-plane-routes'
+import { registerBotRoutes } from './bot-routes'
 import { registerComputerRoutes } from './computer-routes'
 import { enterpriseRouteRegistrations } from '../extension-registry'
 import { registerAuthRoutes } from './auth-routes'
@@ -316,6 +317,7 @@ export const createHttpApp = () => {
   registerUserGitCredentialRoutes(app, requireAuth)
   registerUserGitHubAppRoutes(app, requireAuth)
   registerSystemRoutes(app, requireAuth)
+  registerBotRoutes(app, requireAuth)
   registerUsageRoutes(app, requireAuth)
   for (const registerEnterprise of enterpriseRouteRegistrations) {
     registerEnterprise(app, requireAuth)
