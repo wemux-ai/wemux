@@ -43,6 +43,13 @@
       "when": 1797736087211,
       "tag": "0005_computer_bot_bindings",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797858367313,
+      "tag": "0006_bot_runtime_policies",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,8 @@ import type {
   ComputerApprovalStatus,
   BotComputerBindingStatus,
   BotComputerPermissions,
+  BotTarget,
+  BotTargetKind,
   ComputerAuditActorType,
   ComputerDesktopClientKind,
   ComputerDesktopCodecState,
@@ -565,6 +567,21 @@ export const computerBotBindings = pgTable('computer_bot_bindings', {
     .where(sql`${table.revokedAt} is null`),
   index('computer_bot_bindings_computer_idx').on(table.computerId, table.updatedAt.desc()),
   index('computer_bot_bindings_owner_agent_idx').on(table.ownerUserId, table.agentId),
+])
+
+export const botRuntimePolicies = pgTable('bot_runtime_policies', {
+  botId: text('bot_id').primaryKey(),
+  ownerUserId: text('owner_user_id').notNull(),
+  defaultTargetKind: text('default_target_kind').$type<BotTargetKind>().notNull(),
+  defaultTargetId: text('default_target_id'),
+  allowAgentChoice: boolean('allow_agent_choice').notNull().default(false),
+  allowedTargetsJson: jsonb('allowed_targets_json').$type<BotTarget[]>(),
+  createdByUserId: text('created_by_user_id'),
+  updatedByUserId: text('updated_by_user_id'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('bot_runtime_policies_owner_idx').on(table.ownerUserId, table.updatedAt.desc()),
 ])
 
 export const computerAuditLogs = pgTable('computer_audit_logs', {

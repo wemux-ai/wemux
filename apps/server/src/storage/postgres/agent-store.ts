@@ -14,7 +14,7 @@ import { getAgentWorkdirSummary } from '../../services/agent-workdir-service'
 import { ensurePostgresReady } from './db'
 import { getDrizzleDb, withDrizzleTransaction } from './drizzle-db'
 import { cloneJson, schedulePersistence } from './helpers'
-import { agentCrons, agentHeartbeats, agents, agentTasks, users } from './schema'
+import { agentCrons, agentHeartbeats, agents, agentTasks, botRuntimePolicies, users } from './schema'
 
 export type Agent = SharedAgentRecord
 
@@ -558,6 +558,7 @@ export const deleteAgent = (id: string): boolean => {
     getDrizzleDb().delete(agentTasks).where(eq(agentTasks.agentId, id)),
     getDrizzleDb().delete(agentCrons).where(eq(agentCrons.agentId, id)),
     getDrizzleDb().delete(agentHeartbeats).where(eq(agentHeartbeats.agentId, id)),
+    getDrizzleDb().delete(botRuntimePolicies).where(eq(botRuntimePolicies.botId, id)),
   ]))
   return true
 }
