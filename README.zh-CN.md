@@ -1,14 +1,28 @@
+<div align="center">
+
 # Wemux
 
-> **AI Native organization OS.**
->
-> **Agent 与人类共同协作的平台** — AI agent orchestration with real isolated worker execution.
->
-> **English**: [README.md](README.md) | **中文**: README.zh-CN.md
+**开源、worker-first 的 AI Agent 编排与交付控制台**
 
-**中文简介**：Wemux 是一个以 worker 为唯一代码执行入口的 AI 编排平台。主聊天/任务/工作区把需求派发给本地 worker，在隔离 worktree 中执行代码任务并交付可验证的结果。
+人类设定目标，Agent 在隔离 Git worktree 中执行，每一次变更都回到人工审核——全程可追溯。
 
-Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机器**（你的机器、你的凭据）上的隔离 Git worktree 中执行真实编码工作，全程可追溯——而不是在云端黑盒里运行。
+[官网](https://wemux.ai) · [自托管指南](docs/SELF-HOSTING.md) · [路线图](ROADMAP.md) · [贡献指南](CONTRIBUTING.md) · [English](README.md)
+
+[![CI](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml/badge.svg)](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Self-hosted](https://img.shields.io/badge/Self--hosted-✔-brightgreen.svg)](docs/SELF-HOSTING.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![X (Twitter)](https://img.shields.io/badge/X-@Wemux__ai-black?logo=x&logoColor=white)](https://x.com/Wemux_ai)
+
+**中文**: README.zh-CN.md | **English**: [README.md](README.md)
+
+</div>
+
+**中文简介**：Wemux 是一个开源、worker-first 的 AI Agent 编排与交付控制台，也是一个以 worker 为唯一代码执行入口的 Agent 协作平台。主聊天、任务与工作区把需求派发给本地或私有 worker，在隔离 worktree 中执行代码任务并交付可验证、经人工审核的结果。
+
+Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机器**（你的机器、你的凭据）上的隔离 Git worktree 中执行真实编码工作，全程可追溯——而不是在云端黑盒里运行。控制面负责规划、路由与审核；真正的执行始终发生在你自己的 worker 上。
+
+我们正在走向 **AI-native organization OS** 的长期愿景——让团队与 Agent 在同一个地方完成规划、执行与交付；当前这个仓库已经交付的是 worker-first 的控制台：人类设定目标并保留最终判断，Agent 执行，worker 交付，每个结果都回到人工审核。
 
 **开源** — Apache-2.0 许可（见 [LICENSE](LICENSE)），完全可自托管，社区驱动。在 [GitHub](https://github.com/wemux-ai/wemux) 上给我们点 Star，提 [issue](https://github.com/wemux-ai/wemux/issues)，或参与讨论。欢迎贡献——见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -16,6 +30,8 @@ Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机�
 
 ## 目录
 
+- [演示](#演示)
+- [截图](#截图)
 - [核心特性](#核心特性)
 - [开源 vs 商业托管](#开源-vs-商业托管)
 - [工作原理](#工作原理)
@@ -31,11 +47,32 @@ Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机�
 - [安全](#安全)
 - [许可](#许可)
 
+## 演示
+
+![Wemux 演示——从控制台仪表盘进入项目看板，再打开工作区会话并在执行 Agent 与评审子 Agent 之间切换](.github/assets/readme/overview.gif)
+
+从控制台进入项目看板，打开一个工作区会话，并在执行 Agent 与它的评审子 Agent 之间切换。
+
+本 README 中的截图与演示动图均来自开源发布版本（`v0.3.132`），使用干净的演示工作区（`Acme Studio`）与虚构示例数据截取。
+
+## 截图
+
+| 仪表盘与控制台 | Agent 对话与任务编排 |
+|---|---|
+| ![Wemux 仪表盘：展示活跃 Agent、进行中任务、Agent 团队、任务活跃度与最近任务](.github/assets/readme/dashboard.webp) | ![Wemux Agent 对话：Delivery Lead 正在规划 Nimbus v2.4 任务并分派给专业 Agent](.github/assets/readme/agent-chat.webp) |
+| **任务看板（Kanban）** | **工作区会话与团队协作** |
+| ![Wemux Nimbus Web App 任务看板：卡分布在待规划、待办、进行中与审核中列](.github/assets/readme/kanban.webp) | ![Wemux 工作区会话：Frontend Engineer 在隔离 worktree 中工作，并展示运行时与模型选择器](.github/assets/readme/workspace-session.webp) |
+| **Worker 组网与执行** | **BYOK 模型与运行时** |
+| ![Wemux 节点管理：执行拓扑中显示一个在线的本地 worker 节点](.github/assets/readme/execution.webp) | ![Wemux 模型页：展示可复用的 Claude Sonnet、GPT-5 Codex 与 Claude Opus 模型配置](.github/assets/readme/models.webp) |
+| **Agent 与角色** | **Drive（工作区共享文件）** |
+| ![Wemux Frontend Engineer 的 Agent 主页：包含对话、收件箱、配置与运行记录标签](.github/assets/readme/agents.webp) | ![Wemux Drive：展示工作区共享的产品文档](.github/assets/readme/drive.webp) |
+
 ## 核心特性
 
 - **Worker 优先执行** — 代码任务在 worker daemon 的隔离 worktree/分支中运行；控制面永不执行你的代码。
 - **主聊天编排** — 主 Agent 理解需求、路由到 worker、挑选 Agent、派发、验证并请求人工确认。
 - **工作区与任务** — 看板任务管理、自然语言创建任务、支持实时协作的工作区会话、与 Agent 的群聊。
+- **Agent 角色与配置** — 配置专业 Agent（Delivery Lead、Frontend Engineer、Backend Engineer、QA Reviewer 等），并在会话中切换。
 - **Drive 云盘** — 工作区级文件存储与分享。
 - **渠道集成** — 飞书、Slack、钉钉、企业微信、微信、WhatsApp 入站渠道。
 - **多节点组网** — 连接多个 worker，用 easytier 分组，按能力路由。
