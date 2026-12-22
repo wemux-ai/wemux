@@ -219,6 +219,15 @@ function HeroSection({ language, text }: { language: Language; text: LandingText
           </div>
         </div>
 
+        <div className="mx-auto mt-8 flex max-w-3xl flex-wrap items-center justify-center gap-x-6 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+          <a className="transition hover:text-white" href="/blog/what-is-an-ai-native-organization-os">
+            {localize({ zh: '什么是 AI 原生组织操作系统？', en: 'What is an AI-native organization OS?' }, language)}
+          </a>
+          <a className="transition hover:text-white" href="/use-cases/ai-native-organization-os">
+            {localize({ zh: '面向多 Agent 团队的 AI 原生组织 OS', en: 'AI-native organization OS for multi-agent teams' }, language)}
+          </a>
+        </div>
+
         <HeroTags activeView={activeView} language={language} onSelect={setActiveView} />
       </div>
       <div className="relative z-10">
@@ -432,6 +441,11 @@ function WorkersSection({ language, text }: { language: Language; text: LandingT
         <p className="mt-4 max-w-2xl text-sm leading-7 text-zinc-500">
           {text.workers.secondaryDescription}
         </p>
+        <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+          <a className="transition hover:text-white" href="/compare/codex-handoff-alternative">
+            {localize({ zh: 'Codex Handoff 替代方案', en: 'Codex Handoff alternative' }, language)}
+          </a>
+        </div>
       </div>
       <div ref={rightAnim.ref as any} className={rightAnim.className}>
         <WorkerMesh language={language} text={text} />
@@ -460,6 +474,17 @@ function UseCasesSection({ language, text }: { language: Language; text: Landing
             <ScenarioCard language={language} scenario={scenario} />
           </div>
         ))}
+      </div>
+      <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+        <a className="transition hover:text-white" href="/use-cases/ai-native-organization-os">
+          {localize({ zh: 'AI 原生组织 OS 的团队实践', en: 'AI-native organization OS in practice' }, language)}
+        </a>
+        <a className="transition hover:text-white" href="/topics/ai-native-organization-os">
+          {localize({ zh: 'AI 原生组织 OS 主题指南', en: 'AI-native organization OS guides' }, language)}
+        </a>
+        <a className="transition hover:text-white" href="/compare/best-ai-coding-platform-for-teams">
+          {localize({ zh: '适合团队的最佳 AI 编程平台', en: 'Best AI coding platform for teams' }, language)}
+        </a>
       </div>
     </SectionFrame>
   )
@@ -607,12 +632,21 @@ function FaqSection({ language, text }: { language: Language; text: LandingText 
               <FaqItem answer={item.answer} index={index + 1} key={item.question} question={item.question} />
             ))}
           </div>
-          <div className="flex flex-wrap gap-3 border-t border-white/[0.07] pt-6 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-white/[0.07] pt-6 font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500">
             <a className="transition hover:text-white" href="/faq">
               {localize({ zh: '完整 FAQ', en: 'Full FAQ' }, language)}
             </a>
             <a className="transition hover:text-white" href="/compare/ai-chat-vs-ai-delivery">
               {localize({ zh: '为什么不是 AI 聊天工具', en: 'Why not another AI chat tool' }, language)}
+            </a>
+            <a className="transition hover:text-white" href="/compare/wemux-vs-cursor">
+              {localize({ zh: 'wemux 对比 Cursor', en: 'wemux vs Cursor' }, language)}
+            </a>
+            <a className="transition hover:text-white" href="/compare/wemux-vs-claude-code">
+              {localize({ zh: 'wemux 对比 Claude Code', en: 'wemux vs Claude Code' }, language)}
+            </a>
+            <a className="transition hover:text-white" href="/compare/wemux-vs-codex">
+              {localize({ zh: 'wemux 对比 Codex', en: 'wemux vs Codex' }, language)}
             </a>
           </div>
         </div>
@@ -690,7 +724,7 @@ function SiteFooter({ language, text }: { language: Language; text: LandingText 
   return (
     <footer className="border-t border-white/[0.07] bg-[#060607] px-4 py-12 sm:px-6 sm:py-16">
       <div className="mx-auto max-w-[1368px]">
-        <div className="grid gap-12 lg:grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,0.72fr))] lg:gap-8">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,1.35fr)_repeat(4,minmax(0,0.72fr))] lg:gap-8">
           <div className="max-w-sm">
             <a className="inline-flex items-center gap-3 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white" href="#top">
               <img src="/logo.svg" alt="" className="h-8 w-8 shrink-0" />
@@ -708,6 +742,7 @@ function SiteFooter({ language, text }: { language: Language; text: LandingText 
             <a className={footerLinkClass} href="#agents">{localize({ zh: 'Agent 角色', en: 'Agent roles' }, language)}</a>
             <a className={footerLinkClass} href="#workers">{localize({ zh: '执行节点', en: 'Workers' }, language)}</a>
             <a className={footerLinkClass} href="/pricing">{localize({ zh: '定价', en: 'Pricing' }, language)}</a>
+            <a className={footerLinkClass} href="/download">{localize({ zh: '下载桌面端', en: 'Download desktop app' }, language)}</a>
           </FooterLinkGroup>
 
           <FooterLinkGroup title={localize({ zh: '资源', en: 'Resources' }, language)}>
@@ -717,7 +752,29 @@ function SiteFooter({ language, text }: { language: Language; text: LandingText 
             <a className={footerLinkClass} href="/use-cases">{localize({ zh: '场景', en: 'Use cases' }, language)}</a>
             <a className={footerLinkClass} href="/topics">{localize({ zh: '主题', en: 'Topics' }, language)}</a>
             <a className={footerLinkClass} href="/faq">{localize({ zh: '常见问题', en: 'FAQ' }, language)}</a>
+            <a className={footerLinkClass} href="/blog/what-is-an-ai-native-organization-os">
+              {localize({ zh: '什么是 AI 原生组织操作系统？', en: 'What is an AI-native organization OS?' }, language)}
+            </a>
+            <a className={footerLinkClass} href="/use-cases/ai-native-organization-os">
+              {localize({ zh: '面向团队的 AI 原生组织 OS', en: 'AI-native organization OS for teams' }, language)}
+            </a>
+            <a className={footerLinkClass} href="/topics/ai-native-organization-os">
+              {localize({ zh: 'AI 原生组织 OS 主题', en: 'AI-native organization OS topic' }, language)}
+            </a>
             <a className={footerLinkClass} href="/blog/why-ai-coding-needs-real-workstations">{localize({ zh: '产品观点', en: 'Product notes' }, language)}</a>
+          </FooterLinkGroup>
+
+          <FooterLinkGroup title={localize({ zh: '对比', en: 'Compare' }, language)}>
+            <a className={footerLinkClass} href="/compare/wemux-vs-cursor">{localize({ zh: 'wemux 对比 Cursor', en: 'wemux vs Cursor' }, language)}</a>
+            <a className={footerLinkClass} href="/compare/wemux-vs-claude-code">{localize({ zh: 'wemux 对比 Claude Code', en: 'wemux vs Claude Code' }, language)}</a>
+            <a className={footerLinkClass} href="/compare/wemux-vs-codex">{localize({ zh: 'wemux 对比 Codex', en: 'wemux vs Codex' }, language)}</a>
+            <a className={footerLinkClass} href="/compare/best-ai-coding-platform-for-teams">
+              {localize({ zh: '适合团队的最佳 AI 编程平台', en: 'Best AI coding platform for teams' }, language)}
+            </a>
+            <a className={footerLinkClass} href="/compare/codex-handoff-alternative">
+              {localize({ zh: 'Codex Handoff 替代方案', en: 'Codex Handoff alternative' }, language)}
+            </a>
+            <a className={footerLinkClass} href="/compare">{localize({ zh: '全部对比', en: 'All comparisons' }, language)}</a>
           </FooterLinkGroup>
 
           <FooterLinkGroup title={localize({ zh: '开放生态', en: 'Open ecosystem' }, language)}>
