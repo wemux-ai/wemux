@@ -32,6 +32,7 @@ import { registerCollaborationWorkspaceRoutes } from './collaboration-workspace-
 import { registerConnectionRoutes } from './connection-routes'
 import { registerDriveRoutes } from './drive-routes'
 import { registerDocumentCollaborationRoutes } from './document-collaboration-routes'
+import { registerDocRoutes } from './doc-routes'
 import { registerGlobalSearchRoutes } from './global-search-routes'
 import { registerProfileRoutes } from './profile-routes'
 import { registerOrgRoutes } from './org-routes'
@@ -280,6 +281,7 @@ export const createHttpApp = () => {
   registerConnectionRoutes(app, requireAuth)
   registerDriveRoutes(app, requireAuth)
   registerDocumentCollaborationRoutes(app, requireAuth)
+  registerDocRoutes(app, requireAuth)
   registerGlobalSearchRoutes(app, requireAuth)
   registerProfileRoutes(app, requireAuth)
   registerOrgRoutes(app, requireAuth)

@@ -58,6 +58,7 @@ import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as DocsWorkerInstallRouteImport } from './routes/docs.worker-install'
 import { Route as DocsLangRouteImport } from './routes/docs.$lang'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
+import { Route as DocFileIdRouteImport } from './routes/doc.$fileId'
 import { Route as ComputersComputerIdRouteImport } from './routes/computers.$computerId'
 import { Route as CompareSlugRouteImport } from './routes/compare.$slug'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
@@ -321,6 +322,11 @@ const DocsSplatRoute = DocsSplatRouteImport.update({
   path: '/docs/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DocFileIdRoute = DocFileIdRouteImport.update({
+  id: '/doc/$fileId',
+  path: '/doc/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ComputersComputerIdRoute = ComputersComputerIdRouteImport.update({
   id: '/computers/$computerId',
   path: '/computers/$computerId',
@@ -456,6 +462,7 @@ export interface FileRoutesByFullPath {
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
+  '/doc/$fileId': typeof DocFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -523,6 +530,7 @@ export interface FileRoutesByTo {
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
+  '/doc/$fileId': typeof DocFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -591,6 +599,7 @@ export interface FileRoutesById {
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
+  '/doc/$fileId': typeof DocFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -661,6 +670,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
+    | '/doc/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -728,6 +738,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
+    | '/doc/$fileId'
     | '/docs/$'
     | '/docs/worker-install'
     | '/invite/$token'
@@ -795,6 +806,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
+    | '/doc/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -854,6 +866,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   CompareSlugRoute: typeof CompareSlugRoute
   ComputersComputerIdRoute: typeof ComputersComputerIdRoute
+  DocFileIdRoute: typeof DocFileIdRoute
   DocsSplatRoute: typeof DocsSplatRoute
   DocsLangRoute: typeof DocsLangRouteWithChildren
   DocsWorkerInstallRoute: typeof DocsWorkerInstallRoute
@@ -1216,6 +1229,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/doc/$fileId': {
+      id: '/doc/$fileId'
+      path: '/doc/$fileId'
+      fullPath: '/doc/$fileId'
+      preLoaderRoute: typeof DocFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/computers/$computerId': {
       id: '/computers/$computerId'
       path: '/computers/$computerId'
@@ -1421,6 +1441,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   CompareSlugRoute: CompareSlugRoute,
   ComputersComputerIdRoute: ComputersComputerIdRoute,
+  DocFileIdRoute: DocFileIdRoute,
   DocsSplatRoute: DocsSplatRoute,
   DocsLangRoute: DocsLangRouteWithChildren,
   DocsWorkerInstallRoute: DocsWorkerInstallRoute,

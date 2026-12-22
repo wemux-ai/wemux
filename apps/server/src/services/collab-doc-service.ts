@@ -1,12 +1,12 @@
-// [INPUT]: Drive file id + Yjs updates from Hocuspocus hooks.
-// [OUTPUT]: Collaborative document auth (Drive ACL + workspace membership + read-only), Postgres append-only update log with snapshot compaction, and Hocuspocus instance factory.
-// [POS]: Server core for T-87 phase 0 docs verification; mounted over Hono WebSocket in routes/collab-doc-ws-route.ts.
+// [INPUT]: Drive file id + Yjs updates from Hocuspocus hooks, or block mutations from doc-service/MCP.
+// [OUTPUT]: Collaborative document auth (Drive ACL + workspace membership + read-only), Postgres update log + snapshot versions, content extraction (blocks/markdown/plain text), block mutation, Hocuspocus instance factory.
+// [POS]: Server core for T-87 collaborative documents; mounted over Hono WebSocket in routes/collab-doc-ws-route.ts and reused by services/doc-service.ts.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { randomUUID } from 'node:crypto'
 import { Hocuspocus, type onAuthenticatePayload, type onLoadDocumentPayload, type onStoreDocumentPayload } from '@hocuspocus/server'
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm'
 import * as Y from 'yjs'
-import type { DrivePermissionRole } from '@shared/types'
+import type { DocBlockInput, DocBlockRecord, DocContent, DocVersionRecord, DrivePermissionRole } from '@shared/types'
 import { parseTokenUserIdAsync } from '../repositories/auth'
 import { isWorkspaceMember } from '../repositories/workspace'
 import { hasRoleLevel, resolveEffectiveRole } from '../repositories/drive-store'
@@ -38,6 +38,20 @@ type DocMeta = {
   actorId: string
 }
 
+const docMetaByHocuspocus = new WeakMap<Hocuspocus<any>, WeakMap<Y.Doc, DocMeta>>()
+let sharedHocuspocus: Hocuspocus<any> | null = null
+
+/** App startup registers the shared Hocuspocus instance so HTTP/MCP doc mutations can reach live documents. */
+export const setSharedCollabDocHocuspocus = (instance: Hocuspocus<any> | null) => {
+  sharedHocuspocus = instance
+}
+export const getSharedCollabDocHocuspocus = () => sharedHocuspocus
+
+export const getCollabCompactEvery = (): number => {
+  const raw = Number(process.env.WEMUX_COLLAB_COMPACT_EVERY || 20)
+  return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : 20
+}
+
 const isEmptyUpdate = (update: Uint8Array): boolean =>
   update.length === EMPTY_UPDATE.length && update.every((byte, index) => byte === EMPTY_UPDATE[index])
 
@@ -60,7 +74,7 @@ export const createCollabDocFile = async (input: {
     s3Key: null,
     thumbnailS3Key: null,
     contentType: 'document' as const,
-    searchText: null,
+    searchText: input.name,
     version: 1,
     visibility: 'team' as const,
     deletedAt: null,
@@ -117,6 +131,198 @@ export const loadCollabDocUpdate = async (fileId: string): Promise<Uint8Array | 
   return Y.mergeUpdates(parts)
 }
 
+// ---------- BlockNote-compatible content extraction / generation ----------
+
+const collectXmlText = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment): string => {
+  if (node instanceof Y.XmlText) return node.toString()
+  let text = ''
+  for (const child of node.toArray()) {
+    if (child instanceof Y.XmlText || child instanceof Y.XmlElement) text += collectXmlText(child)
+  }
+  return text
+}
+
+const blockTypeFromXml = (nodeName: string, attrs: Record<string, unknown>): string => {
+  const name = nodeName.toLowerCase()
+  if (name === 'heading') {
+    const level = Number(attrs.level ?? 1)
+    return `heading_${Math.min(Math.max(Number.isFinite(level) ? level : 1, 1), 6)}`
+  }
+  if (name === 'bulletlistitem') return 'bullet_list_item'
+  if (name === 'numberedlistitem') return 'numbered_list_item'
+  if (name === 'checklistitem') return 'check_list_item'
+  if (name === 'codeblock') return 'code'
+  if (name === 'blockquote' || name === 'quote') return 'quote'
+  return 'paragraph'
+}
+
+const blocksToMarkdown = (blocks: DocBlockRecord[]): string => {
+  return blocks.map((block) => {
+    const heading = /^heading_(\d+)$/.exec(block.type)
+    if (heading) return `${'#'.repeat(Number(heading[1]))} ${block.text}`
+    if (block.type === 'bullet_list_item') return `- ${block.text}`
+    if (block.type === 'numbered_list_item') return `1. ${block.text}`
+    if (block.type === 'quote') return `> ${block.text}`
+    if (block.type === 'code') return `\`\`\`\n${block.text}\n\`\`\``
+    return block.text
+  }).join('\n\n')
+}
+
+export const extractDocContentFromDoc = (doc: Y.Doc): DocContent => {
+  const fragment = doc.getXmlFragment('prosemirror')
+  const blocks: DocBlockRecord[] = []
+  const visitContainer = (container: Y.XmlElement) => {
+    const inner = container.toArray().find((child): child is Y.XmlElement => child instanceof Y.XmlElement)
+    if (!inner) return
+    const attrs = inner.getAttributes() as Record<string, unknown>
+    const containerAttrs = container.getAttributes() as Record<string, unknown>
+    blocks.push({
+      id: String(containerAttrs.id ?? attrs.id ?? ''),
+      type: blockTypeFromXml(inner.nodeName, attrs),
+      text: collectXmlText(inner),
+    })
+  }
+  const visitGroup = (group: Y.XmlElement) => {
+    for (const child of group.toArray()) {
+      if (child instanceof Y.XmlElement && child.nodeName.toLowerCase() === 'blockcontainer') {
+        visitContainer(child)
+      }
+    }
+  }
+  for (const child of fragment.toArray()) {
+    if (!(child instanceof Y.XmlElement)) continue
+    const name = child.nodeName.toLowerCase()
+    if (name === 'blockgroup') visitGroup(child)
+    else if (name === 'blockcontainer') visitContainer(child)
+  }
+  const plainText = blocks.map((block) => block.text).filter((text) => text.length > 0).join('\n')
+  return { markdown: blocksToMarkdown(blocks), plainText, blocks }
+}
+
+export const extractDocContentFromUpdate = (update: Uint8Array | null): DocContent => {
+  if (!update) return { markdown: '', plainText: '', blocks: [] }
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, update)
+  return extractDocContentFromDoc(doc)
+}
+
+export const DOC_BLOCK_TYPES: DocBlockInput['type'][] = [
+  'paragraph',
+  'heading_1',
+  'heading_2',
+  'heading_3',
+  'bullet_list_item',
+  'numbered_list_item',
+  'quote',
+  'code',
+]
+
+export const validateDocBlockInputs = (raw: unknown): DocBlockInput[] => {
+  if (!Array.isArray(raw)) throw new Error('blocks must be an array')
+  if (raw.length > 200) throw new Error('blocks must contain at most 200 items per call')
+  return raw.map((item, index) => {
+    if (!item || typeof item !== 'object') throw new Error(`blocks[${index}] must be an object`)
+    const type = (item as { type?: unknown }).type
+    const text = (item as { text?: unknown }).text
+    if (typeof type !== 'string' || !DOC_BLOCK_TYPES.includes(type as DocBlockInput['type'])) {
+      throw new Error(`blocks[${index}].type must be one of: ${DOC_BLOCK_TYPES.join(', ')}`)
+    }
+    if (typeof text !== 'string') throw new Error(`blocks[${index}].text must be a string`)
+    if (text.length > 20000) throw new Error(`blocks[${index}].text exceeds 20000 characters`)
+    return { type: type as DocBlockInput['type'], text }
+  })
+}
+
+const BLOCK_NODE_SPEC: Record<DocBlockInput['type'], { tag: string; attrs: Record<string, string> }> = {
+  paragraph: { tag: 'paragraph', attrs: {} },
+  heading_1: { tag: 'heading', attrs: { level: '1' } },
+  heading_2: { tag: 'heading', attrs: { level: '2' } },
+  heading_3: { tag: 'heading', attrs: { level: '3' } },
+  bullet_list_item: { tag: 'bulletListItem', attrs: {} },
+  numbered_list_item: { tag: 'numberedListItem', attrs: {} },
+  quote: { tag: 'quote', attrs: {} },
+  code: { tag: 'codeBlock', attrs: { language: 'text' } },
+}
+
+const createBlockContainer = (block: DocBlockInput): Y.XmlElement => {
+  const container = new Y.XmlElement('blockContainer')
+  container.setAttribute('id', randomUUID())
+  const spec = BLOCK_NODE_SPEC[block.type]
+  const inner = new Y.XmlElement(spec.tag)
+  inner.setAttribute('backgroundColor', 'default')
+  inner.setAttribute('textAlignment', 'left')
+  inner.setAttribute('textColor', 'default')
+  for (const [key, value] of Object.entries(spec.attrs)) inner.setAttribute(key, value)
+  if (block.text.length > 0) {
+    const text = new Y.XmlText()
+    text.insert(0, block.text)
+    inner.insert(0, [text])
+  }
+  container.insert(0, [inner])
+  return container
+}
+
+const getOrCreateBlockGroup = (fragment: Y.XmlFragment): Y.XmlElement => {
+  for (const child of fragment.toArray()) {
+    if (child instanceof Y.XmlElement && child.nodeName.toLowerCase() === 'blockgroup') return child
+  }
+  const group = new Y.XmlElement('blockGroup')
+  fragment.insert(0, [group])
+  return group
+}
+
+export const appendDocBlocksToFragment = (fragment: Y.XmlFragment, blocks: DocBlockInput[]) => {
+  const group = getOrCreateBlockGroup(fragment)
+  group.insert(group.length, blocks.map((block) => createBlockContainer(block)))
+}
+
+export const replaceDocBlocksInFragment = (fragment: Y.XmlFragment, blocks: DocBlockInput[]) => {
+  fragment.delete(0, fragment.length)
+  appendDocBlocksToFragment(fragment, blocks)
+}
+
+/**
+ * Persist a block-level mutation as an incremental Yjs update, then mirror it into the live Hocuspocus document if loaded
+ * (advancing the stored state vector so the live store hook does not persist the same update twice).
+ */
+export const applyDocBlocksMutation = async (params: {
+  fileId: string
+  actorType: 'user' | 'agent'
+  actorId: string
+  mode: 'append' | 'replace'
+  blocks: DocBlockInput[]
+}): Promise<DocContent> => {
+  const existing = await loadCollabDocUpdate(params.fileId)
+  const doc = new Y.Doc()
+  if (existing) Y.applyUpdate(doc, existing)
+  const beforeVector = Y.encodeStateVector(doc)
+  doc.transact(() => {
+    const fragment = doc.getXmlFragment('prosemirror')
+    if (params.mode === 'replace') replaceDocBlocksInFragment(fragment, params.blocks)
+    else appendDocBlocksToFragment(fragment, params.blocks)
+  })
+  const update = Y.encodeStateAsUpdate(doc, beforeVector)
+  const fullState = Y.encodeStateAsUpdate(doc)
+  if (!isEmptyUpdate(update)) {
+    await appendCollabDocUpdate({
+      fileId: params.fileId,
+      update,
+      fullState,
+      actorType: params.actorType,
+      actorId: params.actorId,
+      compactEvery: getCollabCompactEvery(),
+    })
+    const liveInstance = getSharedCollabDocHocuspocus()
+    const liveDoc = liveInstance?.documents.get(params.fileId) as Y.Doc | undefined
+    if (liveInstance && liveDoc && liveDoc !== doc) {
+      // Apply the agent diff; the next Hocuspocus store may persist this idempotent update together with
+      // any concurrent browser edits (Yjs merge is safe) so no pending local change is skipped.
+      Y.applyUpdate(liveDoc, update, 'wemux-doc-service')
+    }
+  }
+  return extractDocContentFromDoc(doc)
+}
+
 /**
  * Append one incremental update and compact into a snapshot every `compactEvery` updates.
  * Uses a transaction-scoped advisory lock on the document id so seq allocation and compaction are serialized.
@@ -129,6 +335,7 @@ export const appendCollabDocUpdate = async (input: {
   actorId: string
   compactEvery: number
 }): Promise<{ seq: number; compacted: boolean; snapshotVersion: number | null }> => {
+  const searchable = extractDocContentFromUpdate(input.fullState).plainText.slice(0, 8000)
   return getDrizzleDb().transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${input.fileId}))`)
     const [maxRow] = await tx
@@ -151,7 +358,9 @@ export const appendCollabDocUpdate = async (input: {
       actorId: input.actorId,
       createdAt: now,
     })
-    await tx.update(driveFiles).set({ updatedAt: now }).where(eq(driveFiles.id, input.fileId))
+    await tx.update(driveFiles)
+      .set({ updatedAt: now, searchText: searchable || null })
+      .where(eq(driveFiles.id, input.fileId))
 
     const [snapshotCountRow] = await tx
       .select({ count: sql<number>`COUNT(*)` })
@@ -181,6 +390,105 @@ export const appendCollabDocUpdate = async (input: {
   })
 }
 
+// ---------- Document versions (doc_snapshots used as version history) ----------
+
+export const listCollabDocVersions = async (fileId: string): Promise<DocVersionRecord[]> => {
+  const rows = await getDrizzleDb()
+    .select({ version: docSnapshots.version, lastSeq: docSnapshots.lastSeq, createdAt: docSnapshots.createdAt, stateBase64: docSnapshots.stateBase64 })
+    .from(docSnapshots)
+    .where(eq(docSnapshots.fileId, fileId))
+    .orderBy(desc(docSnapshots.version))
+  return rows.map((row) => ({
+    version: row.version,
+    lastSeq: row.lastSeq,
+    createdAt: row.createdAt,
+    sizeBytes: Math.floor((row.stateBase64.length * 3) / 4),
+  }))
+}
+
+export const getCollabDocVersionUpdate = async (fileId: string, version: number): Promise<Uint8Array | null> => {
+  const [row] = await getDrizzleDb()
+    .select({ stateBase64: docSnapshots.stateBase64 })
+    .from(docSnapshots)
+    .where(and(eq(docSnapshots.fileId, fileId), eq(docSnapshots.version, version)))
+    .limit(1)
+  if (!row) return null
+  return new Uint8Array(Buffer.from(row.stateBase64, 'base64'))
+}
+
+/** Save the current persisted state as a new explicit version snapshot (no-op on content). */
+export const saveCollabDocVersion = async (input: { fileId: string; actorType: 'user' | 'agent'; actorId: string }) => {
+  const current = await loadCollabDocUpdate(input.fileId)
+  const fullState = current ?? Y.encodeStateAsUpdate(new Y.Doc())
+  return getDrizzleDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${input.fileId}))`)
+    const [maxUpdate] = await tx
+      .select({ maxSeq: sql<number>`COALESCE(MAX(${docUpdates.seq}), 0)` })
+      .from(docUpdates)
+      .where(eq(docUpdates.fileId, input.fileId))
+    const [maxSnapshot] = await tx
+      .select({ maxSeq: sql<number>`COALESCE(MAX(${docSnapshots.lastSeq}), 0)`, maxVersion: sql<number>`COALESCE(MAX(${docSnapshots.version}), 0)` })
+      .from(docSnapshots)
+      .where(eq(docSnapshots.fileId, input.fileId))
+    const lastSeq = Math.max(Number(maxUpdate?.maxSeq ?? 0), Number(maxSnapshot?.maxSeq ?? 0))
+    const version = Number(maxSnapshot?.maxVersion ?? 0) + 1
+    const now = nowIso()
+    await tx.insert(docSnapshots).values({
+      id: randomUUID(),
+      fileId: input.fileId,
+      version,
+      lastSeq,
+      stateBase64: Buffer.from(fullState).toString('base64'),
+      createdAt: now,
+    })
+    await tx.delete(docUpdates).where(and(eq(docUpdates.fileId, input.fileId), sql`${docUpdates.seq} <= ${lastSeq}`))
+    await tx.update(driveFiles).set({ updatedAt: now }).where(eq(driveFiles.id, input.fileId))
+    return { version, lastSeq, createdAt: now, sizeBytes: fullState.length }
+  })
+}
+
+/** Replace the persisted document with a previous snapshot (disconnects live clients first; they reconnect to restored state). */
+export const restoreCollabDocVersion = async (input: { fileId: string; targetVersion: number }) => {
+  const target = await getCollabDocVersionUpdate(input.fileId, input.targetVersion)
+  if (!target) throw new Error('DOC_VERSION_NOT_FOUND')
+  const shared = getSharedCollabDocHocuspocus()
+  if (shared) {
+    shared.closeConnections(input.fileId)
+    const live = shared.documents.get(input.fileId)
+    if (live) await shared.unloadDocument(live).catch(() => {})
+  }
+  const content = extractDocContentFromUpdate(target)
+  const searchable = content.plainText.slice(0, 8000)
+  const result = await getDrizzleDb().transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${input.fileId}))`)
+    const [maxUpdate] = await tx
+      .select({ maxSeq: sql<number>`COALESCE(MAX(${docUpdates.seq}), 0)` })
+      .from(docUpdates)
+      .where(eq(docUpdates.fileId, input.fileId))
+    const [maxSnapshot] = await tx
+      .select({ maxSeq: sql<number>`COALESCE(MAX(${docSnapshots.lastSeq}), 0)`, maxVersion: sql<number>`COALESCE(MAX(${docSnapshots.version}), 0)` })
+      .from(docSnapshots)
+      .where(eq(docSnapshots.fileId, input.fileId))
+    const lastSeq = Math.max(Number(maxUpdate?.maxSeq ?? 0), Number(maxSnapshot?.maxSeq ?? 0)) + 1
+    const version = Number(maxSnapshot?.maxVersion ?? 0) + 1
+    const now = nowIso()
+    await tx.delete(docUpdates).where(eq(docUpdates.fileId, input.fileId))
+    await tx.insert(docSnapshots).values({
+      id: randomUUID(),
+      fileId: input.fileId,
+      version,
+      lastSeq,
+      stateBase64: Buffer.from(target).toString('base64'),
+      createdAt: now,
+    })
+    await tx.update(driveFiles)
+      .set({ updatedAt: now, searchText: searchable || null })
+      .where(eq(driveFiles.id, input.fileId))
+    return { version, lastSeq, createdAt: now }
+  })
+  return { ...result, restoredFrom: input.targetVersion, content }
+}
+
 export const getCollabDocPersistenceStats = async (fileId: string): Promise<CollabDocPersistenceStats> => {
   const db = getDrizzleDb()
   const [updateRow] = await db
@@ -207,7 +515,7 @@ export const getCollabDocPersistenceStats = async (fileId: string): Promise<Coll
 }
 
 export const createCollabDocHocuspocus = (options: { compactEvery?: number; debounceMs?: number; maxDebounceMs?: number } = {}) => {
-  const compactEvery = Math.max(1, options.compactEvery ?? 20)
+  const compactEvery = Math.max(1, options.compactEvery ?? getCollabCompactEvery())
   const docMeta = new WeakMap<Y.Doc, DocMeta>()
 
   const hocuspocus = new Hocuspocus<CollabDocContext>({
@@ -244,22 +552,20 @@ export const createCollabDocHocuspocus = (options: { compactEvery?: number; debo
         actorId: context?.userId ?? 'system',
         compactEvery,
       })
-      meta?.stateVector && docMeta.set(data.document, {
-        stateVector: Y.encodeStateVector(data.document),
-        actorType: context?.userId ? 'user' : 'system',
-        actorId: context?.userId ?? 'system',
-      })
+      if (meta) {
+        meta.stateVector = Y.encodeStateVector(data.document)
+        meta.actorType = context?.userId ? 'user' : 'system'
+        meta.actorId = context?.userId ?? 'system'
+      }
       return result
-    },
-    async afterUnloadDocument() {
-      // metadata lives in a WeakMap keyed by Y.Document, so unloaded docs are garbage-collected automatically
     },
   })
 
+  docMetaByHocuspocus.set(hocuspocus, docMeta)
   return { hocuspocus, compactEvery }
 }
 
-/** Extract all text from a persisted doc for assertions without opening a WebSocket. */
+/** Extract raw XML for assertions without opening a WebSocket. */
 export const readPersistedCollabDocText = async (fileId: string): Promise<string> => {
   const update = await loadCollabDocUpdate(fileId)
   if (!update) return ''
@@ -267,3 +573,6 @@ export const readPersistedCollabDocText = async (fileId: string): Promise<string
   Y.applyUpdate(doc, update)
   return doc.getXmlFragment('prosemirror').toString()
 }
+
+/** Remove unused helper warning guard (kept for future live-meta access from tests). */
+export const getLiveCollabDocMeta = (instance: Hocuspocus<any>, doc: Y.Doc) => docMetaByHocuspocus.get(instance)?.get(doc)

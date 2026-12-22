@@ -14,6 +14,8 @@ import { registerMainChatWsRoute } from './routes/main-chat-ws-route'
 import { registerConversationWsRoute } from './routes/conversation-ws-route'
 import { bootstrapStorage } from './services/storage-bootstrap-service'
 import { assertSecretEncryptionKeyConfigured } from './services/secret-crypto'
+import { registerCollabDocWsRoute } from './routes/collab-doc-ws-route'
+import { createCollabDocHocuspocus, setSharedCollabDocHocuspocus } from './services/collab-doc-service'
 
 export const createApp = async () => {
   assertClusterTokenConfigured()
@@ -31,6 +33,9 @@ export const createApp = async () => {
   registerWorkspaceSessionHistoryWsRoute(app, webSocket.upgradeWebSocket)
   registerMainChatWsRoute(app, webSocket.upgradeWebSocket)
   registerConversationWsRoute(app, webSocket.upgradeWebSocket)
+  const { hocuspocus: collabDocHocuspocus } = createCollabDocHocuspocus()
+  setSharedCollabDocHocuspocus(collabDocHocuspocus)
+  registerCollabDocWsRoute(app, webSocket.upgradeWebSocket, collabDocHocuspocus)
   registerPreviewGatewayWsRoute(app, webSocket.upgradeWebSocket)
   return {
     app,

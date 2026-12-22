@@ -30,7 +30,9 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
 import type { CloudDriveFileEntry, DriveFileRecord, DriveSearchResult } from '@shared/types'
+import { DOC_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../../lib/collaboration-workspace'
@@ -76,6 +78,7 @@ const formatTime = (iso: string) => {
 }
 
 export function DrivePage() {
+  const navigate = useNavigate()
   // 协作目录绑定全局「当前组织」（sidebar 切换时通过事件广播同步）
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(() => getStoredCollaborationWorkspaceId() || undefined)
   const [teamFiles, setTeamFiles] = useState<DriveFileRecord[]>([])
@@ -113,6 +116,7 @@ export function DrivePage() {
   const [searchResults, setSearchResults] = useState<DriveSearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
+  const [createDocOpen, setCreateDocOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -263,6 +267,54 @@ export function DrivePage() {
     }
   }
 
+  const handleCreateDoc = async (title: string) => {
+    try {
+      const res = await api.createDoc(workspaceId ?? null, { title, parentId: currentFolderId ?? null })
+      toast.success('文档已创建')
+      navigate({ to: '/doc/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '创建文档失败。')
+    }
+  }
+
+  const openDriveFile = (file: DriveFileRecord) => {
+    if (file.fileType === 'folder') {
+      setCurrentFolderId(file.id)
+      return
+    }
+    if (file.mimeType === DOC_MIME_TYPE) {
+      navigate({ to: '/doc/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
+      return
+    }
+    setPreviewFile(file)
+  }
+
+  const handleDownloadFile = async (file: DriveFileRecord) => {
+    const scopeWorkspaceId = fileSection(file.id) === 'team' && workspaceId ? workspaceId : null
+    if (file.mimeType === DOC_MIME_TYPE) {
+      try {
+        const markdown = await api.exportDoc(scopeWorkspaceId, file.id, 'md')
+        const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = `${file.name.replace(/[\\/:*?"<>|]+/g, '_')}.md`
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '导出文档失败。')
+      }
+      return
+    }
+    try {
+      await downloadDriveFile(scopeWorkspaceId, file.id, file.name)
+    } catch {
+      toast.error('下载失败。')
+    }
+  }
+
   const handleMove = async (file: DriveFileRecord, parentId: string | null, targetWorkspaceId: string | null) => {
     try {
       const sec = fileSection(file.id)
@@ -401,6 +453,14 @@ export function DrivePage() {
           >
             {uploading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}
             上传
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setCreateDocOpen(true)}
+            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+          >
+            <FileText className="mr-1.5 h-3.5 w-3.5" />新建文档
           </Button>
           <Button
             size="sm"
@@ -577,8 +637,8 @@ export function DrivePage() {
                     key={file.id}
                     file={file}
                     selected={previewFile?.id === file.id}
-                    onOpen={() => file.fileType === 'folder' ? setCurrentFolderId(file.id) : setPreviewFile(file)}
-                    onDownload={() => downloadDriveFile(fileSection(file.id) === 'team' && workspaceId ? workspaceId : null, file.id, file.name).catch(() => toast.error('下载失败。'))}
+                    onOpen={() => openDriveFile(file)}
+                    onDownload={() => void handleDownloadFile(file)}
                     onRename={() => setRenameTarget(file)}
                     onMove={() => setMoveTarget(file)}
                     onDelete={() => void handleDelete(file)}
@@ -594,8 +654,8 @@ export function DrivePage() {
                     key={file.id}
                     file={file}
                     selected={previewFile?.id === file.id}
-                    onOpen={() => file.fileType === 'folder' ? setCurrentFolderId(file.id) : setPreviewFile(file)}
-                    onDownload={() => downloadDriveFile(fileSection(file.id) === 'team' && workspaceId ? workspaceId : null, file.id, file.name).catch(() => toast.error('下载失败。'))}
+                    onOpen={() => openDriveFile(file)}
+                    onDownload={() => void handleDownloadFile(file)}
                     onRename={() => setRenameTarget(file)}
                     onMove={() => setMoveTarget(file)}
                     onDelete={() => void handleDelete(file)}
@@ -638,6 +698,11 @@ export function DrivePage() {
         open={createFolderOpen}
         onOpenChange={setCreateFolderOpen}
         onSubmit={(name) => void handleCreateFolder(name)}
+      />
+      <CreateDocDialog
+        open={createDocOpen}
+        onOpenChange={setCreateDocOpen}
+        onSubmit={(title) => void handleCreateDoc(title)}
       />
 
       <RenameDialog
@@ -954,6 +1019,43 @@ function CloudFilesPanel({
 }
 
 // ---------- 对话框 ----------
+
+function CreateDocDialog({ open, onOpenChange, onSubmit }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (title: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-sm">
+        <DialogHeader><DialogTitle>新建协作文档</DialogTitle></DialogHeader>
+        <div className="space-y-4 px-5 py-4">
+          <Input
+            autoFocus
+            className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
+            placeholder="文档标题"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}
+          />
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+            >取消</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => { onSubmit(title.trim()); setTitle(''); onOpenChange(false) }}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >创建并打开</Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function CreateFolderDialog({ open, onOpenChange, onSubmit }: {
   open: boolean

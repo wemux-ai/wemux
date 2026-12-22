@@ -71,6 +71,8 @@ import type {
   BaseFieldOption,
   BaseFieldType,
   BaseViewConfig,
+  DocAuditAction,
+  DocConfirmationAction,
 } from '@shared/types'
 
 export const userStatus = ['active', 'suspended', 'banned'] as const
@@ -1639,4 +1641,39 @@ export const baseAuditEvents = pgTable('base_audit_events', {
 }, (table) => [
   index('base_audit_events_base_created_idx').on(table.baseId, table.createdAt),
   index('base_audit_events_workspace_idx').on(table.workspaceId),
+])
+
+// ---------- T-87 Phase 1 docs MVP: audit + agent destructive-action confirmations ----------
+
+export const docAuditEvents = pgTable('doc_audit_events', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  fileId: text('file_id').notNull(),
+  actorType: text('actor_type').$type<'user' | 'agent'>().notNull(),
+  actorId: text('actor_id').notNull(),
+  action: text('action').$type<DocAuditAction>().notNull(),
+  summary: jsonb('summary').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('doc_audit_events_file_created_idx').on(table.fileId, table.createdAt),
+  index('doc_audit_events_workspace_idx').on(table.workspaceId),
+])
+
+export const docConfirmations = pgTable('doc_confirmations', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  workspaceId: text('workspace_id'),
+  action: text('action').$type<DocConfirmationAction>().notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  requestedByType: text('requested_by_type').$type<'user' | 'agent'>().notNull(),
+  requestedById: text('requested_by_id').notNull(),
+  requestedByAgentId: text('requested_by_agent_id'),
+  status: text('status').$type<'pending' | 'approved' | 'rejected' | 'consumed'>().notNull().default('pending'),
+  decidedBy: text('decided_by'),
+  decidedAt: text('decided_at'),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('doc_confirmations_file_idx').on(table.fileId, table.createdAt),
+  index('doc_confirmations_status_idx').on(table.status),
 ])
