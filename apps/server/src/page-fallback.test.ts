@@ -4,7 +4,11 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { handlePageRequest, isConsoleSpaPath, isShellEligiblePath } from './page-fallback'
-import { buildNotFoundShellHtml } from './web-shell'
+import {
+  applyRequestAnalyticsToShellHtml,
+  buildNotFoundShellHtml,
+  resolveGoogleAnalyticsMeasurementId,
+} from './web-shell'
 
 const indexHtml = readFileSync(path.resolve(process.cwd(), 'apps/web/index.html'), 'utf8')
 const oldFallbackTitle = 'wemux | AI Coding Delivery for Real Repositories and Workers'
@@ -46,6 +50,42 @@ test('not-found shell injects robots/googlebot noindex,nofollow and removes the 
   assert.match(html, /<meta name="googlebot" content="noindex, nofollow" \/>/)
   assert.equal(html.includes(oldFallbackTitle), false)
   assert.equal(html.includes(oldFallbackDescription), false)
+})
+
+test('web shell injects production GA4 only for indexable hosts', () => {
+  assert.equal(indexHtml.includes('G-KHSGWBC0DV'), false)
+  assert.match(indexHtml, /<!-- wemux-google-analytics -->/)
+
+  const previousPreviewId = process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID
+  delete process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID
+  try {
+    assert.equal(resolveGoogleAnalyticsMeasurementId('wemux.ai'), 'G-KHSGWBC0DV')
+    assert.equal(resolveGoogleAnalyticsMeasurementId('www.wemux.ai:443'), 'G-KHSGWBC0DV')
+    assert.equal(resolveGoogleAnalyticsMeasurementId('wemux.xyz'), '')
+    assert.equal(resolveGoogleAnalyticsMeasurementId('pr-1.wemux.xyz'), '')
+
+    const productionHtml = applyRequestAnalyticsToShellHtml(indexHtml, new Request('https://wemux.ai/'))
+    assert.match(productionHtml, /googletagmanager\.com\/gtag\/js\?id=G-KHSGWBC0DV/)
+    assert.match(productionHtml, /gtag\('config', 'G-KHSGWBC0DV'/)
+
+    for (const url of ['https://wemux.xyz/', 'https://pr-1.wemux.xyz/', 'https://wemux.ai.evil.test/']) {
+      const previewHtml = applyRequestAnalyticsToShellHtml(indexHtml, new Request(url))
+      assert.equal(previewHtml.includes('G-KHSGWBC0DV'), false, `unexpected production GA4 on ${url}`)
+      assert.equal(previewHtml.includes('googletagmanager.com'), false, `unexpected gtag script on ${url}`)
+    }
+
+    process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID = 'G-PREVIEW123'
+    assert.equal(resolveGoogleAnalyticsMeasurementId('wemux.xyz'), 'G-PREVIEW123')
+    assert.equal(resolveGoogleAnalyticsMeasurementId('wemux.ai'), 'G-KHSGWBC0DV')
+    process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID = 'G-KHSGWBC0DV'
+    assert.equal(resolveGoogleAnalyticsMeasurementId('wemux.xyz'), '')
+  } finally {
+    if (previousPreviewId === undefined) {
+      delete process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID
+    } else {
+      process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID = previousPreviewId
+    }
+  }
 })
 
 test('classifies console SPA routes and rejects unrelated paths', () => {

@@ -35,9 +35,12 @@ import {
   buildMarketingRobotsTxtForHost,
   buildNonIndexMarketingRobotsTxt,
   isMarketingRobotsIndexableHost,
+  isMarketingSeoIndexableHost,
   marketingRobotsAiCrawlers,
   marketingRobotsContentSignal,
   marketingRobotsExplicitPaths,
+  normalizeMarketingHost,
+  resolveMarketingRequestHost,
 } from './site-seo'
 
 const newPaths = [
@@ -190,6 +193,27 @@ test('robots.txt returns Disallow: / for non-index hosts and production rules fo
   assert.match(buildMarketingRobotsTxtForHost('wemux.ai'), /OAI-SearchBot/)
   assert.equal(buildMarketingRobotsTxtForHost('preview.wemux.ai'), 'User-agent: *\nDisallow: /\n')
   assert.equal(buildMarketingRobotsTxtForHost('localhost'), 'User-agent: *\nDisallow: /\n')
+})
+
+test('SEO indexability and request host resolution only allow the production wemux.ai hosts', () => {
+  assert.equal(isMarketingSeoIndexableHost('wemux.ai'), true)
+  assert.equal(isMarketingSeoIndexableHost('www.wemux.ai:443'), true)
+  assert.equal(isMarketingSeoIndexableHost('WEMUX.AI'), true)
+  assert.equal(isMarketingSeoIndexableHost('wemux.xyz'), false)
+  assert.equal(isMarketingSeoIndexableHost('pr-1.wemux.xyz'), false)
+  assert.equal(isMarketingSeoIndexableHost('vibemux.com'), false)
+  assert.equal(isMarketingSeoIndexableHost('wemux.ai.evil.test'), false)
+  assert.equal(normalizeMarketingHost('https://pr-1.wemux.xyz:8443/path'), 'pr-1.wemux.xyz')
+
+  assert.equal(
+    resolveMarketingRequestHost((name) => (name === 'x-forwarded-host' ? 'pr-1.wemux.xyz, internal' : null), 'http://127.0.0.1/'),
+    'pr-1.wemux.xyz',
+  )
+  assert.equal(
+    resolveMarketingRequestHost((name) => (name === 'host' ? 'wemux.ai' : null), 'http://127.0.0.1/'),
+    'wemux.ai',
+  )
+  assert.equal(resolveMarketingRequestHost(() => null, 'https://wemux.xyz/'), 'wemux.xyz')
 })
 
 test('FAQPage JSON-LD matches the visible shared FAQ content exactly', () => {

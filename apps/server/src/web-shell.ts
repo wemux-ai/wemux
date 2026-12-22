@@ -10,14 +10,19 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { isMarketingSeoIndexableHost, resolveMarketingRequestHost } from '@shared/site-seo'
+
 export const publicDir = path.resolve(process.cwd(), 'apps/web/.output/public')
 const ssrServerFile = path.resolve(process.cwd(), 'apps/web/.output/server/_ssr/ssr.mjs')
 const rendererTemplateFile = path.resolve(process.cwd(), 'apps/web/.output/server/_chunks/renderer-template.mjs')
 const assetsPrefix = `${path.resolve(publicDir, 'assets')}${path.sep}`
 const publicDirPrefix = `${publicDir}${path.sep}`
 const seoBlockPattern = /<!-- wemux-seo:start -->[\s\S]*?<!-- wemux-seo:end -->/
+const googleAnalyticsPlaceholderPattern = /<!-- wemux-google-analytics -->/
 export const rootMarkupPattern = /<div id="root"><\/div>/
 const htmlLangPattern = /<html lang="[^"]+">/
+const productionGoogleAnalyticsId = 'G-KHSGWBC0DV'
+const previewGoogleAnalyticsIdPattern = /^G-[A-Z0-9]+$/i
 const notFoundSeoBlock = [
   '<meta name="robots" content="noindex, nofollow" />',
   '<meta name="googlebot" content="noindex, nofollow" />',
@@ -144,6 +149,60 @@ export const renderSsrApp = async (request: Request) => {
   return await ssrServer.fetch(request)
 }
 
+const resolveRequestHost = (request: Request) => resolveMarketingRequestHost(
+  (name) => request.headers.get(name),
+  request.url,
+)
+
+export const isIndexableRequestHost = (request: Request) => (
+  isMarketingSeoIndexableHost(resolveRequestHost(request))
+)
+
+export const resolveGoogleAnalyticsMeasurementId = (host: string) => {
+  if (isMarketingSeoIndexableHost(host)) {
+    return productionGoogleAnalyticsId
+  }
+
+  const previewId = process.env.WEMUX_GA_PREVIEW_MEASUREMENT_ID?.trim() ?? ''
+  if (!previewId || previewId === productionGoogleAnalyticsId || !previewGoogleAnalyticsIdPattern.test(previewId)) {
+    return ''
+  }
+  return previewId
+}
+
+export const buildGoogleAnalyticsMarkup = (measurementId: string) => {
+  if (!measurementId) {
+    return ''
+  }
+
+  return [
+    `<script async src="https://www.googletagmanager.com/gtag/js?id=${measurementId}"></script>`,
+    '<script>',
+    '      window.dataLayer = window.dataLayer || [];',
+    '      function gtag(){dataLayer.push(arguments);}',
+    "      gtag('js', new Date());",
+    `      gtag('config', '${measurementId}', { anonymize_ip: true, send_page_view: false });`,
+    '      window.__wemuxGtag = gtag;',
+    '    </script>',
+  ].join('\n    ')
+}
+
+export const applyRequestAnalyticsToShellHtml = (html: string, request: Request) => {
+  const analyticsMarkup = buildGoogleAnalyticsMarkup(
+    resolveGoogleAnalyticsMeasurementId(resolveRequestHost(request)),
+  )
+
+  if (googleAnalyticsPlaceholderPattern.test(html)) {
+    return html.replace(googleAnalyticsPlaceholderPattern, analyticsMarkup)
+  }
+
+  if (!analyticsMarkup) {
+    return html
+  }
+
+  return html.replace('</head>', `${analyticsMarkup}\n</head>`)
+}
+
 /**
  * 渲染 shell HTML。`injectHead` 存在时把 SEO block 替换为注入器产物并统一 html lang；
  * 不存在时输出无 SEO 的纯 shell（公开版/应用内路径默认形态）。
@@ -164,6 +223,8 @@ export const loadShellHtml = async (
       .replace(htmlLangPattern, '<html lang="en">')
   }
 
+  html = applyRequestAnalyticsToShellHtml(html, request)
+
   return {
     headers: new Headers(shellResponse.headers),
     html,
@@ -179,6 +240,9 @@ export const renderShellPage = async (
 ) => {
   const { headers, html, status, statusText } = await loadShellHtml(request, injectHead)
   headers.set('Content-Type', 'text/html; charset=utf-8')
+  if (!isIndexableRequestHost(request)) {
+    headers.set('X-Robots-Tag', 'noindex')
+  }
 
   return new Response(request.method === 'HEAD' ? null : html, {
     status,

@@ -83,6 +83,42 @@ export const marketingRobotsIndexableHosts = [
   'www.vibemux.com',
 ] as const
 
+export const marketingSeoIndexableHosts = [
+  'wemux.ai',
+  'www.wemux.ai',
+] as const
+
+export const normalizeMarketingHost = (host: string) => {
+  const firstHost = host.split(',')[0]?.trim() ?? ''
+  const withoutProtocol = firstHost.replace(/^[a-z]+:\/\//i, '')
+  return withoutProtocol.split('/')[0]?.split(':')[0]?.trim().toLowerCase() ?? ''
+}
+
+export const resolveMarketingRequestHost = (
+  getHeader: (name: string) => string | null | undefined,
+  requestUrl: string,
+) => {
+  const forwardedHost = getHeader('x-forwarded-host')?.split(',')[0]?.trim()
+  if (forwardedHost) {
+    return forwardedHost
+  }
+
+  const hostHeader = getHeader('host')?.trim()
+  if (hostHeader) {
+    return hostHeader
+  }
+
+  try {
+    return new URL(requestUrl).host
+  } catch {
+    return ''
+  }
+}
+
+export function isMarketingSeoIndexableHost(host: string) {
+  return (marketingSeoIndexableHosts as readonly string[]).includes(normalizeMarketingHost(host))
+}
+
 const buildRobotsGroup = (userAgent: string, includeContentSignal = false) => [
   `User-agent: ${userAgent}`,
   ...(includeContentSignal ? [marketingRobotsContentSignal] : []),
@@ -111,8 +147,7 @@ export function buildNonIndexMarketingRobotsTxt() {
 }
 
 export function isMarketingRobotsIndexableHost(host: string) {
-  const normalizedHost = host.split(':')[0]?.trim().toLowerCase() ?? ''
-  return (marketingRobotsIndexableHosts as readonly string[]).includes(normalizedHost)
+  return (marketingRobotsIndexableHosts as readonly string[]).includes(normalizeMarketingHost(host))
 }
 
 export function buildMarketingRobotsTxtForHost(host: string) {
