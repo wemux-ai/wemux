@@ -138,6 +138,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const hydratedMainChatSessionIdRef = useRef<string | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamStatus, setStreamStatus] = useState(text(language, '等待输入', 'Waiting for input'))
+  const [executorUnavailableNotice, setExecutorUnavailableNotice] = useState('')
   const [executors, setExecutors] = useState<ExecutorRecord[]>([])
   const [localWorkerExecutorId, setLocalWorkerExecutorId] = useState('')
   const isDesktopClient = isElectronDesktopClient()
@@ -1139,6 +1140,8 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     enabledCustomAgents,
     agentDefaultExecutorId,
     effectiveExecutorId,
+    executorUnavailableNotice,
+    setExecutorUnavailableNotice,
     executors,
     globalMcpServers,
     groupedModelOptions,

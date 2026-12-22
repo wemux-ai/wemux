@@ -26,7 +26,7 @@ export const agentsMethods = {
     const suffix = workspaceId?.trim() ? `?workspaceId=${encodeURIComponent(workspaceId.trim())}` : ''
     return request<{ graph: AgentUniverseGraph }>(`/api/agent-universe/graph${suffix}`)
   },
-  createAgent: (payload: { name: string; type: string; endpoint?: string; config?: Record<string, unknown>; workspaceId?: string }) => request<{ agent: AgentRecord; syncStatus?: AgentChannelResponse['syncStatus'] }>('/api/agents', { method: 'POST', body: JSON.stringify(payload) }),
+  createAgent: (payload: { name: string; type: string; endpoint?: string; config?: Record<string, unknown>; workspaceId?: string }) => request<{ agent: AgentRecord; syncStatus?: AgentChannelResponse['syncStatus']; mindInitError?: string }>('/api/agents', { method: 'POST', body: JSON.stringify(payload) }),
   getAgent: (id: string) => request<{ agent: AgentRecord }>(`/api/agents/${id}`),
   getAgentMind: (id: string) => request<{ mind: AgentMindFiles }>(`/api/agents/${id}/mind`),
   getAgentMindFile: (id: string, file: 'soul' | 'user' | 'memory') => request<{ mind: AgentMindFiles }>(`/api/agents/${id}/mind?file=${file}`),

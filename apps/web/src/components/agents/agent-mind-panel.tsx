@@ -85,8 +85,13 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
     setSaving(activeFile)
     setError('')
     try {
-      await api.updateAgentMind(agentId, activeFile, active.content)
+      const wasUninitialized = !active.fileId
+      await api.updateAgentMind(agentId, activeFile, active.content.trim() ? active.content : '')
       setSavedKey(activeFile)
+      if (wasUninitialized) {
+        // 首次保存会补齐云盘记忆文件；重新读取拿到 fileId/模板内容。
+        await loadFile(activeFile)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败。')
     } finally {
@@ -187,7 +192,7 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
             <Button
               type="button"
               size="sm"
-              disabled={saving === activeFile || !active?.fileId || activeLoading}
+              disabled={saving === activeFile || !active || activeLoading}
               onClick={saveActiveFile}
               className={cn(
                 'shrink-0',
@@ -204,7 +209,9 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
                   ? (language === 'zh' ? '保存中...' : 'Saving...')
                   : savedKey === activeFile
                     ? (language === 'zh' ? '已保存' : 'Saved')
-                    : (language === 'zh' ? '保存' : 'Save')}
+                    : active?.fileId
+                      ? (language === 'zh' ? '保存' : 'Save')
+                      : (language === 'zh' ? '初始化并保存' : 'Initialize & Save')}
               </span>
             </Button>
           </div>

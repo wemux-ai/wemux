@@ -50,6 +50,7 @@ import {
   type SidebarProjectDropPosition,
 } from "./app-sidebar-project-order"
 import { partitionAgentsByScope, readCustomAgentConfig } from "@shared/custom-agent"
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { isAgentEffectivelyOnline } from "../lib/managed-cloud-executor"
 import { AGENT_SIDEBAR_REFRESH_EVENT, consumeSelectedAgentId, setSelectedAgentId } from "../lib/agent-sidebar-store"
 import { useTranslation } from "../lib/i18n/react"
@@ -662,12 +663,16 @@ function SidebarAgentButton({
   const isActive = (currentPath === "/chat" || currentPath === "/agents") && selectedAgentId === agent.id
   // Touch / mobile has no reliable hover: keep settings affordance visible when mobile or active.
   const showSettingsAffordance = isMobile || isActive
-  const runtimeExecutor = config.defaultExecutorId
-    ? executors.find((executor) => executor.executorId === config.defaultExecutorId)
+  const configuredExecutorId = config.defaultExecutorId.trim()
+  const runtimeExecutor = configuredExecutorId
+    ? executors.find((executor) => executor.executorId === configuredExecutorId)
     : undefined
   const nodeLabel = runtimeExecutor?.name
-    || config.defaultExecutorId
-    || (language === "zh" ? "云托管节点" : "Hosted Cloud")
+    || (configuredExecutorId
+      ? (isManagedCloudAutoExecutorId(configuredExecutorId)
+          ? (language === 'zh' ? '官方云节点' : 'Hosted Cloud')
+          : (language === 'zh' ? '执行节点离线' : 'Executor offline'))
+      : (language === 'zh' ? '未绑定执行节点' : 'No executor bound'))
   const agentOnline = isAgentEffectivelyOnline({
     agentStatus: agent.status,
     defaultExecutorId: config.defaultExecutorId,

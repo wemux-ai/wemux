@@ -219,9 +219,16 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     let cancelled = false
+    let pageHidden = false
     let timer: number | undefined
     let controller: AbortController | undefined
+    const handlePageHide = () => {
+      pageHidden = true
+      controller?.abort()
+    }
+    window.addEventListener('pagehide', handlePageHide)
     const connect = async () => {
+      if (cancelled || pageHidden) return
       controller = new AbortController()
       try {
         const response = await fetch(resolveApiUrl(`/api/agents/${encodeURIComponent(agentId)}/inbox/stream`), {
@@ -243,11 +250,12 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
       } catch {
         // Reconnect below.
       }
-      if (!cancelled) timer = window.setTimeout(() => void connect(), 1_500)
+      if (!cancelled && !pageHidden) timer = window.setTimeout(() => void connect(), 1_500)
     }
     void connect()
     return () => {
       cancelled = true
+      window.removeEventListener('pagehide', handlePageHide)
       controller?.abort()
       if (timer) window.clearTimeout(timer)
     }

@@ -180,8 +180,16 @@ export class RealtimeClient {
   private connectInbox() {
     const channel = this.inboxChannel
     let cancelled = false
+    let pageHidden = false
     const controller = new AbortController()
     channel.controller = controller
+    const handlePageHide = () => {
+      pageHidden = true
+      controller.abort()
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', handlePageHide)
+    }
 
     const emitConnected = (connected: boolean) => {
       if (channel.connected === connected) {
@@ -215,9 +223,7 @@ export class RealtimeClient {
     }
 
     const connect = async () => {
-      if (channel.refCount <= 0) {
-        return
-      }
+      if (cancelled || pageHidden) return
       try {
         const response = await authFetch(resolveApiUrl('/api/inbox/stream'), { signal: controller.signal })
         if (!response.ok || !response.body) {
@@ -242,7 +248,7 @@ export class RealtimeClient {
       } finally {
         emitConnected(false)
       }
-      if (!cancelled && channel.refCount > 0) {
+      if (!cancelled && !pageHidden && channel.refCount > 0) {
         channel.reconnectTimer = setTimeout(() => void connect(), INBOX_RECONNECT_DELAY_MS)
       }
     }
@@ -251,6 +257,9 @@ export class RealtimeClient {
 
     channel.connectCleanup = () => {
       cancelled = true
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pagehide', handlePageHide)
+      }
       controller.abort()
     }
   }

@@ -11,7 +11,7 @@ import { isCustomAgentVisibleInWorkspace, readCustomAgentConfig, resolvePrimaryA
 import { botTargetFromParts, normalizeBotTarget, type BotPlacementPolicyUpdateRequest, type BotTarget } from '@shared/bot-placement'
 import type { AgentRecord } from '@shared/types'
 import { agentService } from '../integrations/agent/service'
-import { ensureAgentMindFiles } from '../services/agent-mind-files'
+import { ensureAgentMindFiles, settleMindInitialization } from '../services/agent-mind-files'
 import { ensureAgentWorkdir } from '../services/agent-workdir-service'
 import { botPlacementService, type BotPlacementService, type BotPlacementServiceResult } from '../services/bot-placement-service'
 import { loadState } from '../storage/app-state-store'
@@ -205,8 +205,12 @@ export const registerBotRoutes = (
   app.post('/api/bots', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)
     if (!userId) return c.json({ message: '未登录' }, 401)
-    const rawPayload = await c.req.json()
-    const payload = agentSchema.parse(rawPayload)
+    const rawPayload = await c.req.json().catch(() => ({}))
+    const parsedPayload = agentSchema.safeParse(rawPayload)
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const workspaceId = typeof rawPayload.workspaceId === 'string' ? rawPayload.workspaceId.trim() : ''
     const normalized = normalizeAgentMutationPayload(payload)
     const normalizedAvatarConfig = readCustomAgentConfig(normalized.config)
@@ -234,26 +238,36 @@ export const registerBotRoutes = (
       crud.clearOtherPrimaryAgents(userId, agent.id)
     }
     sideEffects.ensureAgentWorkdir(agent.id)
-    await sideEffects.ensureAgentMindFiles({
+    const syncStatusPromise = agent.type.trim().toLowerCase() === 'custom'
+      ? sideEffects.syncAgentChannelBindings({
+          requestUrl: c.req.url,
+          agentId: agent.id,
+          workspaceId: workspaceId || undefined,
+          profile: readCustomAgentConfig(agent.config),
+        })
+      : Promise.resolve(null)
+    const mindInitPromise = settleMindInitialization(sideEffects.ensureAgentMindFiles({
       agentId: agent.id,
       agentName: agent.name,
       userId,
       config: agent.config,
-    }).catch((error) => {
-      console.error('[agent-mind] 初始化 Bot 记忆文件失败：', error)
-    })
-    const bot = await placementService.buildBotDto(userId, agent)
-    if (agent.type.trim().toLowerCase() === 'custom') {
-      const profile = readCustomAgentConfig(agent.config)
-      const syncStatus = await sideEffects.syncAgentChannelBindings({
-        requestUrl: c.req.url,
-        agentId: agent.id,
-        workspaceId: workspaceId || undefined,
-        profile,
+    }))
+    const [bot, syncStatus, mindInit] = await Promise.all([
+      placementService.buildBotDto(userId, agent),
+      syncStatusPromise,
+      mindInitPromise,
+    ])
+    if (syncStatus) {
+      return c.json({
+        bot,
+        syncStatus,
+        ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
       })
-      return c.json({ bot, syncStatus })
     }
-    return c.json({ bot })
+    return c.json({
+      bot,
+      ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
+    })
   })
 
   app.get('/api/bots/:botId', requireAuth, async (c) => {
@@ -270,7 +284,11 @@ export const registerBotRoutes = (
     const userId = getUserIdFromHeader(c)
     if (!userId) return c.json({ message: '未登录' }, 401)
     const botId = c.req.param('botId')?.trim() || ''
-    const payload = agentUpdateSchema.parse(await c.req.json())
+    const parsedPayload = agentUpdateSchema.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const currentAgent = getOwnedAgent(userId, botId)
     if (!currentAgent) return botNotFound(c)
 
