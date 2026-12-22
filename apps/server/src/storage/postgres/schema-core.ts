@@ -1613,7 +1613,7 @@ export const baseConfirmations = pgTable('base_confirmations', {
   baseId: text('base_id').notNull(),
   workspaceId: text('workspace_id'),
   action: text('action').$type<BaseConfirmationAction>().notNull(),
-  targetType: text('target_type').$type<'record'>().notNull(),
+  targetType: text('target_type').$type<'record' | 'base'>().notNull(),
   targetId: text('target_id').notNull(),
   payloadHash: text('payload_hash').notNull(),
   requestedByType: text('requested_by_type').$type<'user' | 'agent'>().notNull(),

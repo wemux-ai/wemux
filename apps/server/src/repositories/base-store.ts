@@ -3,7 +3,7 @@
 // [POS]: Storage layer for T-87 lightweight base prototype; contains no authorization logic (see base-service.ts).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm'
 import type {
   BaseConfirmationRecord,
   BaseFieldRecord,
@@ -119,6 +119,15 @@ export const insertBase = async (input: {
 export const getBaseById = async (baseId: string): Promise<BaseTableRecord | null> => {
   const rows = await getDrizzleDb().select().from(bases).where(eq(bases.id, baseId)).limit(1)
   return rows[0] ? mapBase(rows[0]) : null
+}
+
+export const getBaseByDriveFileId = async (driveFileId: string): Promise<BaseTableRecord | null> => {
+  const rows = await getDrizzleDb().select().from(bases).where(eq(bases.driveFileId, driveFileId)).limit(1)
+  return rows[0] ? mapBase(rows[0]) : null
+}
+
+export const updateBaseTitle = async (baseId: string, title: string): Promise<void> => {
+  await getDrizzleDb().update(bases).set({ title, updatedAt: nowIso() }).where(eq(bases.id, baseId))
 }
 
 export const listBasesByScope = async (workspaceId: string | null, userId: string): Promise<BaseTableRecord[]> => {
@@ -285,6 +294,7 @@ export const insertBaseConfirmation = async (input: {
   baseId: string
   workspaceId: string | null
   action: BaseConfirmationRecord['action']
+  targetType?: BaseConfirmationRecord['targetType']
   targetId: string
   payloadHash: string
   requestedByType: 'user' | 'agent'
@@ -297,7 +307,7 @@ export const insertBaseConfirmation = async (input: {
     baseId: input.baseId,
     workspaceId: input.workspaceId,
     action: input.action,
-    targetType: 'record',
+    targetType: input.targetType ?? 'record',
     targetId: input.targetId,
     payloadHash: input.payloadHash,
     requestedByType: input.requestedByType,
@@ -311,6 +321,34 @@ export const insertBaseConfirmation = async (input: {
   }
   const inserted = await getDrizzleDb().insert(baseConfirmations).values(row).returning()
   return mapConfirmation(inserted[0]!)
+}
+
+export const listPendingBaseConfirmationsForBase = async (baseId: string): Promise<BaseConfirmationRecord[]> => {
+  const rows = await getDrizzleDb()
+    .select()
+    .from(baseConfirmations)
+    .where(and(
+      eq(baseConfirmations.baseId, baseId),
+      eq(baseConfirmations.status, 'pending'),
+      gt(baseConfirmations.expiresAt, nowIso()),
+    ))
+    .orderBy(desc(baseConfirmations.createdAt))
+    .limit(50)
+  return rows.map(mapConfirmation)
+}
+
+export const listPendingBaseConfirmationsByScope = async (workspaceId: string | null, limit = 50): Promise<BaseConfirmationRecord[]> => {
+  const rows = await getDrizzleDb()
+    .select()
+    .from(baseConfirmations)
+    .where(and(
+      workspaceId === null ? isNull(baseConfirmations.workspaceId) : eq(baseConfirmations.workspaceId, workspaceId),
+      eq(baseConfirmations.status, 'pending'),
+      gt(baseConfirmations.expiresAt, nowIso()),
+    ))
+    .orderBy(desc(baseConfirmations.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 50))
+  return rows.map(mapConfirmation)
 }
 
 export const getBaseConfirmationById = async (confirmationId: string): Promise<BaseConfirmationRecord | null> => {

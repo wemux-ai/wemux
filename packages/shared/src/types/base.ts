@@ -1,6 +1,6 @@
 // [INPUT]: None (shared type-only contracts).
-// [OUTPUT]: Lightweight base (Airtable-like table) records, fields, views, audit, and confirmation shapes for T-87 phase 0.
-// [POS]: Shared domain types for the route-A base prototype; consumed by Drizzle schema, server service, MCP tools, and prototype UI.
+// [OUTPUT]: Lightweight base (Airtable-like table) records, fields, views, audit, and confirmation shapes for T-87.
+// [POS]: Shared domain types for the base MVP; consumed by Drizzle schema, server service, MCP tools, and web UI.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 export type BaseFieldType =
@@ -13,6 +13,8 @@ export type BaseFieldType =
   | 'duration'
   | 'checkbox'
   | 'url'
+
+export const BASE_MIME_TYPE = 'application/vnd.wemux.base+json'
 
 export const BASE_FIELD_TYPES: BaseFieldType[] = [
   'text',
@@ -119,6 +121,11 @@ export type BaseAuditAction =
   | 'record.delete_requested'
   | 'record.replace_requested'
   | 'record.deleted'
+  | 'base.imported'
+  | 'base.renamed'
+  | 'base.moved'
+  | 'base.delete_requested'
+  | 'base.deleted'
   | 'confirmation.approved'
   | 'confirmation.rejected'
   | 'access.denied'
@@ -136,7 +143,7 @@ export interface BaseAuditEventRecord {
   createdAt: string
 }
 
-export type BaseConfirmationAction = 'delete_record' | 'replace_record'
+export type BaseConfirmationAction = 'delete_record' | 'replace_record' | 'delete_base'
 export type BaseConfirmationStatus = 'pending' | 'approved' | 'rejected' | 'consumed'
 
 export interface BaseConfirmationRecord {
@@ -144,7 +151,7 @@ export interface BaseConfirmationRecord {
   baseId: string
   workspaceId: string | null
   action: BaseConfirmationAction
-  targetType: 'record'
+  targetType: 'record' | 'base'
   targetId: string
   payloadHash: string
   requestedByType: 'user' | 'agent'
@@ -155,6 +162,12 @@ export interface BaseConfirmationRecord {
   decidedAt: string | null
   expiresAt: string
   createdAt: string
+}
+
+export interface BasePendingConfirmation {
+  confirmation: BaseConfirmationRecord
+  fileName: string
+  driveFileId: string
 }
 
 export interface BaseSheetSnapshotRecord {

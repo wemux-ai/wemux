@@ -60,6 +60,7 @@ import { Route as DocsLangRouteImport } from './routes/docs.$lang'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as DocFileIdRouteImport } from './routes/doc.$fileId'
 import { Route as SheetFileIdRouteImport } from './routes/sheet.$fileId'
+import { Route as BaseFileIdRouteImport } from './routes/base.$fileId'
 import { Route as ComputersComputerIdRouteImport } from './routes/computers.$computerId'
 import { Route as CompareSlugRouteImport } from './routes/compare.$slug'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
@@ -333,6 +334,11 @@ const SheetFileIdRoute = SheetFileIdRouteImport.update({
   path: '/sheet/$fileId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BaseFileIdRoute = BaseFileIdRouteImport.update({
+  id: '/base/$fileId',
+  path: '/base/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ComputersComputerIdRoute = ComputersComputerIdRouteImport.update({
   id: '/computers/$computerId',
   path: '/computers/$computerId',
@@ -470,6 +476,7 @@ export interface FileRoutesByFullPath {
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
   '/sheet/$fileId': typeof SheetFileIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -539,6 +546,7 @@ export interface FileRoutesByTo {
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
   '/sheet/$fileId': typeof SheetFileIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -609,6 +617,7 @@ export interface FileRoutesById {
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
   '/sheet/$fileId': typeof SheetFileIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -681,6 +690,7 @@ export interface FileRouteTypes {
     | '/computers/$computerId'
     | '/doc/$fileId'
     | '/sheet/$fileId'
+    | '/base/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -750,6 +760,7 @@ export interface FileRouteTypes {
     | '/computers/$computerId'
     | '/doc/$fileId'
     | '/sheet/$fileId'
+    | '/base/$fileId'
     | '/docs/$'
     | '/docs/worker-install'
     | '/invite/$token'
@@ -819,6 +830,7 @@ export interface FileRouteTypes {
     | '/computers/$computerId'
     | '/doc/$fileId'
     | '/sheet/$fileId'
+    | '/base/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -880,6 +892,7 @@ export interface RootRouteChildren {
   ComputersComputerIdRoute: typeof ComputersComputerIdRoute
   DocFileIdRoute: typeof DocFileIdRoute
   SheetFileIdRoute: typeof SheetFileIdRoute
+  BaseFileIdRoute: typeof BaseFileIdRoute
   DocsSplatRoute: typeof DocsSplatRoute
   DocsLangRoute: typeof DocsLangRouteWithChildren
   DocsWorkerInstallRoute: typeof DocsWorkerInstallRoute
@@ -1256,6 +1269,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SheetFileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/base/$fileId': {
+      id: '/base/$fileId'
+      path: '/base/$fileId'
+      fullPath: '/base/$fileId'
+      preLoaderRoute: typeof BaseFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/computers/$computerId': {
       id: '/computers/$computerId'
       path: '/computers/$computerId'
@@ -1463,6 +1483,7 @@ const rootRouteChildren: RootRouteChildren = {
   ComputersComputerIdRoute: ComputersComputerIdRoute,
   DocFileIdRoute: DocFileIdRoute,
   SheetFileIdRoute: SheetFileIdRoute,
+  BaseFileIdRoute: BaseFileIdRoute,
   DocsSplatRoute: DocsSplatRoute,
   DocsLangRoute: DocsLangRouteWithChildren,
   DocsWorkerInstallRoute: DocsWorkerInstallRoute,

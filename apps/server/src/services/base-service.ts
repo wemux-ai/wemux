@@ -1,30 +1,39 @@
 // [INPUT]: Authenticated actor context (user, optional agent, current workspace scope) + base inputs.
-// [OUTPUT]: Lightweight base CRUD, Drive ACL + workspace isolation checks, audit trail, and agent delete/overwrite confirmation flow.
-// [POS]: Business layer for T-87 phase 0 base prototype; shared by HTTP routes and MCP tools (no bypass path).
+// [OUTPUT]: Lightweight base CRUD, CSV import/export, Drive ACL, audit, and agent delete/overwrite confirmation.
+// [POS]: Business layer for the T-87 base MVP; shared by phase-0 routes, formal drive routes, and MCP tools.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { createHash, randomUUID } from 'node:crypto'
+import { eq } from 'drizzle-orm'
 import type {
+  BaseConfirmationAction,
   BaseConfirmationRecord,
   BaseFieldOption,
   BaseFieldRecord,
   BaseFieldType,
+  BasePendingConfirmation,
   BaseRecordRecord,
   BaseSortRule,
   BaseTableRecord,
   BaseViewConfig,
   BaseViewRecord,
+  DriveFileRecord,
+  DrivePermissionRole,
 } from '@shared/types'
-import { BASE_FIELD_TYPES } from '@shared/types'
+import { BASE_FIELD_TYPES, BASE_MIME_TYPE } from '@shared/types'
 import { isWorkspaceMember } from '../repositories/workspace'
 import {
+  getDriveFileById,
   hasRoleLevel,
   resolveEffectiveRole,
+  softDeleteDriveFile,
+  updateDriveFile,
 } from '../repositories/drive-store'
 import {
   appendBaseAudit,
   consumeBaseConfirmation,
   decideBaseConfirmation as decideBaseConfirmationRow,
   deleteBaseRecord as deleteBaseRecordRow,
+  getBaseByDriveFileId,
   getBaseById,
   getBaseConfirmationById,
   getBaseRecordById,
@@ -38,13 +47,17 @@ import {
   listBaseRecords,
   listBasesByScope,
   listBaseViews,
+  listPendingBaseConfirmationsByScope,
+  listPendingBaseConfirmationsForBase,
   touchBase,
   updateBaseRecord as updateBaseRecordRow,
+  updateBaseTitle,
 } from '../repositories/base-store'
 import { getDrizzleDb } from '../storage/postgres/drizzle-db'
 import { driveFiles } from '../storage/postgres/schema-core'
+import { BaseCsvError, buildBaseCsv, MAX_BASE_CSV_BYTES, parseBaseCsv } from './base-csv'
 
-export const BASE_MIME_TYPE = 'application/vnd.wemux.base+json'
+export { BASE_MIME_TYPE }
 const CONFIRMATION_TTL_MS = 15 * 60 * 1000
 const nowIso = () => new Date().toISOString()
 
@@ -143,11 +156,16 @@ const requireBaseAccess = async (
   base: BaseTableRecord,
   required: BaseRequiredRole,
   action: string,
+  options: { auditDenial?: boolean } = {},
 ): Promise<void> => {
+  const deny = async (summary: Record<string, unknown>) => {
+    if (options.auditDenial === false) return
+    await recordAudit(ctx, base, 'access.denied', 'base', base.id, summary)
+  }
   if (base.workspaceId !== ctx.scopeWorkspaceId) {
     // Cross-workspace / cross-scope access is rejected without leaking existence details.
     if (base.workspaceId) {
-      await recordAudit(ctx, base, 'access.denied', 'base', base.id, {
+      await deny({
         action,
         required,
         reason: 'scope_mismatch',
@@ -157,7 +175,7 @@ const requireBaseAccess = async (
     throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found in current workspace scope', 404)
   }
   if (base.workspaceId && !(await isWorkspaceMember(base.workspaceId, ctx.userId))) {
-    await recordAudit(ctx, base, 'access.denied', 'base', base.id, {
+    await deny({
       action,
       required,
       reason: 'not_workspace_member',
@@ -166,7 +184,7 @@ const requireBaseAccess = async (
   }
   const { role, target } = await resolveEffectiveRole(base.driveFileId, ctx.userId, ctx.agentId)
   if (!target || !hasRoleLevel(role, required)) {
-    await recordAudit(ctx, base, 'access.denied', 'base', base.id, {
+    await deny({
       action,
       required,
       reason: 'insufficient_drive_role',
@@ -176,11 +194,27 @@ const requireBaseAccess = async (
   }
 }
 
-const requireBase = async (ctx: BaseActorContext, baseId: string, required: BaseRequiredRole, action: string) => {
+const requireBase = async (
+  ctx: BaseActorContext,
+  baseId: string,
+  required: BaseRequiredRole,
+  action: string,
+  options: { auditDenial?: boolean } = {},
+) => {
   const base = await getBaseById(baseId)
   if (!base) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
-  await requireBaseAccess(ctx, base, required, action)
+  const file = await getDriveFileById(base.driveFileId)
+  if (!file || file.deletedAt) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
+  await requireBaseAccess(ctx, base, required, action, options)
   return base
+}
+
+const assertBaseFolder = async (ctx: BaseActorContext, parentId: string | null) => {
+  if (!parentId) return
+  const folder = await getDriveFileById(parentId)
+  if (!folder || folder.deletedAt || folder.fileType !== 'folder' || folder.workspaceId !== ctx.scopeWorkspaceId) {
+    throw new BaseServiceError('INVALID_PARENT', 'Target folder not found in current workspace scope', 400)
+  }
 }
 
 // ---------- field / value validation ----------
@@ -361,13 +395,15 @@ export const applyViewToRecords = ($records: BaseRecordRecord[], config: BaseVie
 
 export const createBase = async (
   ctx: BaseActorContext,
-  input: { title: string; fields?: BaseFieldInput[] },
-): Promise<{ base: BaseTableRecord; fields: BaseFieldRecord[]; views: BaseViewRecord[] }> => {
+  input: { title: string; parentId?: string | null; fields?: BaseFieldInput[] },
+): Promise<{ base: BaseTableRecord; fields: BaseFieldRecord[]; views: BaseViewRecord[]; file: DriveFileRecord }> => {
   const title = input.title?.trim()
   if (!title) throw new BaseServiceError('INVALID_TITLE', 'Base title is required')
+  if (title.length > 200) throw new BaseServiceError('INVALID_TITLE', 'Base title is too long')
   if (ctx.scopeWorkspaceId && !(await isWorkspaceMember(ctx.scopeWorkspaceId, ctx.userId))) {
     throw new BaseServiceError('BASE_FORBIDDEN', 'Not a member of this workspace', 403)
   }
+  await assertBaseFolder(ctx, input.parentId ?? null)
   const fieldInputs = (input.fields ?? []).map(assertFieldDefinition)
   const seenKeys = new Set<string>()
   for (const field of fieldInputs) {
@@ -380,7 +416,7 @@ export const createBase = async (
   await getDrizzleDb().insert(driveFiles).values({
     id: driveFileId,
     workspaceId: ctx.scopeWorkspaceId,
-    parentId: null,
+    parentId: input.parentId ?? null,
     name: title,
     fileType: 'file',
     mimeType: BASE_MIME_TYPE,
@@ -411,7 +447,9 @@ export const createBase = async (
     await insertBaseView({ baseId, name: 'Grid', config: {}, sortOrder: 0, createdBy: ctx.userId }),
   ]
   await recordAudit(ctx, base, 'base.created', 'base', baseId, { title, fieldKeys: fields.map((field) => field.key) })
-  return { base, fields, views }
+  const file = await getDriveFileById(driveFileId)
+  if (!file) throw new BaseServiceError('BASE_NOT_FOUND', 'Base file was not created', 500)
+  return { base, fields, views, file }
 }
 
 export const addBaseField = async (ctx: BaseActorContext, baseId: string, input: BaseFieldInput): Promise<BaseFieldRecord> => {
@@ -489,6 +527,8 @@ export const listBases = async (ctx: BaseActorContext): Promise<BaseTableRecord[
   const rows = await listBasesByScope(ctx.scopeWorkspaceId, ctx.userId)
   const visible: BaseTableRecord[] = []
   for (const base of rows) {
+    const file = await getDriveFileById(base.driveFileId)
+    if (!file || file.deletedAt) continue
     const { role } = await resolveEffectiveRole(base.driveFileId, ctx.userId, ctx.agentId)
     if (hasRoleLevel(role, 'read')) visible.push(base)
   }
@@ -592,26 +632,34 @@ export const updateBaseRecord = async (
 export type ConfirmationRequiredResult = {
   status: 'confirmation_required'
   confirmationId: string
-  action: 'delete_record' | 'replace_record'
+  action: BaseConfirmationAction
   baseId: string
-  recordId: string
+  recordId?: string
   expiresAt: string
   message: string
+}
+
+const confirmationAuditAction = (action: BaseConfirmationAction) => {
+  if (action === 'delete_record') return 'record.delete_requested' as const
+  if (action === 'replace_record') return 'record.replace_requested' as const
+  return 'base.delete_requested' as const
 }
 
 const requestConfirmation = async (
   ctx: BaseActorContext,
   base: BaseTableRecord,
-  action: 'delete_record' | 'replace_record',
-  recordId: string,
+  action: BaseConfirmationAction,
+  targetId: string,
   payloadHash: string,
+  targetType: 'record' | 'base' = 'record',
 ): Promise<ConfirmationRequiredResult> => {
   const actor = actorOf(ctx)
   const confirmation = await insertBaseConfirmation({
     baseId: base.id,
     workspaceId: base.workspaceId,
     action,
-    targetId: recordId,
+    targetType,
+    targetId,
     payloadHash,
     requestedByType: actor.type,
     requestedById: ctx.userId,
@@ -621,9 +669,9 @@ const requestConfirmation = async (
   await recordAudit(
     ctx,
     base,
-    action === 'delete_record' ? 'record.delete_requested' : 'record.replace_requested',
-    'record',
-    recordId,
+    confirmationAuditAction(action),
+    targetType,
+    targetId,
     { confirmationId: confirmation.id, action, expiresAt: confirmation.expiresAt },
   )
   return {
@@ -631,7 +679,7 @@ const requestConfirmation = async (
     confirmationId: confirmation.id,
     action,
     baseId: base.id,
-    recordId,
+    ...(targetType === 'record' ? { recordId: targetId } : {}),
     expiresAt: confirmation.expiresAt,
     message: 'Destructive Agent operation requires human confirmation before it can run.',
   }
@@ -641,7 +689,7 @@ const assertApprovedConfirmation = async (
   ctx: BaseActorContext,
   base: BaseTableRecord,
   confirmationId: string,
-  action: 'delete_record' | 'replace_record',
+  action: BaseConfirmationAction,
   recordId: string,
   payloadHash: string,
 ): Promise<BaseConfirmationRecord> => {
@@ -764,7 +812,8 @@ export const decideBaseConfirmation = async (
   }
   const confirmation = await getBaseConfirmationById(confirmationId)
   if (!confirmation) throw new BaseServiceError('CONFIRMATION_NOT_FOUND', 'Confirmation not found', 404)
-  const base = await requireBase(approver, confirmation.baseId, 'edit', 'confirmation.decide')
+  const scopedApprover: BaseActorContext = { ...approver, scopeWorkspaceId: confirmation.workspaceId }
+  const base = await requireBase(scopedApprover, confirmation.baseId, 'edit', 'confirmation.decide')
   if (confirmation.status !== 'pending') {
     throw new BaseServiceError('CONFIRMATION_NOT_PENDING', `Confirmation status is ${confirmation.status}`, 409)
   }
@@ -778,7 +827,7 @@ export const decideBaseConfirmation = async (
   })
   if (!updated) throw new BaseServiceError('CONFIRMATION_NOT_PENDING', 'Confirmation was decided concurrently', 409)
   await recordAudit(
-    approver,
+    scopedApprover,
     base,
     decision === 'approve' ? 'confirmation.approved' : 'confirmation.rejected',
     'confirmation',
@@ -791,4 +840,203 @@ export const decideBaseConfirmation = async (
 export const listBaseAuditEvents = async (ctx: BaseActorContext, baseId: string, limit = 100) => {
   await requireBase(ctx, baseId, 'edit', 'audit.list')
   return listBaseAudit(baseId, limit)
+}
+
+export const isBaseConfirmationResult = (
+  value: unknown,
+): value is ConfirmationRequiredResult =>
+  Boolean(value) && typeof value === 'object' && (value as { status?: string }).status === 'confirmation_required'
+
+export const requireBaseByDriveFile = async (
+  ctx: BaseActorContext,
+  driveFileId: string,
+  required: BaseRequiredRole,
+  action: string,
+) => {
+  const located = await getBaseByDriveFileId(driveFileId)
+  if (!located) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
+  return requireBase(ctx, located.id, required, action)
+}
+
+export const readBaseByDriveFile = async (ctx: BaseActorContext, driveFileId: string) => {
+  const base = await requireBaseByDriveFile(ctx, driveFileId, 'read', 'base.describe')
+  const file = await getDriveFileById(base.driveFileId)
+  if (!file) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
+  const [fields, views] = await Promise.all([listBaseFields(base.id), listBaseViews(base.id)])
+  const { role } = await resolveEffectiveRole(base.driveFileId, ctx.userId, ctx.agentId)
+  if (!role) throw new BaseServiceError('BASE_FORBIDDEN', 'Missing Drive read permission on this base', 403)
+  return { base, fields, views, file, role }
+}
+
+const csvFilename = (title: string) => {
+  const cleaned = title.replace(/[\\/:*?"<>|]+/g, '_').trim() || 'base'
+  return `${cleaned}.csv`
+}
+
+const formatCsvCell = (field: BaseFieldRecord, value: unknown): string => {
+  if (value === null || value === undefined) return ''
+  if (field.type === 'multi_select' && Array.isArray(value)) return value.map((item) => String(item)).join('|')
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  return String(value)
+}
+
+const coerceCsvCell = (field: BaseFieldRecord, raw: string): unknown => {
+  const text = raw.trim()
+  if (!text) return null
+  if (text.length > 8000) throw new BaseServiceError('INVALID_FIELD_VALUE', `${field.key} exceeds 8000 characters`)
+  switch (field.type) {
+    case 'number':
+    case 'duration': {
+      const value = Number(text)
+      if (!Number.isFinite(value)) throw new BaseServiceError('INVALID_FIELD_VALUE', `${field.key} must be a finite number`)
+      return value
+    }
+    case 'checkbox': {
+      const normalized = text.toLowerCase()
+      if (['true', '1', 'yes', 'y'].includes(normalized)) return true
+      if (['false', '0', 'no', 'n'].includes(normalized)) return false
+      throw new BaseServiceError('INVALID_FIELD_VALUE', `${field.key} must be a boolean`)
+    }
+    case 'multi_select':
+      return text.split('|').map((item) => item.trim()).filter((item) => item.length > 0)
+    default:
+      return text
+  }
+}
+
+/** Append-only CSV import. Existing rows are not overwritten, so Agents do not need a confirmation. */
+export const importBaseCsv = async (
+  ctx: BaseActorContext,
+  baseId: string,
+  csvText: string,
+): Promise<{ created: number; records: BaseRecordRecord[] }> => {
+  const base = await requireBase(ctx, baseId, 'edit', 'base.import')
+  const fields = await listBaseFields(baseId)
+  let parsed: { headers: string[]; rows: string[][] }
+  try {
+    parsed = parseBaseCsv(csvText)
+  } catch (error) {
+    if (error instanceof BaseCsvError) throw new BaseServiceError(error.code, error.message, 400)
+    throw error
+  }
+  const known = new Set(fields.map((field) => field.key))
+  for (const key of parsed.headers) {
+    if (!known.has(key)) throw new BaseServiceError('UNKNOWN_FIELD', `Unknown field key: ${key}`)
+  }
+  for (const field of fields) {
+    if (field.required && !parsed.headers.includes(field.key)) {
+      throw new BaseServiceError('REQUIRED_FIELD_MISSING', `Missing required field: ${field.key}`)
+    }
+  }
+  const byKey = new Map(fields.map((field) => [field.key, field]))
+  const prepared = parsed.rows.map((row) => {
+    const raw: Record<string, unknown> = {}
+    parsed.headers.forEach((key, index) => {
+      raw[key] = coerceCsvCell(byKey.get(key)!, row[index] ?? '')
+    })
+    return validateRecordValues(fields, raw, 'create')
+  })
+  const records: BaseRecordRecord[] = []
+  for (const values of prepared) {
+    const record = await insertBaseRecord({ baseId, values, actorId: actorOf(ctx).id })
+    records.push(record)
+    await recordAudit(ctx, base, 'record.created', 'record', record.id, {
+      version: record.version,
+      values: record.values,
+      source: 'csv',
+    })
+  }
+  await touchBase(baseId)
+  await recordAudit(ctx, base, 'base.imported', 'base', baseId, { format: 'csv', count: records.length })
+  return { created: records.length, records }
+}
+
+export const importBaseCsvBase64 = async (ctx: BaseActorContext, baseId: string, contentBase64: string) => {
+  const bytes = Buffer.from(contentBase64, 'base64')
+  if (bytes.byteLength > MAX_BASE_CSV_BYTES) throw new BaseServiceError('BASE_TOO_LARGE', 'CSV exceeds 1MB', 400)
+  return importBaseCsv(ctx, baseId, bytes.toString('utf8'))
+}
+
+export const exportBaseCsv = async (ctx: BaseActorContext, baseId: string): Promise<{ filename: string; csv: string }> => {
+  const base = await requireBase(ctx, baseId, 'read', 'base.export')
+  const fields = await listBaseFields(baseId)
+  const records = await listBaseRecords(baseId)
+  const headers = fields.map((field) => field.key)
+  const rows = records.map((record) => headers.map((key) => formatCsvCell(fields.find((field) => field.key === key)!, record.values[key])))
+  return { filename: csvFilename(base.title), csv: buildBaseCsv(headers, rows) }
+}
+
+export const renameBase = async (ctx: BaseActorContext, baseId: string, name: unknown): Promise<DriveFileRecord> => {
+  const nextName = typeof name === 'string' ? name.trim() : ''
+  if (!nextName) throw new BaseServiceError('INVALID_TITLE', 'Base title is required')
+  if (nextName.length > 200) throw new BaseServiceError('INVALID_TITLE', 'Base title is too long')
+  const base = await requireBase(ctx, baseId, 'edit', 'base.rename')
+  const file = await getDriveFileById(base.driveFileId)
+  if (!file) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
+  if (file.name === nextName && base.title === nextName) return file
+  const updated = await updateDriveFile(file, { name: nextName })
+  await getDrizzleDb().update(driveFiles).set({ searchText: nextName }).where(eq(driveFiles.id, file.id))
+  await updateBaseTitle(base.id, nextName)
+  await recordAudit(ctx, base, 'base.renamed', 'base', base.id, { from: file.name, to: nextName })
+  return { ...updated, searchText: nextName }
+}
+
+export const moveBase = async (ctx: BaseActorContext, baseId: string, parentId: string | null): Promise<DriveFileRecord> => {
+  const base = await requireBase(ctx, baseId, 'edit', 'base.move')
+  await assertBaseFolder(ctx, parentId)
+  const file = await getDriveFileById(base.driveFileId)
+  if (!file) throw new BaseServiceError('BASE_NOT_FOUND', 'Base not found', 404)
+  if (file.parentId === parentId) return file
+  const updated = await updateDriveFile(file, { parentId })
+  await recordAudit(ctx, base, 'base.moved', 'base', base.id, { fromParentId: file.parentId, toParentId: parentId })
+  return updated
+}
+
+export const deleteBase = async (
+  ctx: BaseActorContext,
+  baseId: string,
+  options: { confirmationId?: string } = {},
+): Promise<{ status: 'deleted'; baseId: string; driveFileId: string } | ConfirmationRequiredResult> => {
+  const base = await requireBase(ctx, baseId, 'edit', 'base.delete')
+  const payloadHash = hashConfirmationPayload({
+    action: 'delete_base',
+    baseId: base.id,
+    driveFileId: base.driveFileId,
+  })
+  if (ctx.agentId) {
+    if (!options.confirmationId) return requestConfirmation(ctx, base, 'delete_base', base.id, payloadHash, 'base')
+    await assertApprovedConfirmation(ctx, base, options.confirmationId, 'delete_base', base.id, payloadHash)
+  }
+  await softDeleteDriveFile(base.driveFileId)
+  await recordAudit(ctx, base, 'base.deleted', 'base', base.id, {
+    name: base.title,
+    driveFileId: base.driveFileId,
+    ...(options.confirmationId ? { confirmationId: options.confirmationId } : {}),
+  })
+  return { status: 'deleted', baseId: base.id, driveFileId: base.driveFileId }
+}
+
+export const listBaseConfirmations = async (ctx: BaseActorContext, baseId: string) => {
+  await requireBase(ctx, baseId, 'edit', 'base.confirmations_list')
+  return listPendingBaseConfirmationsForBase(baseId)
+}
+
+export const listPendingBaseConfirmations = async (ctx: BaseActorContext): Promise<BasePendingConfirmation[]> => {
+  if (ctx.scopeWorkspaceId && !(await isWorkspaceMember(ctx.scopeWorkspaceId, ctx.userId))) {
+    throw new BaseServiceError('BASE_FORBIDDEN', 'Not a member of this workspace', 403)
+  }
+  const rows = await listPendingBaseConfirmationsByScope(ctx.scopeWorkspaceId)
+  const visible: BasePendingConfirmation[] = []
+  for (const confirmation of rows) {
+    try {
+      const base = await requireBase(ctx, confirmation.baseId, 'edit', 'base.confirmations_list', { auditDenial: false })
+      const file = await getDriveFileById(base.driveFileId)
+      if (!file || file.deletedAt) continue
+      visible.push({ confirmation, fileName: file.name, driveFileId: file.id })
+    } catch (error) {
+      if (error instanceof BaseServiceError && (error.status === 403 || error.status === 404)) continue
+      throw error
+    }
+  }
+  return visible
 }

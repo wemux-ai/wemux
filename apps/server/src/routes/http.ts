@@ -34,6 +34,7 @@ import { registerDriveRoutes } from './drive-routes'
 import { registerDocumentCollaborationRoutes } from './document-collaboration-routes'
 import { registerDocRoutes } from './doc-routes'
 import { registerSheetRoutes } from './sheet-routes'
+import { registerBaseMvpRoutes } from './base-mvp-routes'
 import { registerGlobalSearchRoutes } from './global-search-routes'
 import { registerProfileRoutes } from './profile-routes'
 import { registerOrgRoutes } from './org-routes'
@@ -284,6 +285,7 @@ export const createHttpApp = () => {
   registerDocumentCollaborationRoutes(app, requireAuth)
   registerDocRoutes(app, requireAuth)
   registerSheetRoutes(app, requireAuth)
+  registerBaseMvpRoutes(app, requireAuth)
   registerGlobalSearchRoutes(app, requireAuth)
   registerProfileRoutes(app, requireAuth)
   registerOrgRoutes(app, requireAuth)

@@ -1,5 +1,5 @@
 // [INPUT]: MCP context (user, optional runtime Agent) + scope + base arguments.
-// [OUTPUT]: base.list / base.describe / base.query_records / base.create_record / base.update_record / base.replace_record / base.delete_record / base.create_field / base.create_view / base.audit_list tools.
+// [OUTPUT]: base.list / base.describe / base.query_records / base.create / base.create_record / base.update_record / base.replace_record / base.delete_record / base.create_field / base.create_view / base.import_csv / base.export_csv / base.delete / base.audit_list tools.
 // [POS]: MCP adapter for T-87 lightweight base; every tool delegates to base-service.ts (same ACL/audit/confirmation path as Web).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { z } from 'zod'
@@ -10,10 +10,14 @@ import { toToolResult, type WemuxMcpContext } from './wemux-mcp-context'
 import {
   BaseServiceError,
   addBaseField,
+  createBase,
   createBaseRecord,
   createBaseView,
+  deleteBase,
   deleteBaseRecord,
   describeBase,
+  exportBaseCsv,
+  importBaseCsvBase64,
   listBaseAuditEvents,
   listBases,
   queryBaseRecords,
@@ -70,6 +74,24 @@ export const registerWemuxMcpBaseTools = (server: McpServer, ctx: WemuxMcpContex
   }, async ({ scope }) => toToolResult(await runBaseTool(async () => ({
     bases: await listBases(actorFromMcp(ctx, scope)),
   }))))
+
+  server.registerTool('base.create', {
+    title: 'Base Create',
+    description: '在当前工作空间创建轻量多维表格，并在 Drive 中落一个 base 文件。写操作记录审计。',
+    inputSchema: z.object({
+      scope: scopeSchema,
+      title: z.string().min(1).max(200),
+      fields: z.array(z.object({
+        key: z.string().min(1),
+        name: z.string().min(1),
+        type: z.enum(BASE_FIELD_TYPES as [string, ...string[]]),
+        options: z.array(z.object({ label: z.string(), value: z.string(), color: z.string().optional() })).optional(),
+        required: z.boolean().optional(),
+      })).max(50).optional(),
+    }),
+  }, async ({ scope, title, fields }) => toToolResult(await runBaseTool(async () => (
+    createBase(actorFromMcp(ctx, scope), { title, fields: fields as Parameters<typeof createBase>[1]['fields'] })
+  ))))
 
   server.registerTool('base.describe', {
     title: 'Base Describe',
@@ -182,6 +204,44 @@ export const registerWemuxMcpBaseTools = (server: McpServer, ctx: WemuxMcpContex
     }),
   }, async ({ scope, baseId, name, config }) => toToolResult(await runBaseTool(async () => ({
     view: await createBaseView(actorFromMcp(ctx, scope), baseId, { name, config }),
+  }))))
+
+  server.registerTool('base.import_csv', {
+    title: 'Base Import CSV',
+    description: '按字段 key 表头追加导入 CSV 记录，不覆盖已有行。追加写入会记审计，不要求确认。',
+    inputSchema: z.object({
+      scope: scopeSchema,
+      baseId: z.string().min(1),
+      contentBase64: z.string().min(1),
+    }),
+  }, async ({ scope, baseId, contentBase64 }) => toToolResult(await runBaseTool(async () => {
+    const imported = await importBaseCsvBase64(actorFromMcp(ctx, scope), baseId, contentBase64)
+    return { created: imported.created }
+  })))
+
+  server.registerTool('base.export_csv', {
+    title: 'Base Export CSV',
+    description: '把 base 的全部记录导出为 CSV（表头是字段 key）。只读，免确认。',
+    annotations: VIBEMUX_READ_ONLY_MCP_TOOL_ANNOTATIONS,
+    inputSchema: z.object({
+      scope: scopeSchema,
+      baseId: z.string().min(1),
+    }),
+  }, async ({ scope, baseId }) => toToolResult(await runBaseTool(async () => {
+    const exported = await exportBaseCsv(actorFromMcp(ctx, scope), baseId)
+    return { filename: exported.filename, contentBase64: Buffer.from(exported.csv, 'utf8').toString('base64') }
+  })))
+
+  server.registerTool('base.delete', {
+    title: 'Base Delete',
+    description: '把整个多维表格移入 Drive 回收站。Agent 首次调用返回 confirmation_required，用户确认后需同一 Agent 带 confirmationId 再提交一次才会删除。',
+    inputSchema: z.object({
+      scope: scopeSchema,
+      baseId: z.string().min(1),
+      confirmationId: z.string().min(1).optional(),
+    }),
+  }, async ({ scope, baseId, confirmationId }) => toToolResult(await runBaseTool(async () => ({
+    result: await deleteBase(actorFromMcp(ctx, scope), baseId, { confirmationId }),
   }))))
 
   server.registerTool('base.audit_list', {
