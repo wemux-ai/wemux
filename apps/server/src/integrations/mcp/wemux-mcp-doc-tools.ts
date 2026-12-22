@@ -10,6 +10,7 @@ import {
   BaseServiceError,
   type BaseActorContext,
 } from '../../services/base-service'
+import { DOC_BLOCK_TYPES } from '../../services/collab-doc-service'
 import {
   appendDocBlocks,
   createDoc,
@@ -48,12 +49,14 @@ const runDocTool = async <T>(fn: () => Promise<T>) => {
   }
 }
 
-const DOC_BLOCK_TYPES = ['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bullet_list_item', 'numbered_list_item', 'quote', 'code'] as const
-
 const blocksSchema = z.array(z.object({
   type: z.enum(DOC_BLOCK_TYPES),
   text: z.string(),
-})).describe('BlockNote-compatible blocks; types: paragraph/heading_1/heading_2/heading_3/bullet_list_item/numbered_list_item/quote/code')
+  checked: z.boolean().optional(),
+  url: z.string().max(2000).optional(),
+  language: z.string().max(32).optional(),
+  rows: z.array(z.array(z.string().max(2000)).max(12)).max(30).optional(),
+})).describe('BlockNote blocks. Types: paragraph, heading_1..6, bullet_list_item, numbered_list_item, check_list_item (checked), toggle_list_item, quote, code (language), divider, image (url + caption text), table (rows).')
 
 export const registerWemuxMcpDocTools = (server: McpServer, ctx: WemuxMcpContext) => {
   server.registerTool('doc.list', {

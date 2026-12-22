@@ -3,7 +3,7 @@
 // [POS]: Storage layer for T-87 Phase 1 docs MVP; authorization lives in services/doc-service.ts.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { randomUUID } from 'node:crypto'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull } from 'drizzle-orm'
 import type { DocAuditEventRecord, DocConfirmationRecord } from '@shared/types'
 import { getDrizzleDb } from '../storage/postgres/drizzle-db'
 import { docAuditEvents, docConfirmations } from '../storage/postgres/schema-core'
@@ -92,6 +92,34 @@ export const insertDocConfirmation = async (input: {
   }
   const inserted = await getDrizzleDb().insert(docConfirmations).values(row).returning()
   return mapConfirmation(inserted[0]!)
+}
+
+export const listPendingDocConfirmationsForFile = async (fileId: string): Promise<DocConfirmationRecord[]> => {
+  const rows = await getDrizzleDb()
+    .select()
+    .from(docConfirmations)
+    .where(and(
+      eq(docConfirmations.fileId, fileId),
+      eq(docConfirmations.status, 'pending'),
+      gt(docConfirmations.expiresAt, nowIso()),
+    ))
+    .orderBy(desc(docConfirmations.createdAt))
+    .limit(50)
+  return rows.map(mapConfirmation)
+}
+
+export const listPendingDocConfirmationsByScope = async (workspaceId: string | null, limit = 50): Promise<DocConfirmationRecord[]> => {
+  const rows = await getDrizzleDb()
+    .select()
+    .from(docConfirmations)
+    .where(and(
+      workspaceId === null ? isNull(docConfirmations.workspaceId) : eq(docConfirmations.workspaceId, workspaceId),
+      eq(docConfirmations.status, 'pending'),
+      gt(docConfirmations.expiresAt, nowIso()),
+    ))
+    .orderBy(desc(docConfirmations.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 50))
+  return rows.map(mapConfirmation)
 }
 
 export const getDocConfirmationById = async (confirmationId: string): Promise<DocConfirmationRecord | null> => {

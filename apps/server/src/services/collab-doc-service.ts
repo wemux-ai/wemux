@@ -142,6 +142,13 @@ const collectXmlText = (node: Y.XmlElement | Y.XmlText | Y.XmlFragment): string 
   return text
 }
 
+// Yjs XML attributes hold the same values y-prosemirror writes (strings, numbers, booleans).
+const setAttr = (element: Y.XmlElement, key: string, value: string | number | boolean) => {
+  element.setAttribute(key, value as string)
+}
+
+const attrsOf = (element: Y.XmlElement): Record<string, unknown> => element.getAttributes() as Record<string, unknown>
+
 const blockTypeFromXml = (nodeName: string, attrs: Record<string, unknown>): string => {
   const name = nodeName.toLowerCase()
   if (name === 'heading') {
@@ -151,41 +158,201 @@ const blockTypeFromXml = (nodeName: string, attrs: Record<string, unknown>): str
   if (name === 'bulletlistitem') return 'bullet_list_item'
   if (name === 'numberedlistitem') return 'numbered_list_item'
   if (name === 'checklistitem') return 'check_list_item'
+  if (name === 'togglelistitem') return 'toggle_list_item'
   if (name === 'codeblock') return 'code'
   if (name === 'blockquote' || name === 'quote') return 'quote'
+  if (name === 'divider') return 'divider'
+  if (name === 'image') return 'image'
+  if (name === 'table') return 'table'
   return 'paragraph'
 }
 
-const blocksToMarkdown = (blocks: DocBlockRecord[]): string => {
-  return blocks.map((block) => {
-    const heading = /^heading_(\d+)$/.exec(block.type)
-    if (heading) return `${'#'.repeat(Number(heading[1]))} ${block.text}`
-    if (block.type === 'bullet_list_item') return `- ${block.text}`
-    if (block.type === 'numbered_list_item') return `1. ${block.text}`
-    if (block.type === 'quote') return `> ${block.text}`
-    if (block.type === 'code') return `\`\`\`\n${block.text}\n\`\`\``
-    return block.text
-  }).join('\n\n')
+const escapeMarkdown = (value: string): string => value.replace(/[\\`*_{}[\]()#+\-.!|>]/g, '\\$&')
+
+const markOn = (value: unknown) => value !== undefined && value !== null && value !== false
+
+const inlineFromXmlText = (node: Y.XmlText): { markdown: string; plain: string } => {
+  const delta = node.toDelta() as Array<{ insert?: unknown; attributes?: Record<string, unknown> }>
+  let markdown = ''
+  let plain = ''
+  for (const op of delta) {
+    if (typeof op.insert !== 'string' || op.insert.length === 0) continue
+    const attrs = op.attributes ?? {}
+    plain += op.insert
+    let piece = markOn(attrs.code) ? `\`${op.insert.replace(/`/g, '\\`')}\`` : escapeMarkdown(op.insert)
+    if (markOn(attrs.bold)) piece = `**${piece}**`
+    if (markOn(attrs.italic)) piece = `*${piece}*`
+    if (markOn(attrs.strike)) piece = `~~${piece}~~`
+    if (markOn(attrs.underline)) piece = `<u>${piece}</u>`
+    markdown += piece
+  }
+  return { markdown, plain }
 }
 
-export const extractDocContentFromDoc = (doc: Y.Doc): DocContent => {
-  const fragment = doc.getXmlFragment('prosemirror')
-  const blocks: DocBlockRecord[] = []
-  const visitContainer = (container: Y.XmlElement) => {
-    const inner = container.toArray().find((child): child is Y.XmlElement => child instanceof Y.XmlElement)
-    if (!inner) return
-    const attrs = inner.getAttributes() as Record<string, unknown>
-    const containerAttrs = container.getAttributes() as Record<string, unknown>
-    blocks.push({
-      id: String(containerAttrs.id ?? attrs.id ?? ''),
-      type: blockTypeFromXml(inner.nodeName, attrs),
-      text: collectXmlText(inner),
-    })
+const inlineFromElement = (element: Y.XmlElement): { markdown: string; plain: string } => {
+  let markdown = ''
+  let plain = ''
+  for (const child of element.toArray()) {
+    if (child instanceof Y.XmlElement && child.nodeName.toLowerCase() === 'blockgroup') continue
+    if (child instanceof Y.XmlText) {
+      const piece = inlineFromXmlText(child)
+      markdown += piece.markdown
+      plain += piece.plain
+    } else if (child instanceof Y.XmlElement) {
+      const inner = inlineFromElement(child)
+      if (child.nodeName.toLowerCase() === 'link') {
+        const href = String(attrsOf(child).href ?? '')
+        markdown += href ? `[${inner.markdown}](${href})` : inner.markdown
+      } else {
+        markdown += inner.markdown
+      }
+      plain += inner.plain
+    }
   }
+  return { markdown, plain }
+}
+
+const tableToMarkdown = (table: Y.XmlElement): { markdown: string; plain: string } => {
+  const rows: string[][] = []
+  const walk = (node: Y.XmlElement) => {
+    const name = node.nodeName.toLowerCase()
+    if (name === 'tablerow') {
+      const cells: string[] = []
+      for (const child of node.toArray()) {
+        if (!(child instanceof Y.XmlElement)) continue
+        const childName = child.nodeName.toLowerCase()
+        if (childName === 'tablecell' || childName === 'tableheader') {
+          cells.push(collectXmlText(child).replace(/\|/g, '\\|').replace(/\n/g, ' ').trim())
+        }
+      }
+      if (cells.length > 0) rows.push(cells)
+      return
+    }
+    for (const child of node.toArray()) {
+      if (child instanceof Y.XmlElement) walk(child)
+    }
+  }
+  walk(table)
+  if (rows.length === 0) {
+    const plain = collectXmlText(table).trim()
+    return { markdown: plain, plain }
+  }
+  const width = Math.max(...rows.map((row) => row.length))
+  const normalized = rows.map((row) => [...row, ...Array(width - row.length).fill('')])
+  const header = normalized[0]!
+  const lines = [
+    `| ${header.join(' | ')} |`,
+    `| ${header.map(() => '---').join(' | ')} |`,
+    ...normalized.slice(1).map((row) => `| ${row.join(' | ')} |`),
+  ]
+  return { markdown: lines.join('\n'), plain: normalized.flat().filter((cell) => cell.length > 0).join('\n') }
+}
+
+interface RichBlock {
+  id: string
+  type: string
+  markdown: string
+  plain: string
+  checked?: boolean
+  url?: string
+  language?: string
+  children: RichBlock[]
+}
+
+const readContainer = (container: Y.XmlElement): RichBlock | null => {
+  const inner = container.toArray().find((child): child is Y.XmlElement =>
+    child instanceof Y.XmlElement && child.nodeName.toLowerCase() !== 'blockgroup')
+  if (!inner) return null
+  const attrs = attrsOf(inner)
+  const type = blockTypeFromXml(inner.nodeName, attrs)
+  const id = String(attrsOf(container).id ?? attrs.id ?? '')
+  let markdown = ''
+  let plain = ''
+  let checked: boolean | undefined
+  let url: string | undefined
+  let language: string | undefined
+  if (type === 'image') {
+    url = String(attrs.url ?? '')
+    plain = String(attrs.caption ?? attrs.name ?? '')
+    markdown = url ? `![${escapeMarkdown(plain)}](${url})` : plain
+  } else if (type === 'divider') {
+    markdown = '---'
+  } else if (type === 'table') {
+    const table = tableToMarkdown(inner)
+    markdown = table.markdown
+    plain = table.plain
+  } else {
+    const inline = inlineFromElement(inner)
+    markdown = inline.markdown
+    plain = inline.plain
+    if (type === 'check_list_item') checked = attrs.checked === true || attrs.checked === 'true'
+    if (type === 'code') language = typeof attrs.language === 'string' ? attrs.language : undefined
+  }
+  const children: RichBlock[] = []
+  for (const child of container.toArray()) {
+    if (!(child instanceof Y.XmlElement) || child.nodeName.toLowerCase() !== 'blockgroup') continue
+    for (const nested of child.toArray()) {
+      if (nested instanceof Y.XmlElement && nested.nodeName.toLowerCase() === 'blockcontainer') {
+        const block = readContainer(nested)
+        if (block) children.push(block)
+      }
+    }
+  }
+  return { id, type, markdown, plain, checked, url, language, children }
+}
+
+const renderRichBlocks = (blocks: RichBlock[], depth = 0): string => {
+  const parts: string[] = []
+  let number = 0
+  for (const block of blocks) {
+    if (block.type === 'numbered_list_item') number += 1
+    else number = 0
+    const own = renderRichBlock(block, number)
+    const nested = block.children.length > 0 ? renderRichBlocks(block.children, depth + 1) : ''
+    const combined = [own, nested].filter((part) => part.length > 0).join('\n\n')
+    if (!combined) continue
+    const indent = '  '.repeat(depth)
+    parts.push(combined.split('\n').map((line) => (line.length > 0 ? indent + line : line)).join('\n'))
+  }
+  return parts.join('\n\n')
+}
+
+const renderRichBlock = (block: RichBlock, number: number): string => {
+  const heading = /^heading_(\d+)$/.exec(block.type)
+  if (heading) return `${'#'.repeat(Number(heading[1]))} ${block.markdown}`.trimEnd()
+  if (block.type === 'bullet_list_item' || block.type === 'toggle_list_item') return `- ${block.markdown}`
+  if (block.type === 'numbered_list_item') return `${number}. ${block.markdown}`
+  if (block.type === 'check_list_item') return `- [${block.checked ? 'x' : ' '}] ${block.markdown}`
+  if (block.type === 'quote') return block.markdown.split('\n').map((line) => `> ${line}`).join('\n')
+  if (block.type === 'code') {
+    const lang = block.language && block.language !== 'text' ? block.language : ''
+    const body = block.plain.replace(/```/g, '``\\`')
+    return `\`\`\`${lang}\n${body}\n\`\`\``
+  }
+  return block.markdown
+}
+
+const flattenRichBlocks = (blocks: RichBlock[], out: DocBlockRecord[]) => {
+  for (const block of blocks) {
+    out.push({
+      id: block.id,
+      type: block.type,
+      text: block.plain,
+      ...(block.checked !== undefined ? { checked: block.checked } : {}),
+      ...(block.url ? { url: block.url } : {}),
+      ...(block.language ? { language: block.language } : {}),
+    })
+    flattenRichBlocks(block.children, out)
+  }
+}
+
+const readFragment = (fragment: Y.XmlFragment): RichBlock[] => {
+  const blocks: RichBlock[] = []
   const visitGroup = (group: Y.XmlElement) => {
     for (const child of group.toArray()) {
       if (child instanceof Y.XmlElement && child.nodeName.toLowerCase() === 'blockcontainer') {
-        visitContainer(child)
+        const block = readContainer(child)
+        if (block) blocks.push(block)
       }
     }
   }
@@ -193,10 +360,20 @@ export const extractDocContentFromDoc = (doc: Y.Doc): DocContent => {
     if (!(child instanceof Y.XmlElement)) continue
     const name = child.nodeName.toLowerCase()
     if (name === 'blockgroup') visitGroup(child)
-    else if (name === 'blockcontainer') visitContainer(child)
+    else if (name === 'blockcontainer') {
+      const block = readContainer(child)
+      if (block) blocks.push(block)
+    }
   }
+  return blocks
+}
+
+export const extractDocContentFromDoc = (doc: Y.Doc): DocContent => {
+  const rich = readFragment(doc.getXmlFragment('prosemirror'))
+  const blocks: DocBlockRecord[] = []
+  flattenRichBlocks(rich, blocks)
   const plainText = blocks.map((block) => block.text).filter((text) => text.length > 0).join('\n')
-  return { markdown: blocksToMarkdown(blocks), plainText, blocks }
+  return { markdown: renderRichBlocks(rich), plainText, blocks }
 }
 
 export const extractDocContentFromUpdate = (update: Uint8Array | null): DocContent => {
@@ -206,58 +383,155 @@ export const extractDocContentFromUpdate = (update: Uint8Array | null): DocConte
   return extractDocContentFromDoc(doc)
 }
 
-export const DOC_BLOCK_TYPES: DocBlockInput['type'][] = [
+export const DOC_BLOCK_TYPES = [
   'paragraph',
   'heading_1',
   'heading_2',
   'heading_3',
+  'heading_4',
+  'heading_5',
+  'heading_6',
   'bullet_list_item',
   'numbered_list_item',
+  'check_list_item',
+  'toggle_list_item',
   'quote',
   'code',
-]
+  'divider',
+  'image',
+  'table',
+] as const satisfies readonly DocBlockInput['type'][]
+
+const SAFE_BLOCK_URL = /^(https?:\/\/|\/)[^\s]*$/i
+
+const isDocBlockType = (type: string): type is DocBlockInput['type'] =>
+  (DOC_BLOCK_TYPES as readonly string[]).includes(type)
 
 export const validateDocBlockInputs = (raw: unknown): DocBlockInput[] => {
   if (!Array.isArray(raw)) throw new Error('blocks must be an array')
   if (raw.length > 200) throw new Error('blocks must contain at most 200 items per call')
   return raw.map((item, index) => {
     if (!item || typeof item !== 'object') throw new Error(`blocks[${index}] must be an object`)
-    const type = (item as { type?: unknown }).type
-    const text = (item as { text?: unknown }).text
-    if (typeof type !== 'string' || !DOC_BLOCK_TYPES.includes(type as DocBlockInput['type'])) {
+    const source = item as { type?: unknown; text?: unknown; checked?: unknown; url?: unknown; language?: unknown; rows?: unknown }
+    if (typeof source.type !== 'string' || !isDocBlockType(source.type)) {
       throw new Error(`blocks[${index}].type must be one of: ${DOC_BLOCK_TYPES.join(', ')}`)
     }
-    if (typeof text !== 'string') throw new Error(`blocks[${index}].text must be a string`)
-    if (text.length > 20000) throw new Error(`blocks[${index}].text exceeds 20000 characters`)
-    return { type: type as DocBlockInput['type'], text }
+    if (typeof source.text !== 'string') throw new Error(`blocks[${index}].text must be a string`)
+    if (source.text.length > 20000) throw new Error(`blocks[${index}].text exceeds 20000 characters`)
+    const block: DocBlockInput = { type: source.type, text: source.text }
+    if (source.checked !== undefined) {
+      if (typeof source.checked !== 'boolean') throw new Error(`blocks[${index}].checked must be a boolean`)
+      block.checked = source.checked
+    }
+    if (source.url !== undefined) {
+      if (typeof source.url !== 'string' || !SAFE_BLOCK_URL.test(source.url)) {
+        throw new Error(`blocks[${index}].url must be an http(s) or site-relative URL`)
+      }
+      block.url = source.url
+    }
+    if (source.language !== undefined) {
+      if (typeof source.language !== 'string' || !/^[A-Za-z0-9_+#-]{1,32}$/.test(source.language)) {
+        throw new Error(`blocks[${index}].language must be a short language tag`)
+      }
+      block.language = source.language
+    }
+    if (source.type === 'image' && !block.url) throw new Error(`blocks[${index}].url is required for image`)
+    if (source.type === 'table') {
+      if (!Array.isArray(source.rows) || source.rows.length === 0 || source.rows.length > 30) {
+        throw new Error(`blocks[${index}].rows must contain 1 to 30 rows`)
+      }
+      block.rows = source.rows.map((row, rowIndex) => {
+        if (!Array.isArray(row) || row.length === 0 || row.length > 12) {
+          throw new Error(`blocks[${index}].rows[${rowIndex}] must contain 1 to 12 cells`)
+        }
+        return row.map((cell, cellIndex) => {
+          if (typeof cell !== 'string') throw new Error(`blocks[${index}].rows[${rowIndex}][${cellIndex}] must be a string`)
+          if (cell.length > 2000) throw new Error(`blocks[${index}].rows[${rowIndex}][${cellIndex}] exceeds 2000 characters`)
+          return cell
+        })
+      })
+    }
+    return block
   })
 }
 
-const BLOCK_NODE_SPEC: Record<DocBlockInput['type'], { tag: string; attrs: Record<string, string> }> = {
-  paragraph: { tag: 'paragraph', attrs: {} },
-  heading_1: { tag: 'heading', attrs: { level: '1' } },
-  heading_2: { tag: 'heading', attrs: { level: '2' } },
-  heading_3: { tag: 'heading', attrs: { level: '3' } },
-  bullet_list_item: { tag: 'bulletListItem', attrs: {} },
-  numbered_list_item: { tag: 'numberedListItem', attrs: {} },
-  quote: { tag: 'quote', attrs: {} },
-  code: { tag: 'codeBlock', attrs: { language: 'text' } },
+const BLOCK_TAG: Record<DocBlockInput['type'], string> = {
+  paragraph: 'paragraph',
+  heading_1: 'heading',
+  heading_2: 'heading',
+  heading_3: 'heading',
+  heading_4: 'heading',
+  heading_5: 'heading',
+  heading_6: 'heading',
+  bullet_list_item: 'bulletListItem',
+  numbered_list_item: 'numberedListItem',
+  check_list_item: 'checkListItem',
+  toggle_list_item: 'toggleListItem',
+  quote: 'quote',
+  code: 'codeBlock',
+  divider: 'divider',
+  image: 'image',
+  table: 'table',
+}
+
+const insertPlainText = (parent: Y.XmlElement, text: string) => {
+  if (text.length === 0) return
+  const node = new Y.XmlText()
+  node.insert(0, text)
+  parent.insert(0, [node])
+}
+
+const setTextBlockAttrs = (inner: Y.XmlElement) => {
+  setAttr(inner, 'backgroundColor', 'default')
+  setAttr(inner, 'textAlignment', 'left')
+  setAttr(inner, 'textColor', 'default')
 }
 
 const createBlockContainer = (block: DocBlockInput): Y.XmlElement => {
   const container = new Y.XmlElement('blockContainer')
-  container.setAttribute('id', randomUUID())
-  const spec = BLOCK_NODE_SPEC[block.type]
-  const inner = new Y.XmlElement(spec.tag)
-  inner.setAttribute('backgroundColor', 'default')
-  inner.setAttribute('textAlignment', 'left')
-  inner.setAttribute('textColor', 'default')
-  for (const [key, value] of Object.entries(spec.attrs)) inner.setAttribute(key, value)
-  if (block.text.length > 0) {
-    const text = new Y.XmlText()
-    text.insert(0, block.text)
-    inner.insert(0, [text])
+  setAttr(container, 'id', randomUUID())
+  const inner = new Y.XmlElement(BLOCK_TAG[block.type])
+  if (block.type === 'divider') {
+    container.insert(0, [inner])
+    return container
   }
+  if (block.type === 'image') {
+    setAttr(inner, 'url', block.url ?? '')
+    setAttr(inner, 'name', '')
+    setAttr(inner, 'caption', block.text)
+    setAttr(inner, 'textAlignment', 'left')
+    setAttr(inner, 'backgroundColor', 'default')
+    container.insert(0, [inner])
+    return container
+  }
+  if (block.type === 'table') {
+    setAttr(inner, 'textColor', 'default')
+    let rowPos = 0
+    for (const [rowIndex, row] of (block.rows ?? []).entries()) {
+      const tableRow = new Y.XmlElement('tableRow')
+      let cellPos = 0
+      for (const cell of row) {
+        const tableCell = new Y.XmlElement(rowIndex === 0 ? 'tableHeader' : 'tableCell')
+        setAttr(tableCell, 'colspan', 1)
+        setAttr(tableCell, 'rowspan', 1)
+        const paragraph = new Y.XmlElement('tableParagraph')
+        insertPlainText(paragraph, cell)
+        tableCell.insert(0, [paragraph])
+        tableRow.insert(cellPos, [tableCell])
+        cellPos += 1
+      }
+      inner.insert(rowPos, [tableRow])
+      rowPos += 1
+    }
+    container.insert(0, [inner])
+    return container
+  }
+  setTextBlockAttrs(inner)
+  const heading = /^heading_(\d+)$/.exec(block.type)
+  if (heading) setAttr(inner, 'level', Number(heading[1]))
+  if (block.type === 'check_list_item') setAttr(inner, 'checked', block.checked === true)
+  if (block.type === 'code') setAttr(inner, 'language', block.language || 'text')
+  insertPlainText(inner, block.text)
   container.insert(0, [inner])
   return container
 }

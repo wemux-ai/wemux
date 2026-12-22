@@ -1,5 +1,5 @@
 // [INPUT]: Authenticated HTTP requests (Bearer token) scoped to a collaboration workspace or personal Drive.
-// [OUTPUT]: /api/collab/workspaces/:workspaceId/drive/docs/* and /api/my/drive/docs/* (create/list/read/export/versions/restore/audit/delete) + /api/doc-confirmations/:id/decide.
+// [OUTPUT]: /api/collab/workspaces/:workspaceId/drive/docs/* and /api/my/drive/docs/* (create/list/read/export/versions/restore/audit/confirmations/delete) + /api/doc-confirmations/:id/decide.
 // [POS]: HTTP adapter for T-87 Phase 1 docs MVP; thin layer over services/doc-service.ts.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import type { Context, Hono, MiddlewareHandler } from 'hono'
@@ -11,8 +11,10 @@ import {
   deleteDoc,
   exportDoc,
   listDocAuditEvents,
+  listDocConfirmations,
   listDocVersions,
   listDocs,
+  listPendingDocConfirmations,
   moveDoc,
   readDoc,
   renameDoc,
@@ -43,9 +45,18 @@ const requireUserId = async (c: Context): Promise<string | null> => {
   return getUserIdFromHeaderAsync(c)
 }
 
+const docBlockSchema = z.object({
+  type: z.string(),
+  text: z.string(),
+  checked: z.boolean().optional(),
+  url: z.string().max(2000).optional(),
+  language: z.string().max(32).optional(),
+  rows: z.array(z.array(z.string().max(2000)).max(12)).max(30).optional(),
+})
+
 const blocksBodySchema = z.object({
   title: z.string().min(1).max(200),
-  blocks: z.array(z.object({ type: z.string(), text: z.string() })).optional(),
+  blocks: z.array(docBlockSchema).optional(),
   parentId: z.string().min(1).nullable().optional(),
 })
 
@@ -70,6 +81,13 @@ const registerScopeRoutes = (
     const resolved = await withActor(c)
     if ('error' in resolved) return resolved.error!
     return c.json({ ok: true, docs: await listDocs({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }) })
+  }))
+
+  app.get(`${basePath}/confirmations`, requireAuth, handle(async (c) => {
+    const resolved = await withActor(c)
+    if ('error' in resolved) return resolved.error!
+    const confirmations = await listPendingDocConfirmations({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId })
+    return c.json({ ok: true, confirmations })
   }))
 
   app.post(basePath, requireAuth, handle(async (c) => {
@@ -156,6 +174,13 @@ const registerScopeRoutes = (
     if (!Number.isInteger(version) || version < 1) return jsonError(c, '无效的版本号。', 400)
     const result = await restoreDocVersion({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), version)
     return c.json({ ok: true, ...result })
+  }))
+
+  app.get(`${basePath}/:fileId/confirmations`, requireAuth, handle(async (c) => {
+    const resolved = await withActor(c)
+    if ('error' in resolved) return resolved.error!
+    const confirmations = await listDocConfirmations({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c))
+    return c.json({ ok: true, confirmations })
   }))
 
   app.get(`${basePath}/:fileId/audit`, requireAuth, handle(async (c) => {

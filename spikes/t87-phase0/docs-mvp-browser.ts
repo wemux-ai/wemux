@@ -60,6 +60,10 @@ async function main() {
       { type: 'heading_1', text: '项目周报' },
       { type: 'paragraph', text: 'Agent 写入的正文段落' },
       { type: 'bullet_list_item', text: '要点一' },
+      { type: 'heading_4', text: '四级标题' },
+      { type: 'check_list_item', text: '已完成事项', checked: true },
+      { type: 'image', text: '示意图', url: 'https://example.com/diagram.png' },
+      { type: 'table', text: '', rows: [['名称', '状态'], ['文档', '通过']] },
     ],
   })
   const fileId = created.file.id
@@ -95,6 +99,14 @@ async function main() {
       (text) => text.includes('项目周报') && text.includes('Agent 写入的正文段落') && text.includes('要点一'),
     )
     log(`docs MVP: BlockNote rendered Agent-created blocks: ${JSON.stringify(initialText)}`)
+    const documentJson = await page.evaluate(() => (window as any).__t87Docs?.getDocumentJson?.() ?? '')
+    assert.ok(documentJson.includes('"type":"checkListItem"') || documentJson.includes('"type": "checkListItem"'), documentJson.slice(0, 500))
+    assert.ok(documentJson.includes('已完成事项'))
+    assert.ok(documentJson.includes('"checked":true') || documentJson.includes('"checked": true'))
+    assert.ok(documentJson.includes('https://example.com/diagram.png'))
+    assert.ok(documentJson.includes('四级标题'))
+    assert.ok(documentJson.includes('通过'))
+    log('docs MVP: BlockNote kept checklist, heading 4, image and table from server blocks')
     await page.evaluate(() => (window as any).__t87Docs.typeText('Browser 编辑补充'))
     await waitFor('browser edit visible locally', () => page.evaluate(() => (window as any).__t87Docs?.getPlainText?.() ?? ''), (text) => text.includes('Browser 编辑补充'))
 

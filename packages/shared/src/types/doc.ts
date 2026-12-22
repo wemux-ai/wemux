@@ -8,20 +8,40 @@ export type DocBlockType =
   | 'heading_1'
   | 'heading_2'
   | 'heading_3'
+  | 'heading_4'
+  | 'heading_5'
+  | 'heading_6'
   | 'bullet_list_item'
   | 'numbered_list_item'
+  | 'check_list_item'
+  | 'toggle_list_item'
   | 'quote'
   | 'code'
+  | 'divider'
+  | 'image'
+  | 'table'
 
 export interface DocBlockInput {
   type: DocBlockType
+  /** Plain text. For image this is the caption. Empty for divider and table. */
   text: string
+  /** check_list_item only. */
+  checked?: boolean
+  /** image URL (http, https, or site-relative). */
+  url?: string
+  /** code block language tag. Omitted or "text" exports as a plain fence. */
+  language?: string
+  /** table cells, row-major. The first row is the header. */
+  rows?: string[][]
 }
 
 export interface DocBlockRecord {
   id: string
   type: string
   text: string
+  checked?: boolean
+  url?: string
+  language?: string
 }
 
 export interface DocContent {
@@ -78,6 +98,11 @@ export interface DocConfirmationRecord {
   decidedAt: string | null
   expiresAt: string
   createdAt: string
+}
+
+export interface DocPendingConfirmation {
+  confirmation: DocConfirmationRecord
+  fileName: string
 }
 
 export const DOC_MIME_TYPE = 'application/vnd.wemux.doc+json'

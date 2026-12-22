@@ -2,7 +2,7 @@
 // [OUTPUT]: Typed client methods for collaborative documents, versions, export, audit and confirmation decisions.
 // [POS]: Web API client for /api/collab/workspaces/:workspaceId/drive/docs/*, /api/my/drive/docs/* and /api/doc-confirmations/*.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-import type { DocAuditEventRecord, DocBlockInput, DocContent, DocVersionRecord, DocConfirmationRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
+import type { DocAuditEventRecord, DocBlockInput, DocContent, DocPendingConfirmation, DocVersionRecord, DocConfirmationRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
 import { authFetch, request } from '../client'
 
 export interface DocSummary {
@@ -70,6 +70,10 @@ export const docMethods = {
     ),
   listDocAudit: (workspaceId: string | null, fileId: string, limit = 100) =>
     request<{ ok: boolean; events: DocAuditEventRecord[] }>(`${docsBase(workspaceId)}/${encodeURIComponent(fileId)}/audit?limit=${limit}`),
+  listDocConfirmations: (workspaceId: string | null, fileId: string) =>
+    request<{ ok: boolean; confirmations: DocConfirmationRecord[] }>(`${docsBase(workspaceId)}/${encodeURIComponent(fileId)}/confirmations`),
+  listPendingDocConfirmations: (workspaceId: string | null) =>
+    request<{ ok: boolean; confirmations: DocPendingConfirmation[] }>(`${docsBase(workspaceId)}/confirmations`),
   decideDocConfirmation: (confirmationId: string, decision: 'approve' | 'reject') =>
     request<{ ok: boolean; confirmation: DocConfirmationRecord }>(`/api/doc-confirmations/${encodeURIComponent(confirmationId)}/decide`, {
       method: 'POST',

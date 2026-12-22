@@ -1,5 +1,5 @@
 // [INPUT]: fileId (+ optional workspaceId via route search/current collaboration workspace), auth token in localStorage.
-// [OUTPUT]: Collaborative BlockNote document page: realtime editing over Hocuspocus, role-aware read-only mode, Markdown export, version save/list/restore.
+// [OUTPUT]: Collaborative BlockNote document page: realtime editing over Hocuspocus, role-aware read-only mode, Markdown export, version save/list/restore, audit panel, agent-delete confirmation.
 // [POS]: Phase 1 docs MVP web page at /doc/$fileId, embedded in the main web app shell; Drive file rows for collab docs navigate here.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -10,7 +10,7 @@ import { withCollaboration } from '@blocknote/core/yjs'
 import { BlockNoteView } from '@blocknote/mantine'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ArrowLeft, Download, History, Loader2, Save, X } from 'lucide-react'
-import type { DocVersionRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
+import type { DocAuditEventRecord, DocConfirmationRecord, DocVersionRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
 import '@blocknote/core/fonts/inter.css'
 import '@blocknote/mantine/style.css'
 import '@blocknote/core/style.css'
@@ -84,6 +84,9 @@ export function DocPage({ fileId }: { fileId: string }) {
   const [session, setSession] = useState<{ ydoc: Y.Doc; provider: HocuspocusProvider } | null>(null)
   const [versions, setVersions] = useState<DocVersionRecord[]>([])
   const [versionsOpen, setVersionsOpen] = useState(false)
+  const [auditOpen, setAuditOpen] = useState(false)
+  const [auditEvents, setAuditEvents] = useState<DocAuditEventRecord[]>([])
+  const [pendingConfirmations, setPendingConfirmations] = useState<DocConfirmationRecord[]>([])
   const [busy, setBusy] = useState(false)
   const userName = useMemo(() => storedUserName(), [])
 
@@ -139,6 +142,24 @@ export function DocPage({ fileId }: { fileId: string }) {
 
   const canEdit = canEditRole(role)
 
+  const loadConfirmations = useCallback(async () => {
+    if (!canEdit) {
+      setPendingConfirmations([])
+      return
+    }
+    try {
+      const res = await api.listDocConfirmations(workspaceId, fileId)
+      setPendingConfirmations(res.confirmations)
+    } catch {
+      setPendingConfirmations([])
+    }
+  }, [canEdit, fileId, workspaceId])
+
+  useEffect(() => {
+    if (!file) return
+    void loadConfirmations()
+  }, [file?.id, loadConfirmations])
+
   const loadVersions = useCallback(async () => {
     try {
       const res = await api.listDocVersions(workspaceId, fileId)
@@ -151,7 +172,44 @@ export function DocPage({ fileId }: { fileId: string }) {
   const toggleVersions = () => {
     const next = !versionsOpen
     setVersionsOpen(next)
-    if (next) void loadVersions()
+    if (next) {
+      setAuditOpen(false)
+      void loadVersions()
+    }
+  }
+
+  const loadAudit = useCallback(async () => {
+    try {
+      const res = await api.listDocAudit(workspaceId, fileId)
+      setAuditEvents(res.events)
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : '加载审计失败')
+    }
+  }, [fileId, workspaceId])
+
+  const toggleAudit = () => {
+    const next = !auditOpen
+    setAuditOpen(next)
+    if (next) {
+      setVersionsOpen(false)
+      void loadAudit()
+    }
+  }
+
+  const handleDecideConfirmation = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      setBusy(true)
+      await api.decideDocConfirmation(confirmationId, decision)
+      setMessage(decision === 'approve'
+        ? '已批准。文档仍保留，待发起删除的 Agent 再次提交后才会进入回收站。'
+        : '已拒绝该删除请求。')
+      await loadConfirmations()
+      if (auditOpen) await loadAudit()
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : '处理确认失败')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const handleExport = async () => {
@@ -250,6 +308,16 @@ export function DocPage({ fileId }: { fileId: string }) {
           >
             <History className="mr-1 h-3.5 w-3.5" />版本历史{versions.length > 0 ? ` (${versions.length})` : ''}
           </Button>
+          {canEdit ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={toggleAudit}
+              className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+            >
+              审计{auditEvents.length > 0 ? ` (${auditEvents.length})` : ''}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -274,10 +342,69 @@ export function DocPage({ fileId }: { fileId: string }) {
                   当前为只读权限，编辑内容不会被保存。
                 </div>
               ) : null}
+              {canEdit && pendingConfirmations.length > 0 ? (
+                <div className="mb-3 space-y-2" data-testid="doc-confirmations">
+                  {pendingConfirmations.map((confirmation) => (
+                    <div key={confirmation.id} className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
+                      <p>
+                        Agent {confirmation.requestedByAgentId ?? confirmation.requestedById} 请求删除此文档。
+                        批准后文档仍保留，需该 Agent 再次提交删除才会进入回收站。
+                        {new Date(confirmation.expiresAt).toLocaleString('zh-CN')} 前有效。
+                      </p>
+                      <div className="mt-2 flex gap-2">
+                        <button
+                          type="button"
+                          data-testid="doc-confirm-approve"
+                          disabled={busy}
+                          className="rounded-md bg-amber-200 px-2 py-1 text-amber-950 disabled:opacity-50"
+                          onClick={() => void handleDecideConfirmation(confirmation.id, 'approve')}
+                        >
+                          批准
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="doc-confirm-reject"
+                          disabled={busy}
+                          className="rounded-md border border-amber-800 px-2 py-1 text-amber-100 disabled:opacity-50"
+                          onClick={() => void handleDecideConfirmation(confirmation.id, 'reject')}
+                        >
+                          拒绝
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               <CollabEditor ydoc={session.ydoc} provider={session.provider} userName={userName} editable={canEdit} />
             </>
           ) : null}
         </div>
+
+        {auditOpen ? (
+          <aside className="w-72 shrink-0 overflow-auto border-l border-zinc-900 bg-[#060607] p-3" data-testid="doc-audit-panel">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-300">审计</span>
+              <button className="text-zinc-500 hover:text-zinc-200" onClick={() => setAuditOpen(false)} aria-label="关闭审计">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {auditEvents.length === 0 ? (
+              <p className="py-6 text-center text-xs text-zinc-600">暂无审计记录。</p>
+            ) : (
+              <div className="space-y-1.5">
+                {auditEvents.map((event) => (
+                  <div key={event.id} className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs">
+                    <div className="font-medium text-zinc-200">{event.action}</div>
+                    <div className="mt-1 text-[11px] text-zinc-500">
+                      {event.actorType}:{event.actorId}
+                    </div>
+                    <div className="mt-1 text-[11px] text-zinc-600">{new Date(event.createdAt).toLocaleString('zh-CN')}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
+        ) : null}
 
         {versionsOpen ? (
           <aside className="w-72 shrink-0 overflow-auto border-l border-zinc-900 bg-[#060607] p-3" data-testid="doc-versions-panel">

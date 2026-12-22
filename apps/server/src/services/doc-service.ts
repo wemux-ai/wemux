@@ -1,9 +1,9 @@
 // [INPUT]: Authenticated actor context (user, optional agent, current workspace scope) + doc ids/inputs.
-// [OUTPUT]: Collaborative document lifecycle: create/list/read/append/replace blocks/rename/move/delete (agent confirmation)/versions/restore/export/audit.
+// [OUTPUT]: Collaborative document lifecycle: create/list/read/append/replace blocks/rename/move/delete (agent confirmation)/versions/restore/export/audit/pending confirmations.
 // [POS]: Business layer for T-87 Phase 1 docs MVP; shared by HTTP routes (routes/doc-routes.ts) and MCP doc.* tools.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { createHash } from 'node:crypto'
-import type { DocBlockInput, DocContent, DocVersionRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
+import type { DocBlockInput, DocConfirmationRecord, DocContent, DocPendingConfirmation, DocVersionRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
 import { BaseServiceError, type BaseActorContext, type BaseRequiredRole } from './base-service'
 import {
   COLLAB_DOC_MIME_TYPE,
@@ -25,6 +25,8 @@ import {
   getDocConfirmationById,
   insertDocConfirmation,
   listDocAudit,
+  listPendingDocConfirmationsByScope,
+  listPendingDocConfirmationsForFile,
 } from '../repositories/doc-store'
 import {
   getDriveFileById,
@@ -67,6 +69,7 @@ const requireDocAccess = async (
   fileId: string,
   required: BaseRequiredRole,
   action: string,
+  options: { auditDenial?: boolean } = {},
 ): Promise<{ file: DriveFileRecord; role: DrivePermissionRole }> => {
   const file = await getDriveFileById(fileId)
   if (!file || file.deletedAt || file.fileType !== 'file' || file.mimeType !== COLLAB_DOC_MIME_TYPE) {
@@ -74,6 +77,7 @@ const requireDocAccess = async (
   }
   const actor = actorOf(ctx)
   const denied = async (reason: string) => {
+    if (options.auditDenial === false) return
     await appendDocAudit({
       workspaceId: file.workspaceId,
       fileId: file.id,
@@ -397,5 +401,28 @@ export const exportDoc = async (
 export const listDocAuditEvents = async (ctx: BaseActorContext, fileId: string, limit = 100) => {
   await requireDocAccess(ctx, fileId, 'edit', 'doc.audit_list')
   return listDocAudit(fileId, limit)
+}
+
+export const listDocConfirmations = async (ctx: BaseActorContext, fileId: string): Promise<DocConfirmationRecord[]> => {
+  await requireDocAccess(ctx, fileId, 'edit', 'doc.confirmations_list')
+  return listPendingDocConfirmationsForFile(fileId)
+}
+
+export const listPendingDocConfirmations = async (ctx: BaseActorContext): Promise<DocPendingConfirmation[]> => {
+  if (ctx.scopeWorkspaceId && !(await isWorkspaceMember(ctx.scopeWorkspaceId, ctx.userId))) {
+    throw new BaseServiceError('DOC_FORBIDDEN', 'Not a member of this workspace', 403)
+  }
+  const rows = await listPendingDocConfirmationsByScope(ctx.scopeWorkspaceId)
+  const visible: DocPendingConfirmation[] = []
+  for (const confirmation of rows) {
+    try {
+      const { file } = await requireDocAccess(ctx, confirmation.fileId, 'edit', 'doc.confirmations_list', { auditDenial: false })
+      visible.push({ confirmation, fileName: file.name })
+    } catch (error) {
+      if (error instanceof BaseServiceError && (error.status === 403 || error.status === 404)) continue
+      throw error
+    }
+  }
+  return visible
 }
 

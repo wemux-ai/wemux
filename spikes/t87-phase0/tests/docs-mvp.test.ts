@@ -17,8 +17,10 @@ import {
   deleteDoc,
   exportDoc,
   listDocAuditEvents,
+  listDocConfirmations,
   listDocVersions,
   listDocs,
+  listPendingDocConfirmations,
   moveDoc,
   readDoc,
   renameDoc,
@@ -87,6 +89,41 @@ test('T-87 docs MVP: service + versions/export/searchText/ACL/audit/confirmation
   assert.equal(auditAfterCreate[0]!.action, 'doc.created')
   assert.equal(auditAfterCreate[0]!.actorType, 'user')
   t.diagnostic('✓ createDoc blocks → BlockNote XML + markdown + Drive searchText + doc.created audit')
+
+  const rich = await createDoc(ownerA, {
+    title: '富文本',
+    blocks: [
+      { type: 'heading_4', text: '四级标题' },
+      { type: 'check_list_item', text: '已完成', checked: true },
+      { type: 'check_list_item', text: '未完成', checked: false },
+      { type: 'numbered_list_item', text: '第一步' },
+      { type: 'numbered_list_item', text: '第二步' },
+      { type: 'code', text: 'const n = 1', language: 'ts' },
+      { type: 'divider', text: '' },
+      { type: 'image', text: '示意图', url: 'https://example.com/a.png' },
+      { type: 'table', text: '', rows: [['名称', '状态'], ['文档', '通过']] },
+      { type: 'toggle_list_item', text: '折叠项' },
+    ],
+  })
+  assert.match(rich.content.markdown, /#### 四级标题/)
+  assert.match(rich.content.markdown, /- \[x\] 已完成/)
+  assert.match(rich.content.markdown, /- \[ \] 未完成/)
+  assert.match(rich.content.markdown, /1\. 第一步/)
+  assert.match(rich.content.markdown, /2\. 第二步/)
+  assert.match(rich.content.markdown, /```ts\nconst n = 1\n```/)
+  assert.ok(rich.content.markdown.split('\n').includes('---'))
+  assert.ok(rich.content.markdown.includes('![示意图](https://example.com/a.png)'))
+  assert.ok(rich.content.markdown.includes('| 名称 | 状态 |'))
+  assert.ok(rich.content.markdown.includes('| 文档 | 通过 |'))
+  assert.ok(rich.content.markdown.includes('- 折叠项'))
+  assert.equal(rich.content.blocks.find((block) => block.type === 'check_list_item' && block.text === '已完成')?.checked, true)
+  assert.equal(rich.content.blocks.find((block) => block.type === 'image')?.url, 'https://example.com/a.png')
+  await expectErr(
+    () => createDoc(ownerA, { title: '坏图片', blocks: [{ type: 'image', text: 'x', url: 'javascript:alert(1)' }] }),
+    'INVALID_BLOCKS',
+    400,
+  )
+  t.diagnostic('✓ checklist/headings/code language/divider/image/table/toggle markdown round-trip; javascript image URL rejected')
 
   // ----- agent append / replace (writes audited, searchText refreshed) -----
   const appended = await appendDocBlocks(agentA, docId, [
@@ -183,6 +220,13 @@ test('T-87 docs MVP: service + versions/export/searchText/ACL/audit/confirmation
   assert.equal(delReq.status, 'confirmation_required')
   const confirmationId = (delReq as any).confirmationId as string
   assert.equal((await getDriveFileById(docId))?.deletedAt, null, 'document remains active before approval')
+  const pendingForFile = await listDocConfirmations(ownerA, docId)
+  assert.ok(pendingForFile.some((item) => item.id === confirmationId))
+  await expectErr(() => listDocConfirmations(readActor, docId), 'DOC_FORBIDDEN', 403)
+  const pendingForScope = await listPendingDocConfirmations(ownerA)
+  assert.ok(pendingForScope.some((item) => item.confirmation.id === confirmationId && item.fileName.includes('项目周报')))
+  const hiddenFromReader = await listPendingDocConfirmations(readActor)
+  assert.ok(!hiddenFromReader.some((item) => item.confirmation.id === confirmationId))
   await expectErr(() => decideDocConfirmation(agentA, confirmationId, 'approve'), 'DOC_FORBIDDEN', 403)
   await expectErr(() => deleteDoc({ ...agentA, agentId: agentOther }, docId, { confirmationId }), 'CONFIRMATION_MISMATCH', 403)
   await expectErr(() => deleteDoc(agentA, docId, { confirmationId }), 'CONFIRMATION_NOT_APPROVED', 409)
@@ -234,6 +278,11 @@ test('T-87 docs MVP: service + versions/export/searchText/ACL/audit/confirmation
     assert.ok(appendedMcp.content.markdown.includes('> 引用内容'))
     const replacedMcp = parseTool(await client.callTool({ name: 'doc.replace_blocks', arguments: { scope, fileId: mcpId, blocks: [{ type: 'paragraph', text: 'MCP 替换后的正文' }] } }))
     assert.equal(replacedMcp.content.blocks.length, 1)
+    const checkMcp = parseTool(await client.callTool({
+      name: 'doc.append_blocks',
+      arguments: { scope, fileId: mcpId, blocks: [{ type: 'check_list_item', text: 'MCP 清单', checked: true }] },
+    }))
+    assert.ok(checkMcp.content.markdown.includes('- [x] MCP 清单'))
     const renamedMcp = parseTool(await client.callTool({ name: 'doc.rename', arguments: { scope, fileId: mcpId, name: 'MCP 重命名' } }))
     assert.equal(renamedMcp.file.name, 'MCP 重命名')
     const movedMcp = parseTool(await client.callTool({ name: 'doc.move', arguments: { scope, fileId: mcpId, parentId: folderA.id } }))
@@ -321,6 +370,27 @@ test('T-87 docs MVP: service + versions/export/searchText/ACL/audit/confirmation
   assert.equal(restoreHttp.status, 200)
   const restoreJson = (await restoreHttp.json()) as any
   assert.equal(restoreJson.restoredFrom, 1)
+
+  const agentDelHttp = await deleteDoc(agentA, httpDocId)
+  assert.equal(agentDelHttp.status, 'confirmation_required')
+  const httpConfirmationId = (agentDelHttp as { confirmationId: string }).confirmationId
+  const fileConfirmHttp = await app.request(`/api/collab/workspaces/${wsA}/drive/docs/${httpDocId}/confirmations`, { headers: auth(owner.token) })
+  assert.equal(fileConfirmHttp.status, 200)
+  assert.ok(((await fileConfirmHttp.json()) as any).confirmations.some((item: any) => item.id === httpConfirmationId))
+  const scopeConfirmHttp = await app.request(`/api/collab/workspaces/${wsA}/drive/docs/confirmations`, { headers: auth(owner.token) })
+  assert.equal(scopeConfirmHttp.status, 200)
+  assert.ok(((await scopeConfirmHttp.json()) as any).confirmations.some((item: any) => item.confirmation.id === httpConfirmationId && item.fileName === 'HTTP 重命名'))
+  await grantTestDrivePermission(httpDocId, 'user', readOnly.id, 'read')
+  const readOnlyConfirmHttp = await app.request(`/api/collab/workspaces/${wsA}/drive/docs/${httpDocId}/confirmations`, { headers: auth(readOnly.token) })
+  assert.equal(readOnlyConfirmHttp.status, 403)
+  const rejectHttp = await app.request(`/api/doc-confirmations/${httpConfirmationId}/decide`, {
+    method: 'POST',
+    headers: auth(owner.token),
+    body: JSON.stringify({ decision: 'reject' }),
+  })
+  assert.equal(rejectHttp.status, 200)
+  const afterRejectHttp = await app.request(`/api/collab/workspaces/${wsA}/drive/docs/${httpDocId}/confirmations`, { headers: auth(owner.token) })
+  assert.ok(!((await afterRejectHttp.json()) as any).confirmations.some((item: any) => item.id === httpConfirmationId))
 
   const auditHttp = await app.request(`/api/collab/workspaces/${wsA}/drive/docs/${httpDocId}/audit`, { headers: auth(owner.token) })
   assert.equal(auditHttp.status, 200)

@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import type { CloudDriveFileEntry, DriveFileRecord, DriveSearchResult } from '@shared/types'
+import type { CloudDriveFileEntry, DocPendingConfirmation, DriveFileRecord, DriveSearchResult } from '@shared/types'
 import { DOC_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
@@ -117,6 +117,7 @@ export function DrivePage() {
   const [searching, setSearching] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [createDocOpen, setCreateDocOpen] = useState(false)
+  const [pendingDocConfirmations, setPendingDocConfirmations] = useState<DocPendingConfirmation[]>([])
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -125,6 +126,29 @@ export function DrivePage() {
 
   // 根据 workspaceId 与当前活跃分区决定使用哪个 API
   const isTeamApi = activeSection === 'team' && Boolean(workspaceId)
+
+  const loadPendingDocConfirmations = useCallback(async () => {
+    try {
+      const res = await api.listPendingDocConfirmations(isTeamApi ? workspaceId! : null)
+      setPendingDocConfirmations(res.confirmations)
+    } catch {
+      setPendingDocConfirmations([])
+    }
+  }, [isTeamApi, workspaceId])
+
+  useEffect(() => {
+    void loadPendingDocConfirmations()
+  }, [loadPendingDocConfirmations])
+
+  const decidePendingDoc = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      await api.decideDocConfirmation(confirmationId, decision)
+      toast.success(decision === 'approve' ? '已批准删除请求。文档仍保留，待 Agent 再次提交后进入回收站。' : '已拒绝删除请求。')
+      await loadPendingDocConfirmations()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '处理确认失败')
+    }
+  }
 
   const allFiles = useMemo(() => [...teamFiles, ...personalFiles], [teamFiles, personalFiles])
 
@@ -471,6 +495,44 @@ export function DrivePage() {
           </Button>
         </div>
       </div>
+
+      {pendingDocConfirmations.length > 0 ? (
+        <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-doc-confirmations">
+          <p className="mb-2 font-medium">有 {pendingDocConfirmations.length} 个文档等待确认 Agent 删除</p>
+          <div className="space-y-1.5">
+            {pendingDocConfirmations.map((item) => (
+              <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="truncate text-left text-amber-50 underline-offset-2 hover:underline"
+                  onClick={() => navigate({
+                    to: '/doc/$fileId',
+                    params: { fileId: item.confirmation.fileId },
+                    search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {},
+                  })}
+                >
+                  {item.fileName}
+                </button>
+                <span className="text-[11px] text-amber-200/70">Agent {item.confirmation.requestedByAgentId ?? ''}</span>
+                <button
+                  type="button"
+                  className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
+                  onClick={() => void decidePendingDoc(item.confirmation.id, 'approve')}
+                >
+                  批准
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-amber-800 px-1.5 py-0.5"
+                  onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}
+                >
+                  拒绝
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {/* 主体：云节点文件只读视图 / 回收站 / 目录树 + 文件区 + 预览 */}
       {showTrashSection ? (
