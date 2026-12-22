@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { resolveOpencodeInstallStrategy, resolveWorkerRuntimeBootstrapMode } from './runtime-bootstrap'
+import { resolveOpencodeInstallStrategy, resolveWorkerRuntimeBootstrapMode, shouldAutoInstallWorkerRuntime } from './runtime-bootstrap'
 
 test('runtime bootstrap prompts by default in interactive terminals', () => {
   assert.equal(
@@ -38,6 +38,25 @@ test('runtime bootstrap blocks unattended installs when auto-install is disabled
       autoInstallSetting: 'off',
     }),
     'block',
+  )
+})
+
+test('runtime bootstrap skips unattended installs when auto-install is disabled', () => {
+  assert.equal(
+    shouldAutoInstallWorkerRuntime({ autoInstall: true }, 'off'),
+    false,
+  )
+  assert.equal(
+    shouldAutoInstallWorkerRuntime({ autoInstall: true }, '0'),
+    false,
+  )
+  assert.equal(
+    shouldAutoInstallWorkerRuntime({ autoInstall: true }, undefined),
+    true,
+  )
+  assert.equal(
+    shouldAutoInstallWorkerRuntime({ autoInstall: false }, 'true'),
+    false,
   )
 })
 
