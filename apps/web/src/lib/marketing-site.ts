@@ -1,8 +1,16 @@
 import { buildMarketingDiscoveryHeadLinks } from '@shared/marketing-head-links'
-import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrigin } from '@shared/site-seo'
+import { buildPageUrl, isMarketingSeoIndexableHost, siteLogoUrl, siteOgImageUrl, siteOrigin } from '@shared/site-seo'
 import { withDevDocumentTitlePrefix } from './document-title'
 
 const HOME_PATH = '/'
+
+const isIndexableRuntimeHost = () => {
+  if (typeof window === 'undefined' || !window.location?.host) {
+    return true
+  }
+
+  return isMarketingSeoIndexableHost(window.location.host)
+}
 
 type MarketingHeadOptions = {
   description: string
@@ -35,10 +43,13 @@ export function buildMarketingHead({
   const resolvedTitle = withDevDocumentTitlePrefix(title)
   const resolvedImageUrl = imageUrl || marketingSite.ogImageUrl
   const resolvedImageAlt = imageAlt || resolvedTitle
+  const indexable = isIndexableRuntimeHost()
+  const robots = indexable ? 'index, follow, max-image-preview:large' : 'noindex, nofollow'
   const meta: Array<Record<string, unknown>> = [
     { title: resolvedTitle },
     { name: 'description', content: description },
-    { name: 'robots', content: 'index, follow, max-image-preview:large' },
+    { name: 'robots', content: robots },
+    { name: 'googlebot', content: robots },
     { property: 'og:type', content: 'website' },
     { property: 'og:site_name', content: 'Wemux' },
     { property: 'og:title', content: resolvedTitle },
@@ -62,10 +73,9 @@ export function buildMarketingHead({
   }
 
   return {
-    links: [
-      { rel: 'canonical', href: pageUrl },
-      ...buildMarketingDiscoveryHeadLinks(path),
-    ],
+    links: indexable
+      ? [{ rel: 'canonical', href: pageUrl }, ...buildMarketingDiscoveryHeadLinks(path)]
+      : buildMarketingDiscoveryHeadLinks(path),
     meta,
   }
 }
