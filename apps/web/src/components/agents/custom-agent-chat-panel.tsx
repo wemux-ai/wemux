@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
+import { Link } from '@tanstack/react-router'
 import { ChevronUp, CornerDownLeft, Download, FileText, FolderOpen, ImagePlus, Loader2, MessageSquareText, RefreshCw, Send, Smile, Square, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
 import { sortMainChatSessions, isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
@@ -200,6 +201,9 @@ export function CustomAgentChatPanel({
   )
   const executorDisabled = executorLoading || executorSaving || isStreaming
   const chatBlocked = Boolean(blockedReason)
+  const hasOnlineExecutor = executors.some((executor) => isExecutorEffectivelyOnline(executor))
+  const showExecutorGuidance = !isStreaming && !activeSession?.executorId && !hasOnlineExecutor
+  const streamErrorNeedsExecutor = /执行节点|托管云|电脑|Worker/i.test(streamError)
   const assistantLabel = agent?.name?.trim() || 'Agent'
   const assistantAvatarUrl = useMemo(() => {
     if (!agent) {
@@ -688,8 +692,8 @@ export function CustomAgentChatPanel({
       toast.error(blockedReason)
       return
     }
-    if (!agent || !activeSession || !activeSession.executorId) {
-      toast.error(t('agents.custom.chat.errors.selectExecutorFirst'))
+    if (!agent || !activeSession) {
+      toast.error(t('agents.custom.chat.errors.createSession'))
       return
     }
 
@@ -846,8 +850,8 @@ export function CustomAgentChatPanel({
                   void handleSend()
                 }
               }}
-              placeholder={chatBlocked ? blockedReason : activeSession?.executorId ? t('agents.custom.chat.inputPlaceholder') : t('agents.custom.chat.selectExecutorFirst')}
-              disabled={chatBlocked || !activeSession?.executorId || isStreaming}
+              placeholder={chatBlocked ? blockedReason : activeSession?.executorId ? t('agents.custom.chat.inputPlaceholder') : (language === 'zh' ? '输入消息（未绑定节点时尝试官方云节点）...' : 'Type a message (tries Hosted Cloud when no executor is bound)...')}
+              disabled={chatBlocked || isStreaming}
               rows={3}
               minHeight={72}
               className="min-h-[72px]"
@@ -878,7 +882,32 @@ export function CustomAgentChatPanel({
                   ) : null}
                   {streamError ? (
                     <div className="mb-3 rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
-                      {streamError}
+                      <p>{streamError}</p>
+                      {streamErrorNeedsExecutor ? (
+                        <p className="mt-1.5 flex flex-wrap gap-3 text-xs">
+                          <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                            {language === 'zh' ? '连接到电脑' : 'Connect a computer'}
+                          </Link>
+                          <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                            {language === 'zh' ? '查看执行节点 / 官方云节点' : 'Open Execution / Hosted Cloud'}
+                          </Link>
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {showExecutorGuidance ? (
+                    <div className="mb-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
+                      {language === 'zh'
+                        ? '当前未连接本地执行节点。可直接发送尝试官方云节点，或先连接电脑/执行节点：'
+                        : 'No local executor is connected. You can try sending via Hosted Cloud, or connect a computer/executor first:'}
+                      {' '}
+                      <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                        {language === 'zh' ? '连接电脑' : 'Connect computer'}
+                      </Link>
+                      {' · '}
+                      <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                        {language === 'zh' ? '执行节点' : 'Execution'}
+                      </Link>
                     </div>
                   ) : null}
                   {images.length > 0 ? (
@@ -955,7 +984,7 @@ export function CustomAgentChatPanel({
                   <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <SkillMentionPicker
-                        disabled={chatBlocked || isStreaming || !activeSession?.executorId}
+                        disabled={chatBlocked || isStreaming || isUploading}
                         loading={mentionSkillsLoading}
                         skills={mentionSkills}
                         value={input}
@@ -1022,7 +1051,7 @@ export function CustomAgentChatPanel({
                         {t('agents.custom.chat.stop')}
                       </Button>
                     ) : (
-                      <Button type="button" onClick={() => void handleSend()} disabled={chatBlocked || !activeSession?.executorId || (!input.trim() && images.length === 0)} className="h-8 bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
+                      <Button type="button" onClick={() => void handleSend()} disabled={chatBlocked || (!input.trim() && images.length === 0)} className="h-8 bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
                         <Send className="mr-1 h-3.5 w-3.5" />
                         {t('agents.custom.chat.send')}
                       </Button>

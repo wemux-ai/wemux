@@ -335,6 +335,16 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       activeComputerBinding: binding && binding.ownerUserId === ownerUserId ? toBindingInput(binding) : null,
       candidates,
     })
+    // 诚实标注契约与实际派发的一致性：显式 bot_runtime_policies 尚未接入真实聊天/任务派发
+    //（运行时仍由 session/legacy defaultExecutorId/电脑绑定/托管云决定）；system-default 只是契约占位。
+    const runtimeEnforced = policyRecord
+      ? false
+      : selection.source === 'binding-compat' || selection.source === 'bot-default'
+    const note = policyRecord
+      ? 'placement policy 目前仅作为契约返回，尚未接入实际派发（T-47）'
+      : selection.source === 'system-default'
+        ? '未配置策略时的契约默认目标；运行时按托管云/在线执行节点回退'
+        : undefined
     return {
       policy: policyRecord ? toPolicyDto(policyRecord) : null,
       effectivePolicy: {
@@ -343,6 +353,8 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         allowAgentChoice: policyRecord?.allowAgentChoice === true,
         why: selection.why,
         ...(selection.boundComputerId ? { boundComputerId: selection.boundComputerId } : {}),
+        runtimeEnforced,
+        ...(note ? { note } : {}),
       },
     }
   }
@@ -518,6 +530,10 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
             target: resolved.effectivePolicy.target,
             source: resolved.effectivePolicy.source,
             allowAgentChoice: resolved.effectivePolicy.allowAgentChoice,
+            ...(resolved.effectivePolicy.runtimeEnforced !== undefined
+              ? { runtimeEnforced: resolved.effectivePolicy.runtimeEnforced }
+              : {}),
+            ...(resolved.effectivePolicy.note ? { note: resolved.effectivePolicy.note } : {}),
           },
           ...(boundComputer ? { boundComputer } : {}),
         })

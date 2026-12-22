@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
 import { readCustomAgentConfig } from '@shared/custom-agent'
 import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
@@ -143,7 +144,7 @@ export function CustomAgentDetailPanel({
   const isPendingMain = Boolean(draft.isPrimary) && !isResolvedPrimary
   const isCurrentMain = isResolvedPrimary
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
-  const { preferredModelOptions } = useCustomAgentDetailState({ draft, state })
+  const { preferredModelOptions, modelLoadError, modelOptionsEmpty } = useCustomAgentDetailState({ draft, state })
   const [executors, setExecutors] = useState<Array<{ executorId: string; name: string; status: string; executorSource?: string; managedBy?: string }>>([])
   const [executorMenuOpen, setExecutorMenuOpen] = useState(false)
   const [feishuBindOpen, setFeishuBindOpen] = useState(false)
@@ -292,8 +293,7 @@ export function CustomAgentDetailPanel({
       { label: language === 'zh' ? 'Pi 已就绪' : 'Pi tool-ready', value: String(piToolReady), className: piToolReady > 0 ? 'border-emerald-500/20 bg-emerald-500/10' : undefined },
     ]
   }, [language, mountedMcpServers])
-  const hiddenConfigTabs = new Set(['model', 'runtime', 'skills', 'mcp', 'channels', 'advanced', 'workspace', 'workdir', 'files', 'heartbeat', 'mind'])
-  const effectiveTab = hiddenConfigTabs.has(activeTab) ? 'overview' : activeTab
+  const effectiveTab = activeTab
   const primaryView = effectiveTab === 'chat' ? 'use' : effectiveTab === 'inbox' ? 'inbox' : effectiveTab === 'activity' ? 'runs' : 'configure'
   const primaryNavigation = [
     { id: 'use', label: language === 'zh' ? '聊天' : 'Chat', icon: MessageSquareText, tab: 'chat' as SettingsTab },
@@ -302,8 +302,15 @@ export function CustomAgentDetailPanel({
     { id: 'runs', label: language === 'zh' ? '运行' : 'Runs', icon: Activity, tab: 'activity' as SettingsTab },
   ] as const
   const configNavigation = [
-    // Grok-like: user-facing identity + model/runtime. Skills/MCP/channels/advanced/mind stay in draft+backend.
     { id: 'overview', label: language === 'zh' ? '基本信息' : 'Basics', icon: Bot },
+    { id: 'mind', label: language === 'zh' ? '记忆与灵魂' : 'Memory & Soul', icon: BrainCircuit },
+    { id: 'model', label: language === 'zh' ? '模型与运行' : 'Model & Runtime', icon: Cpu },
+    { id: 'skills', label: language === 'zh' ? '技能' : 'Skills', icon: Waypoints },
+    { id: 'mcp', label: 'MCP', icon: Cable },
+    { id: 'channels', label: language === 'zh' ? '渠道' : 'Channels', icon: Radio },
+    { id: 'files', label: language === 'zh' ? '工作目录' : 'Workdir', icon: FolderOpen },
+    { id: 'heartbeat', label: language === 'zh' ? '心跳' : 'Heartbeat', icon: CalendarClock },
+    { id: 'workspace', label: language === 'zh' ? '共享与委派' : 'Sharing', icon: Users },
   ] as const
   const isConfigureView = primaryView === 'configure'
   const isConfigNavItemActive = (id: (typeof configNavigation)[number]['id']) => {
@@ -481,6 +488,16 @@ export function CustomAgentDetailPanel({
                     emptyText={t('agents.custom.detail.empty.noMatchedModels')}
                     onChange={(value) => onDraftChange((current) => ({ ...current, preferredModel: value }))}
                   />
+                  {modelOptionsEmpty ? (
+                    <p className="text-xs leading-5 text-amber-300/90">
+                      {language === 'zh' ? '暂未读取到可选模型' : 'No selectable models yet'}
+                      {modelLoadError ? `（${modelLoadError}）` : ''}
+                      {' · '}
+                      <Link to={'/models' as never} className="text-sky-400 underline underline-offset-2 hover:text-sky-300">
+                        {language === 'zh' ? '前往模型库配置' : 'Open Models to configure'}
+                      </Link>
+                    </p>
+                  ) : null}
                 </Field>
                 <Field label={t('agents.custom.detail.runtime.preferredRuntime')}>
                   <NativeSelect value={draft.preferredRuntime} onChange={(event) => onDraftChange((current) => ({ ...current, preferredRuntime: event.target.value as RuntimeId }))}>
@@ -491,9 +508,10 @@ export function CustomAgentDetailPanel({
                 </Field>
                 <p className="text-xs leading-5 text-zinc-500">
                   {language === 'zh'
-                    ? '职责与规则请在聊天里说「记住…」。'
-                    : 'Tell this bot rules in chat with remember….'}
+                    ? '职责与规则可在「记忆」中直接编辑，或在聊天里说「记住…」。'
+                    : 'Edit rules under Memory, or tell this bot in chat with remember….'}
                 </p>
+                {selectedAgent ? <BotComputerBindingCard agentId={selectedAgent.id} /> : null}
               </div>
             ) : null}
           </section>
@@ -543,6 +561,16 @@ export function CustomAgentDetailPanel({
                 emptyText={t('agents.custom.detail.empty.noMatchedModels')}
                 onChange={(value) => onDraftChange((current) => ({ ...current, preferredModel: value }))}
               />
+              {modelOptionsEmpty ? (
+                <p className="text-xs leading-5 text-amber-300/90">
+                  {language === 'zh' ? '暂未读取到可选模型' : 'No selectable models yet'}
+                  {modelLoadError ? `（${modelLoadError}）` : ''}
+                  {' · '}
+                  <Link to={'/models' as never} className="text-sky-400 underline underline-offset-2 hover:text-sky-300">
+                    {language === 'zh' ? '前往模型库配置' : 'Open Models to configure'}
+                  </Link>
+                </p>
+              ) : null}
             </Field>
             <Field label={t('agents.custom.detail.runtime.preferredRuntime')}>
               <NativeSelect value={draft.preferredRuntime} onChange={(event) => onDraftChange((current) => ({ ...current, preferredRuntime: event.target.value as RuntimeId }))}>

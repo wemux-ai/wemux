@@ -91,6 +91,7 @@ export function useChatRouteStreamActions({
 
     routeState.setBusy(true)
     routeState.setIsStreaming(true)
+    routeState.setExecutorUnavailableNotice('')
     routeState.markSessionActivity(sessionId, 'running')
     routeState.setStreamStatus(text(language, 'Agent 系统正在分析需求...', 'The Agent system is analyzing the request...'))
     const abortController = new AbortController()
@@ -215,6 +216,13 @@ export function useChatRouteStreamActions({
               event.status ?? 'error',
               nextStep,
             )
+            if ((event as { ephemeral?: boolean }).ephemeral) {
+              // 执行节点/运行时不可用等系统条件错误不落库，也不生成本地助手气泡；只提示并给出可操作引导。
+              routeState.setExecutorUnavailableNotice(nextStep)
+              toast.error(nextStep)
+              routeState.markSessionActivity(sessionId, 'completed')
+              return
+            }
             routeState.upsertStreamingAssistant((current) => ({
               ...current,
               content: normalizedErrorContent || current.content || nextStep,

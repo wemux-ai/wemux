@@ -31,7 +31,7 @@ import { getUserExperimentalSettings, saveUserExperimentalSettings } from '../se
 import { getUserAppearanceSettings, saveUserAppearanceSettings } from '../services/user-appearance-settings-service'
 import { publishInboxItem } from '../services/inbox-service'
 import { TEAM_INVITATION_EVENT_TYPE } from './connection-routes'
-import { EXPERIMENTAL_FEATURE_FLAG_KEYS } from '@shared/user-experimental-settings'
+import { experimentalSettingsUpdateSchema } from '@shared/user-experimental-settings'
 import { provisionWorkspaceResourcesFromSourceWorkspace } from '../services/workspace-resource-provisioning-service'
 import { loadState } from '../storage/app-state-store'
 import { getBetterAuthSession, isEmailVerificationRequired, isGoogleSocialConfigured } from '../services/better-auth-service'
@@ -511,14 +511,8 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
 
   app.put('/api/auth/me/experimental-settings', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
-    const payload = z.object({
-      browserUse: z.boolean().optional(),
-      computerUse: z.boolean().optional(),
-      openConnector: z.boolean().optional(),
-      railway: z.boolean().optional(),
-      brain: z.boolean().optional(),
-      meetingListening: z.boolean().optional(),
-    }).parse(await c.req.json().catch(() => ({})))
+    // 以共享注册表生成 schema，避免新增实验 flag（如 hostComputer）时服务端校验漏字段。
+    const payload = experimentalSettingsUpdateSchema.parse(await c.req.json().catch(() => ({})))
 
     return c.json({
       settings: saveUserExperimentalSettings(userId, payload),

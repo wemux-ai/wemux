@@ -24,6 +24,8 @@ export const EXPERIMENTAL_FEATURE_FLAG_KEYS: ExperimentalFeatureFlag[] = [
   'hostComputer',
 ]
 
+import { z } from 'zod'
+
 export interface UserExperimentalSettings {
   browserUse: boolean
   computerUse: boolean
@@ -33,6 +35,11 @@ export interface UserExperimentalSettings {
   meetingListening: boolean
   hostComputer: boolean
 }
+
+/** PUT /api/auth/me/experimental-settings 的更新契约（从注册表生成，避免新增 flag 时漏字段）。 */
+export const experimentalSettingsUpdateSchema = z.object(
+  Object.fromEntries(EXPERIMENTAL_FEATURE_FLAG_KEYS.map((key) => [key, z.boolean().optional()])),
+) as z.ZodType<Partial<Record<ExperimentalFeatureFlag, boolean>>>
 
 export const defaultUserExperimentalSettings = (): UserExperimentalSettings =>
   Object.fromEntries(EXPERIMENTAL_FEATURE_FLAG_KEYS.map((key) => [key, false])) as unknown as UserExperimentalSettings

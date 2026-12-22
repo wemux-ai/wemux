@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import { AGENT_TYPES, VISIBLE_AGENT_TYPES, getRuntimeDescriptor } from '@shared/agent-type'
 import type { SkillRecord } from '@shared/skill'
 import type { AppState, CollaborationWorkspace, RuntimeId } from '@shared/types'
-import { Activity, BrainCircuit, Cable, Cpu, FolderOpen, Inbox, Layers3, MessageSquareText, Radio, Sparkles, Waypoints } from 'lucide-react'
+import { Activity, BrainCircuit, Cable, Cpu, FolderOpen, Inbox, Layers3, Loader2, MessageSquareText, Radio, Sparkles, Waypoints } from 'lucide-react'
 import type { CustomAgentAuditEntry, CustomAgentAuditSummary } from './custom-agent-activity-panel'
 import { RuntimeLabel } from '../runtime/runtime-icons'
 import { Badge } from '../ui/badge'
@@ -42,6 +42,42 @@ import type {
 } from '../../lib/api'
 
 export type SettingsTab = 'overview' | 'model' | 'advanced' | 'runtime' | 'skills' | 'mcp' | 'channels' | 'workspace' | 'workdir' | 'files' | 'mind' | 'heartbeat' | 'chat' | 'inbox' | 'activity'
+
+/** Canonical user-facing `/agents?tab=` values. */
+export const AGENT_ROUTE_TABS = [
+  'overview',
+  'mind',
+  'model',
+  'skills',
+  'mcp',
+  'channels',
+  'files',
+  'heartbeat',
+  'workspace',
+  'chat',
+  'inbox',
+  'activity',
+] as const satisfies readonly SettingsTab[]
+
+/**
+ * Normalize legacy/unknown `?tab=` values so old URLs never silently render a
+ * different tab: runtime -> model, workdir -> files, advanced/unknown -> overview.
+ */
+export const normalizeAgentsTab = (raw: unknown): SettingsTab | undefined => {
+  if (typeof raw !== 'string') {
+    return undefined
+  }
+  const tab = raw.trim()
+  if (!tab) {
+    return undefined
+  }
+  if (tab === 'runtime') return 'model'
+  if (tab === 'workdir') return 'files'
+  if ((AGENT_ROUTE_TABS as readonly string[]).includes(tab)) {
+    return tab as SettingsTab
+  }
+  return 'overview'
+}
 
 export type CustomAgentDetailPanelProps = {
   creating: boolean
@@ -314,14 +350,18 @@ export function CreateWizardPanel({
   onCreate,
   onCancel,
   onDraftChange,
+  saving = false,
+  errorMessage = '',
 }: {
   draft: CustomAgentDraft
   onCreate: () => Promise<void>
   onCancel: () => void
   onDraftChange: (updater: (current: CustomAgentDraft) => CustomAgentDraft) => void
+  saving?: boolean
+  errorMessage?: string
 }) {
   const { language, t } = useTranslation()
-  const canCreate = Boolean(draft.name.trim())
+  const canCreate = Boolean(draft.name.trim()) && !saving
   const previewAvatarUrl = draft.avatarUrl.trim() || BUILT_IN_AGENT_AVATARS[0].url
 
   return (
@@ -342,6 +382,11 @@ export function CreateWizardPanel({
             {language === 'zh' ? '创建新 Bot' : 'Create a new Bot'}
           </DialogTitle>
         </DialogHeader>
+        {errorMessage ? (
+          <div role="alert" className="mx-5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-5 text-rose-200">
+            {errorMessage}
+          </div>
+        ) : null}
 
         <form
           className="flex flex-col items-center gap-5 px-5 pb-5 pt-4"
@@ -388,7 +433,7 @@ export function CreateWizardPanel({
         </form>
 
         <DialogFooter className="border-t-0 px-5 pb-5 pt-0">
-          <Button type="button" variant="outline" onClick={onCancel} className="border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={saving} className="border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50">
             {language === 'zh' ? '取消' : 'Cancel'}
           </Button>
           <Button
@@ -397,7 +442,10 @@ export function CreateWizardPanel({
             onClick={() => void onCreate()}
             className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
           >
-            {language === 'zh' ? '创建' : 'Create'}
+            {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+            {saving
+              ? (language === 'zh' ? '创建中…' : 'Creating…')
+              : (language === 'zh' ? '创建' : 'Create')}
           </Button>
         </DialogFooter>
       </DialogContent>

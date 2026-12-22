@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, PanelRightClose, PanelRightOpen, Pin, PinOff, Send, Settings, Share2, Smile, Square, Trash2, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
@@ -674,6 +674,40 @@ export function ChatMainPanel({
       </ChatViewport>
 
       <ChatComposerOverlay onHeightChange={setComposerAreaHeight}>
+        {!controller.executorUnavailableNotice
+          && !controller.isStreaming
+          && Boolean(controller.activeSession)
+          && controller.executors.length === 0
+          && !controller.effectiveExecutorId ? (
+            <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
+              {text(
+                language,
+                '未检测到本地执行节点。可直接发送尝试官方云节点，或先连接电脑 / 执行节点：',
+                'No local executor detected. Send to try Hosted Cloud, or connect a computer / executor first:',
+              )}
+              {' '}
+              <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '连接电脑', 'Connect computer')}
+              </Link>
+              {' · '}
+              <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '执行节点', 'Execution')}
+              </Link>
+            </div>
+          ) : null}
+        {controller.executorUnavailableNotice ? (
+          <div className="mb-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200" role="alert">
+            <p>{controller.executorUnavailableNotice}</p>
+            <p className="mt-0.5 flex flex-wrap gap-3">
+              <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '连接到电脑', 'Connect a computer')}
+              </Link>
+              <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '执行节点 / 官方云节点', 'Execution / Hosted Cloud')}
+              </Link>
+            </p>
+          </div>
+        ) : null}
         <div className={cn(controller.messageQueue.length > 0 && 'mb-2.5')}>
             <AgentChatQueue
               queue={controller.messageQueue}

@@ -278,6 +278,35 @@ setupNativeDeepLinkListener((route) => {
   router.history.push(route)
 })
 
+class AppCrashBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  render() {
+    if (!this.state.error) {
+      return this.props.children
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div className="max-w-sm rounded-lg border border-zinc-800 bg-zinc-950 p-5 text-center text-sm">
+          <p className="font-medium">页面加载失败 / Something went wrong</p>
+          <p className="mt-1 text-xs text-zinc-500">请刷新页面重试；如果问题持续，请检查网络连接。</p>
+          <button
+            type="button"
+            className="mt-4 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            onClick={() => window.location.reload()}
+          >
+            刷新重试 / Reload
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
 const rootElement = document.getElementById('root')!
 const app = (
   <React.StrictMode>
@@ -285,7 +314,9 @@ const app = (
       <AuthProvider>
         <AppProvider>
           <AppDialogProvider>
-            <RouterProvider router={router} />
+            <AppCrashBoundary>
+              <RouterProvider router={router} />
+            </AppCrashBoundary>
           </AppDialogProvider>
         </AppProvider>
       </AuthProvider>

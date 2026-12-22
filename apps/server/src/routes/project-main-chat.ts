@@ -137,6 +137,12 @@ const normalizeMainChatErrorMessage = (raw: string) => {
   return normalizeUserFacingError(raw, { language: 'zh', mode: 'auto' }).message
 }
 
+/** 用户可理解、可操作的执行节点不可用提示；不暴露内部配置项或运行时错误原文。 */
+export const MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE = normalizeUserFacingError(
+  'Managed cloud runtime provider is disabled',
+  { language: 'zh', mode: 'auto' },
+).message
+
 const resolveChatAgentType = (session: MainChatSession, userId: string) => {
   const customAgent = resolveCustomChatAgent(session, userId)
   if (!customAgent) {
@@ -355,7 +361,9 @@ const resolveMainChatExecutor = async (
       return {
         ok: false as const,
         status: dispatch.code === 'computer_offline' ? 503 as const : 403 as const,
-        message: dispatch.message,
+        message: dispatch.code === 'computer_offline'
+          ? MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE
+          : dispatch.message,
       }
     }
     if (dispatch.bound) {
@@ -364,7 +372,7 @@ const resolveMainChatExecutor = async (
         return {
           ok: false as const,
           status: 503 as const,
-          message: '当前 BOT 绑定的电脑执行节点不可用。',
+          message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
         }
       }
       return {
@@ -381,7 +389,7 @@ const resolveMainChatExecutor = async (
       return {
         ok: false as const,
         status: 403 as const,
-        message: '当前主对话绑定的执行节点不可见或无权限访问。',
+        message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
       }
     }
 
@@ -396,7 +404,7 @@ const resolveMainChatExecutor = async (
     return {
       ok: false as const,
       status: 503 as const,
-      message: '本机执行节点（Worker）尚未连接到控制面，请稍后重试。',
+      message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
     }
   }
 
@@ -426,7 +434,7 @@ const resolveMainChatExecutor = async (
       return {
         ok: false as const,
         status: 402 as const,
-        message: error instanceof Error ? error.message : '官方云节点暂不可用。',
+        message: normalizeMainChatErrorMessage(error instanceof Error ? error.message : '官方云节点暂不可用。'),
       }
     }
 
@@ -441,12 +449,11 @@ const resolveMainChatExecutor = async (
       }
     }
 
+    // 不把内部配置项/运行时原始错误拼进用户文案（如 VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER）。
     return {
       ok: false as const,
       status: 503 as const,
-      message: error instanceof Error
-        ? `当前没有可用的执行节点（${error.message}），请先连接一个执行器后再试。`
-        : '当前没有可用的执行节点，请先连接一个执行器后再试。',
+      message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
     }
   }
 }
@@ -952,6 +959,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: 404 as const,
       output: '对话会话不存在。',
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -966,6 +974,7 @@ export const requestMainChatExecutorReply = async (params: {
         ok: false as const,
         status: 429 as const,
         output: error.message,
+        ephemeral: true as const,
         reasoning: [] as string[],
         toolCalls: [] as ToolCall[],
       }
@@ -983,6 +992,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: executorResult.status,
       output: executorResult.message,
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -999,6 +1009,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: 503 as const,
       output: '当前执行节点未配置工作目录。',
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -1018,6 +1029,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: 400 as const,
       output: getUnsupportedCustomAgentRuntimeMessage(targetSession, params.userId),
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -1628,6 +1640,30 @@ export const streamMainChatResponse = async (params: {
 
     if (!streamResult.ok) {
       const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || 'Agent 系统对话失败')
+      if (streamResult.ephemeral) {
+        // 执行节点/运行时不可用属于系统条件下，不作为助手消息写入会话或侧栏预览，
+        // 只把会话运行态恢复为 idle 并通过 error 事件把可操作提示返回当前页面。
+        const stateAfterEphemeralError = updateMainChatSessionRuntimeState(
+          stateWithRunningSession,
+          params.sessionId,
+          'idle',
+          '',
+        )
+        const persistedErrorResponse = await withState(stateAfterEphemeralError, undefined, params.userId)
+        params.sendEvent({
+          type: 'error',
+          content: errorMessage,
+          state: persistedErrorResponse.state,
+          reasoning: streamResult.reasoning,
+          toolCalls: streamResult.toolCalls,
+          usage: streamResult.usage,
+          status: 'error',
+          currentStep: errorMessage,
+          ephemeral: true,
+        })
+        return { completed: false as const }
+      }
+
       const stateWithErrorMessage = updateMainChatSessionRuntimeState(
         appendAssistantChatMessage(
           stateWithRunningSession,

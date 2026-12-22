@@ -37,6 +37,7 @@ import { useTranslation } from '../../lib/i18n/react'
 import { useAgentsContentState } from '../../routes/-use-agents-content-state'
 import { cn } from '../../lib/utils'
 import { CustomAgentDetailPanel } from './custom-agent-detail-panel'
+import { CustomAgentRegistrySidebar } from './custom-agent-registry-sidebar'
 import { CreateWizardPanel, type SettingsTab } from './custom-agent-detail-panel-shared'
 
 const getAgentInitials = (name: string) => (name.trim() || 'Agent').slice(0, 2).toUpperCase()
@@ -69,6 +70,7 @@ export function AgentsPage({
     confirmImportAgent,
     creating,
     deleteAgent,
+    deleteTemplateLibraryEntry,
     deleteWorkdirFile,
     deleting,
     disconnectFeishu,
@@ -77,6 +79,7 @@ export function AgentsPage({
     draft,
     downloadWorkdirFile,
     ensureWorkdir,
+    applyTemplateLibraryItem,
     exporting,
     exportingTemplate,
     exportSelectedAgent,
@@ -87,11 +90,19 @@ export function AgentsPage({
     importInputRef,
     loading,
     collaborationWorkspaces,
+    filteredAgents,
+    filteredTemplateLibrary,
+    categoryFilter,
+    runtimeFilter,
+    query,
+    registry,
+    selectedTemplateLibraryId,
     manualMcpName,
     manualMcpTarget,
     manualSkillName,
     mcpQuery,
     openTemplateExportDialog,
+    openTemplateUpdateDialog,
     pendingImportDraft,
     pendingImportReport,
     pendingPackageKind,
@@ -109,11 +120,23 @@ export function AgentsPage({
     savePendingTemplateToLibrary,
     saveTemplateToLibrary,
     saving,
+    selectAgent,
     selectedAgent,
     selectedAgentId,
     selectedTemplateLibraryItem,
     setActiveTab,
+    setCategoryFilter,
     setDraft,
+    setQuery,
+    setRuntimeFilter,
+    setSelectedTemplateLibraryId,
+    setStatusFilter,
+    setTemplateCategoryFilter,
+    setTemplateQuery,
+    statusFilter,
+    templateCategoryFilter,
+    templateLibrary,
+    templateQuery,
     setManualMcpName,
     setManualMcpTarget,
     setManualSkillName,
@@ -126,6 +149,8 @@ export function AgentsPage({
     skillQuery,
     cancelCreate,
     createDraft,
+    createError,
+    setCreateError,
     setCreateDraft,
     startCreate,
     state,
@@ -159,6 +184,14 @@ export function AgentsPage({
           : { label: language === 'zh' ? '已就绪' : 'Ready', dotClassName: 'bg-sky-400' }
   // 只有真正的配置 tab 才显示保存；聊天/Inbox/运行都是只读视图。
   const isConfiguringAgent = activeTab !== 'chat' && activeTab !== 'inbox' && activeTab !== 'activity'
+  const agentSubtitle = selectedProfile?.role?.trim()
+    || (creating
+      ? (language === 'zh' ? '正在创建新 Bot' : 'Creating a new bot')
+      : selectedAgent
+        ? (isConfiguringAgent
+            ? (language === 'zh' ? '未设置角色' : 'No role set')
+            : (language === 'zh' ? 'Bot 对话' : 'Bot chat'))
+        : (language === 'zh' ? '选择或创建一个 Bot' : 'Select or create a bot'))
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#050505]">
@@ -191,7 +224,7 @@ export function AgentsPage({
                     </span>
                   ) : null}
                 </div>
-                <p className="truncate text-xs text-zinc-500">{selectedProfile?.role || t('agents.custom.page.context.editingAgentConfig')}</p>
+                <p className="truncate text-xs text-zinc-500">{agentSubtitle}</p>
               </div>
             </div>
           <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
@@ -283,9 +316,39 @@ export function AgentsPage({
         </div>
       </section>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-0 md:grid-cols-[20rem_minmax(0,1fr)] md:p-3">
 
-          <div className="min-h-0 flex-1">
+          <aside className="hidden min-h-0 overflow-y-auto md:block">
+            <CustomAgentRegistrySidebar
+              loading={loading}
+              registryCount={registry.length}
+              filteredAgents={filteredAgents}
+              creating={creating}
+              selectedAgentId={selectedAgentId}
+              query={query}
+              statusFilter={statusFilter}
+              runtimeFilter={runtimeFilter}
+              categoryFilter={categoryFilter}
+              templateLibrary={templateLibrary}
+              filteredTemplateLibrary={filteredTemplateLibrary}
+              selectedTemplateLibraryId={selectedTemplateLibraryId}
+              templateQuery={templateQuery}
+              templateCategoryFilter={templateCategoryFilter}
+              onQueryChange={setQuery}
+              onStatusFilterChange={setStatusFilter}
+              onRuntimeFilterChange={setRuntimeFilter}
+              onCategoryFilterChange={setCategoryFilter}
+              onSelectAgent={selectAgent}
+              onTemplateQueryChange={setTemplateQuery}
+              onTemplateCategoryFilterChange={setTemplateCategoryFilter}
+              onSelectTemplateLibraryItem={setSelectedTemplateLibraryId}
+              onApplyTemplateLibraryItem={applyTemplateLibraryItem}
+              onUpdateTemplateLibraryItem={openTemplateUpdateDialog}
+              onDeleteTemplateLibraryItem={deleteTemplateLibraryEntry}
+            />
+          </aside>
+
+          <div className="min-h-0 min-w-0 overflow-hidden md:border md:border-zinc-900">
             {loading ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#09090b]">
                 <div className="flex items-center gap-2 border-b border-zinc-900 px-4 py-2">
@@ -638,9 +701,14 @@ export function AgentsPage({
       {creating ? (
         <CreateWizardPanel
           draft={createDraft}
+          saving={saving}
+          errorMessage={createError}
           onCreate={() => saveAgent(createDraft)}
           onCancel={cancelCreate}
-          onDraftChange={(updater) => setCreateDraft((current) => updater(current))}
+          onDraftChange={(updater) => {
+            setCreateDraft((current) => updater(current))
+            if (createError) setCreateError('')
+          }}
         />
       ) : null}
     </div>

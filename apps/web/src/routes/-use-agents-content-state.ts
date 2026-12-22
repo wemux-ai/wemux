@@ -117,6 +117,7 @@ export const useAgentsContentState = ({
   const [deleting, setDeleting] = useState(false)
   const [creating, setCreating] = useState(false)
   const [createDraft, setCreateDraft] = useState<CustomAgentDraft>(() => createCustomAgentDraft())
+  const [createError, setCreateError] = useState('')
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => requestedTab ?? 'chat')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<AgentRegistryStatusFilter>('all')
@@ -518,6 +519,7 @@ export const useAgentsContentState = ({
     if (selectedAgentId) {
       agentBeforeCreateRef.current = selectedAgentId
     }
+    setCreateError('')
     setCreating(true)
     const workspaceId = currentWorkspaceId.trim()
     const seededDraft = seed ?? createCustomAgentDraft()
@@ -534,10 +536,12 @@ export const useAgentsContentState = ({
   }
 
   const cancelCreate = () => {
+    setCreateError('')
     setCreating(false)
   }
 
   const selectAgent = (agentId: string) => {
+    setCreateError('')
     setCreating(false)
     setSelectedAgentId(agentId)
     setSelectedTemplateLibraryId('')
@@ -597,10 +601,14 @@ export const useAgentsContentState = ({
   const saveAgent = async (nextDraft = creating ? createDraft : draft) => {
     const nextValidation = validateCustomAgentDraft(nextDraft)
     if (nextValidation.errors.length > 0) {
+      if (creating) {
+        setCreateError(nextValidation.errors[0])
+      }
       toast.error(nextValidation.errors[0])
       return
     }
 
+    setCreateError('')
     setSaving(true)
     try {
       const payload = {
@@ -614,7 +622,7 @@ export const useAgentsContentState = ({
       if (creating || !selectedAgent) {
         const response = await api.createAgent(payload)
         const profile = parseCustomAgentProfile(response.agent)
-        let channelWarning = response.syncStatus?.warnings?.[0] || ''
+        let channelWarning = response.mindInitError || response.syncStatus?.warnings?.[0] || ''
         try {
           const channelResponse = await api.updateAgentChannel(response.agent.id, {
             channels: profile.channels as unknown as Record<string, unknown>,
@@ -654,7 +662,11 @@ export const useAgentsContentState = ({
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '保存 Agent 失败')
+      const message = error instanceof Error ? error.message : '保存 Agent 失败'
+      if (creating) {
+        setCreateError(message)
+      }
+      toast.error(message)
     } finally {
       setSaving(false)
     }
@@ -1286,6 +1298,9 @@ export const useAgentsContentState = ({
     channelWebhookUrls,
     confirmImportAgent,
     creating,
+    createDraft,
+    createError,
+    setCreateError,
     deleteAgent,
     deleting,
     deleteTemplateLibraryEntry,
@@ -1360,7 +1375,6 @@ export const useAgentsContentState = ({
     setTemplateQuery,
     skillQuery,
     cancelCreate,
-    createDraft,
     setCreateDraft,
     startCreate,
     state,

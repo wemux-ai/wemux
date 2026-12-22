@@ -3,13 +3,14 @@
 // [POS]: 评审页
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { Navigate, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Code2, Eye, FileText, GitBranch, GitMerge, GitPullRequest, Loader2, MessageSquare, MoreHorizontal, PlayCircle, RefreshCw, Search, SquareArrowOutUpRight, WandSparkles, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { toast } from 'sonner'
 import type { ProjectGitHubWorkflowRunSummary, ProjectIssuesResponse, ProjectIssueSummary, ProjectPullRequestFileSummary, ProjectPullRequestReviewSummary } from '@shared/types'
+import { ClientRedirect } from '../components/client-redirect'
 import { GitHubAppConnectionLoadingState, GitHubAppConnectionOverlay, useGitHubAppConnectionStatus } from '../components/github/github-app-connection-state'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
@@ -393,7 +394,7 @@ function useReviewIsMobile() {
 
 function ReviewRoute() {
   if (!isReviewCenterEnabled()) {
-    return <Navigate to="/dashboard" replace />
+    return <ClientRedirect to="/dashboard" replace />
   }
 
   return <ReviewRouteGuard />
