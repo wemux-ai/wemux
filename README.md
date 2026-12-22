@@ -1,10 +1,12 @@
+<div align="center">
+
 # Wemux
 
-> **AI Native organization OS.**
->
-> **Agent 与人类共同协作的平台** — AI agent orchestration with real isolated worker execution.
->
-> **English**: README.md | **中文**: [README.zh-CN.md](README.zh-CN.md)
+**Open-source, worker-first AI agent orchestration & delivery console**
+
+Humans set goals. Agents execute in isolated Git worktrees on machines you own. Every change comes back for review — with full traceability.
+
+[Website](https://wemux.ai) · [Self-hosting](docs/SELF-HOSTING.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml/badge.svg)](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -12,7 +14,13 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![X (Twitter)](https://img.shields.io/badge/X-@Wemux__ai-black?logo=x&logoColor=white)](https://x.com/Wemux_ai)
 
+**English**: README.md | **中文**: [README.zh-CN.md](README.zh-CN.md)
+
+</div>
+
 Wemux is an open-source agent collaboration platform. It orchestrates AI agents that execute real coding work on **worker machines** (your machines, your credentials), in isolated Git worktrees, with full traceability — not in a black box in the cloud. A control plane handles planning, routing and review; the actual work always runs on workers you own.
+
+We are building toward the **AI-native organization OS** — one shared place where a team and its agents plan, execute and deliver together. The worker-first console described in this repository is what ships today: humans set goals and keep final judgment, agents execute, workers deliver, and every result comes back for human review.
 
 **Open source** — Apache-2.0 licensed (see [LICENSE](LICENSE)), fully self-hostable, community driven. Star us on [GitHub](https://github.com/wemux-ai/wemux), open an [issue](https://github.com/wemux-ai/wemux/issues), or join the discussion. Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -20,6 +28,8 @@ Wemux is an open-source agent collaboration platform. It orchestrates AI agents 
 
 ## Contents
 
+- [Demo](#demo)
+- [Screenshots](#screenshots)
 - [Highlights](#highlights)
 - [Open source vs hosted services](#open-source-vs-hosted-services)
 - [How it works](#how-it-works)
@@ -35,11 +45,32 @@ Wemux is an open-source agent collaboration platform. It orchestrates AI agents 
 - [Security](#security)
 - [License](#license)
 
+## Demo
+
+![Wemux demo — from the dashboard to a project board, then into a workspace session and a reviewer subagent conversation](.github/assets/readme/overview.gif)
+
+Navigate from the control plane to a project board, open a workspace session, and switch between the implementing agent and its reviewer subagent.
+
+All screenshots and the demo GIF in this README are captured from the open-source release (`v0.3.132`) with a clean demo workspace (`Acme Studio`) and fictitious sample data.
+
+## Screenshots
+
+| Dashboard & control plane | Agent chat & task orchestration |
+|---|---|
+| ![Wemux dashboard showing active agents, tasks in progress, agent team, task activity and recent tasks](.github/assets/readme/dashboard.webp) | ![Wemux Agent Chat showing the Delivery Lead planning Nimbus v2.4 tasks and routing them to specialist agents](.github/assets/readme/agent-chat.webp) |
+| **Task board (kanban)** | **Workspace session & team collaboration** |
+| ![Wemux kanban board for Nimbus Web App with tasks in planned, in-progress and in-review columns](.github/assets/readme/kanban.webp) | ![Wemux workspace session showing Frontend Engineer working in an isolated worktree with runtime and model selectors](.github/assets/readme/workspace-session.webp) |
+| **Worker mesh & execution** | **BYOK models & runtimes** |
+| ![Wemux workstation management showing the execution mesh with an online local worker node](.github/assets/readme/execution.webp) | ![Wemux models page showing reusable Claude Sonnet, GPT-5 Codex and Claude Opus model profiles](.github/assets/readme/models.webp) |
+| **Agents & roles** | **Drive (shared workspace files)** |
+| ![Wemux agent profile for Frontend Engineer with chat, inbox, configure and runs tabs](.github/assets/readme/agents.webp) | ![Wemux Drive showing shared workspace product documents](.github/assets/readme/drive.webp) |
+
 ## Highlights
 
 - **Worker-first execution** — code tasks run on worker daemons in isolated worktrees/branches; the control plane never executes your code.
 - **Main chat orchestration** — a main agent understands requirements, routes to workers, picks agents, dispatches, verifies and asks for human confirmation.
 - **Workspaces & tasks** — kanban task management, natural-language task creation, workspace sessions with realtime collaboration, group chat with agents.
+- **Agent profiles & roles** — configure specialist agents (Delivery Lead, Frontend Engineer, Backend Engineer, QA Reviewer, …) and switch sessions between them.
 - **Drive** — workspace-level file storage with sharing.
 - **Channel integrations** — Feishu (飞书), Slack, DingTalk, WeCom (企业微信), WeChat, WhatsApp inbound channels.
 - **Multi-node mesh** — connect multiple workers, group them with easytier, route by capability.
