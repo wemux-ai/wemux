@@ -59,6 +59,7 @@ import { Route as DocsWorkerInstallRouteImport } from './routes/docs.worker-inst
 import { Route as DocsLangRouteImport } from './routes/docs.$lang'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as DocFileIdRouteImport } from './routes/doc.$fileId'
+import { Route as SheetFileIdRouteImport } from './routes/sheet.$fileId'
 import { Route as ComputersComputerIdRouteImport } from './routes/computers.$computerId'
 import { Route as CompareSlugRouteImport } from './routes/compare.$slug'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
@@ -327,6 +328,11 @@ const DocFileIdRoute = DocFileIdRouteImport.update({
   path: '/doc/$fileId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SheetFileIdRoute = SheetFileIdRouteImport.update({
+  id: '/sheet/$fileId',
+  path: '/sheet/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ComputersComputerIdRoute = ComputersComputerIdRouteImport.update({
   id: '/computers/$computerId',
   path: '/computers/$computerId',
@@ -463,6 +469,7 @@ export interface FileRoutesByFullPath {
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -531,6 +538,7 @@ export interface FileRoutesByTo {
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
@@ -600,6 +608,7 @@ export interface FileRoutesById {
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
@@ -671,6 +680,7 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
+    | '/sheet/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -739,6 +749,7 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
+    | '/sheet/$fileId'
     | '/docs/$'
     | '/docs/worker-install'
     | '/invite/$token'
@@ -807,6 +818,7 @@ export interface FileRouteTypes {
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
+    | '/sheet/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
@@ -867,6 +879,7 @@ export interface RootRouteChildren {
   CompareSlugRoute: typeof CompareSlugRoute
   ComputersComputerIdRoute: typeof ComputersComputerIdRoute
   DocFileIdRoute: typeof DocFileIdRoute
+  SheetFileIdRoute: typeof SheetFileIdRoute
   DocsSplatRoute: typeof DocsSplatRoute
   DocsLangRoute: typeof DocsLangRouteWithChildren
   DocsWorkerInstallRoute: typeof DocsWorkerInstallRoute
@@ -1236,6 +1249,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocFileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sheet/$fileId': {
+      id: '/sheet/$fileId'
+      path: '/sheet/$fileId'
+      fullPath: '/sheet/$fileId'
+      preLoaderRoute: typeof SheetFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/computers/$computerId': {
       id: '/computers/$computerId'
       path: '/computers/$computerId'
@@ -1442,6 +1462,7 @@ const rootRouteChildren: RootRouteChildren = {
   CompareSlugRoute: CompareSlugRoute,
   ComputersComputerIdRoute: ComputersComputerIdRoute,
   DocFileIdRoute: DocFileIdRoute,
+  SheetFileIdRoute: SheetFileIdRoute,
   DocsSplatRoute: DocsSplatRoute,
   DocsLangRoute: DocsLangRouteWithChildren,
   DocsWorkerInstallRoute: DocsWorkerInstallRoute,

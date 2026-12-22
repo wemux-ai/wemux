@@ -25,6 +25,7 @@ import { getCommercialApiMethods } from './commercial-api-gate'
 import { driveMethods } from './methods/drive'
 import { documentMethods } from './methods/documents'
 import { docMethods } from './methods/docs'
+import { sheetMethods } from './methods/sheets'
 import { overviewMethods } from './methods/overview'
 import { searchMethods } from './methods/search'
 import { profileMethods } from './methods/profiles'
@@ -65,6 +66,7 @@ export const api = {
   ...driveMethods,
   ...documentMethods,
   ...docMethods,
+  ...sheetMethods,
   ...overviewMethods,
   ...searchMethods,
   ...profileMethods,

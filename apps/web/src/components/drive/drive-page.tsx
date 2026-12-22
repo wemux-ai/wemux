@@ -31,8 +31,8 @@ import {
   X,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import type { CloudDriveFileEntry, DocPendingConfirmation, DriveFileRecord, DriveSearchResult } from '@shared/types'
-import { DOC_MIME_TYPE } from '@shared/types'
+import type { CloudDriveFileEntry, DocPendingConfirmation, DriveFileRecord, DriveSearchResult, SheetPendingConfirmation } from '@shared/types'
+import { DOC_MIME_TYPE, SHEET_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../../lib/collaboration-workspace'
@@ -57,6 +57,7 @@ type FileSection = 'team' | 'personal'
 
 const fileIconFor = (file: DriveFileRecord) => {
   if (file.fileType === 'folder') return Folder
+  if (file.mimeType === SHEET_MIME_TYPE) return Grid2x2
   if (file.contentType === 'image') return ImageIcon
   if (file.contentType === 'document') return FileText
   return FileIcon
@@ -117,7 +118,9 @@ export function DrivePage() {
   const [searching, setSearching] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [createDocOpen, setCreateDocOpen] = useState(false)
+  const [createSheetOpen, setCreateSheetOpen] = useState(false)
   const [pendingDocConfirmations, setPendingDocConfirmations] = useState<DocPendingConfirmation[]>([])
+  const [pendingSheetConfirmations, setPendingSheetConfirmations] = useState<SheetPendingConfirmation[]>([])
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -136,9 +139,39 @@ export function DrivePage() {
     }
   }, [isTeamApi, workspaceId])
 
+  const loadPendingSheetConfirmations = useCallback(async () => {
+    try {
+      const res = await api.listPendingSheetConfirmations(isTeamApi ? workspaceId! : null)
+      setPendingSheetConfirmations(res.confirmations)
+    } catch {
+      setPendingSheetConfirmations([])
+    }
+  }, [isTeamApi, workspaceId])
+
   useEffect(() => {
     void loadPendingDocConfirmations()
   }, [loadPendingDocConfirmations])
+
+  useEffect(() => {
+    void loadPendingSheetConfirmations()
+  }, [loadPendingSheetConfirmations])
+
+  const sheetActionLabel = (action: string) => {
+    if (action === 'delete_sheet') return '删除'
+    if (action === 'import_sheet') return '导入覆盖'
+    if (action === 'restore_sheet') return '恢复版本'
+    return '覆盖保存'
+  }
+
+  const decidePendingSheet = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      await api.decideSheetConfirmation(confirmationId, decision)
+      toast.success(decision === 'approve' ? '已批准。表格内容未变，待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。')
+      await loadPendingSheetConfirmations()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '处理确认失败')
+    }
+  }
 
   const decidePendingDoc = async (confirmationId: string, decision: 'approve' | 'reject') => {
     try {
@@ -301,6 +334,16 @@ export function DrivePage() {
     }
   }
 
+  const handleCreateSheet = async (title: string) => {
+    try {
+      const res = await api.createSheet(workspaceId ?? null, { title, parentId: currentFolderId ?? null })
+      toast.success('表格已创建')
+      navigate({ to: '/sheet/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '创建表格失败。')
+    }
+  }
+
   const openDriveFile = (file: DriveFileRecord) => {
     if (file.fileType === 'folder') {
       setCurrentFolderId(file.id)
@@ -308,6 +351,10 @@ export function DrivePage() {
     }
     if (file.mimeType === DOC_MIME_TYPE) {
       navigate({ to: '/doc/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
+      return
+    }
+    if (file.mimeType === SHEET_MIME_TYPE) {
+      navigate({ to: '/sheet/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
       return
     }
     setPreviewFile(file)
@@ -329,6 +376,22 @@ export function DrivePage() {
         URL.revokeObjectURL(url)
       } catch (error) {
         toast.error(error instanceof Error ? error.message : '导出文档失败。')
+      }
+      return
+    }
+    if (file.mimeType === SHEET_MIME_TYPE) {
+      try {
+        const exported = await api.exportSheet(scopeWorkspaceId, file.id, 'xlsx')
+        const url = URL.createObjectURL(exported.blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = exported.filename
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '导出表格失败。')
       }
       return
     }
@@ -487,6 +550,14 @@ export function DrivePage() {
             <FileText className="mr-1.5 h-3.5 w-3.5" />新建文档
           </Button>
           <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setCreateSheetOpen(true)}
+            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+          >
+            <Grid2x2 className="mr-1.5 h-3.5 w-3.5" />新建表格
+          </Button>
+          <Button
             size="sm"
             onClick={() => setCreateFolderOpen(true)}
             className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
@@ -525,6 +596,44 @@ export function DrivePage() {
                   type="button"
                   className="rounded border border-amber-800 px-1.5 py-0.5"
                   onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}
+                >
+                  拒绝
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {pendingSheetConfirmations.length > 0 ? (
+        <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-sheet-confirmations">
+          <p className="mb-2 font-medium">有 {pendingSheetConfirmations.length} 个表格等待确认 Agent 操作</p>
+          <div className="space-y-1.5">
+            {pendingSheetConfirmations.map((item) => (
+              <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="truncate text-left text-amber-50 underline-offset-2 hover:underline"
+                  onClick={() => navigate({
+                    to: '/sheet/$fileId',
+                    params: { fileId: item.confirmation.fileId },
+                    search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {},
+                  })}
+                >
+                  {item.fileName}
+                </button>
+                <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {item.confirmation.requestedByAgentId ?? ''}</span>
+                <button
+                  type="button"
+                  className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
+                  onClick={() => void decidePendingSheet(item.confirmation.id, 'approve')}
+                >
+                  批准
+                </button>
+                <button
+                  type="button"
+                  className="rounded border border-amber-800 px-1.5 py-0.5"
+                  onClick={() => void decidePendingSheet(item.confirmation.id, 'reject')}
                 >
                   拒绝
                 </button>
@@ -765,6 +874,11 @@ export function DrivePage() {
         open={createDocOpen}
         onOpenChange={setCreateDocOpen}
         onSubmit={(title) => void handleCreateDoc(title)}
+      />
+      <CreateSheetDialog
+        open={createSheetOpen}
+        onOpenChange={setCreateSheetOpen}
+        onSubmit={(title) => void handleCreateSheet(title)}
       />
 
       <RenameDialog
@@ -1097,6 +1211,43 @@ function CreateDocDialog({ open, onOpenChange, onSubmit }: {
             autoFocus
             className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
             placeholder="文档标题"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}
+          />
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+            >取消</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => { onSubmit(title.trim()); setTitle(''); onOpenChange(false) }}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >创建并打开</Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CreateSheetDialog({ open, onOpenChange, onSubmit }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (title: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-sm">
+        <DialogHeader><DialogTitle>新建表格</DialogTitle></DialogHeader>
+        <div className="space-y-4 px-5 py-4">
+          <Input
+            autoFocus
+            className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
+            placeholder="表格名称"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}

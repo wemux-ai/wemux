@@ -73,6 +73,8 @@ import type {
   BaseViewConfig,
   DocAuditAction,
   DocConfirmationAction,
+  SheetAuditAction,
+  SheetConfirmationAction,
 } from '@shared/types'
 
 export const userStatus = ['active', 'suspended', 'banned'] as const
@@ -1676,4 +1678,52 @@ export const docConfirmations = pgTable('doc_confirmations', {
 }, (table) => [
   index('doc_confirmations_file_idx').on(table.fileId, table.createdAt),
   index('doc_confirmations_status_idx').on(table.status),
+])
+
+// ---------- T-87 sheet MVP: version history, audit, agent overwrite/delete confirmations ----------
+
+export const sheetVersions = pgTable('sheet_versions', {
+  id: text('id').primaryKey(),
+  driveFileId: text('drive_file_id').notNull(),
+  workspaceId: text('workspace_id'),
+  version: integer('version').notNull(),
+  snapshotJson: jsonb('snapshot_json').$type<Record<string, unknown>>().notNull(),
+  updatedBy: text('updated_by').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('sheet_versions_file_version_uq').on(table.driveFileId, table.version),
+  index('sheet_versions_file_idx').on(table.driveFileId, table.createdAt),
+])
+
+export const sheetAuditEvents = pgTable('sheet_audit_events', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  fileId: text('file_id').notNull(),
+  actorType: text('actor_type').$type<'user' | 'agent'>().notNull(),
+  actorId: text('actor_id').notNull(),
+  action: text('action').$type<SheetAuditAction>().notNull(),
+  summary: jsonb('summary').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('sheet_audit_events_file_created_idx').on(table.fileId, table.createdAt),
+  index('sheet_audit_events_workspace_idx').on(table.workspaceId),
+])
+
+export const sheetConfirmations = pgTable('sheet_confirmations', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  workspaceId: text('workspace_id'),
+  action: text('action').$type<SheetConfirmationAction>().notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  requestedByType: text('requested_by_type').$type<'user' | 'agent'>().notNull(),
+  requestedById: text('requested_by_id').notNull(),
+  requestedByAgentId: text('requested_by_agent_id'),
+  status: text('status').$type<'pending' | 'approved' | 'rejected' | 'consumed'>().notNull().default('pending'),
+  decidedBy: text('decided_by'),
+  decidedAt: text('decided_at'),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('sheet_confirmations_file_idx').on(table.fileId, table.createdAt),
+  index('sheet_confirmations_status_idx').on(table.status),
 ])
