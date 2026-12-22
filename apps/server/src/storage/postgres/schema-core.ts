@@ -64,6 +64,14 @@ import type { ToolCall } from '@shared/types'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { TaskChatContextRef } from '@shared/task-chat-context'
 import type { TaskChatMessageRuntimeConfig } from '@shared/task-chat-session'
+import type {
+  BaseAuditAction,
+  BaseConfirmationAction,
+  BaseConfirmationStatus,
+  BaseFieldOption,
+  BaseFieldType,
+  BaseViewConfig,
+} from '@shared/types'
 
 export const userStatus = ['active', 'suspended', 'banned'] as const
 export type UserStatus = (typeof userStatus)[number]
@@ -1493,4 +1501,142 @@ export const taskChatSessionLeases = pgTable('task_chat_session_leases', {
   updatedAt: text('updated_at').notNull(),
 }, (table) => [
   index('task_chat_session_leases_expires_idx').on(table.leaseExpiresAt),
+])
+
+// ---------- T-87 phase 0 prototype: collaborative doc persistence ----------
+
+/** Append-only Yjs update log for a Drive-hosted collaborative document. */
+export const docUpdates = pgTable('doc_updates', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  seq: integer('seq').notNull(),
+  updateBase64: text('update_base64').notNull(),
+  actorType: text('actor_type').$type<'user' | 'agent' | 'system'>().notNull(),
+  actorId: text('actor_id').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('doc_updates_file_seq_uq').on(table.fileId, table.seq),
+  index('doc_updates_file_idx').on(table.fileId, table.seq),
+])
+
+/** Compacted Yjs state snapshots. `lastSeq` records the last doc_updates.seq included. */
+export const docSnapshots = pgTable('doc_snapshots', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id').notNull(),
+  version: integer('version').notNull(),
+  lastSeq: integer('last_seq').notNull(),
+  stateBase64: text('state_base64').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('doc_snapshots_file_version_uq').on(table.fileId, table.version),
+  index('doc_snapshots_file_idx').on(table.fileId, table.version),
+])
+
+// ---------- T-87 phase 0 prototype: Univer sheet snapshots ----------
+
+export const sheetSnapshots = pgTable('sheet_snapshots', {
+  driveFileId: text('drive_file_id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  version: integer('version').notNull().default(1),
+  snapshotJson: jsonb('snapshot_json').$type<Record<string, unknown>>().notNull(),
+  updatedBy: text('updated_by').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('sheet_snapshots_workspace_idx').on(table.workspaceId),
+])
+
+// ---------- T-87 phase 0 prototype: lightweight Postgres base ----------
+// Imported type aliases are declared below the imports of this module.
+
+export const bases = pgTable('bases', {
+  id: text('id').primaryKey(),
+  driveFileId: text('drive_file_id').notNull().unique(),
+  workspaceId: text('workspace_id'),
+  title: text('title').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('bases_workspace_idx').on(table.workspaceId),
+  index('bases_drive_file_idx').on(table.driveFileId),
+])
+
+export const baseFields = pgTable('base_fields', {
+  id: text('id').primaryKey(),
+  baseId: text('base_id').notNull(),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  type: text('type').$type<BaseFieldType>().notNull(),
+  options: jsonb('options').$type<BaseFieldOption[]>().notNull().default([]),
+  required: boolean('required').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('base_fields_base_key_uq').on(table.baseId, table.key),
+  index('base_fields_base_order_idx').on(table.baseId, table.sortOrder),
+])
+
+export const baseRecords = pgTable('base_records', {
+  id: text('id').primaryKey(),
+  baseId: text('base_id').notNull(),
+  values: jsonb('values').$type<Record<string, unknown>>().notNull().default({}),
+  version: integer('version').notNull().default(1),
+  createdBy: text('created_by').notNull(),
+  updatedBy: text('updated_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('base_records_base_created_idx').on(table.baseId, table.createdAt),
+])
+
+export const baseViews = pgTable('base_views', {
+  id: text('id').primaryKey(),
+  baseId: text('base_id').notNull(),
+  name: text('name').notNull(),
+  type: text('type').$type<'grid'>().notNull().default('grid'),
+  config: jsonb('config').$type<BaseViewConfig>().notNull().default({}),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  index('base_views_base_order_idx').on(table.baseId, table.sortOrder),
+])
+
+export const baseConfirmations = pgTable('base_confirmations', {
+  id: text('id').primaryKey(),
+  baseId: text('base_id').notNull(),
+  workspaceId: text('workspace_id'),
+  action: text('action').$type<BaseConfirmationAction>().notNull(),
+  targetType: text('target_type').$type<'record'>().notNull(),
+  targetId: text('target_id').notNull(),
+  payloadHash: text('payload_hash').notNull(),
+  requestedByType: text('requested_by_type').$type<'user' | 'agent'>().notNull(),
+  requestedById: text('requested_by_id').notNull(),
+  requestedByAgentId: text('requested_by_agent_id'),
+  status: text('status').$type<BaseConfirmationStatus>().notNull().default('pending'),
+  decidedBy: text('decided_by'),
+  decidedAt: text('decided_at'),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('base_confirmations_base_idx').on(table.baseId, table.createdAt),
+  index('base_confirmations_status_idx').on(table.status),
+])
+
+export const baseAuditEvents = pgTable('base_audit_events', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  baseId: text('base_id').notNull(),
+  actorType: text('actor_type').$type<'user' | 'agent'>().notNull(),
+  actorId: text('actor_id').notNull(),
+  action: text('action').$type<BaseAuditAction>().notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: text('target_id').notNull(),
+  summary: jsonb('summary').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('base_audit_events_base_created_idx').on(table.baseId, table.createdAt),
+  index('base_audit_events_workspace_idx').on(table.workspaceId),
 ])
