@@ -104,7 +104,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       return c.json({ message: billingAccess.message, billingAccess }, 402)
     }
 
-    const readiness = resolveAgentDispatchReadiness(payload.creatorAgentId, userId)
+    const readiness = await resolveAgentDispatchReadiness(payload.creatorAgentId, userId)
     if (!readiness.ok) {
       return c.json({ message: readiness.message }, 409)
     }
@@ -254,7 +254,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       ? 'backlog'
       : payload.status ?? 'todo'
     if (resolvedAssigneeAgentId && initialStatus !== 'backlog' && payload.assignmentStartMode === 'now') {
-      const readiness = resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }
@@ -650,7 +650,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
     if (!agentAssignment.ok) return c.json({ message: agentAssignment.message }, agentAssignment.status)
     const resolvedAssigneeAgentId = agentAssignment.agentId
     if (resolvedAssigneeAgentId && (payload.status ?? 'todo') !== 'backlog' && payload.assignmentStartMode === 'now') {
-      const readiness = resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }
@@ -1052,7 +1052,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       && nextTask.status !== 'backlog'
       && nextTask.assigneeAgentId
     ) {
-      const readiness = resolveAgentDispatchReadiness(nextTask.assigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(nextTask.assigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }

@@ -43,20 +43,19 @@ export function useChatRouteSessionActions({
 
     const targetAgentId = routeState.selectedChatAgent.id
     const agentDefaultExecutorId = resolveAgentDefaultExecutorId(routeState.activeCustomAgent)
-    const inheritedExecutorId = resolveMainChatSessionCreateExecutorId({
-      isDesktopClient: routeState.isDesktopClient,
-      localWorkerExecutorId: routeState.localWorkerExecutorId,
-      inheritedExecutorId: routeState.activeSession?.executorId || agentDefaultExecutorId,
-      isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
-    })
+    const inheritedExecutorId = routeState.isDesktopClient
+      ? ''
+      : resolveMainChatSessionCreateExecutorId({
+          isDesktopClient: false,
+          localWorkerExecutorId: routeState.localWorkerExecutorId,
+          inheritedExecutorId: routeState.activeSession?.executorId || agentDefaultExecutorId,
+          isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
+        })
     const createPayload = {
       ...(inheritedExecutorId
         ? {
             executorId: inheritedExecutorId,
-            executionModel: !routeState.isDesktopClient
-              || inheritedExecutorId === (routeState.activeSession?.executorId?.trim() || '')
-              ? routeState.selectedModel.trim() || undefined
-              : undefined,
+            executionModel: routeState.selectedModel.trim() || undefined,
           }
         : {}),
       workspaceId: routeState.currentWorkspaceId.trim() || undefined,
@@ -172,12 +171,13 @@ export function useChatRouteSessionActions({
     const agentRecord = routeState.enabledCustomAgents.find((agent) => agent.id === agentId)
       ?? routeState.availableAgents.find((agent) => agent.id === agentId)
     const agentDefaultExecutorId = resolveAgentDefaultExecutorId(agentRecord)
-    const requestedExecutorId = resolveMainChatSessionCreateExecutorId({
-      isDesktopClient: routeState.isDesktopClient,
-      localWorkerExecutorId: routeState.localWorkerExecutorId,
-      inheritedExecutorId: agentDefaultExecutorId,
-      isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
-    })
+    const requestedExecutorId = routeState.isDesktopClient
+      ? ''
+      : resolveMainChatSessionCreateExecutorId({
+          isDesktopClient: false,
+          inheritedExecutorId: agentDefaultExecutorId,
+          isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
+        })
     const createPayload = {
       ...(requestedExecutorId ? { executorId: requestedExecutorId } : {}),
       workspaceId: routeState.currentWorkspaceId.trim() || undefined,

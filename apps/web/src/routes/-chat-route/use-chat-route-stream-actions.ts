@@ -9,7 +9,6 @@ import {
   consumeLeadingUserEcho,
   createMainChatSystemMessage,
   normalizeChatErrorMessage,
-  shouldBindMainChatSessionToLocalWorker,
   text,
 } from './chat-route-helpers'
 import type { ChatBubbleMessage } from './chat-route-types'
@@ -329,23 +328,7 @@ export function useChatRouteStreamActions({
     routeState.setReplyToMessageId('')
     const activeSessionId = routeState.activeSession.id
     const localWorkerExecutorId = routeState.localWorkerExecutorId.trim()
-    if (
-      shouldBindMainChatSessionToLocalWorker({
-        isDesktopClient: routeState.isDesktopClient,
-        localWorkerExecutorId,
-        sessionExecutorId: routeState.activeSession.executorId,
-      })
-      && localWorkerExecutorId
-    ) {
-      try {
-        const response = await api.updateMainChatSessionExecutor(activeSessionId, localWorkerExecutorId)
-        applyStateSelection(response.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
-      } catch (error) {
-        // 本地改绑失败仍继续发送：server 会用 preferredLocalExecutorId 覆盖本次执行节点。
-        console.warn('[chat] failed to bind session to local worker before send', error)
-      }
-    }
-    const targetExecutorId = localWorkerExecutorId || routeState.effectiveExecutorId
+    const targetExecutorId = routeState.activeSession.executorId?.trim() || localWorkerExecutorId || routeState.effectiveExecutorId
     const targetExecutor = routeState.executors.find((executor) => executor.executorId === targetExecutorId)
     const selectedExecutorOffline = Boolean(
       targetExecutorId

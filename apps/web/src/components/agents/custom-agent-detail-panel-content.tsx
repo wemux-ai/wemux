@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
 import { readCustomAgentConfig } from '@shared/custom-agent'
-import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import type { RuntimeId } from '@shared/types'
 import { Activity, Bot, BrainCircuit, Cable, CalendarClock, Camera, Check, ChevronRight, Cpu, FolderOpen, Inbox, Loader2, Lock, MessageSquareText, Radio, Settings2, ShieldCheck, Unplug, Users, Waypoints } from 'lucide-react'
 import { CustomAgentActivityPanel, type CustomAgentAuditEntry, type CustomAgentAuditSummary } from './custom-agent-activity-panel'
@@ -583,30 +583,37 @@ export function CustomAgentDetailPanel({
               <ExecutorSelect
                 open={executorMenuOpen}
                 onOpenChange={setExecutorMenuOpen}
-                value={draft.defaultExecutorId || MANAGED_CLOUD_AUTO_EXECUTOR_ID}
-                placeholder={t('agents.custom.detail.runtime.noDefaultExecutor', { defaultValue: '不指定（会话创建时手动选择）' })}
+                value={draft.defaultExecutorId || ''}
+                placeholder={t('agents.custom.detail.runtime.followWorkspaceDefault', { defaultValue: '跟随空间默认' })}
                 emptyText={t('agents.custom.detail.runtime.noExecutors', { defaultValue: '暂无可用执行节点' })}
                 searchPlaceholder={t('agents.custom.detail.runtime.searchExecutors', { defaultValue: '搜索执行节点...' })}
                 options={[
                   {
-                    value: MANAGED_CLOUD_AUTO_EXECUTOR_ID,
-                    label: t('agents.custom.detail.runtime.managedCloudDefault', { defaultValue: 'Hosted Cloud' }),
-                    description: t('agents.custom.detail.runtime.managedCloudDefaultHint', { defaultValue: '官方云节点（默认）' }),
-                    statusTone: 'online' as const,
+                    value: '',
+                    label: t('agents.custom.detail.runtime.followWorkspaceDefault', { defaultValue: '跟随空间默认' }),
+                    description: t('agents.custom.detail.runtime.followWorkspaceDefaultHint', { defaultValue: '未指定时跟随组织默认运行电脑' }),
+                    statusTone: 'neutral' as const,
                   },
                   ...executors
-                    .filter((executor) => executor.executorId !== MANAGED_CLOUD_AUTO_EXECUTOR_ID)
+                    .filter((executor) => (
+                      executor.executorId !== MANAGED_CLOUD_AUTO_EXECUTOR_ID
+                      && executor.executorSource !== 'managed-cloud'
+                      && executor.managedBy !== 'vibemux'
+                    ))
                     .map((executor) => ({
                       value: executor.executorId,
                       label: executor.name || executor.executorId,
-                      statusTone: (isExecutorEffectivelyOnline(executor) ? 'online' : executor.status === 'busy' ? 'busy' : 'offline') as 'online' | 'busy' | 'offline',
+                      description: executor.executorId,
+                      statusTone: (executor.status === 'online' ? 'online' : executor.status === 'busy' ? 'busy' : 'offline') as 'online' | 'busy' | 'offline',
                     })),
-                  {
-                    value: '',
-                    label: t('agents.custom.detail.runtime.noDefaultExecutor', { defaultValue: '不指定' }),
-                    description: t('agents.custom.detail.runtime.noDefaultExecutorHint', { defaultValue: '会话创建时手动选择' }),
-                    statusTone: 'neutral' as const,
-                  },
+                  ...(isManagedCloudAutoExecutorId(draft.defaultExecutorId)
+                    ? [{
+                        value: MANAGED_CLOUD_AUTO_EXECUTOR_ID,
+                        label: t('agents.custom.detail.runtime.managedCloudPending', { defaultValue: '云端运行（待支持）' }),
+                        description: t('agents.custom.detail.runtime.managedCloudPendingHint', { defaultValue: '云端运行暂未开放；请改选跟随空间默认或指定一台电脑' }),
+                        statusTone: 'offline' as const,
+                      }]
+                    : []),
                 ]}
                 onChange={(value) => onDraftChange((current) => ({ ...current, defaultExecutorId: value }))}
               />

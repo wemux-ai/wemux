@@ -134,7 +134,7 @@ export const deliverTaskAssignment = async (params: {
   }
 
   const assigneeAgentId = task.assigneeAgentId!
-  const readiness = resolveAgentDispatchReadiness(assigneeAgentId, params.actingUserId)
+  const readiness = await resolveAgentDispatchReadiness(assigneeAgentId, params.actingUserId)
   if (!readiness.ok) {
     // 想启动但启动不了：也留一条 observe，否则这次指派同样无声无息。
     await publishInboxItem(buildTaskAssignmentAgentObserveItem({

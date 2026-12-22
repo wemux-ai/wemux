@@ -74,10 +74,6 @@ export const processSlackInboundMessage = async ({
     externalChatId: event.channelId,
     externalThreadId: event.threadTs,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   void runMainChatResponse({
     state: session.state,
     userId: ownerUserId,

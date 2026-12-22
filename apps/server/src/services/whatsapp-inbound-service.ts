@@ -83,10 +83,6 @@ export const processWhatsappInboundMessage = async ({
     externalUserId: message.from,
     externalChatId: message.from,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     phoneNumberId: whatsapp.phoneNumberId.trim(),
     accessToken: whatsapp.accessToken.trim(),

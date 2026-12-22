@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, GitBranch, Github, HardDrive, Loader2, Plus, Search } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, GitBranch, Github, HardDrive, Loader2, Monitor, Plus, Search } from 'lucide-react'
 import { mergeAgentRuntimeSettings, normalizeAgentSettings } from '@shared/agent-config'
 import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import { getProjectColor } from '@shared/project-color'
 import { isPlaygroundProjectId, PLAYGROUND_PROJECT_ID } from '@shared/playground-workspace'
 import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
+import { sameRuntimeTarget, type WorkspaceRuntimeTargetResponse } from '@shared/runtime-placement'
 import type { AgentSettings, ExecutionModelOption, ExecutorRecord, Project, Workspace } from '@shared/types'
 import type { GitHubAppInstallationSummary } from '../../lib/api'
 import { buildTaskAgentOptions } from '../../lib/agent-runtime-options'
@@ -52,6 +53,7 @@ interface WorkspacesCreatePanelProps {
   modelLoading: boolean
   modelOptions: ExecutionModelOption[]
   modelError?: string
+  orgRuntimeTarget?: WorkspaceRuntimeTargetResponse | null
   promptSuggestions?: Array<{ label: string; prompt: string }>
   projects: Project[]
   onConnectGitHubApp?: () => void
@@ -93,6 +95,7 @@ export function WorkspacesCreatePanel({
   modelLoading,
   modelOptions,
   modelError = '',
+  orgRuntimeTarget = null,
   promptSuggestions = [],
   projects,
   onConnectGitHubApp,
@@ -218,6 +221,7 @@ export function WorkspacesCreatePanel({
                 modelLoading={modelLoading}
                 modelOptions={modelOptions}
                 modelError={modelError}
+                orgRuntimeTarget={orgRuntimeTarget}
                 projects={projects}
                 projectCloneBlockReason={projectCloneBlockReason}
                 onConnectGitHubApp={onConnectGitHubApp}
@@ -300,6 +304,7 @@ function CreateComposerFooterControls({
   modelLoading,
   modelOptions,
   modelError = '',
+  orgRuntimeTarget = null,
   projectCloneBlockReason,
   projects,
   onConnectGitHubApp,
@@ -319,6 +324,7 @@ function CreateComposerFooterControls({
   modelLoading: boolean
   modelOptions: ExecutionModelOption[]
   modelError?: string
+  orgRuntimeTarget?: WorkspaceRuntimeTargetResponse | null
   projectCloneBlockReason: string
   projects: Project[]
   onConnectGitHubApp?: () => void
@@ -422,6 +428,15 @@ function CreateComposerFooterControls({
       repository,
     })),
   ], [githubRepositories, projects, t])
+  const orgDefaultOption = orgRuntimeTarget?.target && orgRuntimeTarget.target.kind !== 'cloud-headless'
+    ? orgRuntimeTarget.options.find((option) => sameRuntimeTarget(option.target, orgRuntimeTarget.target!)) ?? null
+    : null
+  const orgDefaultLabel = orgDefaultOption?.label
+    || (orgRuntimeTarget?.target?.kind === 'computer'
+      ? orgRuntimeTarget.target.computerId
+      : orgRuntimeTarget?.target?.kind === 'executor'
+        ? orgRuntimeTarget.target.executorId
+        : '')
   const selectedProjectSelectValue = isPlayground
     ? 'playground'
     : useExistingProject
@@ -432,6 +447,25 @@ function CreateComposerFooterControls({
 
   return (
     <div className="border-t border-zinc-900 px-1.5 pb-0.5 pt-2">
+      {orgRuntimeTarget ? (
+        <div className="mb-1.5 flex flex-wrap items-center gap-2 px-1 text-[11px] text-zinc-500">
+          <Monitor className="h-3 w-3 shrink-0" />
+          <span>
+            {orgRuntimeTarget.target && orgRuntimeTarget.target.kind !== 'cloud-headless' && orgDefaultLabel
+              ? t('runtimeTarget.defaultReadonlySummary', { name: orgDefaultLabel })
+              : t('runtimeTarget.defaultReadonlyUnset')}
+          </span>
+          {orgDefaultOption?.state === 'offline' ? (
+            <span className="text-amber-300">{t('runtimeTarget.offlineWarning')}</span>
+          ) : null}
+          <a
+            href={`/settings?section=workspace&workspaceId=${encodeURIComponent(orgRuntimeTarget.workspaceId)}`}
+            className="text-sky-400 underline underline-offset-2 hover:text-sky-300"
+          >
+            {t('runtimeTarget.openSettings')}
+          </a>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-1.5">
         <TaskChatExecutionPermissionControl
           agentType={createState.agentType}

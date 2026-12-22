@@ -17,10 +17,11 @@ import { applyWorkspaceCodeStateToSession, buildWorkspaceTaskExecutionView, crea
 import type { WorkspaceSessionEventRecord, WorkspaceSessionRuntimeSnapshot, WorkspaceSessionTurnRecord } from '@shared/workspace-session-history'
 import type { RuntimeEnvironmentExecutionPayload } from '@shared/runtime-environment'
 import type { AgentRuntimeSettings, AppState, ExecutorRecord, Project, Task, TaskRuntimeGitIdentity, WorkspaceSession, Workspace, WorkspaceRecord } from '@shared/types'
+import type { RuntimePlacementTarget } from '@shared/runtime-placement'
 import { canUserUseExecutorForProject, listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { enqueueTaskChatMessage, listTaskChatQueueEntriesForWorkspaceSession, removeTaskChatQueueEntriesForWorkspace, removeTaskChatQueueEntriesForWorkspaceSession } from '../control-plane/task-chat-service'
 import { validateProjectExecutorPathAccess } from '../services/project-executor-ownership'
-import { stopTaskChatExecutionAcrossNodes, markTaskChatRuntimeStopped, isWorkspaceSessionExecutionActive } from '../services/task-chat-dispatch/runtime-state'
+import { stopTaskChatExecutionAcrossNodes, markTaskChatRuntimeStopped, isWorkspaceSessionExecutionActive, isTaskChatExecutionActive } from '../services/task-chat-dispatch/runtime-state'
 import { appendTaskConversationMessage, forkTaskConversationUntilMessage } from '../control-plane/conversation-service'
 import { detectProjectRuntimeEnvironmentFile } from '../control-plane/project-environment-service'
 import { refreshProjectVersionControlFromExecutor } from '../control-plane/executor-repo-service'
@@ -44,6 +45,8 @@ import {
   saveWorkspaceEnvironmentTemplate,
 } from '../services/workspace-environment-template-service'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
+import { saveAuditLog } from '../storage/postgres/governance-store'
 import { canUserManageProjectWorkspace, getProjectWorkspaceManagementDeniedMessage } from '../services/project-workspace-management-access'
 import { resolveScopedRuntimeEnvironment, saveWorkspaceRuntimeEnvironmentConfig } from '../services/runtime-environment-service'
 import { scheduleTaskChatQueueDrain } from '../services/task-chat-dispatch'
@@ -1386,6 +1389,48 @@ const resolveProjectRepositoryWorkspaceBlockMessage = (project: Project) => {
   return ''
 }
 
+export const resolveWorkspaceBusyMessage = (params: {
+  state: AppState
+  workspaceId: string
+}): string | null => {
+  const workspaceId = params.workspaceId.trim()
+  const activeSessions = params.state.workspaceSessions.filter((session) => (
+    session.workspaceId === workspaceId && session.status !== 'archived'
+  ))
+  for (const session of activeSessions) {
+    const effectiveStatus = resolveEffectiveWorkspaceRuntimeStatus(session)
+    const activeTurn = session.agentRunningStatus === 'executing'
+      || session.agentRunningStatus === 'thinking'
+      || effectiveStatus === 'running'
+      || effectiveStatus === 'waiting'
+      || effectiveStatus === 'queued'
+      || isWorkspaceSessionExecutionActive(workspaceId, session.id)
+    if (activeTurn) {
+      return `工作区仍有运行中的会话「${session.title}」，请等待完成或先停止后再切换运行电脑。`
+    }
+    if (listTaskChatQueueEntriesForWorkspaceSession(workspaceId, session.id).length > 0) {
+      return `工作区仍有排队中的会话消息（${session.title}），请等待完成或先停止后再切换运行电脑。`
+    }
+  }
+
+  const boundTaskIds = new Set(params.state.taskWorkspaceBindings
+    .filter((binding) => binding.workspaceId === workspaceId && binding.status === 'active')
+    .map((binding) => binding.taskId))
+  for (const task of params.state.tasks) {
+    if (!boundTaskIds.has(task.id)) {
+      continue
+    }
+    const running = task.status === 'in_progress'
+      || task.agentRunningStatus === 'executing'
+      || task.agentRunningStatus === 'thinking'
+      || isTaskChatExecutionActive({ taskId: task.id, workspaceId })
+    if (running) {
+      return `工作区仍有运行中的任务「${task.title}」，请等待完成或先停止后再切换运行电脑。`
+    }
+  }
+  return null
+}
+
 export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: MiddlewareHandler) => {
   app.get('/api/workspace-session-unread-state', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
@@ -1513,14 +1558,30 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
     }
 
     const workspaceExecutionDefaults = state.config.workspaceExecutionDefaults
-    let requestedExecutorNodeId = payload.executorNodeId?.trim() || workspaceExecutionDefaults.executorNodeId?.trim() || ''
-    if (!requestedExecutorNodeId) {
-      // 默认节点策略：本地在线优先，无在线本地节点时回退云节点（由 resolveWorkspaceExecutorNodeId 复用同一段云节点路径）。
-      requestedExecutorNodeId = resolveDefaultWorkspaceExecutorId({
-        visibleExecutors: listVisibleExecutorsForUser(userId),
-        preferredExecutorId: project.preferredExecutorId,
-      }) ?? MANAGED_CLOUD_AUTO_EXECUTOR_ID
+    const explicitExecutorNodeId = payload.executorNodeId?.trim() || ''
+    const explicitRuntimeTarget: RuntimePlacementTarget | null = explicitExecutorNodeId
+      ? (isManagedCloudAutoExecutorId(explicitExecutorNodeId)
+          ? { kind: 'cloud-headless' }
+          : { kind: 'executor', executorId: explicitExecutorNodeId })
+      : null
+    const runtimeResolution = await workspaceRuntimeTargetService.resolveForDispatch({
+      actorUserId: userId,
+      workspaceId: project.workspaceId,
+      explicitTarget: explicitRuntimeTarget,
+      userDefaultExecutorId: workspaceExecutionDefaults.executorNodeId?.trim() || null,
+      projectPreferredExecutorId: project.preferredExecutorId?.trim() || null,
+    })
+    if (!runtimeResolution.ok) {
+      return c.json({
+        code: runtimeResolution.code,
+        message: runtimeResolution.message,
+      }, runtimeResolution.status as 400)
     }
+    const requestedExecutorNodeId = isManagedCloudAutoExecutorId(runtimeResolution.executorNodeId || '')
+      ? MANAGED_CLOUD_AUTO_EXECUTOR_ID
+      : (runtimeResolution.target.kind === 'cloud-headless'
+          ? MANAGED_CLOUD_AUTO_EXECUTOR_ID
+          : (runtimeResolution.executorNodeId || ''))
     const effectiveAgentType = payload.agentType ?? workspaceExecutionDefaults.agentType
     const effectiveExecutionModel = payload.executionModel?.trim()
       || (effectiveAgentType === workspaceExecutionDefaults.agentType ? workspaceExecutionDefaults.executionModel : undefined)
@@ -2349,6 +2410,12 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
     }
 
     const executorChanged = nextExecutorId !== workspace.executorNodeId
+    if (executorChanged) {
+      const busyMessage = resolveWorkspaceBusyMessage({ state, workspaceId })
+      if (busyMessage) {
+        return c.json({ code: 'workspace_busy', message: busyMessage }, 409)
+      }
+    }
     const previousExecutor = workspace.executorNodeId
       ? executorRegistry.listExecutorsWithPresence().find((item) => item.executorId === workspace.executorNodeId)
       : undefined
@@ -2484,6 +2551,23 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
       tasks: nextTasks,
       workspaceSessions: nextWorkspaceSessionsForState,
       executionCenter: deriveExecutionCenter(nextTasks, state.executionCenter),
+    }
+    if (executorChanged) {
+      saveAuditLog({
+        id: crypto.randomUUID(),
+        workspaceId: project.workspaceId ?? undefined,
+        projectId: project.id,
+        eventType: 'workspace.executor.switched',
+        actorType: 'user',
+        actorId: userId,
+        payload: {
+          workspaceId: nextWorkspace.id,
+          before: previousExecutor,
+          after: nextExecutorId,
+          workspaceSessionId: payload.workspaceSessionId ?? null,
+        },
+        createdAt: updatedAt,
+      })
     }
     const response = await withState(withClusterState(nextState), executorChanged
       ? switchPreparationTarget

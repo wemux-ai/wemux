@@ -45,6 +45,8 @@ import type {
 import { executorWsService } from '../control-plane/executor-ws-service'
 import { executorRegistry } from '../control-plane/executor-registry'
 import { computerBindingService } from '../services/computer-binding-service'
+import { botPlacementService } from '../services/bot-placement-service'
+import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
 import { resolveMentionedConversationIdsForUser, resolveMentionedWorkspaceIds } from '../control-plane/conversation-service'
 import { listUserWorkspaces } from '../repositories/workspace'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
@@ -334,57 +336,59 @@ const resolveMainChatExecutor = async (
   const customAgent = resolveCustomChatAgent(session, userId)
   const visibleExecutors = listVisibleExecutorsForUser(userId)
   const visibleExecutorById = new Map(visibleExecutors.map((executor) => [executor.executorId, executor]))
-  const isManagedCloudExecutorId = (executorId: string) => {
-    const executor = visibleExecutorById.get(executorId)
-    return executor ? getManagedCloudGate().isManagedExecutor(executor) || isManagedCloudExecutor(executor) : false
-  }
-  const target = resolveMainChatExecutorTarget({
-    sessionExecutorId: session.executorId,
-    agentDefaultExecutorId: customAgent?.profile.defaultExecutorId,
-    preferredLocalExecutorId,
-    isExecutorAvailable: (executorId) => visibleExecutorById.has(executorId),
-    isManagedCloudExecutorId,
+  const preferredLocal = preferredLocalExecutorId?.trim() || ''
+  const preferredRecord = preferredLocal
+    ? (visibleExecutorById.get(preferredLocal) ?? executorRegistry.getExecutor(preferredLocal))
+    : undefined
+  const preferredIsCloud = Boolean(
+    isManagedCloudAutoExecutorId(preferredLocal)
+    || (preferredRecord && (
+      preferredRecord.executorSource === 'managed-cloud'
+      || preferredRecord.managedBy === 'vibemux'
+      || preferredRecord.managedBy === 'wemux'
+    ))
+  )
+  // Desktop "this computer" is a last-resort hint, not an explicit override of the org default.
+  const onlineLocalPreferenceExecutorId = preferredRecord
+    && preferredRecord.status === 'online'
+    && !preferredIsCloud
+    ? preferredLocal
+    : null
+  const botDefault = customAgent?.agent.id
+    ? await botPlacementService.resolveConfiguredBotDefaultTarget(userId, customAgent.agent.id)
+    : null
+  const state = loadState()
+  const sessionExecutorId = session.executorId?.trim() || ''
+  const fixedSessionExecutorId = sessionExecutorId && !isManagedCloudAutoExecutorId(sessionExecutorId)
+    ? sessionExecutorId
+    : null
+  const resolution = await workspaceRuntimeTargetService.resolveForDispatch({
+    actorUserId: userId,
+    workspaceId: session.workspaceId?.trim() || null,
+    botDefault,
+    sessionExecutorNodeId: fixedSessionExecutorId,
+    userDefaultExecutorId: state.config.workspaceExecutionDefaults.executorNodeId?.trim() || null,
+    onlineLocalPreferenceExecutorId,
   })
-
-  if (customAgent?.agent.id) {
-    const requestedExecutorId = target.kind === 'executor' || target.kind === 'local-unavailable'
-      ? target.executorId
-      : undefined
-    const dispatch = await computerBindingService.resolveDispatchForBot({
-      ownerUserId: userId,
-      botId: customAgent.agent.id,
-      requestedExecutorId,
-      workspaceId: session.workspaceId?.trim() || undefined,
-      promptRequestId: undefined,
-    })
-    if (!dispatch.ok) {
-      return {
-        ok: false as const,
-        status: dispatch.code === 'computer_offline' ? 503 as const : 403 as const,
-        message: dispatch.code === 'computer_offline'
-          ? MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE
-          : dispatch.message,
-      }
-    }
-    if (dispatch.bound) {
-      const executor = visibleExecutorById.get(dispatch.executorId) ?? executorRegistry.getExecutor(dispatch.executorId)
-      if (!executor) {
-        return {
-          ok: false as const,
-          status: 503 as const,
-          message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
-        }
-      }
-      return {
-        ok: true as const,
-        executor,
-        computerContext: dispatch.context,
-      }
+  if (!resolution.ok) {
+    const status = resolution.status === 403
+      ? 403 as const
+      : resolution.status === 503
+        ? 503 as const
+        : resolution.status === 402
+          ? 402 as const
+          : 400 as const
+    return {
+      ok: false as const,
+      status,
+      message: resolution.message,
     }
   }
 
-  if (target.kind === 'executor') {
-    const executor = visibleExecutorById.get(target.executorId)
+  if (resolution.target.kind !== 'cloud-headless') {
+    const executor = resolution.executorNodeId
+      ? (visibleExecutorById.get(resolution.executorNodeId) ?? executorRegistry.getExecutor(resolution.executorNodeId))
+      : undefined
     if (!executor) {
       return {
         ok: false as const,
@@ -393,27 +397,40 @@ const resolveMainChatExecutor = async (
       }
     }
 
+    let computerContext: import('@shared/types').ExecutorComputerContext | undefined
+    if (customAgent?.agent.id) {
+      const dispatch = await computerBindingService.resolveDispatchForBot({
+        ownerUserId: userId,
+        botId: customAgent.agent.id,
+        requestedExecutorId: executor.executorId,
+        workspaceId: session.workspaceId?.trim() || undefined,
+        promptRequestId: undefined,
+      })
+      if (!dispatch.ok) {
+        return {
+          ok: false as const,
+          status: dispatch.code === 'computer_offline' ? 503 as const : 403 as const,
+          message: dispatch.code === 'computer_offline'
+            ? dispatch.message || MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE
+            : dispatch.message,
+        }
+      }
+      if (dispatch.bound) {
+        computerContext = dispatch.context
+      }
+    }
+
     return {
       ok: true as const,
       executor,
-      computerContext: undefined,
+      executorId: executor.executorId,
+      computerContext,
     }
   }
 
-  if (target.kind === 'local-unavailable') {
-    return {
-      ok: false as const,
-      status: 503 as const,
-      message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
-    }
-  }
-
-  // 未指定节点或默认官方云节点 → 优先按需分配 wemux 云节点执行；
-  // 云节点不可用（如生产环境尚未开放 / 未配置）时回退到用户可见的第一个在线执行器，
-  // 避免「会话未指定执行节点」变成死胡同（web 已不再提供手动选择入口）。
+  // 云端能力位为 available 时按需分配托管云节点；分配失败不静默改派到其他电脑。
   try {
     getManagedCloudGate().ensureDevOnlyAccess()
-    const state = loadState()
     await getManagedCloudGate().ensureUsageAccess({
       state,
       userId,
@@ -427,6 +444,7 @@ const resolveMainChatExecutor = async (
     return {
       ok: true as const,
       executor: result.executor,
+      executorId: result.executor.executorId as string,
       computerContext: undefined,
     }
   } catch (error) {
@@ -437,19 +455,6 @@ const resolveMainChatExecutor = async (
         message: normalizeMainChatErrorMessage(error instanceof Error ? error.message : '官方云节点暂不可用。'),
       }
     }
-
-    // 云节点不可用（非开发环境未开放 / 未配置）→ 回退到用户可见的第一个在线执行器，
-    // 与渠道会话 resolveAgentChannelExecutorId 的在线回退策略保持一致。
-    const onlineExecutor = resolveFallbackOnlineExecutor(visibleExecutors)
-    if (onlineExecutor) {
-      return {
-        ok: true as const,
-        executor: onlineExecutor,
-        computerContext: undefined,
-      }
-    }
-
-    // 不把内部配置项/运行时原始错误拼进用户文案（如 VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER）。
     return {
       ok: false as const,
       status: 503 as const,
@@ -987,6 +992,12 @@ export const requestMainChatExecutorReply = async (params: {
     targetSession,
     params.preferredLocalExecutorId,
   )
+  if (executorResult.ok && executorResult.executorId) {
+    const currentExecutorId = targetSession.executorId?.trim() || ''
+    if (!currentExecutorId || isManagedCloudAutoExecutorId(currentExecutorId)) {
+      targetSession.executorId = executorResult.executorId
+    }
+  }
   if (!executorResult.ok) {
     return {
       ok: false as const,

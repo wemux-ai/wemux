@@ -31,6 +31,9 @@ import { loadState, saveStateMeta, saveTask } from '../storage/app-state-store'
 import { createAgentTaskRun, getAgentTaskRun, updateAgentTaskRun } from '../storage/postgres/agent-task-run-store'
 import { withPostgresLease } from '../storage/postgres/db'
 import { resolveAgentOwnerUserId } from './agent-channel-session-service'
+import { botPlacementService } from './bot-placement-service'
+import { workspaceRuntimeTargetService } from './workspace-runtime-target-service'
+import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
 import { buildAgentAttentionContextCapsule } from './agent-attention-context'
 import { buildBrainFileDigestContext, buildWorkspaceBrainContextSnapshot } from './workspace-brain-service'
 import { bindMainChatExecutionAbortSignal, stopMainChatExecution } from './main-chat-runtime-state'
@@ -660,14 +663,24 @@ export const setAgentEventWait = (params: {
   return true
 }
 
-const pickExecutorId = (userId: string, agentDefaultExecutorId?: string) => {
-  const visible = listVisibleExecutorsForUser(userId)
-  const preferred = agentDefaultExecutorId?.trim()
-  return visible.find((item) => item.executorId === preferred && item.status === 'online')?.executorId
-    ?? visible.find((item) => item.status === 'online')?.executorId
+const resolveAgentEventExecutor = async (params: {
+  userId: string
+  agentId: string
+  workspaceId?: string | null
+  sessionExecutorNodeId?: string | null
+}) => {
+  const botDefault = await botPlacementService.resolveConfiguredBotDefaultTarget(params.userId, params.agentId)
+  const state = loadState()
+  return workspaceRuntimeTargetService.resolveForDispatch({
+    actorUserId: params.userId,
+    workspaceId: params.workspaceId ?? null,
+    botDefault,
+    sessionExecutorNodeId: params.sessionExecutorNodeId ?? null,
+    userDefaultExecutorId: state.config.workspaceExecutionDefaults.executorNodeId?.trim() || null,
+  })
 }
 
-export const resolveAgentDispatchReadiness = (agentId: string, actingUserId?: string) => {
+export const resolveAgentDispatchReadiness = async (agentId: string, actingUserId?: string, workspaceId?: string) => {
   const agent = getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
     return { ok: false as const, message: '目标自定义 Agent 不存在。' }
@@ -683,11 +696,20 @@ export const resolveAgentDispatchReadiness = (agentId: string, actingUserId?: st
     return { ok: false as const, message: '目标 Agent 没有可用的 acting user。' }
   }
 
-  const executorId = pickExecutorId(userId, profile.defaultExecutorId)
+  const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId })
+  if (!resolution.ok) {
+    return {
+      ok: false as const,
+      message: resolution.message,
+      retryableInfrastructure: true as const,
+    }
+  }
+  const executorId = resolution.executorNodeId
+    || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '')
   if (!executorId) {
     return {
       ok: false as const,
-      message: '当前 Agent 所属用户没有在线执行节点。',
+      message: '当前 Agent 所属用户没有可用的运行电脑。',
       retryableInfrastructure: true as const,
     }
   }
@@ -695,12 +717,14 @@ export const resolveAgentDispatchReadiness = (agentId: string, actingUserId?: st
   return { ok: true as const, agent, profile, userId, executorId }
 }
 
-const ensureRuntimeSession = (params: {
+const ensureRuntimeSession = async (params: {
   state: AppState
   agentId: string
   userId: string
+  workspaceId?: string | null
   conversationKey: string
   title: string
+  deleteProcessId?: string
   defaultExecutorId?: string
   forceFresh?: boolean
 }) => {
@@ -712,9 +736,19 @@ const ensureRuntimeSession = (params: {
         session.customAgentId === params.agentId && session.externalConversationId === externalConversationId
       ))
   if (existing) {
-    const executorId = pickExecutorId(params.userId, existing.executorId || params.defaultExecutorId)
+    const resolution = await resolveAgentEventExecutor({
+      userId: params.userId,
+      agentId: params.agentId,
+      workspaceId: params.workspaceId,
+      sessionExecutorNodeId: existing.executorId?.trim() || null,
+    })
+    if (!resolution.ok) {
+      return { state: normalizedState, session: existing, resolution }
+    }
+    const executorId = resolution.executorNodeId
+      || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '')
     if (!executorId || existing.executorId === executorId) {
-      return { state: normalizedState, session: existing }
+      return { state: normalizedState, session: existing, resolution }
     }
     const session = { ...existing, executorId }
     return {
@@ -723,6 +757,7 @@ const ensureRuntimeSession = (params: {
         mainChatSessions: normalizedState.mainChatSessions.map((item) => (item.id === session.id ? session : item)),
       },
       session,
+      resolution,
     }
   }
 
@@ -731,15 +766,32 @@ const ensureRuntimeSession = (params: {
     selectedSessionId: normalizedState.selectedMainChatSessionId,
     customAgentId: params.agentId,
   })
+  const resolution = await resolveAgentEventExecutor({
+    userId: params.userId,
+    agentId: params.agentId,
+    workspaceId: params.workspaceId,
+  })
+  if (!resolution.ok) {
+    const session = createMainChatSession(params.title, {
+      customAgentId: params.agentId,
+      executorId: defaults.executorId,
+      executionModel: defaults.executionModel,
+      externalConversationId,
+    })
+    return { state: normalizedState, session, resolution }
+  }
+  const executorId = resolution.executorNodeId
+    || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '') || defaults.executorId
   const session: MainChatSession = createMainChatSession(params.title, {
     customAgentId: params.agentId,
-    executorId: defaults.executorId || pickExecutorId(params.userId, params.defaultExecutorId),
+    executorId,
     executionModel: defaults.executionModel,
     externalConversationId,
   })
   return {
     state: { ...normalizedState, mainChatSessions: [session, ...normalizedState.mainChatSessions] },
     session,
+    resolution,
   }
 }
 
@@ -1018,7 +1070,16 @@ const runPendingAgentEvent = async (task: AgentTask) => {
   const event = readEvent(task)!
   ensureAgentEventTaskRun(latestTask, event)
   if (!isAgentEventAvailable(event)) return
-  const readiness = resolveAgentDispatchReadiness(task.agentId, event.actingUserId)
+  const eventWorkspaceId = (() => {
+    const scope = event.scope && typeof event.scope === 'object' ? event.scope as Record<string, unknown> : {}
+    const direct = typeof scope.workspaceId === 'string' ? scope.workspaceId.trim() : ''
+    if (direct) return direct
+    const projectId = typeof scope.projectId === 'string' ? scope.projectId.trim() : ''
+    if (!projectId) return undefined
+    const project = loadState().projects.find((item) => item.id === projectId)
+    return project?.workspaceId?.trim() || undefined
+  })()
+  const readiness = await resolveAgentDispatchReadiness(task.agentId, event.actingUserId, eventWorkspaceId)
   if (!readiness.ok) {
     failAgentEvent(task, readiness.message, readiness.retryableInfrastructure === true)
     return
@@ -1032,16 +1093,18 @@ const runPendingAgentEvent = async (task: AgentTask) => {
     let runUsage: ModelTokenUsage | undefined
     let transcriptCapture: ReturnType<typeof createAgentTaskRunTranscriptCapture> | null = null
     try {
-      const runtime = ensureRuntimeSession({
+      const runtime = await ensureRuntimeSession({
         state: loadState(),
         agentId: agent.id,
         userId,
+        workspaceId: eventWorkspaceId,
         conversationKey: event.conversationKey,
         title: `Agent Event · ${task.type}`,
         defaultExecutorId: profile.defaultExecutorId,
         forceFresh: event.retrySessionMode === 'fresh',
       })
-      if (!runtime.session.executorId) throw new Error('当前 Agent 所属用户没有在线执行节点。')
+      if (!runtime.resolution.ok) throw new Error(runtime.resolution.message)
+      if (!runtime.session.executorId) throw new Error('当前 Agent 所属用户没有可用的运行电脑。')
       runtimeSessionId = runtime.session.id
       saveStateMeta(runtime.state)
       executionBinding = bindMainChatExecutionAbortSignal({ userId, sessionId: runtime.session.id })

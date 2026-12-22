@@ -8,6 +8,7 @@ import {
   ensureWorkspaceExecutorSwitchPreparationTarget,
   resolveDefaultWorkspaceExecutorId,
   resolveInitialWorkspaceSessionTitleOrigin,
+  resolveWorkspaceBusyMessage,
   resolveWorkspaceEnvironmentTemplateImportTarget,
   resolveWorkspaceExecutorSwitchPreparationTarget,
   runWorkspaceCreateInstallCommand,
@@ -65,7 +66,9 @@ const createWorkspace = (): WorkspaceRecord => ({
   updatedAt: now,
 })
 
-const createSession = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
+const createSession = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => {
+  const now = new Date().toISOString()
+  return {
   id: 'session-1',
   workspaceId: 'workspace-1',
   title: 'Workspace',
@@ -88,11 +91,42 @@ const createSession = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSess
   createdAt: now,
   updatedAt: now,
   ...overrides,
-})
+  }
+}
 
 const createBoundSession = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
   ...createSession(),
   ...overrides,
+})
+
+test('resolveWorkspaceBusyMessage rejects running/queued work and allows idle workspaces', () => {
+  const fresh = new Date().toISOString()
+  const baseState = {
+    workspaceSessions: [createSession({ id: 'session-1', workspaceId: 'workspace-1', runtimeStatus: 'running', agentRunningStatus: 'executing', lastHeartbeatAt: fresh })],
+    taskWorkspaceBindings: [],
+    tasks: [],
+  } as unknown as AppState
+  assert.match(resolveWorkspaceBusyMessage({ state: baseState, workspaceId: 'workspace-1' }) ?? '', /运行中的会话/)
+
+  const queuedSessionState = {
+    ...baseState,
+    workspaceSessions: [createSession({ id: 'session-1', workspaceId: 'workspace-1', runtimeStatus: 'queued', agentRunningStatus: 'thinking', lastHeartbeatAt: fresh })],
+  } as unknown as AppState
+  assert.match(resolveWorkspaceBusyMessage({ state: queuedSessionState, workspaceId: 'workspace-1' }) ?? '', /运行中的会话/)
+
+  const busyTaskState = {
+    ...baseState,
+    workspaceSessions: [createSession({ id: 'session-1', workspaceId: 'workspace-1', runtimeStatus: 'completed', agentRunningStatus: 'idle' })],
+    taskWorkspaceBindings: [{ id: 'binding-1', taskId: 'task-1', workspaceId: 'workspace-1', status: 'active', createdAt: now, updatedAt: now }],
+    tasks: [{ ...createTask(), status: 'in_progress', title: 'Running task' }],
+  } as unknown as AppState
+  assert.match(resolveWorkspaceBusyMessage({ state: busyTaskState, workspaceId: 'workspace-1' }) ?? '', /运行中的任务/)
+
+  const idleState = {
+    ...baseState,
+    workspaceSessions: [createSession({ id: 'session-1', workspaceId: 'workspace-1', runtimeStatus: 'completed', agentRunningStatus: 'idle' })],
+  } as unknown as AppState
+  assert.equal(resolveWorkspaceBusyMessage({ state: idleState, workspaceId: 'workspace-1' }), null)
 })
 
 test('workspace create install command starts rendered install template in background', async () => {

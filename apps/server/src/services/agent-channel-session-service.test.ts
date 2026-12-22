@@ -5,24 +5,27 @@ import { findAgentChannelSession, resolveAgentChannelActingUserId, resolveAgentC
 
 const executor = (executorId: string, status: ExecutorRecord['status']) => ({ executorId, status })
 
-test('keeps a preferred channel executor while it is visible and online', () => {
+test('keeps a preferred channel executor while it is still visible, including when offline', () => {
   assert.equal(resolveAgentChannelExecutorId([
     executor('executor-default', 'online'),
-    executor('executor-preferred', 'online'),
+    executor('executor-preferred', 'offline'),
   ], ['executor-preferred']), 'executor-preferred')
 })
 
-test('falls back to a visible online executor when the saved executor is stale', () => {
+test('does not substitute another online executor when the saved executor is stale or cloud-auto', () => {
   assert.equal(resolveAgentChannelExecutorId([
     executor('executor-online', 'online'),
-  ], ['executor-removed']), 'executor-online')
+  ], ['executor-removed']), undefined)
+  assert.equal(resolveAgentChannelExecutorId([
+    executor('executor-online', 'online'),
+  ], ['managed-cloud:auto']), undefined)
 })
 
-test('replaces an offline preferred executor when another visible executor is online', () => {
+test('does not replace an offline preferred executor with another online executor', () => {
   assert.equal(resolveAgentChannelExecutorId([
     executor('executor-offline', 'offline'),
     executor('executor-online', 'online'),
-  ], ['executor-offline']), 'executor-online')
+  ], ['executor-offline']), 'executor-offline')
 })
 
 test('clears a stale binding when the owner has no visible executors', () => {

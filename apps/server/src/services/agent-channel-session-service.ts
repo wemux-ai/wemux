@@ -4,12 +4,11 @@
 // [PROTOCOL]: Update this header when changing responsibilities, then check AGENTS.md.
 import type { AppState, ExecutorRecord, MainChatSession } from '@shared/types'
 import { readCustomAgentConfig } from '@shared/custom-agent'
-import { isManagedCloudAutoExecutorId, MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { executorRegistry } from '../control-plane/executor-registry'
 import { getAllUsers } from '../repositories/auth'
 import type { AgentRecord } from '../repositories/agent'
-import { getAgent } from '../repositories/agent'
 import { createMainChatSession } from '../routes/project-main-chat'
 import { resolveNewMainChatSessionDefaults } from '../routes/project-main-chat-session'
 
@@ -20,18 +19,17 @@ export const resolveAgentChannelExecutorId = (
   preferredExecutorIds: Array<string | null | undefined>,
 ) => {
   const preferredIds = preferredExecutorIds.map(trimString).filter((value): value is string => Boolean(value))
-  // agent 默认官方云节点：保留 auto 标记，执行时由 resolveMainChatExecutor 按需分配云节点
-  if (preferredIds.some(isManagedCloudAutoExecutorId)) {
-    return MANAGED_CLOUD_AUTO_EXECUTOR_ID
+  // Keep an already-fixed visible node. Do not substitute another online node or cloud auto.
+  for (const executorId of preferredIds) {
+    if (isManagedCloudAutoExecutorId(executorId)) {
+      continue
+    }
+    const match = executors.find((executor) => executor.executorId === executorId)
+    if (match) {
+      return match.executorId
+    }
   }
-  const preferredExecutors = preferredIds
-    .map((executorId) => executors.find((executor) => executor.executorId === executorId))
-    .filter((executor): executor is Pick<ExecutorRecord, 'executorId' | 'status'> => Boolean(executor))
-
-  return preferredExecutors.find((executor) => executor.status === 'online')?.executorId
-    ?? executors.find((executor) => executor.status === 'online')?.executorId
-    ?? preferredExecutors[0]?.executorId
-    ?? executors[0]?.executorId
+  return undefined
 }
 
 const updateSession = (
@@ -147,13 +145,9 @@ export const ensureAgentChannelSession = (params: {
     selectedSessionId: params.state.selectedMainChatSessionId,
     customAgentId: params.agentId,
   })
-  const agent = getAgent(params.agentId)
-  const agentDefaultExecutorId = agent
-    ? readCustomAgentConfig(agent.config).defaultExecutorId.trim()
-    : ''
   const executorId = resolveAgentChannelExecutorId(
     listVisibleExecutorsForUser(params.ownerUserId),
-    [existingSession?.executorId, agentDefaultExecutorId, defaults.executorId],
+    [existingSession?.executorId],
   )
 
   if (existingSession) {

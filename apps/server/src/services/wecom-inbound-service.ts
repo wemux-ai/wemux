@@ -88,10 +88,6 @@ export const processWecomInboundMessage = async ({
     externalUserId: message.fromUserName,
     externalChatId: message.fromUserName,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     corpId: wecom.corpId.trim(),
     agentId: wecom.agentId.trim(),

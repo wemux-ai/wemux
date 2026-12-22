@@ -27,6 +27,8 @@ import { RuntimeLabel } from '../runtime/runtime-icons'
 import { api, resolveMediaUrl } from '../../lib/api'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn } from '../../lib/utils'
+import { toast } from 'sonner'
+import { useAppDialog } from '../ui/app-dialog-provider'
 import {
   resolveWorkspaceListItemDisplayStatus,
   type WorkspaceListItem,
@@ -709,6 +711,7 @@ export const WorkspacesTablePanel = memo(function WorkspacesTablePanel({
   onSwitchNode,
 }: WorkspacesTablePanelProps) {
   const { t } = useTranslation()
+  const { confirm } = useAppDialog()
 
   const [filter, setFilter] = useState<WorkspaceOverviewFilter>('all')
   const [query, setQuery] = useState('')
@@ -777,6 +780,19 @@ export const WorkspacesTablePanel = memo(function WorkspacesTablePanel({
   }, [allRows])
 
   const handleSwitchNode = useCallback(async (workspaceId: string, executorNodeId: string) => {
+    const target = executors.find((executor) => executor.executorId === executorNodeId)
+    const confirmed = await confirm({
+      title: t('workspaceOverview.switchNodeConfirmTitle', { defaultValue: '切换运行电脑' }),
+      description: t('workspaceOverview.switchNodeConfirmDescription', {
+        target: target?.name || executorNodeId,
+        defaultValue: '将把工作区切换到「{{target}}」，并在新电脑上重新准备目录/分支。旧电脑上未提交的改动、stash 和未推送提交不会自动迁移；有运行中或排队中的任务时会被拒绝。',
+      }),
+      confirmText: t('workspaceOverview.switchNodeConfirmAction', { defaultValue: '切换' }),
+      cancelText: t('common.cancel'),
+    })
+    if (!confirmed) {
+      return
+    }
     if (onSwitchNode) {
       onSwitchNode(workspaceId, executorNodeId)
       return
@@ -785,11 +801,16 @@ export const WorkspacesTablePanel = memo(function WorkspacesTablePanel({
     const workspace = items.find((i) => i.workspace.id === workspaceId)?.workspace
     if (!workspace) return
     try {
-      await api.updateWorkspace(workspaceId, { name: workspace.name, executorNodeId })
-    } catch {
-      // silent
+      const response = await api.updateWorkspace(workspaceId, { name: workspace.name, executorNodeId })
+      if (response.message) {
+        toast.success(response.message)
+      }
+    } catch (error) {
+      toast.error(error instanceof Error && error.message.trim()
+        ? error.message
+        : t('workspaceOverview.switchNodeFailed', { defaultValue: '切换运行电脑失败' }))
     }
-  }, [items, onSwitchNode])
+  }, [confirm, executors, items, onSwitchNode, t])
 
   // Sync optimistic state with server state
   useEffect(() => {

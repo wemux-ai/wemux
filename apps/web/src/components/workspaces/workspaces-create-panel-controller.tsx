@@ -38,6 +38,7 @@ export function WorkspacesCreatePanelController({
     createState,
     handleCreateWorkspace,
     handleUpdateCreateState,
+    orgRuntimeTarget,
   } = useWorkspacesCreateController({ ...controllerOptions, agentSettings })
 
   const closeCreatePanel = useCallback(() => {
@@ -58,6 +59,7 @@ export function WorkspacesCreatePanelController({
       modelError={createModelError}
       modelLoading={createModelLoading}
       modelOptions={createModelOptions}
+      orgRuntimeTarget={orgRuntimeTarget}
       projects={projects}
       onConnectGitHubApp={() => { void connectGitHubApp() }}
       onBack={onBack}

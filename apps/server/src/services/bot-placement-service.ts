@@ -26,6 +26,7 @@ import type { AgentRecord, ExecutorDescriptor } from '@shared/types'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { executorRegistry } from '../control-plane/executor-registry'
 import { getAgent as getCachedAgent } from '../repositories/agent'
+import { buildBotPlacementNodes, loadPlacementCandidateSet } from './placement-candidate-service'
 import {
   postgresBotRuntimePolicyStore,
   type BotRuntimePolicyRecord,
@@ -154,15 +155,6 @@ const toBindingInput = (binding: ComputerBotBindingRecord | null | undefined): B
   }
 }
 
-const toCandidateStatus = (
-  status: ExecutorDescriptor['status'] | undefined,
-): BotPlacementNode['status'] => {
-  if (status === 'online') return 'online'
-  if (status === 'pairing' || status === 'paired') return 'starting'
-  if (status === 'disabled') return 'revoked'
-  return 'offline'
-}
-
 const toPolicyInput = (record: BotRuntimePolicyRecord | null) => (
   record
     ? {
@@ -193,52 +185,12 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
   )
 
   const buildCandidates = async (ownerUserId: string): Promise<BotPlacementNode[]> => {
-    const [computers, visibleExecutors] = await Promise.all([
-      computerStore.listComputersByOwner(ownerUserId),
-      Promise.resolve(executors.listVisibleExecutors(ownerUserId)),
-    ])
-    const executorsById = new Map(visibleExecutors.map((executor) => [executor.executorId, executor]))
-    const computerIds = new Set(computers.map((computer) => computer.id))
-    const nodes: BotPlacementNode[] = []
-
-    for (const computer of computers) {
-      const executor = executorsById.get(computer.id) ?? executors.getExecutor(computer.id)
-      const status: BotPlacementNode['status'] = computer.approvalStatus === 'revoked'
-        ? 'revoked'
-        : computer.approvalStatus === 'pending_approval'
-          ? 'pending_approval'
-          : executor?.status === 'online'
-            ? 'online'
-            : 'offline'
-      nodes.push({
-        nodeId: computer.id,
-        kind: 'computer',
-        displayName: computer.name,
-        ownerUserId: computer.ownerUserId,
-        visibility: 'private',
-        status,
-        approvalStatus: computer.approvalStatus,
-        allowAgentControl: computer.accessPolicy.allowAgentControl === true,
-        ...(executor?.capabilities ? { capabilities: executor.capabilities } : {}),
-      })
-    }
-
-    for (const executor of visibleExecutors) {
-      if (computerIds.has(executor.executorId)) {
-        continue
-      }
-      nodes.push({
-        nodeId: executor.executorId,
-        kind: 'executor',
-        displayName: executor.name || executor.machineName || executor.executorId,
-        ownerUserId: executor.ownerUserId,
-        visibility: executor.visibility,
-        status: toCandidateStatus(executor.status),
-        ...(executor.capabilities ? { capabilities: executor.capabilities } : {}),
-      })
-    }
-
-    return nodes
+    const candidates = await loadPlacementCandidateSet(ownerUserId, {
+      listComputersByOwner: (id) => computerStore.listComputersByOwner(id),
+      listVisibleExecutors: (id) => executors.listVisibleExecutors(id),
+      getExecutor: (id) => executors.getExecutor(id),
+    })
+    return buildBotPlacementNodes(candidates)
   }
 
   const validatePolicyTarget = async (
@@ -546,6 +498,44 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         throw new Error('Failed to project BotDto')
       }
       return bot
+    },
+
+    async resolveConfiguredBotDefaultTarget(
+      ownerUserId: string,
+      botId: string,
+    ): Promise<import('@shared/runtime-placement').RuntimeTargetBotDefault | null> {
+      const normalizedOwner = ownerUserId.trim()
+      if (!normalizedOwner || !botId.trim()) {
+        return null
+      }
+      const agent = getOwnedAgent(normalizedOwner, botId)
+      if (!agent) {
+        return null
+      }
+      const policyRaw = await policyStore.getPolicy(botId)
+      const policyRecord = policyRaw && policyRaw.ownerUserId === normalizedOwner ? policyRaw : null
+      const bindingRaw = await loadBindingForBot(botId)
+      const binding = bindingRaw && bindingRaw.ownerUserId === normalizedOwner ? bindingRaw : null
+      const candidates = await buildCandidates(normalizedOwner)
+      const selection = resolveBotDefaultTarget({
+        policy: toPolicyInput(policyRecord),
+        legacyDefaultExecutorId: readLegacyDefaultExecutorId(agent),
+        activeComputerBinding: toBindingInput(binding),
+        candidates,
+      })
+      if (selection.source === 'system-default') {
+        // Bot 未配置默认节点：运行期跟随空间默认电脑，不从 cloud-headless 系统默认起算。
+        return null
+      }
+      const source = selection.source === 'binding-compat'
+        ? 'bot-binding' as const
+        : policyRecord
+          ? 'bot-policy' as const
+          : 'bot-legacy-default' as const
+      return {
+        target: selection.target,
+        source,
+      }
     },
 
     async deletePolicyForBot(botId: string): Promise<void> {

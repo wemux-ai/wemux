@@ -152,8 +152,6 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
     externalChatId: chatId || undefined,
     externalThreadId: threadContext.externalThreadId,
   })
-  if (!session.executorId) return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-
   const reaction = await addFeishuMessageReaction(config, {
     messageId,
     emojiType: workingReactions[Math.floor(Math.random() * workingReactions.length)],
