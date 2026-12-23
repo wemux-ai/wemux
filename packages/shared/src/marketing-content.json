@@ -789,5 +789,68 @@
     "author": "wemux Founding Team",
     "pointOfView": "An AI-native organization OS is the shared operating layer for people and agents, not a smarter assistant bolted onto an existing workflow.",
     "keyClaim": "Teams need an operating layer that coordinates people, agents, tasks, and real execution with human review before AI work can scale."
+  },
+  {
+    "collection": "blog",
+    "slug": "ai-native-organization-os-rollout-path",
+    "path": "/blog/ai-native-organization-os-rollout-path",
+    "title": "AI-Native Organization OS: A Practical Rollout Path",
+    "description": "A practical AI-native organization OS rollout: connect people, agents, tasks, real workers, and human review without losing delivery control.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "AI-native organization OS: a practical rollout path",
+    "heroDescription": "How engineering teams adopt an AI-native organization OS layer by layer — tasks, workers, review, then scale.",
+    "order": 6,
+    "status": "published",
+    "topicSlugs": [
+      "ai-native-organization-os",
+      "multi-agent-orchestration",
+      "ai-coding-delivery"
+    ],
+    "publishedAt": "2026-12-23",
+    "updatedAt": "2026-12-23",
+    "relatedPaths": [
+      "/blog/what-is-an-ai-native-organization-os",
+      "/use-cases/ai-native-organization-os",
+      "/compare/best-ai-coding-platform-for-teams",
+      "/docs/worker-install"
+    ],
+    "author": "wemux Founding Team",
+    "authorUrl": "https://zijiekyro.com/about",
+    "pointOfView": "An AI-native organization OS is adopted layer by layer — tasks, workers, review, then scale — not by switching on autonomy everywhere at once.",
+    "keyClaim": "Teams get value from an AI-native organization OS when every agent task has an owner, a real workstation, and a human review gate before merge."
+  },
+  {
+    "collection": "blog",
+    "slug": "manage-multiple-ai-coding-agents-and-human-tasks",
+    "path": "/blog/manage-multiple-ai-coding-agents-and-human-tasks",
+    "title": "Manage Multiple AI Coding Agents Without Losing Control",
+    "description": "How engineering teams manage multiple AI coding agents and human tasks: routing, isolated worktrees, logs, review, and clear ownership.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "Manage multiple AI coding agents without losing control",
+    "heroDescription": "A practical operating model for parallel AI coding agents and human tasks: shared board, isolated worktrees, logs, and human review.",
+    "order": 7,
+    "status": "published",
+    "topicSlugs": [
+      "multi-agent-orchestration",
+      "ai-coding-delivery",
+      "ai-native-organization-os"
+    ],
+    "publishedAt": "2026-12-23",
+    "updatedAt": "2026-12-23",
+    "relatedPaths": [
+      "/use-cases/manage-multiple-ai-coding-agents",
+      "/blog/from-ai-demo-to-ai-delivery-stack",
+      "/compare/best-ai-coding-platform-for-teams"
+    ],
+    "author": "wemux Founding Team",
+    "authorUrl": "https://zijiekyro.com/about",
+    "pointOfView": "Managing multiple AI coding agents is a task-and-delivery problem, not a model-speed problem.",
+    "keyClaim": "Teams keep control of parallel AI coding agents when every task is routed to an isolated worktree, logged, and approved by a human before merge."
   }
 ]
