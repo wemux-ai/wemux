@@ -242,8 +242,8 @@ export function buildMarketingTopicDirectoryStructuredData(topics: MarketingTopi
     '@graph': [
       {
         '@type': 'CollectionPage',
-        description: 'Explore wemux guides, comparisons, and use cases on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
-        name: 'wemux Topics — AI-Native Organization & Multi-Agent Workflows',
+        description: 'Browse wemux guides, comparisons, and use cases on AI-native organization OS, agent orchestration, remote handoff, and persistent AI coding.',
+        name: 'Topics — AI-Native Organization & Multi-Agent Workflows',
         url: buildPageUrl('/topics'),
         mainEntity: {
           '@type': 'ItemList',

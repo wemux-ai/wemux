@@ -51,32 +51,44 @@ const newPaths = [
 
 test('indexed marketing pages expose the required exact titles and descriptions', () => {
   assert.equal(
+    getSeoIndexedMarketingPage('/')?.title,
+    'wemux — AI-Native Organization OS for AI Agent Teams',
+  )
+  assert.equal(
     getSeoIndexedMarketingPage('/')?.description,
-    'wemux is the AI-Native Operating System for your organization—orchestrate AI agents across real machines, repositories, and persistent team workflows.',
+    'wemux is the AI-native organization OS: plan tasks, orchestrate AI agents on real machines, route workers, and review every result with humans in control.',
+  )
+  assert.equal(
+    getSeoIndexedMarketingPage('/download')?.title,
+    'Download wemux Desktop App for macOS & Windows',
+  )
+  assert.equal(
+    getSeoIndexedMarketingPage('/download')?.description,
+    'Download the wemux desktop client for macOS and Windows: manage AI agent tasks, workers, logs, and review from one console.',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/topics')?.title,
-    'wemux Topics — AI-Native Organization & Multi-Agent Workflows',
+    'Topics — AI-Native Organization & Multi-Agent Workflows',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/topics')?.description,
-    'Explore wemux guides, comparisons, and use cases on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
+    'Browse wemux guides, comparisons, and use cases on AI-native organization OS, agent orchestration, remote handoff, and persistent AI coding.',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/blog')?.description,
-    'wemux founder notes and technical articles on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations.',
+    'Guides and founder notes on AI-native organization OS, multi-agent orchestration, persistent AI coding, remote handoff, and real workstations.',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/compare')?.title,
-    'wemux Comparisons — AI-Native Organization OS vs Coding Tools',
+    'wemux Comparisons — AI Coding Platform vs Chat & Editors',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/compare')?.description,
-    'Compare wemux against Cursor, Claude Code, Codex, Devin, Copilot, and Replit for persistent multi-agent execution and team delivery.',
+    'Compare wemux with Cursor, Claude Code, Codex, Copilot, Devin, Replit, and more for multi-agent delivery, worker routing, and team review.',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/use-cases')?.description,
-    'See how teams use wemux for AI-native organization workflows, multi-agent orchestration, remote handoff, and persistent execution across real machines.',
+    'See how teams use wemux for AI coding delivery, multi-agent orchestration, remote handoff, and persistent execution across real machines.',
   )
 })
 
@@ -85,19 +97,24 @@ test('rss feed uses the required description and includes the new blog post', ()
 
   assert.match(
     rssXml,
-    /<description>wemux founder notes and technical articles on AI-native organization workflows, multi-agent orchestration, persistent execution, and real workstations\.<\/description>/,
+    /<description>Guides and founder notes on AI-native organization OS, multi-agent orchestration, persistent AI coding, remote handoff, and real workstations\.<\/description>/,
   )
   assert.match(rssXml, /https:\/\/wemux\.ai\/blog\/what-is-an-ai-native-organization-os/)
 })
 
-test('sitemap includes the new pages with 2026-12-18 lastmod dates', () => {
+test('sitemap reflects changed marketing page dates and keeps unchanged pages on their prior lastmod', () => {
   const sitemapXml = buildIndexedMarketingSitemapXml()
+  const expectedLastModified: Record<string, string> = {
+    '/use-cases/ai-native-organization-os': '2026-12-18',
+    '/blog/what-is-an-ai-native-organization-os': '2026-12-23',
+    '/topics/ai-native-organization-os': '2026-12-23',
+  }
 
   for (const path of newPaths) {
     const page = getSeoIndexedMarketingPage(path)
     assert.ok(page, `missing indexed page ${path}`)
-    assert.equal(page.lastModified, '2026-12-18')
-    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>2026-12-18</lastmod>`))
+    assert.equal(page.lastModified, expectedLastModified[path])
+    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>${expectedLastModified[path]}</lastmod>`))
   }
 })
 

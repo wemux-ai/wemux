@@ -243,8 +243,8 @@ export const landingMeta: Record<Language, { title: string; description: string 
     description: 'Wemux 是 AI 原生组织的操作系统：团队与 Agent 在同一个系统中协作，任务、Agent 会话、文档与上下文共享，跨团队、跨组织的项目都能放进同一条流程。',
   },
   en: {
-    title: 'Wemux - The AI-Native Operating System for Your Organization',
-    description: 'wemux is the AI-Native Operating System for your organization—orchestrate AI agents across real machines, repositories, and persistent team workflows.',
+    title: 'wemux — AI-Native Organization OS for AI Agent Teams',
+    description: 'wemux is the AI-native organization OS: plan tasks, orchestrate AI agents on real machines, route workers, and review every result with humans in control.',
   },
 }
 

@@ -70,6 +70,8 @@ Not every team does. A single person using one assistant on one machine may not 
 
 Remote and small engineering teams often reach this point early, because context and ownership are already distributed. See [AI coding workflow for remote teams](/use-cases/ai-coding-workflow-for-remote-teams).
 
+If you are comparing options for a team, see [best AI coding platform for teams](/compare/best-ai-coding-platform-for-teams).
+
 ## Beyond development
 
 Development is the first workflow for Wemux, not the only one. Product planning, content writing, and operations such as launch checklists, growth experiments, and feedback triage can use the same board-driven process of kanban, agents, and execution workers.

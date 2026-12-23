@@ -40,4 +40,4 @@ This is exactly why one-click transfer matters in wemux. When a current machine 
 
 That is a better mental model for AI agents. Humans may stop working for the day. Machines may change. The task should still have a path forward.
 
-That is also a strong SEO cluster for Wemux: remote handoff, persistent AI coding, AI task transfer, and multi-machine AI workflow are all increasingly concrete search intents as the market matures.
+If you are evaluating how this pattern fits a delivery workflow, see the [Codex Handoff alternative](/compare/codex-handoff-alternative) comparison.

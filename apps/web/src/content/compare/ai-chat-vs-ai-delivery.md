@@ -31,3 +31,5 @@ Use chat to think faster. Use a delivery console to route, execute, review, and 
 
 That is the position behind Wemux: not another assistant tab, but a system for turning AI output into accountable team execution.
 
+That operating layer is what we describe as an [AI-native organization OS](/blog/what-is-an-ai-native-organization-os).
+
