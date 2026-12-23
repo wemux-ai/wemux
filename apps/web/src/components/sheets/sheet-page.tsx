@@ -78,6 +78,8 @@ export function SheetPage({ fileId }: { fileId: string }) {
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [panel, setPanel] = useState<Panel>(null)
   const [versions, setVersions] = useState<SheetVersionMeta[]>([])
+  const [versionPreview, setVersionPreview] = useState<{ version: number; content: string } | null>(null)
+  const [previewLoading, setPreviewLoading] = useState<number | null>(null)
   const [auditEvents, setAuditEvents] = useState<SheetAuditEventRecord[]>([])
   const [confirmations, setConfirmations] = useState<SheetConfirmationRecord[]>([])
   const [permissionOpen, setPermissionOpen] = useState(false)
@@ -312,6 +314,7 @@ export function SheetPage({ fileId }: { fileId: string }) {
 
   const openPanel = async (next: Exclude<Panel, null>) => {
     setPanel((current) => (current === next ? null : next))
+    setVersionPreview(null)
     if (panel === next) return
     try {
       if (next === 'versions') {
@@ -326,6 +329,19 @@ export function SheetPage({ fileId }: { fileId: string }) {
     }
   }
 
+  const previewVersion = async (version: number) => {
+    setPreviewLoading(version)
+    try {
+      const exported = await api.exportSheet(workspaceId, fileId, 'csv', version)
+      const content = await exported.blob.text()
+      setVersionPreview({ version, content })
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '加载版本预览失败', tone: 'error' })
+    } finally {
+      setPreviewLoading(null)
+    }
+  }
+
   const restore = async (version: number) => {
     if (!canEdit) return
     if (!window.confirm(`确认恢复到版本 v${version}？当前表格内容会被该版本替换，历史版本仍会保留。`)) return
@@ -335,6 +351,7 @@ export function SheetPage({ fileId }: { fileId: string }) {
       const restored = await api.restoreSheetVersion(workspaceId, fileId, version)
       reloadFromSnapshot(restored.snapshot)
       setNotice({ text: `已恢复版本 ${version}，当前版本 ${restored.snapshot.version}`, tone: 'info' })
+      setVersionPreview(null)
       setPanel(null)
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : '恢复失败', tone: 'error' })
@@ -514,31 +531,75 @@ export function SheetPage({ fileId }: { fileId: string }) {
         </div>
 
         {panel === 'versions' ? (
-          <EditorSidePanel title="版本历史" onClose={() => setPanel(null)} testId="sheet-versions">
-            <p className="mb-2 text-[11px] leading-4 text-zinc-500">每次保存或自动保存都会生成新版本，可恢复到任一历史版本。</p>
-            <div className="space-y-2">
-              {versions.map((item) => (
-                <div key={item.version} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-zinc-200">版本 v{item.version}</span>
-                    {canEdit ? (
-                      <button
-                        type="button"
-                        className="rounded border border-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-                        disabled={busy}
-                        onClick={() => void restore(item.version)}
-                      >
-                        恢复
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    {formatDateTime(item.createdAt)} · {formatBytes(item.byteSize)}
-                  </p>
+          <EditorSidePanel
+            title={versionPreview ? `版本 v${versionPreview.version} 预览` : '版本历史'}
+            onClose={() => { setPanel(null); setVersionPreview(null) }}
+            testId="sheet-versions"
+          >
+            {versionPreview ? (
+              <>
+                <button
+                  type="button"
+                  className="mb-2 text-[11px] text-zinc-400 underline-offset-2 hover:text-zinc-100 hover:underline"
+                  onClick={() => setVersionPreview(null)}
+                >
+                  ← 返回版本列表
+                </button>
+                <div className="mb-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                  <p className="text-[11px] text-zinc-500">版本 v{versionPreview.version} 的 CSV 预览（首个工作表）</p>
                 </div>
-              ))}
-              {versions.length === 0 ? <p className="py-6 text-center text-[11px] text-zinc-600">还没有历史版本。</p> : null}
-            </div>
+                <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-lg border border-zinc-800 bg-white px-3 py-2 font-mono text-[11px] leading-5 text-zinc-900">
+                  {versionPreview.content.trim() || '（该版本暂无内容）'}
+                </pre>
+                {canEdit ? (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void restore(versionPreview.version)}
+                    className="mt-3 h-7 w-full rounded-md bg-zinc-100 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+                  >
+                    恢复到此版本
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <p className="mb-2 text-[11px] leading-4 text-zinc-500">每次保存或自动保存都会生成新版本，可预览或恢复到任一历史版本。</p>
+                <div className="space-y-2">
+                  {versions.map((item) => (
+                    <div key={item.version} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-200">版本 v{item.version}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            className="rounded border border-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
+                            disabled={previewLoading === item.version}
+                            onClick={() => void previewVersion(item.version)}
+                          >
+                            {previewLoading === item.version ? '加载中…' : '预览'}
+                          </button>
+                          {canEdit ? (
+                            <button
+                              type="button"
+                              className="rounded border border-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
+                              disabled={busy}
+                              onClick={() => void restore(item.version)}
+                            >
+                              恢复
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <p className="mt-1 text-[11px] text-zinc-500">
+                        {formatDateTime(item.createdAt)} · {formatBytes(item.byteSize)}
+                      </p>
+                    </div>
+                  ))}
+                  {versions.length === 0 ? <p className="py-6 text-center text-[11px] text-zinc-600">还没有历史版本。</p> : null}
+                </div>
+              </>
+            )}
           </EditorSidePanel>
         ) : null}
 

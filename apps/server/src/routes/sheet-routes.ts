@@ -10,6 +10,7 @@ import {
   decideSheetConfirmation,
   deleteSheet,
   exportSheet,
+  exportSheetVersion,
   importSheetForActor,
   isSheetConfirmationResult,
   listPendingSheetConfirmations,
@@ -151,7 +152,17 @@ const registerScopeRoutes = (
     const resolved = await withActor(c)
     if ('error' in resolved) return resolved.error!
     const format = c.req.query('format') === 'xlsx' ? 'xlsx' : 'csv'
-    const exported = await exportSheet({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), format)
+    const versionRaw = c.req.query('version')
+    let exported: Awaited<ReturnType<typeof exportSheet>>
+    if (versionRaw !== undefined && versionRaw !== '') {
+      const version = Number(versionRaw)
+      if (!Number.isInteger(version) || version <= 0) {
+        throw new BaseServiceError('INVALID_VERSION', 'version must be a positive integer', 400)
+      }
+      exported = await exportSheetVersion({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), version, format)
+    } else {
+      exported = await exportSheet({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), format)
+    }
     const type = format === 'xlsx'
       ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       : 'text/csv; charset=utf-8'

@@ -42,6 +42,7 @@ import { getStoredCollaborationWorkspaceId } from '../../lib/collaboration-works
 import { actorLabel, baseAuditLabel, formatDateTime, shortActorId } from '../../lib/editor-labels'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 import { EditorSidePanel } from '../editor/editor-side-panel'
 import { EditorTopbar } from '../editor/editor-topbar'
 import { DrivePermissionDialog } from '../drive/drive-share-permission-dialogs'
@@ -96,6 +97,76 @@ const displayText = (value: unknown): string => {
 }
 
 const isNumericField = (field: BaseFieldRecord) => field.type === 'number' || field.type === 'duration'
+
+/** Text shown in the grid and detail summary; dates are rendered in local date form. */
+const displayCellText = (field: BaseFieldRecord, value: unknown): string => {
+  if (field.type === 'date') {
+    const raw = displayText(value)
+    const parsed = Date.parse(raw)
+    if (raw && !Number.isNaN(parsed)) return new Date(parsed).toLocaleDateString('zh-CN')
+    return raw
+  }
+  return displayText(value)
+}
+
+/** Value loaded into an edit input (date inputs need YYYY-MM-DD). */
+const inputDraftFor = (field: BaseFieldRecord, value: unknown): string => {
+  if (field.type === 'date') {
+    const raw = displayText(value)
+    const parsed = Date.parse(raw)
+    if (raw && !Number.isNaN(parsed)) return new Date(parsed).toISOString().slice(0, 10)
+    return ''
+  }
+  return displayText(value)
+}
+
+const parseCsvRows = (input: string): string[][] => {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let inQuotes = false
+  const text = input.replace(/^\uFEFF/, '')
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"'
+          i += 1
+        } else {
+          inQuotes = false
+        }
+      } else {
+        cell += ch
+      }
+    } else if (ch === '"') {
+      inQuotes = true
+    } else if (ch === ',') {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1
+      row.push(cell)
+      cell = ''
+      if (row.some((value) => value.trim() !== '')) rows.push(row)
+      row = []
+    } else {
+      cell += ch
+    }
+  }
+  row.push(cell)
+  if (row.some((value) => value.trim() !== '')) rows.push(row)
+  return rows
+}
+
+const csvEscape = (value: string) => (/[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+
+const encodeBase64Utf8 = (text: string): string => {
+  const bytes = new TextEncoder().encode(text)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
 
 const convertCellValue = (field: BaseFieldRecord, raw: string): unknown => {
   const text = raw.trim()
@@ -154,6 +225,7 @@ type FilterDraft = { conjunction: 'and' | 'or'; conditions: FilterCondition[] }
 type SortDraft = { fieldKey: string; direction: 'asc' | 'desc' }
 type Notice = { text: string; tone: 'info' | 'error' }
 type FieldPanel = { mode: 'add' } | { mode: 'edit'; key: string } | null
+type ImportWizard = { filename: string; headers: string[]; rows: string[][]; mapping: string[] }
 
 const emptyFilter = (): FilterDraft => ({ conjunction: 'and', conditions: [{ fieldKey: '', operator: 'eq', value: '' }] })
 
@@ -168,8 +240,9 @@ function BaseCell({ field, value, canEdit, onSave }: BaseCellProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
-  const text = displayText(value)
+  const text = displayCellText(field, value)
   const numeric = isNumericField(field)
+  const editableText = inputDraftFor(field, value)
 
   useEffect(() => {
     if (editing) {
@@ -180,14 +253,19 @@ function BaseCell({ field, value, canEdit, onSave }: BaseCellProps) {
 
   const start = () => {
     if (!canEdit) return
-    setDraft(text)
+    if (field.type === 'checkbox') {
+      const next = value === true || value === 'true' ? 'false' : 'true'
+      void onSave(next).catch(() => {})
+      return
+    }
+    setDraft(editableText)
     setEditing(true)
   }
 
   const commit = async () => {
     if (!editing) return
     setEditing(false)
-    if (draft === text) return
+    if (draft === editableText) return
     try {
       await onSave(draft)
     } catch {
@@ -205,10 +283,11 @@ function BaseCell({ field, value, canEdit, onSave }: BaseCellProps) {
           className={cn(
             'block min-h-9 w-full cursor-text px-3 py-2 text-left text-xs text-zinc-200 outline-none transition-colors hover:bg-zinc-800/40 focus:bg-zinc-800/50 disabled:cursor-default disabled:hover:bg-transparent',
             numeric && 'text-right tabular-nums',
+            field.type === 'checkbox' && 'text-center',
           )}
-          title={canEdit ? '点击编辑' : undefined}
+          title={canEdit ? (field.type === 'checkbox' ? '点击切换' : '点击编辑') : undefined}
         >
-          {text || <span className="text-zinc-700">—</span>}
+          {text || <span className="text-zinc-700">{field.type === 'checkbox' ? '否' : '—'}</span>}
         </button>
       </td>
     )
@@ -218,6 +297,7 @@ function BaseCell({ field, value, canEdit, onSave }: BaseCellProps) {
     <td className="border-b border-zinc-900 px-0 py-0 align-middle">
       <input
         ref={inputRef}
+        type={field.type === 'date' ? 'date' : 'text'}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}
@@ -226,7 +306,7 @@ function BaseCell({ field, value, canEdit, onSave }: BaseCellProps) {
             event.preventDefault()
             void commit()
           } else if (event.key === 'Escape') {
-            setDraft(text)
+            setDraft(editableText)
             setEditing(false)
           }
         }}
@@ -277,6 +357,7 @@ export function BasePage({ fileId }: { fileId: string }) {
   const [auditEvents, setAuditEvents] = useState<BaseAuditEventRecord[]>([])
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null)
   const [detailDraft, setDetailDraft] = useState<Record<string, string>>({})
+  const [importWizard, setImportWizard] = useState<ImportWizard | null>(null)
   const [permissionOpen, setPermissionOpen] = useState(false)
 
   const canEdit = canEditRole(role)
@@ -556,16 +637,16 @@ export function BasePage({ fileId }: { fileId: string }) {
   const openDetail = (record: BaseRecordRecord) => {
     setAuditOpen(false)
     setDetailRecordId(record.id)
-    setDetailDraft(Object.fromEntries(fields.map((field) => [field.key, displayText(record.values[field.key])])))
+    setDetailDraft(Object.fromEntries(fields.map((field) => [field.key, inputDraftFor(field, record.values[field.key])])))
   }
 
   const saveDetailField = async (record: BaseRecordRecord, field: BaseFieldRecord) => {
     const raw = detailDraft[field.key] ?? ''
-    if (raw === displayText(record.values[field.key])) return
+    if (raw === inputDraftFor(field, record.values[field.key])) return
     try {
       await saveCell(record, field, raw)
     } catch {
-      setDetailDraft((current) => ({ ...current, [field.key]: displayText(record.values[field.key]) }))
+      setDetailDraft((current) => ({ ...current, [field.key]: inputDraftFor(field, record.values[field.key]) }))
     }
   }
 
@@ -656,27 +737,61 @@ export function BasePage({ fileId }: { fileId: string }) {
   const onImport = async (list: FileList | null) => {
     const csv = list?.[0]
     if (!csv) return
+    if (csv.size > 1024 * 1024) {
+      setNotice({ text: '单个 CSV 不能超过 1MB', tone: 'error' })
+      if (importRef.current) importRef.current.value = ''
+      return
+    }
+    setNotice(null)
+    try {
+      const text = await csv.text()
+      const rows = parseCsvRows(text)
+      if (rows.length < 2) throw new Error('CSV 至少需要表头和一行数据')
+      const headers = rows[0].map((header) => header.trim())
+      if (headers.every((header) => !header)) throw new Error('未识别到 CSV 表头')
+      const mapping = headers.map((header) => {
+        const lower = header.toLowerCase()
+        return fields.find((field) => field.key.toLowerCase() === lower)?.key
+          ?? fields.find((field) => field.name === header)?.key
+          ?? ''
+      })
+      const dataRows = rows.slice(1).filter((row) => row.some((cell) => cell.trim() !== ''))
+      if (dataRows.length === 0) throw new Error('CSV 里没有可导入的数据行')
+      setImportWizard({ filename: csv.name, headers, rows: dataRows.slice(0, 2000), mapping })
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '读取 CSV 失败', tone: 'error' })
+    } finally {
+      if (importRef.current) importRef.current.value = ''
+    }
+  }
+
+  const confirmImport = async () => {
+    if (!importWizard) return
+    const mapped = importWizard.mapping
+      .map((key, index) => ({ key, index }))
+      .filter((item): item is { key: string; index: number } => Boolean(item.key))
+    if (mapped.length === 0) {
+      setNotice({ text: '请至少将一个 CSV 列映射到字段', tone: 'error' })
+      return
+    }
+    if (new Set(mapped.map((item) => item.key)).size !== mapped.length) {
+      setNotice({ text: '同一字段不能被多个 CSV 列同时映射', tone: 'error' })
+      return
+    }
+    const headerLine = mapped.map((item) => csvEscape(item.key)).join(',')
+    const lines = importWizard.rows.map((row) => mapped.map((item) => csvEscape(String(row[item.index] ?? '').trim())).join(','))
+    const csvText = [headerLine, ...lines].join('\n')
     setBusy(true)
     setNotice(null)
     try {
-      const contentBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onerror = () => reject(new Error('读取文件失败'))
-        reader.onload = () => {
-          const result = String(reader.result ?? '')
-          const comma = result.indexOf(',')
-          resolve(comma >= 0 ? result.slice(comma + 1) : result)
-        }
-        reader.readAsDataURL(csv)
-      })
-      const imported = await api.importBaseCsv(workspaceId, fileId, contentBase64)
+      const imported = await api.importBaseCsv(workspaceId, fileId, encodeBase64Utf8(csvText))
+      setImportWizard(null)
       setNotice({ text: `已追加 ${imported.created} 条记录`, tone: 'info' })
       await fetchRecords(1, appliedFilter, appliedSort, viewId)
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : '导入失败', tone: 'error' })
     } finally {
       setBusy(false)
-      if (importRef.current) importRef.current.value = ''
     }
   }
 
@@ -1243,6 +1358,7 @@ export function BasePage({ fileId }: { fileId: string }) {
                     {field.required ? <span className="text-rose-400">*</span> : null}
                   </span>
                   <input
+                    type={field.type === 'date' ? 'date' : 'text'}
                     className={cn(
                       'h-8 w-full rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700 focus:border-zinc-600',
                       isNumericField(field) && 'text-right tabular-nums',
@@ -1261,6 +1377,72 @@ export function BasePage({ fileId }: { fileId: string }) {
           </EditorSidePanel>
         ) : null}
       </div>
+
+      <Dialog open={Boolean(importWizard)} onOpenChange={(open) => { if (!open) setImportWizard(null) }}>
+        <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>导入 CSV</DialogTitle>
+            <p className="text-[11px] text-zinc-500">
+              {importWizard ? `${importWizard.filename} · ${importWizard.rows.length} 行数据 · 把 CSV 列对应到字段；未映射的列会被忽略。` : ''}
+            </p>
+          </DialogHeader>
+          {importWizard ? (
+            <>
+              <div className="max-h-[45vh] overflow-auto px-5 py-2">
+                <table className="w-full border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-800 text-left text-[11px] text-zinc-500">
+                      <th className="py-1.5 pr-3 font-medium">CSV 列</th>
+                      <th className="py-1.5 pr-3 font-medium">示例值</th>
+                      <th className="py-1.5 font-medium">对应字段</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importWizard.headers.map((header, index) => (
+                      <tr key={`${header}-${index}`} className="border-b border-zinc-900">
+                        <td className="py-1.5 pr-3 text-zinc-300">{header || `第 ${index + 1} 列`}</td>
+                        <td className="max-w-[180px] truncate py-1.5 pr-3 text-zinc-500">{importWizard.rows[0]?.[index] ?? ''}</td>
+                        <td className="py-1.5">
+                          <select
+                            className="h-7 w-full max-w-[220px] rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none"
+                            value={importWizard.mapping[index] ?? ''}
+                            onChange={(event) => {
+                              const value = event.target.value
+                              setImportWizard((current) => current ? {
+                                ...current,
+                                mapping: current.mapping.map((item, i) => (i === index ? value : item)),
+                              } : current)
+                            }}
+                            aria-label={`CSV 列 ${header || index + 1} 对应字段`}
+                          >
+                            <option value="">不导入</option>
+                            {fields.map((field) => (
+                              <option key={field.key} value={field.key}>{field.name}（{FIELD_LABELS[field.type]}）</option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <DialogFooter className="px-5 pb-4">
+                <p className="mr-auto text-[11px] leading-4 text-zinc-600">导入只追加记录，不会覆盖已有行。</p>
+                <Button
+                  variant="ghost"
+                  onClick={() => setImportWizard(null)}
+                  className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+                >取消</Button>
+                <Button
+                  disabled={busy || !importWizard.mapping.some(Boolean)}
+                  onClick={() => void confirmImport()}
+                  className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+                >导入 {importWizard.rows.length} 行</Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       {permissionOpen && file ? (
         <DrivePermissionDialog

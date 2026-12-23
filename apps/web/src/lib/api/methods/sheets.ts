@@ -55,8 +55,8 @@ export const sheetMethods = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  exportSheet: async (workspaceId: string | null, fileId: string, format: 'csv' | 'xlsx'): Promise<{ blob: Blob; filename: string }> => {
-    const response = await authFetch(`${sheetsBase(workspaceId)}/${encodeURIComponent(fileId)}/export?format=${format}`)
+  exportSheet: async (workspaceId: string | null, fileId: string, format: 'csv' | 'xlsx', version?: number): Promise<{ blob: Blob; filename: string }> => {
+    const response = await authFetch(`${sheetsBase(workspaceId)}/${encodeURIComponent(fileId)}/export?format=${format}${version !== undefined ? `&version=${version}` : ''}`)
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       throw new Error(text || `导出失败（${response.status}）`)

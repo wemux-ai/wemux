@@ -539,6 +539,27 @@ export const exportSheet = async (
   }
 }
 
+export const exportSheetVersion = async (
+  ctx: BaseActorContext,
+  fileId: string,
+  version: number,
+  format: 'csv' | 'xlsx',
+): Promise<{ format: 'csv' | 'xlsx'; filename: string; bytes: Uint8Array }> => {
+  const { file } = await requireSheetFile(ctx, fileId, 'read', 'sheet.export')
+  const historical = await getSheetVersionSnapshot(fileId, version)
+  if (!historical) throw new BaseServiceError('SHEET_VERSION_NOT_FOUND', 'Sheet version not found', 404)
+  const models = modelsFromSnapshot(historical.snapshotJson)
+  const baseName = file.name.replace(/[\\/:*?"<>|]+/g, '_')
+  try {
+    if (format === 'csv') {
+      return { format, filename: `${baseName}-v${version}.csv`, bytes: Buffer.from(exportCsvText(models), 'utf8') }
+    }
+    return { format, filename: `${baseName}-v${version}.xlsx`, bytes: await exportXlsxBytes(models) }
+  } catch (error) {
+    throw asIoError(error, 'INVALID_IMPORT')
+  }
+}
+
 export const listSheetVersions = async (ctx: BaseActorContext, fileId: string): Promise<SheetVersionMeta[]> => {
   await requireSheetFile(ctx, fileId, 'read', 'sheet.versions_list')
   return listSheetVersionMetas(fileId)
