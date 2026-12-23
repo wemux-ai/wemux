@@ -11,7 +11,7 @@ import type { ChildProcess } from 'node:child_process'
 import { createOpencodeClient } from '@opencode-ai/sdk'
 import { parseOpencodeConfigContent } from '@shared/opencode-config'
 import { resolveExecutable } from '../../core/command-utils'
-import { resolveOpencodeExecutable } from '../../core/opencode-runtime'
+import { resolveSpawnableOpencodeExecutable } from '../../core/opencode-runtime'
 import { shouldSpawnWithShellOnWindows } from '../agent-runner-shared'
 import { getErrorText, logWorkerOpencodeDebug } from './shared'
 
@@ -81,7 +81,7 @@ export const parseOpencodeServerListeningUrl = (line: string): string | null => 
 }
 
 const resolveOpencodeLaunchCommand = () => {
-  const opencodeExecutable = resolveOpencodeExecutable()
+  const opencodeExecutable = resolveSpawnableOpencodeExecutable()
   if (opencodeExecutable) {
     return {
       command: opencodeExecutable,
