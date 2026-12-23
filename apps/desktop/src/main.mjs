@@ -39,6 +39,10 @@ import {
   parseHostTrayState,
   requestWorkerHostApi,
 } from './computer-host.mjs'
+import {
+  createDesktopUpdateController,
+  requestLocalWorkerActivity,
+} from './desktop-updater.mjs'
 
 const { autoUpdater } = updater
 const DESKTOP_SCHEME = 'wemux-app'
@@ -89,8 +93,6 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow = null
 let tray = null
 let isQuitting = false
-let pendingUpdate = null
-let updateDownloaded = false
 let pendingDeepLinks = []
 let workerTrayStatus = {
   running: false,
@@ -862,42 +864,32 @@ const createTray = () => {
 
 const emitUpdate = (payload) => sendRendererEvent('wemux:update', payload)
 
+const desktopUpdateController = createDesktopUpdateController({
+  autoUpdater,
+  getAppVersion: () => app.getVersion(),
+  isPackaged: () => app.isPackaged,
+  emit: emitUpdate,
+  getLocalActivity: () => requestLocalWorkerActivity({
+    workerStatus: workerTrayStatus,
+  }),
+  quitAndInstall: () => {
+    isQuitting = true
+    autoUpdater.quitAndInstall(false, true)
+  },
+  logger: console,
+})
+
 const configureUpdater = () => {
-  autoUpdater.autoDownload = false
-  autoUpdater.autoInstallOnAppQuit = true
-  autoUpdater.on('update-available', (info) => {
-    pendingUpdate = {
-      currentVersion: app.getVersion(),
-      version: info.version,
-      notes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
-    }
-    emitUpdate({ type: 'available', ...pendingUpdate })
-  })
-  autoUpdater.on('update-not-available', () => emitUpdate({ type: 'none' }))
-  autoUpdater.on('download-progress', (progress) => {
-    emitUpdate({ type: 'downloading', received: progress.transferred, total: progress.total })
-  })
-  autoUpdater.on('update-downloaded', () => {
-    updateDownloaded = true
-    emitUpdate({ type: 'installed' })
-  })
-  autoUpdater.on('error', (error) => emitUpdate({ type: 'error', message: error.message }))
+  desktopUpdateController.configure()
 }
 
 const checkForDesktopUpdate = async () => {
-  if (!app.isPackaged) {
-    emitUpdate({ type: 'none' })
-    return null
-  }
-  await autoUpdater.checkForUpdates()
-  return pendingUpdate
+  return desktopUpdateController.checkForUpdates({ manual: true })
 }
 
 const installDesktopUpdate = async () => {
   if (!app.isPackaged) throw new Error('开发模式不支持自动更新')
-  if (!pendingUpdate) await checkForDesktopUpdate()
-  if (!pendingUpdate) return
-  await autoUpdater.downloadUpdate()
+  await desktopUpdateController.downloadNow({ manual: true })
 }
 
 const registerIpc = () => {
@@ -988,16 +980,16 @@ const registerIpc = () => {
       case 'check_for_update':
         return checkForDesktopUpdate()
       case 'pending_update':
-        return pendingUpdate
+        return desktopUpdateController.getPendingUpdate()
       case 'install_update':
         return installDesktopUpdate()
       case 'restart_app':
-        if (updateDownloaded) autoUpdater.quitAndInstall(false, true)
-        else {
-          isQuitting = true
-          app.relaunch()
-          app.exit(0)
+        if (desktopUpdateController.hasDownloadedUpdate()) {
+          return desktopUpdateController.requestRestart({ trigger: 'command' })
         }
+        isQuitting = true
+        app.relaunch()
+        app.exit(0)
         return null
       default:
         throw new Error(`unsupported desktop command: ${String(command)}`)
@@ -1139,6 +1131,7 @@ if (!gotSingleInstanceLock) {
   })
   app.on('before-quit', () => {
     isQuitting = true
+    desktopUpdateController.stop()
     stopMeetingRuntime()
     persistWindowState()
   })
@@ -1186,7 +1179,7 @@ if (!gotSingleInstanceLock) {
       dispatchDeepLinks(takeDeepLinksFromArgv(process.argv))
 
       if (app.isPackaged) {
-        setTimeout(() => void checkForDesktopUpdate().catch(() => {}), 8_000).unref()
+        desktopUpdateController.start()
       }
     })
     .catch((error) => console.error('[desktop] failed to bootstrap Electron', error))
