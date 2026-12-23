@@ -154,7 +154,7 @@ export const marketingCoreDownloadLinks: MarketingLlmsLink[] = [
   {
     path: '/download',
     title: 'Download',
-    description: 'Download the wemux desktop app for macOS, Windows, and Linux.',
+    description: 'Download the wemux desktop app for macOS and Windows.',
   },
   {
     path: '/docs/en/docs/getting-started/installation',

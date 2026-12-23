@@ -44,5 +44,3 @@ Small engineering teams do not usually need a giant process layer. They need jus
 - one review path back to humans
 
 That is the point of the workflow. Wemux is useful when the team wants AI to keep working inside real repositories and real environments, while still preserving ownership, visibility, and decision-making speed.
-
-For SEO, this page should help Wemux show up for search intent closer to the buying moment: teams searching for practical AI workflow structure, not abstract AI coding hype.

@@ -118,7 +118,7 @@ const buildMarkdownBody = (sourcePath: string) => {
       ].join('\n')
     case '/download':
       return [
-        'The wemux desktop app is available for macOS, Windows, and Linux with version info and release notes on the download page.',
+        'The wemux desktop app is available for macOS and Windows with version info and release notes on the download page.',
         '',
         `See ${buildPageUrl('/download')} for current builds.`,
         '',

@@ -15,9 +15,9 @@ export const marketingTopics: MarketingTopic[] = [
   {
     slug: 'ai-native-organization-os',
     title: 'AI-Native Organization OS',
-    description: 'Guides on the AI-native organization OS: how teams plan tasks, coordinate agents, route workers, and review results, plus multi-agent orchestration reads.',
+    description: 'Guides on the AI-native organization OS: plan tasks, coordinate AI agents, route workers, review results, and run multi-agent orchestration.',
     relatedTopicSlugs: ['multi-agent-orchestration'],
-    updatedAt: '2026-12-18',
+    updatedAt: '2026-12-23',
   },
   {
     slug: 'ai-coding-delivery',

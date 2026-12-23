@@ -9,7 +9,7 @@ export const siteLogoUrl = new URL('/logo.png', siteOrigin).toString()
 export const siteRepositoryUrl = 'https://github.com/wemux-ai/wemux'
 export const siteOrganizationSameAs = [siteRepositoryUrl] as const
 export const siteSeoLastUpdated = '2026-07-06'
-export const siteSeoUpdatedAt = '2026-12-18'
+export const siteSeoUpdatedAt = '2026-12-23'
 
 export function buildPageUrl(path: string) {
   return new URL(path, siteOrigin).toString()
