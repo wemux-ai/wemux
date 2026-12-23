@@ -7,7 +7,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import {
+  ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Database,
   Download,
   File as FileIcon,
@@ -25,15 +27,19 @@ import {
   Search,
   Share2,
   Shield,
+  Table2,
   Trash2,
   Upload,
   Users,
   X,
 } from 'lucide-react'
-import type { CloudDriveFileEntry, DriveFileRecord, DriveSearchResult } from '@shared/types'
+import { useNavigate } from '@tanstack/react-router'
+import type { BasePendingConfirmation, CloudDriveFileEntry, DocBlockInput, DocPendingConfirmation, DriveFileRecord, DriveSearchResult, SheetPendingConfirmation } from '@shared/types'
+import { BASE_MIME_TYPE, DOC_MIME_TYPE, SHEET_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../../lib/collaboration-workspace'
+import { shortActorId } from '../../lib/editor-labels'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -41,6 +47,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { Input } from '../ui/input'
@@ -53,11 +60,74 @@ type ViewMode = 'list' | 'grid'
 type DriveSection = 'drive' | 'cloud' | 'trash'
 type FileSection = 'team' | 'personal'
 
+const isCollabObject = (file: DriveFileRecord) =>
+  file.mimeType === DOC_MIME_TYPE || file.mimeType === SHEET_MIME_TYPE || file.mimeType === BASE_MIME_TYPE
+
+type DocTemplateId = 'blank' | 'weekly' | 'meeting'
+
+const DOC_TEMPLATES: Array<{ id: DocTemplateId; label: string; description: string; blocks?: DocBlockInput[] }> = [
+  { id: 'blank', label: '空白文档', description: '从零开始写' },
+  {
+    id: 'weekly',
+    label: '项目周报',
+    description: '本周进展 / 下周计划 / 风险',
+    blocks: [
+      { type: 'heading_1', text: '本周进展' },
+      { type: 'bullet_list_item', text: '完成事项' },
+      { type: 'heading_1', text: '下周计划' },
+      { type: 'bullet_list_item', text: '计划事项' },
+      { type: 'heading_1', text: '风险与需要支持' },
+      { type: 'paragraph', text: '暂无' },
+    ],
+  },
+  {
+    id: 'meeting',
+    label: '会议纪要',
+    description: '议题 / 结论 / 待办',
+    blocks: [
+      { type: 'heading_1', text: '会议纪要' },
+      { type: 'paragraph', text: '时间：\n参会人：\n记录人：' },
+      { type: 'heading_2', text: '议题' },
+      { type: 'bullet_list_item', text: '议题一' },
+      { type: 'heading_2', text: '结论' },
+      { type: 'paragraph', text: '结论摘要' },
+      { type: 'heading_2', text: '待办事项' },
+      { type: 'check_list_item', text: '待办：负责人 / 截止时间', checked: false },
+    ],
+  },
+]
+
 const fileIconFor = (file: DriveFileRecord) => {
   if (file.fileType === 'folder') return Folder
+  if (file.mimeType === DOC_MIME_TYPE) return FileText
+  if (file.mimeType === SHEET_MIME_TYPE) return Grid2x2
+  if (file.mimeType === BASE_MIME_TYPE) return Table2
   if (file.contentType === 'image') return ImageIcon
   if (file.contentType === 'document') return FileText
   return FileIcon
+}
+
+const fileTypeLabel = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return '文件夹'
+  if (file.mimeType === DOC_MIME_TYPE) return '文档'
+  if (file.mimeType === SHEET_MIME_TYPE) return '表格'
+  if (file.mimeType === BASE_MIME_TYPE) return '多维表格'
+  if (file.contentType === 'image') return '图片'
+  return '文件'
+}
+
+const fileTypeColor = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return 'text-amber-400/80'
+  if (file.mimeType === DOC_MIME_TYPE) return 'text-sky-400'
+  if (file.mimeType === SHEET_MIME_TYPE) return 'text-emerald-400'
+  if (file.mimeType === BASE_MIME_TYPE) return 'text-violet-400'
+  return 'text-zinc-500'
+}
+
+const fileSizeLabel = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return '—'
+  if (isCollabObject(file)) return '—'
+  return formatSize(file.sizeBytes)
 }
 
 const formatSize = (bytes: number | null) => {
@@ -76,6 +146,7 @@ const formatTime = (iso: string) => {
 }
 
 export function DrivePage() {
+  const navigate = useNavigate()
   // 协作目录绑定全局「当前组织」（sidebar 切换时通过事件广播同步）
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(() => getStoredCollaborationWorkspaceId() || undefined)
   const [teamFiles, setTeamFiles] = useState<DriveFileRecord[]>([])
@@ -113,6 +184,13 @@ export function DrivePage() {
   const [searchResults, setSearchResults] = useState<DriveSearchResult[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
+  const [createDocOpen, setCreateDocOpen] = useState(false)
+  const [createSheetOpen, setCreateSheetOpen] = useState(false)
+  const [createBaseOpen, setCreateBaseOpen] = useState(false)
+  const [pendingDocConfirmations, setPendingDocConfirmations] = useState<DocPendingConfirmation[]>([])
+  const [pendingSheetConfirmations, setPendingSheetConfirmations] = useState<SheetPendingConfirmation[]>([])
+  const [pendingBaseConfirmations, setPendingBaseConfirmations] = useState<BasePendingConfirmation[]>([])
+  const [approvalOpen, setApprovalOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -121,6 +199,90 @@ export function DrivePage() {
 
   // 根据 workspaceId 与当前活跃分区决定使用哪个 API
   const isTeamApi = activeSection === 'team' && Boolean(workspaceId)
+  const approvalCount = pendingDocConfirmations.length + pendingSheetConfirmations.length + pendingBaseConfirmations.length
+
+  const loadPendingDocConfirmations = useCallback(async () => {
+    try {
+      const res = await api.listPendingDocConfirmations(isTeamApi ? workspaceId! : null)
+      setPendingDocConfirmations(res.confirmations)
+    } catch {
+      setPendingDocConfirmations([])
+    }
+  }, [isTeamApi, workspaceId])
+
+  const loadPendingSheetConfirmations = useCallback(async () => {
+    try {
+      const res = await api.listPendingSheetConfirmations(isTeamApi ? workspaceId! : null)
+      setPendingSheetConfirmations(res.confirmations)
+    } catch {
+      setPendingSheetConfirmations([])
+    }
+  }, [isTeamApi, workspaceId])
+
+  const loadPendingBaseConfirmations = useCallback(async () => {
+    try {
+      const res = await api.listPendingBaseConfirmations(isTeamApi ? workspaceId! : null)
+      setPendingBaseConfirmations(res.confirmations)
+    } catch {
+      setPendingBaseConfirmations([])
+    }
+  }, [isTeamApi, workspaceId])
+
+  useEffect(() => {
+    void loadPendingDocConfirmations()
+  }, [loadPendingDocConfirmations])
+
+  useEffect(() => {
+    void loadPendingSheetConfirmations()
+  }, [loadPendingSheetConfirmations])
+
+  useEffect(() => {
+    void loadPendingBaseConfirmations()
+  }, [loadPendingBaseConfirmations])
+
+  const baseActionLabel = (action: string) => {
+    if (action === 'delete_record') return '删除记录'
+    if (action === 'replace_record') return '覆盖记录'
+    if (action === 'delete_base') return '删除多维表格'
+    return '操作'
+  }
+
+  const decidePendingBase = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      await api.decideBaseConfirmation(confirmationId, decision)
+      toast.success(decision === 'approve' ? '已批准。记录尚未改变，待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。')
+      await loadPendingBaseConfirmations()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '处理确认失败')
+    }
+  }
+
+  const sheetActionLabel = (action: string) => {
+    if (action === 'delete_sheet') return '删除'
+    if (action === 'import_sheet') return '导入覆盖'
+    if (action === 'restore_sheet') return '恢复版本'
+    return '覆盖保存'
+  }
+
+  const decidePendingSheet = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      await api.decideSheetConfirmation(confirmationId, decision)
+      toast.success(decision === 'approve' ? '已批准。表格内容未变，待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。')
+      await loadPendingSheetConfirmations()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '处理确认失败')
+    }
+  }
+
+  const decidePendingDoc = async (confirmationId: string, decision: 'approve' | 'reject') => {
+    try {
+      await api.decideDocConfirmation(confirmationId, decision)
+      toast.success(decision === 'approve' ? '已批准删除请求。文档仍保留，待 Agent 再次提交后进入回收站。' : '已拒绝删除请求。')
+      await loadPendingDocConfirmations()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '处理确认失败')
+    }
+  }
 
   const allFiles = useMemo(() => [...teamFiles, ...personalFiles], [teamFiles, personalFiles])
 
@@ -263,6 +425,123 @@ export function DrivePage() {
     }
   }
 
+  const handleCreateDoc = async (title: string, template: DocTemplateId = 'blank') => {
+    try {
+      const blocks = DOC_TEMPLATES.find((item) => item.id === template)?.blocks
+      const res = await api.createDoc(workspaceId ?? null, {
+        title,
+        parentId: currentFolderId ?? null,
+        ...(blocks ? { blocks } : {}),
+      })
+      toast.success('文档已创建')
+      navigate({ to: '/doc/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '创建文档失败。')
+    }
+  }
+
+  const handleCreateSheet = async (title: string) => {
+    try {
+      const res = await api.createSheet(workspaceId ?? null, { title, parentId: currentFolderId ?? null })
+      toast.success('表格已创建')
+      navigate({ to: '/sheet/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '创建表格失败。')
+    }
+  }
+
+  const handleCreateBase = async (title: string) => {
+    try {
+      const res = await api.createBase(workspaceId ?? null, {
+        title,
+        parentId: currentFolderId ?? null,
+        fields: [{ key: 'name', name: '名称', type: 'text' }],
+      })
+      toast.success('多维表格已创建')
+      navigate({ to: '/base/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '创建多维表格失败。')
+    }
+  }
+
+  const openDriveFile = (file: DriveFileRecord) => {
+    if (file.fileType === 'folder') {
+      setCurrentFolderId(file.id)
+      return
+    }
+    if (file.mimeType === DOC_MIME_TYPE) {
+      navigate({ to: '/doc/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
+      return
+    }
+    if (file.mimeType === SHEET_MIME_TYPE) {
+      navigate({ to: '/sheet/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
+      return
+    }
+    if (file.mimeType === BASE_MIME_TYPE) {
+      navigate({ to: '/base/$fileId', params: { fileId: file.id }, search: workspaceId ? { workspaceId } : {} })
+      return
+    }
+    setPreviewFile(file)
+  }
+
+  const handleDownloadFile = async (file: DriveFileRecord) => {
+    const scopeWorkspaceId = fileSection(file.id) === 'team' && workspaceId ? workspaceId : null
+    if (file.mimeType === DOC_MIME_TYPE) {
+      try {
+        const markdown = await api.exportDoc(scopeWorkspaceId, file.id, 'md')
+        const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = `${file.name.replace(/[\\/:*?"<>|]+/g, '_')}.md`
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '导出文档失败。')
+      }
+      return
+    }
+    if (file.mimeType === SHEET_MIME_TYPE) {
+      try {
+        const exported = await api.exportSheet(scopeWorkspaceId, file.id, 'xlsx')
+        const url = URL.createObjectURL(exported.blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = exported.filename
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '导出表格失败。')
+      }
+      return
+    }
+    if (file.mimeType === BASE_MIME_TYPE) {
+      try {
+        const exported = await api.exportBaseCsv(scopeWorkspaceId, file.id)
+        const url = URL.createObjectURL(exported.blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = exported.filename
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        URL.revokeObjectURL(url)
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : '导出多维表格失败。')
+      }
+      return
+    }
+    try {
+      await downloadDriveFile(scopeWorkspaceId, file.id, file.name)
+    } catch {
+      toast.error('下载失败。')
+    }
+  }
+
   const handleMove = async (file: DriveFileRecord, parentId: string | null, targetWorkspaceId: string | null) => {
     try {
       const sec = fileSection(file.id)
@@ -331,46 +610,44 @@ export function DrivePage() {
     <div className="flex h-full min-h-0 flex-col">
       {/* 顶栏：标题 + 视图切换 + 搜索 + 上传 / 新建（协作/个人目录分区在左侧树中切换） */}
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-900 px-4 py-2.5">
-        <h1 className="text-sm font-semibold text-zinc-100">Drive 云盘</h1>
-        <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+        <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold text-zinc-100">云盘</h1>
+        <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'drive' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('drive')}
           >文件</button>
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'cloud' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('cloud')}
           >云节点文件</button>
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'trash' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('trash')}
           >回收站</button>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
           {quota && (
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="hidden items-center gap-2 2xl:flex">
               <span className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-500">
                 <Database className="h-3 w-3 shrink-0 text-zinc-600" />
                 <span className="whitespace-nowrap">已用 {formatSize(quota.usedStorageBytes)} / {formatSize(quota.totalStorageBytes)}</span>
               </span>
-              <span className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-500">
-                <span className="whitespace-nowrap">单文件 ≤ {formatSize(quota.maxFileSizeBytes)}</span>
-              </span>
+              <span className="whitespace-nowrap text-[11px] text-zinc-600">单文件 ≤ {formatSize(quota.maxFileSizeBytes)}</span>
             </div>
           )}
-          <div className="relative">
+          <div className="relative min-w-0">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-600" />
             <Input
-              className="h-7 w-44 rounded-lg pl-8 text-xs"
+              className="h-7 w-36 rounded-lg pl-8 text-xs xl:w-48"
               placeholder="搜索文件…"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -395,22 +672,70 @@ export function DrivePage() {
           <Button
             variant="ghost"
             size="sm"
+            onClick={() => setApprovalOpen(true)}
+            className="h-7 shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+            data-testid="drive-approvals"
+          >
+            <ClipboardCheck className="mr-1 h-3.5 w-3.5" />
+            待确认
+            {approvalCount > 0 ? (
+              <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 text-[10px] font-medium leading-4 text-amber-950">{approvalCount}</span>
+            ) : null}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="h-7 shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
           >
             {uploading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}
             上传
           </Button>
-          <Button
-            size="sm"
-            onClick={() => setCreateFolderOpen(true)}
-            className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" />新建文件夹
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="sm"
+                className="h-7 shrink-0 whitespace-nowrap rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+                data-testid="drive-new"
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                新建
+                <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={() => setCreateDocOpen(true)}>
+                <FileText className="mr-2 h-3.5 w-3.5 text-sky-400" />新建文档
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCreateSheetOpen(true)}>
+                <Grid2x2 className="mr-2 h-3.5 w-3.5 text-emerald-400" />新建表格
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCreateBaseOpen(true)}>
+                <Table2 className="mr-2 h-3.5 w-3.5 text-violet-400" />新建多维表格
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setCreateFolderOpen(true)}>
+                <Folder className="mr-2 h-3.5 w-3.5 text-amber-400/80" />新建文件夹
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
+
+      {approvalCount > 0 ? (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/60 bg-amber-950/25 px-3 py-2 text-xs text-amber-100" data-testid="approvals-banner">
+          <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
+          <span className="flex-1">有 {approvalCount} 个 Agent 请求等待你确认</span>
+          <button
+            type="button"
+            className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+            onClick={() => setApprovalOpen(true)}
+          >
+            查看并处理
+          </button>
+        </div>
+      ) : null}
 
       {/* 主体：云节点文件只读视图 / 回收站 / 目录树 + 文件区 + 预览 */}
       {showTrashSection ? (
@@ -577,8 +902,8 @@ export function DrivePage() {
                     key={file.id}
                     file={file}
                     selected={previewFile?.id === file.id}
-                    onOpen={() => file.fileType === 'folder' ? setCurrentFolderId(file.id) : setPreviewFile(file)}
-                    onDownload={() => downloadDriveFile(fileSection(file.id) === 'team' && workspaceId ? workspaceId : null, file.id, file.name).catch(() => toast.error('下载失败。'))}
+                    onOpen={() => openDriveFile(file)}
+                    onDownload={() => void handleDownloadFile(file)}
                     onRename={() => setRenameTarget(file)}
                     onMove={() => setMoveTarget(file)}
                     onDelete={() => void handleDelete(file)}
@@ -594,8 +919,8 @@ export function DrivePage() {
                     key={file.id}
                     file={file}
                     selected={previewFile?.id === file.id}
-                    onOpen={() => file.fileType === 'folder' ? setCurrentFolderId(file.id) : setPreviewFile(file)}
-                    onDownload={() => downloadDriveFile(fileSection(file.id) === 'team' && workspaceId ? workspaceId : null, file.id, file.name).catch(() => toast.error('下载失败。'))}
+                    onOpen={() => openDriveFile(file)}
+                    onDownload={() => void handleDownloadFile(file)}
                     onRename={() => setRenameTarget(file)}
                     onMove={() => setMoveTarget(file)}
                     onDelete={() => void handleDelete(file)}
@@ -634,10 +959,88 @@ export function DrivePage() {
         />
       )}
 
+      <Dialog open={approvalOpen} onOpenChange={setApprovalOpen}>
+        <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>待确认</DialogTitle>
+            <p className="text-[11px] text-zinc-500">集中处理文档、表格与多维表格中等待你批准的 Agent 请求。</p>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-auto px-5 py-2 text-xs">
+            {approvalCount === 0 ? (
+              <p className="py-10 text-center text-zinc-500">暂无待确认的 Agent 请求。</p>
+            ) : (
+              <>
+                {pendingDocConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-300">文档</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/doc/$fileId', params: { fileId: item.confirmation.fileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">删除文档 · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingDoc(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                {pendingSheetConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-emerald-400/10 px-1.5 py-0.5 text-[10px] text-emerald-300">表格</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/sheet/$fileId', params: { fileId: item.confirmation.fileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingSheet(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingSheet(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                {pendingBaseConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-violet-400/10 px-1.5 py-0.5 text-[10px] text-violet-300">多维表格</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/base/$fileId', params: { fileId: item.driveFileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingBase(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingBase(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                <p className="pt-1 text-[11px] leading-4 text-zinc-500">批准后内容不会立刻改变，需同一 Agent 再次提交才会执行；在对应页面也可查看详情。</p>
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <CreateFolderDialog
         open={createFolderOpen}
         onOpenChange={setCreateFolderOpen}
         onSubmit={(name) => void handleCreateFolder(name)}
+      />
+      <CreateDocDialog
+        open={createDocOpen}
+        onOpenChange={setCreateDocOpen}
+        onSubmit={(title, template) => void handleCreateDoc(title, template)}
+      />
+      <CreateSheetDialog
+        open={createSheetOpen}
+        onOpenChange={setCreateSheetOpen}
+        onSubmit={(title) => void handleCreateSheet(title)}
+      />
+      <CreateBaseDialog
+        open={createBaseOpen}
+        onOpenChange={setCreateBaseOpen}
+        onSubmit={(title) => void handleCreateBase(title)}
       />
 
       <RenameDialog
@@ -798,11 +1201,11 @@ function DriveFileRow({ file, selected, onOpen, onDownload, onRename, onMove, on
       role="button"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <Icon className={cn('h-3.5 w-3.5 shrink-0', fileTypeColor(file))} />
         <span className="truncate">{file.name}</span>
       </span>
-      <span className="truncate text-[11px] text-zinc-600">{file.fileType === 'folder' ? '文件夹' : '文件'}</span>
-      <span className="truncate text-[11px] text-zinc-600">{file.fileType === 'folder' ? '—' : formatSize(file.sizeBytes)}</span>
+      <span className="truncate text-[11px] text-zinc-500">{fileTypeLabel(file)}</span>
+      <span className="truncate text-[11px] text-zinc-600">{fileSizeLabel(file)}</span>
       <span className="truncate text-[11px] text-zinc-600">{formatTime(file.updatedAt)}</span>
       <DriveFileActionsMenu file={file} actions={{ onOpen, onDownload, onRename, onMove, onDelete, onShare, onPermission }} />
     </div>
@@ -821,10 +1224,10 @@ function DriveFileCard({ file, selected, onOpen, onDownload, onRename, onMove, o
       )}
     >
       <button className="flex min-h-0 flex-1 flex-col items-start gap-1 text-left" onClick={onOpen}>
-        <Icon className="h-5 w-5 text-zinc-500" />
+        <Icon className={cn('h-5 w-5', fileTypeColor(file))} />
         <span className="line-clamp-2 w-full break-all text-[11px] font-medium text-zinc-200">{file.name}</span>
         <span className="text-[10px] text-zinc-600">
-          {file.fileType === 'folder' ? '文件夹' : formatSize(file.sizeBytes)}
+          {fileTypeLabel(file)} · {fileSizeLabel(file)}
         </span>
       </button>
       <div className="flex items-center justify-between text-[10px] text-zinc-600">
@@ -954,6 +1357,147 @@ function CloudFilesPanel({
 }
 
 // ---------- 对话框 ----------
+
+function CreateDocDialog({ open, onOpenChange, onSubmit }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (title: string, template: DocTemplateId) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [template, setTemplate] = useState<DocTemplateId>('blank')
+  const submit = () => {
+    if (!title.trim()) return
+    onSubmit(title.trim(), template)
+    setTitle('')
+    setTemplate('blank')
+    onOpenChange(false)
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-md">
+        <DialogHeader><DialogTitle>新建文档</DialogTitle></DialogHeader>
+        <div className="space-y-4 px-5 py-4">
+          <Input
+            autoFocus
+            className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
+            placeholder="文档标题"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
+          />
+          <div className="space-y-2">
+            <p className="text-[11px] text-zinc-500">选择模板</p>
+            <div className="grid grid-cols-3 gap-2">
+              {DOC_TEMPLATES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTemplate(item.id)}
+                  className={cn(
+                    'flex flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors',
+                    template === item.id
+                      ? 'border-zinc-500 bg-zinc-900 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200',
+                  )}
+                  data-testid={`doc-template-${item.id}`}
+                >
+                  <span className="text-xs font-medium">{item.label}</span>
+                  <span className="text-[10px] leading-4 text-zinc-500">{item.description}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+            >取消</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={submit}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >创建并打开</Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CreateSheetDialog({ open, onOpenChange, onSubmit }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (title: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-sm">
+        <DialogHeader><DialogTitle>新建表格</DialogTitle></DialogHeader>
+        <div className="space-y-4 px-5 py-4">
+          <Input
+            autoFocus
+            className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
+            placeholder="表格名称"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}
+          />
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+            >取消</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => { onSubmit(title.trim()); setTitle(''); onOpenChange(false) }}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >创建并打开</Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function CreateBaseDialog({ open, onOpenChange, onSubmit }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onSubmit: (title: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-sm">
+        <DialogHeader><DialogTitle>新建多维表格</DialogTitle></DialogHeader>
+        <div className="space-y-4 px-5 py-4">
+          <Input
+            autoFocus
+            className="h-9 rounded-lg border-zinc-800 bg-zinc-950"
+            placeholder="多维表格名称"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}
+          />
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400"
+            >取消</Button>
+            <Button
+              disabled={!title.trim()}
+              onClick={() => { onSubmit(title.trim()); setTitle(''); onOpenChange(false) }}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >创建并打开</Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 function CreateFolderDialog({ open, onOpenChange, onSubmit }: {
   open: boolean

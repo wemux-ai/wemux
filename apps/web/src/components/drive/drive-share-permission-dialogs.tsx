@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { Bot, Copy, Link2, Loader2, Plus, Send, Trash2, User as UserIcon } from 'lucide-react'
 import type { DriveFilePermissionRecord, DriveFileRecord, DriveFileShareRecord, DrivePermissionPrincipalType } from '@shared/types'
 import { api } from '../../lib/api'
+import { shortActorId } from '../../lib/editor-labels'
 import type { TaskSummary } from '../../lib/api/methods/tasks'
 import { Button } from '../ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -69,7 +70,7 @@ export function DrivePermissionDialog({
   const displayName = useCallback((kind: DrivePermissionPrincipalType, id: string) => {
     if (kind === 'workspace') return id
     const options = kind === 'agent' ? agentOptions : userOptions
-    return options.find((o) => o.value === id)?.label ?? id
+    return options.find((o) => o.value === id)?.label ?? shortActorId(id)
   }, [userOptions, agentOptions])
 
   const ownerName = useMemo(() => {

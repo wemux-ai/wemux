@@ -24,6 +24,9 @@ import { miscMethods } from './methods/misc'
 import { getCommercialApiMethods } from './commercial-api-gate'
 import { driveMethods } from './methods/drive'
 import { documentMethods } from './methods/documents'
+import { docMethods } from './methods/docs'
+import { sheetMethods } from './methods/sheets'
+import { baseMethods } from './methods/bases'
 import { overviewMethods } from './methods/overview'
 import { searchMethods } from './methods/search'
 import { profileMethods } from './methods/profiles'
@@ -63,6 +66,9 @@ export const api = {
   ...skillsMethods,
   ...driveMethods,
   ...documentMethods,
+  ...docMethods,
+  ...sheetMethods,
+  ...baseMethods,
   ...overviewMethods,
   ...searchMethods,
   ...profileMethods,

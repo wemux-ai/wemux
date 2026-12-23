@@ -57,6 +57,27 @@
       "when": 1797931585188,
       "tag": "0007_flaky_ultron",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797932000000,
+      "tag": "0008_t87_phase0_docs_sheets_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797933000000,
+      "tag": "0009_t87_doc_mvp",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797938000000,
+      "tag": "0010_t87_sheet_mvp",
+      "breakpoints": true
     }
   ]
 }
