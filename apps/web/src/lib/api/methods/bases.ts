@@ -58,6 +58,21 @@ export const baseMethods = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateBaseField: (workspaceId: string | null, fileId: string, fieldKey: string, payload: { name?: string; required?: boolean }) =>
+    request<{ ok: boolean; field: BaseFieldRecord }>(
+      `${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/fields/${encodeURIComponent(fieldKey)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    ),
+  deleteBaseField: (workspaceId: string | null, fileId: string, fieldKey: string) =>
+    request<{ ok: boolean; key: string }>(
+      `${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/fields/${encodeURIComponent(fieldKey)}`,
+      { method: 'DELETE' },
+    ),
+  createBaseView: (workspaceId: string | null, fileId: string, payload: { name: string; config?: BaseViewConfig }) =>
+    request<{ ok: boolean; view: BaseViewRecord }>(
+      `${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/views`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   queryBaseRecords: (workspaceId: string | null, fileId: string, payload: {
     page?: number
     pageSize?: number

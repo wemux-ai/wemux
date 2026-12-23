@@ -179,6 +179,31 @@ export const insertBaseField = async (input: {
   return mapField(row)
 }
 
+export const updateBaseFieldRow = async (input: {
+  baseId: string
+  key: string
+  name?: string
+  required?: boolean
+}): Promise<BaseFieldRecord | null> => {
+  const patch: Record<string, unknown> = { updatedAt: nowIso() }
+  if (input.name !== undefined) patch.name = input.name
+  if (input.required !== undefined) patch.required = input.required
+  const rows = await getDrizzleDb()
+    .update(baseFields)
+    .set(patch)
+    .where(and(eq(baseFields.baseId, input.baseId), eq(baseFields.key, input.key)))
+    .returning()
+  return rows[0] ? mapField(rows[0]) : null
+}
+
+export const deleteBaseFieldRow = async (baseId: string, key: string): Promise<boolean> => {
+  const rows = await getDrizzleDb()
+    .delete(baseFields)
+    .where(and(eq(baseFields.baseId, baseId), eq(baseFields.key, key)))
+    .returning({ id: baseFields.id })
+  return rows.length > 0
+}
+
 // ---------- records ----------
 
 export const listBaseRecords = async (baseId: string): Promise<BaseRecordRecord[]> => {

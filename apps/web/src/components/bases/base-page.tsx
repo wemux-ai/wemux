@@ -1,5 +1,5 @@
 // [INPUT]: Drive file id of a base, plus optional workspaceId from the route search.
-// [OUTPUT]: Productized base grid page: shared editor topbar, inline rename/share, editable cells, auto-keyed fields, collapsed filter/sort panels, CSV import/export, human delete confirm, Chinese activity panel and agent confirmations.
+// [OUTPUT]: Productized base grid page: shared editor topbar, inline rename/share, editable cells, record detail panel, field add/rename/delete (auto key), multi-condition filter/sort panels + save view, CSV import/export, Chinese activity panel and agent confirmations.
 // [POS]: Base MVP web page at /base/$fileId. Approve does not mutate; the same Agent must resubmit.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
@@ -17,6 +17,7 @@ import {
   ListChecks,
   Loader2,
   Plus,
+  Save,
   SlidersHorizontal,
   Type as TypeIcon,
   Upload,
@@ -148,9 +149,13 @@ const generatedFieldKey = (name: string, fields: BaseFieldRecord[]): string => {
   return key
 }
 
-type FilterDraft = { fieldKey: string; operator: BaseFilterOperator; value: string }
+type FilterCondition = { fieldKey: string; operator: BaseFilterOperator; value: string }
+type FilterDraft = { conjunction: 'and' | 'or'; conditions: FilterCondition[] }
 type SortDraft = { fieldKey: string; direction: 'asc' | 'desc' }
 type Notice = { text: string; tone: 'info' | 'error' }
+type FieldPanel = { mode: 'add' } | { mode: 'edit'; key: string } | null
+
+const emptyFilter = (): FilterDraft => ({ conjunction: 'and', conditions: [{ fieldKey: '', operator: 'eq', value: '' }] })
 
 type BaseCellProps = {
   field: BaseFieldRecord
@@ -257,20 +262,25 @@ export function BasePage({ fileId }: { fileId: string }) {
   const [viewId, setViewId] = useState('')
   const [filterOpen, setFilterOpen] = useState(false)
   const [sortOpen, setSortOpen] = useState(false)
-  const [fieldOpen, setFieldOpen] = useState(false)
-  const [filterDraft, setFilterDraft] = useState<FilterDraft>({ fieldKey: '', operator: 'eq', value: '' })
+  const [saveViewOpen, setSaveViewOpen] = useState(false)
+  const [viewName, setViewName] = useState('')
+  const [fieldPanel, setFieldPanel] = useState<FieldPanel>(null)
+  const [fieldName, setFieldName] = useState('')
+  const [fieldType, setFieldType] = useState<BaseFieldType>('text')
+  const [filterDraft, setFilterDraft] = useState<FilterDraft>(emptyFilter)
   const [appliedFilter, setAppliedFilter] = useState<FilterDraft | null>(null)
   const [sortDraft, setSortDraft] = useState<SortDraft>({ fieldKey: '', direction: 'asc' })
   const [appliedSort, setAppliedSort] = useState<SortDraft | null>(null)
   const [draft, setDraft] = useState<Record<string, string>>({})
-  const [newFieldName, setNewFieldName] = useState('')
-  const [newFieldType, setNewFieldType] = useState<BaseFieldType>('text')
   const [confirmations, setConfirmations] = useState<BaseConfirmationRecord[]>([])
   const [auditOpen, setAuditOpen] = useState(false)
   const [auditEvents, setAuditEvents] = useState<BaseAuditEventRecord[]>([])
+  const [detailRecordId, setDetailRecordId] = useState<string | null>(null)
+  const [detailDraft, setDetailDraft] = useState<Record<string, string>>({})
   const [permissionOpen, setPermissionOpen] = useState(false)
 
   const canEdit = canEditRole(role)
+  const detailRecord = detailRecordId ? records.find((record) => record.id === detailRecordId) ?? null : null
 
   const loadConfirmations = useCallback(async () => {
     if (!canEdit) {
@@ -285,41 +295,31 @@ export function BasePage({ fileId }: { fileId: string }) {
     }
   }, [canEdit, fileId, workspaceId])
 
-  const queryConfig = useCallback((nextFilter: FilterDraft | null, nextSort: SortDraft | null, nextViewId: string) => {
-    const fieldOf = (key: string) => fields.find((field) => field.key === key)
-    const filter = nextFilter?.fieldKey
-      ? (() => {
-          const field = fieldOf(nextFilter.fieldKey)
-          let value: unknown = nextFilter.value
-          if (nextFilter.operator !== 'is_empty' && nextFilter.operator !== 'is_not_empty') {
-            if (field && (field.type === 'number' || field.type === 'duration')) {
-              const parsed = Number(nextFilter.value)
-              if (!Number.isFinite(parsed)) throw new Error(`筛选值「${nextFilter.value}」不是有效数字`)
-              value = parsed
-            } else if (field?.type === 'checkbox') {
-              value = nextFilter.value === 'true'
-            }
-          }
-          return {
-            conjunction: 'and' as const,
-            conditions: [{
-              fieldKey: nextFilter.fieldKey,
-              operator: nextFilter.operator,
-              ...(nextFilter.operator === 'is_empty' || nextFilter.operator === 'is_not_empty' ? {} : { value }),
-            }],
-          }
-        })()
-      : undefined
-    const sort = nextSort?.fieldKey
-      ? [{ fieldKey: nextSort.fieldKey, direction: nextSort.direction }]
-      : undefined
-    return {
-      page: 1,
-      pageSize: 50,
-      ...(nextViewId ? { viewId: nextViewId } : {}),
-      ...(filter ? { filter } : {}),
-      ...(sort ? { sort } : {}),
-    }
+  /** Convert the filter draft into the server contract (throws on invalid number value). */
+  const buildFilterConfig = useCallback((nextFilter: FilterDraft | null) => {
+    if (!nextFilter) return undefined
+    const active = nextFilter.conditions.filter((condition) => condition.fieldKey)
+    if (active.length === 0) return undefined
+    const conditions = active.map((condition) => {
+      const field = fields.find((item) => item.key === condition.fieldKey)
+      const blankOperator = condition.operator === 'is_empty' || condition.operator === 'is_not_empty'
+      let value: unknown = condition.value
+      if (!blankOperator) {
+        if (field && (field.type === 'number' || field.type === 'duration')) {
+          const parsed = Number(condition.value)
+          if (!Number.isFinite(parsed)) throw new Error(`筛选值「${condition.value}」不是有效数字`)
+          value = parsed
+        } else if (field?.type === 'checkbox') {
+          value = condition.value === 'true'
+        }
+      }
+      return {
+        fieldKey: condition.fieldKey,
+        operator: condition.operator,
+        ...(blankOperator ? {} : { value }),
+      }
+    })
+    return { conjunction: nextFilter.conjunction, conditions }
   }, [fields])
 
   const fetchRecords = useCallback(async (
@@ -328,12 +328,19 @@ export function BasePage({ fileId }: { fileId: string }) {
     nextSort: SortDraft | null,
     nextViewId: string,
   ) => {
-    const config = queryConfig(nextFilter, nextSort, nextViewId)
-    const result = await api.queryBaseRecords(workspaceId, fileId, { ...config, page: nextPage })
+    const filter = buildFilterConfig(nextFilter)
+    const sort = nextSort?.fieldKey ? [{ fieldKey: nextSort.fieldKey, direction: nextSort.direction }] : undefined
+    const result = await api.queryBaseRecords(workspaceId, fileId, {
+      page: nextPage,
+      pageSize: 50,
+      ...(nextViewId ? { viewId: nextViewId } : {}),
+      ...(filter ? { filter } : {}),
+      ...(sort ? { sort } : {}),
+    })
     setRecords(result.records)
     setTotal(result.total)
     setPage(result.page)
-  }, [fileId, queryConfig, workspaceId])
+  }, [buildFilterConfig, fileId, workspaceId])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -358,6 +365,12 @@ export function BasePage({ fileId }: { fileId: string }) {
   useEffect(() => { void load() }, [load])
   useEffect(() => { void loadConfirmations() }, [loadConfirmations])
 
+  useEffect(() => {
+    if (detailRecordId && !records.some((record) => record.id === detailRecordId)) {
+      setDetailRecordId(null)
+    }
+  }, [detailRecordId, records])
+
   const refreshAudit = useCallback(async () => {
     try {
       const res = await api.listBaseAudit(workspaceId, fileId)
@@ -367,11 +380,13 @@ export function BasePage({ fileId }: { fileId: string }) {
     }
   }, [fileId, workspaceId])
 
-  const runQuery = async (nextFilter: FilterDraft | null, nextSort: SortDraft | null, nextViewId = viewId) => {
+  const runQuery = async (nextFilter: FilterDraft | null, nextSort: SortDraft | null, opts: { keepView?: boolean } = {}) => {
     setBusy(true)
     setNotice(null)
     try {
-      await fetchRecords(1, nextFilter, nextSort, nextViewId)
+      const targetView = opts.keepView ? viewId : ''
+      if (!opts.keepView) setViewId('')
+      await fetchRecords(1, nextFilter, nextSort, targetView)
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : '筛选或排序失败', tone: 'error' })
     } finally {
@@ -380,15 +395,18 @@ export function BasePage({ fileId }: { fileId: string }) {
   }
 
   const applyFilter = async () => {
-    if (!filterDraft.fieldKey) {
+    const active = filterDraft.conditions.filter((condition) => condition.fieldKey)
+    if (active.length === 0) {
       setNotice({ text: '请先选择筛选字段', tone: 'error' })
       return
     }
-    if (filterDraft.operator !== 'is_empty' && filterDraft.operator !== 'is_not_empty' && filterDraft.value.trim() === '') {
-      setNotice({ text: '请填写筛选值', tone: 'error' })
-      return
+    for (const condition of active) {
+      if (condition.operator !== 'is_empty' && condition.operator !== 'is_not_empty' && condition.value.trim() === '') {
+        setNotice({ text: '请填写筛选值', tone: 'error' })
+        return
+      }
     }
-    const next = { ...filterDraft }
+    const next: FilterDraft = { conjunction: filterDraft.conjunction, conditions: filterDraft.conditions.map((condition) => ({ ...condition })) }
     setAppliedFilter(next)
     setFilterOpen(false)
     await runQuery(next, appliedSort)
@@ -396,7 +414,7 @@ export function BasePage({ fileId }: { fileId: string }) {
 
   const clearFilter = async () => {
     setAppliedFilter(null)
-    setFilterDraft({ fieldKey: '', operator: 'eq', value: '' })
+    setFilterDraft(emptyFilter())
     setFilterOpen(false)
     await runQuery(null, appliedSort)
   }
@@ -421,7 +439,54 @@ export function BasePage({ fileId }: { fileId: string }) {
 
   const changeView = async (nextViewId: string) => {
     setViewId(nextViewId)
-    await runQuery(appliedFilter, appliedSort, nextViewId)
+    setAppliedFilter(null)
+    setAppliedSort(null)
+    setFilterDraft(emptyFilter())
+    setSortDraft({ fieldKey: '', direction: 'asc' })
+    setBusy(true)
+    setNotice(null)
+    try {
+      await fetchRecords(1, null, null, nextViewId)
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '切换视图失败', tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveAsView = async () => {
+    const name = viewName.trim()
+    if (!name) {
+      setNotice({ text: '请填写视图名称', tone: 'error' })
+      return
+    }
+    setBusy(true)
+    setNotice(null)
+    try {
+      const filter = buildFilterConfig(appliedFilter)
+      const sort = appliedSort?.fieldKey ? [{ fieldKey: appliedSort.fieldKey, direction: appliedSort.direction }] : undefined
+      const res = await api.createBaseView(workspaceId, fileId, {
+        name,
+        config: {
+          ...(filter ? { filter } : {}),
+          ...(sort ? { sort } : {}),
+        },
+      })
+      setViews((current) => [...current, res.view])
+      setViewName('')
+      setSaveViewOpen(false)
+      setAppliedFilter(null)
+      setAppliedSort(null)
+      setFilterDraft(emptyFilter())
+      setSortDraft({ fieldKey: '', direction: 'asc' })
+      setViewId(res.view.id)
+      await fetchRecords(1, null, null, res.view.id)
+      setNotice({ text: `已保存视图「${name}」`, tone: 'info' })
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '保存视图失败', tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
   }
 
   const handleRename = async (next: string) => {
@@ -478,6 +543,7 @@ export function BasePage({ fileId }: { fileId: string }) {
     try {
       await api.deleteBaseRecord(workspaceId, fileId, record.id)
       setNotice({ text: '已删除记录', tone: 'info' })
+      if (detailRecordId === record.id) setDetailRecordId(null)
       const nextPage = records.length === 1 && page > 1 ? page - 1 : page
       await fetchRecords(nextPage, appliedFilter, appliedSort, viewId)
     } catch (err) {
@@ -487,8 +553,42 @@ export function BasePage({ fileId }: { fileId: string }) {
     }
   }
 
+  const openDetail = (record: BaseRecordRecord) => {
+    setAuditOpen(false)
+    setDetailRecordId(record.id)
+    setDetailDraft(Object.fromEntries(fields.map((field) => [field.key, displayText(record.values[field.key])])))
+  }
+
+  const saveDetailField = async (record: BaseRecordRecord, field: BaseFieldRecord) => {
+    const raw = detailDraft[field.key] ?? ''
+    if (raw === displayText(record.values[field.key])) return
+    try {
+      await saveCell(record, field, raw)
+    } catch {
+      setDetailDraft((current) => ({ ...current, [field.key]: displayText(record.values[field.key]) }))
+    }
+  }
+
+  const openAddField = () => {
+    setFilterOpen(false)
+    setSortOpen(false)
+    setSaveViewOpen(false)
+    setFieldPanel((current) => (current?.mode === 'add' ? null : { mode: 'add' }))
+    setFieldName('')
+    setFieldType('text')
+  }
+
+  const openEditField = (field: BaseFieldRecord) => {
+    if (!canEdit) return
+    setFilterOpen(false)
+    setSortOpen(false)
+    setSaveViewOpen(false)
+    setFieldPanel({ mode: 'edit', key: field.key })
+    setFieldName(field.name)
+  }
+
   const addField = async () => {
-    const name = newFieldName.trim()
+    const name = fieldName.trim()
     if (!name) {
       setNotice({ text: '请填写字段名称', tone: 'error' })
       return
@@ -497,14 +597,57 @@ export function BasePage({ fileId }: { fileId: string }) {
     setNotice(null)
     try {
       const key = generatedFieldKey(name, fields)
-      const res = await api.addBaseField(workspaceId, fileId, { key, name, type: newFieldType })
+      const res = await api.addBaseField(workspaceId, fileId, { key, name, type: fieldType })
       setFields((current) => [...current, res.field])
-      setNewFieldName('')
-      setNewFieldType('text')
-      setFieldOpen(false)
+      setFieldPanel(null)
+      setFieldName('')
+      setFieldType('text')
       setNotice({ text: `已添加字段「${name}」`, tone: 'info' })
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : '添加字段失败', tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const renameField = async (field: BaseFieldRecord) => {
+    const name = fieldName.trim()
+    if (!name) {
+      setNotice({ text: '请填写字段名称', tone: 'error' })
+      return
+    }
+    if (name === field.name) {
+      setFieldPanel(null)
+      return
+    }
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await api.updateBaseField(workspaceId, fileId, field.key, { name })
+      setFields((current) => current.map((item) => (item.key === field.key ? res.field : item)))
+      setFieldPanel(null)
+      setFieldName('')
+      setNotice({ text: `字段已重命名为「${name}」`, tone: 'info' })
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '重命名字段失败', tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const deleteField = async (field: BaseFieldRecord) => {
+    if (fields.length <= 1) return
+    if (!window.confirm(`确认删除字段「${field.name}」？该列已填的数据将不再显示。`)) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      await api.deleteBaseField(workspaceId, fileId, field.key)
+      setFields((current) => current.filter((item) => item.key !== field.key))
+      setFieldPanel(null)
+      setFieldName('')
+      setNotice({ text: `已删除字段「${field.name}」`, tone: 'info' })
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '删除字段失败', tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -580,10 +723,12 @@ export function BasePage({ fileId }: { fileId: string }) {
   const toggleAudit = async () => {
     const next = !auditOpen
     setAuditOpen(next)
+    if (next) setDetailRecordId(null)
     if (next) await refreshAudit()
   }
 
-  const fieldOf = (key: string | undefined) => fields.find((field) => field.key === key)
+  const openField = (key: string | undefined) => fields.find((field) => field.key === key)
+
   const confirmationTarget = (item: BaseConfirmationRecord): string => {
     if (item.action === 'delete_base') return file?.name ?? ''
     if (item.targetType === 'record') {
@@ -594,14 +739,22 @@ export function BasePage({ fileId }: { fileId: string }) {
     return ''
   }
 
-  const filterField = fieldOf(appliedFilter?.fieldKey)
-  const filterChip = appliedFilter && filterField
-    ? `${filterField.name} ${OPERATORS.find((item) => item.value === appliedFilter.operator)?.label ?? ''}${appliedFilter.operator === 'is_empty' || appliedFilter.operator === 'is_not_empty' ? '' : ` ${appliedFilter.value}`}`
+  const filterChip = appliedFilter && appliedFilter.conditions.some((condition) => condition.fieldKey)
+    ? appliedFilter.conditions
+        .filter((condition) => condition.fieldKey)
+        .map((condition) => {
+          const field = openField(condition.fieldKey)
+          const operator = OPERATORS.find((item) => item.value === condition.operator)?.label ?? ''
+          const blank = condition.operator === 'is_empty' || condition.operator === 'is_not_empty'
+          return `${field?.name ?? '字段'} ${operator}${blank ? '' : ` ${condition.value}`}`
+        })
+        .join(appliedFilter.conjunction === 'and' ? ' 且 ' : ' 或 ')
     : ''
-  const sortField = fieldOf(appliedSort?.fieldKey)
-  const sortChip = appliedSort && sortField
-    ? `${sortField.name} ${appliedSort.direction === 'asc' ? '升序' : '降序'}`
+  const sortChip = appliedSort?.fieldKey && openField(appliedSort.fieldKey)
+    ? `${openField(appliedSort.fieldKey)?.name} ${appliedSort.direction === 'asc' ? '升序' : '降序'}`
     : ''
+  const hasUnsavedQuery = Boolean(appliedFilter || appliedSort)
+  const editingField = fieldPanel?.mode === 'edit' ? openField(fieldPanel.key) : null
 
   const panelButtonClass = (active: boolean) => cn(
     'h-7 rounded-md px-2 text-xs',
@@ -729,27 +882,38 @@ export function BasePage({ fileId }: { fileId: string }) {
                     variant="ghost"
                     size="sm"
                     disabled={busy}
-                    onClick={() => { setSortOpen(false); setFieldOpen(false); setFilterOpen((open) => !open) }}
+                    onClick={() => { setSortOpen(false); setFieldPanel(null); setSaveViewOpen(false); setFilterOpen((open) => !open) }}
                     className={panelButtonClass(filterOpen || Boolean(appliedFilter))}
                   >
-                    <SlidersHorizontal className="mr-1 h-3.5 w-3.5" />筛选{appliedFilter ? ' · 1' : ''}
+                    <SlidersHorizontal className="mr-1 h-3.5 w-3.5" />筛选{appliedFilter ? ` · ${appliedFilter.conditions.filter((condition) => condition.fieldKey).length}` : ''}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     disabled={busy}
-                    onClick={() => { setFilterOpen(false); setFieldOpen(false); setSortOpen((open) => !open) }}
+                    onClick={() => { setFilterOpen(false); setFieldPanel(null); setSaveViewOpen(false); setSortOpen((open) => !open) }}
                     className={panelButtonClass(sortOpen || Boolean(appliedSort))}
                   >
                     <ArrowUpDown className="mr-1 h-3.5 w-3.5" />排序{appliedSort ? ' · 1' : ''}
                   </Button>
+                  {canEdit && hasUnsavedQuery ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => { setFilterOpen(false); setSortOpen(false); setFieldPanel(null); setSaveViewOpen((open) => !open) }}
+                      className={panelButtonClass(saveViewOpen)}
+                    >
+                      <Save className="mr-1 h-3.5 w-3.5" />保存为视图
+                    </Button>
+                  ) : null}
                   {canEdit ? (
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={busy}
-                      onClick={() => { setFilterOpen(false); setSortOpen(false); setFieldOpen((open) => !open) }}
-                      className={panelButtonClass(fieldOpen)}
+                      onClick={openAddField}
+                      className={panelButtonClass(fieldPanel?.mode === 'add')}
                     >
                       <Plus className="mr-1 h-3.5 w-3.5" />添加字段
                     </Button>
@@ -760,9 +924,9 @@ export function BasePage({ fileId }: { fileId: string }) {
               {filterChip || sortChip ? (
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   {filterChip ? (
-                    <span className="flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
-                      筛选：{filterChip}
-                      <button type="button" className="text-zinc-500 hover:text-zinc-200" onClick={() => void clearFilter()} aria-label="清除筛选"><X className="h-3 w-3" /></button>
+                    <span className="flex max-w-full items-center gap-1 truncate rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-300">
+                      <span className="truncate">筛选：{filterChip}</span>
+                      <button type="button" className="shrink-0 text-zinc-500 hover:text-zinc-200" onClick={() => void clearFilter()} aria-label="清除筛选"><X className="h-3 w-3" /></button>
                     </span>
                   ) : null}
                   {sortChip ? (
@@ -775,38 +939,89 @@ export function BasePage({ fileId }: { fileId: string }) {
               ) : null}
 
               {filterOpen ? (
-                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs">
-                  <span className="text-[11px] text-zinc-500">筛选条件</span>
-                  <select
-                    className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
-                    value={filterDraft.fieldKey}
-                    onChange={(event) => setFilterDraft((current) => ({ ...current, fieldKey: event.target.value }))}
-                  >
-                    <option value="">选择字段</option>
-                    {fields.map((field) => <option key={field.key} value={field.key}>{field.name}</option>)}
-                  </select>
-                  <select
-                    className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
-                    value={filterDraft.operator}
-                    onChange={(event) => setFilterDraft((current) => ({ ...current, operator: event.target.value as BaseFilterOperator }))}
-                  >
-                    {OPERATORS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                  </select>
-                  {filterDraft.operator !== 'is_empty' && filterDraft.operator !== 'is_not_empty' ? (
-                    <input
-                      className="h-7 w-32 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
-                      placeholder="筛选值"
-                      value={filterDraft.value}
-                      onChange={(event) => setFilterDraft((current) => ({ ...current, value: event.target.value }))}
-                    />
-                  ) : null}
-                  <Button size="sm" disabled={busy} onClick={() => void applyFilter()} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">应用</Button>
-                  <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => { setFilterDraft({ fieldKey: '', operator: 'eq', value: '' }); setFilterOpen(false) }}>取消</button>
+                <div className="mb-2 space-y-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs" data-testid="base-filter-panel">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-zinc-500">筛选条件</span>
+                    {filterDraft.conditions.length > 1 ? (
+                      <select
+                        className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
+                        value={filterDraft.conjunction}
+                        onChange={(event) => setFilterDraft((current) => ({ ...current, conjunction: event.target.value as 'and' | 'or' }))}
+                      >
+                        <option value="and">满足全部</option>
+                        <option value="or">满足任一</option>
+                      </select>
+                    ) : null}
+                  </div>
+                  {filterDraft.conditions.map((condition, index) => (
+                    <div key={index} className="flex flex-wrap items-center gap-1.5">
+                      {index > 0 ? <span className="w-6 text-center text-[11px] text-zinc-500">{filterDraft.conjunction === 'and' ? '且' : '或'}</span> : null}
+                      <select
+                        className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
+                        value={condition.fieldKey}
+                        onChange={(event) => setFilterDraft((current) => ({
+                          ...current,
+                          conditions: current.conditions.map((item, i) => (i === index ? { ...item, fieldKey: event.target.value } : item)),
+                        }))}
+                      >
+                        <option value="">选择字段</option>
+                        {fields.map((field) => <option key={field.key} value={field.key}>{field.name}</option>)}
+                      </select>
+                      <select
+                        className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
+                        value={condition.operator}
+                        onChange={(event) => setFilterDraft((current) => ({
+                          ...current,
+                          conditions: current.conditions.map((item, i) => (i === index ? { ...item, operator: event.target.value as BaseFilterOperator } : item)),
+                        }))}
+                      >
+                        {OPERATORS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                      </select>
+                      {condition.operator !== 'is_empty' && condition.operator !== 'is_not_empty' ? (
+                        <input
+                          className="h-7 w-32 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
+                          placeholder="筛选值"
+                          value={condition.value}
+                          onChange={(event) => setFilterDraft((current) => ({
+                            ...current,
+                            conditions: current.conditions.map((item, i) => (i === index ? { ...item, value: event.target.value } : item)),
+                          }))}
+                        />
+                      ) : null}
+                      {filterDraft.conditions.length > 1 ? (
+                        <button
+                          type="button"
+                          className="text-zinc-600 hover:text-zinc-200"
+                          aria-label="移除条件"
+                          onClick={() => setFilterDraft((current) => ({
+                            ...current,
+                            conditions: current.conditions.filter((_, i) => i !== index),
+                          }))}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="flex h-7 items-center gap-1 rounded border border-dashed border-zinc-700 px-2 text-[11px] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
+                      onClick={() => setFilterDraft((current) => ({
+                        ...current,
+                        conditions: [...current.conditions, { fieldKey: '', operator: 'eq', value: '' }],
+                      }))}
+                    >
+                      <Plus className="h-3 w-3" />添加条件
+                    </button>
+                    <Button size="sm" disabled={busy} onClick={() => void applyFilter()} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">应用</Button>
+                    <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => { setFilterDraft(emptyFilter()); setFilterOpen(false) }}>取消</button>
+                  </div>
                 </div>
               ) : null}
 
               {sortOpen ? (
-                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs">
+                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs" data-testid="base-sort-panel">
                   <span className="text-[11px] text-zinc-500">排序方式</span>
                   <select
                     className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
@@ -829,25 +1044,67 @@ export function BasePage({ fileId }: { fileId: string }) {
                 </div>
               ) : null}
 
-              {fieldOpen && canEdit ? (
-                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs">
-                  <span className="text-[11px] text-zinc-500">新字段</span>
+              {saveViewOpen && hasUnsavedQuery ? (
+                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs" data-testid="base-save-view-panel">
+                  <span className="text-[11px] text-zinc-500">保存为视图</span>
+                  <input
+                    className="h-7 w-40 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
+                    placeholder="视图名称"
+                    value={viewName}
+                    autoFocus
+                    onChange={(event) => setViewName(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') void saveAsView() }}
+                  />
+                  <Button size="sm" disabled={busy || !viewName.trim()} onClick={() => void saveAsView()} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">保存</Button>
+                  <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => { setSaveViewOpen(false); setViewName('') }}>取消</button>
+                </div>
+              ) : null}
+
+              {fieldPanel ? (
+                <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 p-2 text-xs" data-testid="base-field-panel">
+                  <span className="text-[11px] text-zinc-500">{fieldPanel.mode === 'add' ? '新字段' : `编辑字段 · ${editingField?.name ?? ''}`}</span>
                   <input
                     className="h-7 w-36 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700"
                     placeholder="字段名称"
-                    value={newFieldName}
-                    onChange={(event) => setNewFieldName(event.target.value)}
-                    onKeyDown={(event) => { if (event.key === 'Enter') void addField() }}
+                    value={fieldName}
+                    autoFocus
+                    onChange={(event) => setFieldName(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        if (fieldPanel.mode === 'add') void addField()
+                        else if (editingField) void renameField(editingField)
+                      }
+                    }}
                   />
-                  <select
-                    className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
-                    value={newFieldType}
-                    onChange={(event) => setNewFieldType(event.target.value as BaseFieldType)}
-                  >
-                    {BASE_FIELD_TYPES.map((type) => <option key={type} value={type}>{FIELD_LABELS[type]}</option>)}
-                  </select>
-                  <Button size="sm" disabled={busy || !newFieldName.trim()} onClick={() => void addField()} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">添加</Button>
-                  <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => setFieldOpen(false)}>取消</button>
+                  {fieldPanel.mode === 'add' ? (
+                    <select
+                      className="h-7 rounded border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 outline-none"
+                      value={fieldType}
+                      onChange={(event) => setFieldType(event.target.value as BaseFieldType)}
+                    >
+                      {BASE_FIELD_TYPES.map((type) => <option key={type} value={type}>{FIELD_LABELS[type]}</option>)}
+                    </select>
+                  ) : editingField ? (
+                    <span className="text-[11px] text-zinc-500">类型：{FIELD_LABELS[editingField.type]}（创建后不可修改）</span>
+                  ) : null}
+                  {fieldPanel.mode === 'add' ? (
+                    <Button size="sm" disabled={busy || !fieldName.trim()} onClick={() => void addField()} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">添加</Button>
+                  ) : editingField ? (
+                    <>
+                      <Button size="sm" disabled={busy || !fieldName.trim()} onClick={() => void renameField(editingField)} className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200">保存</Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy || fields.length <= 1}
+                        onClick={() => void deleteField(editingField)}
+                        className="h-7 rounded-md border border-red-900/60 px-2.5 text-xs text-red-300 hover:bg-red-950/30 hover:text-red-200"
+                        title={fields.length <= 1 ? '至少保留一个字段' : '删除字段'}
+                      >
+                        删除字段
+                      </Button>
+                    </>
+                  ) : null}
+                  <button type="button" className="text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => { setFieldPanel(null); setFieldName('') }}>取消</button>
                 </div>
               ) : null}
 
@@ -859,15 +1116,24 @@ export function BasePage({ fileId }: { fileId: string }) {
                         const Icon = FIELD_ICONS[field.type] ?? TypeIcon
                         return (
                           <th key={field.key} className={cn('border-b border-zinc-800 px-3 py-2 text-left font-medium', isNumericField(field) && 'text-right')}>
-                            <span className={cn('inline-flex items-center gap-1.5', isNumericField(field) && 'flex-row-reverse')}>
+                            <button
+                              type="button"
+                              disabled={!canEdit}
+                              onClick={() => openEditField(field)}
+                              title={canEdit ? '点击编辑字段' : field.name}
+                              className={cn(
+                                'inline-flex max-w-full items-center gap-1.5 rounded px-0.5 text-left text-xs font-medium text-zinc-400 outline-none transition-colors enabled:hover:text-zinc-100 disabled:cursor-default',
+                                isNumericField(field) && 'flex-row-reverse',
+                              )}
+                            >
                               <Icon className="h-3 w-3 shrink-0 text-zinc-600" />
-                              <span>{field.name}</span>
+                              <span className="truncate">{field.name}</span>
                               {field.required ? <span className="text-rose-400">*</span> : null}
-                            </span>
+                            </button>
                           </th>
                         )
                       })}
-                      {canEdit ? <th className="w-20 border-b border-zinc-800 px-3 py-2 text-right font-normal text-zinc-600">操作</th> : null}
+                      {canEdit ? <th className="w-24 border-b border-zinc-800 px-3 py-2 text-right font-normal text-zinc-600">操作</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -892,7 +1158,7 @@ export function BasePage({ fileId }: { fileId: string }) {
                       </tr>
                     ) : null}
                     {records.map((record) => (
-                      <tr key={record.id} className="group hover:bg-zinc-900/30">
+                      <tr key={record.id} className={cn('group hover:bg-zinc-900/30', detailRecordId === record.id && 'bg-zinc-900/40')}>
                         {fields.map((field) => (
                           <BaseCell
                             key={field.key}
@@ -904,14 +1170,23 @@ export function BasePage({ fileId }: { fileId: string }) {
                         ))}
                         {canEdit ? (
                           <td className="border-b border-zinc-900 px-3 py-2 text-right">
-                            <button
-                              type="button"
-                              className="text-[11px] text-zinc-600 opacity-0 transition-opacity hover:text-rose-300 group-hover:opacity-100"
-                              disabled={busy}
-                              onClick={() => void removeRecord(record)}
-                            >
-                              删除
-                            </button>
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                className="text-[11px] text-zinc-500 opacity-0 transition-opacity hover:text-zinc-200 group-hover:opacity-100"
+                                onClick={() => openDetail(record)}
+                              >
+                                详情
+                              </button>
+                              <button
+                                type="button"
+                                className="text-[11px] text-zinc-600 opacity-0 transition-opacity hover:text-rose-300 group-hover:opacity-100"
+                                disabled={busy}
+                                onClick={() => void removeRecord(record)}
+                              >
+                                删除
+                              </button>
+                            </div>
                           </td>
                         ) : null}
                       </tr>
@@ -954,6 +1229,35 @@ export function BasePage({ fileId }: { fileId: string }) {
                 ))}
               </div>
             )}
+          </EditorSidePanel>
+        ) : detailRecord ? (
+          <EditorSidePanel title="记录详情" onClose={() => setDetailRecordId(null)} testId="base-record-detail">
+            <p className="mb-3 text-[11px] text-zinc-500">
+              记录 {shortActorId(detailRecord.id)} · 最后更新 {formatDateTime(detailRecord.updatedAt)}
+            </p>
+            <div className="space-y-3">
+              {fields.map((field) => (
+                <label key={field.key} className="block space-y-1">
+                  <span className="flex items-center gap-1 text-[11px] text-zinc-500">
+                    {field.name}
+                    {field.required ? <span className="text-rose-400">*</span> : null}
+                  </span>
+                  <input
+                    className={cn(
+                      'h-8 w-full rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-700 focus:border-zinc-600',
+                      isNumericField(field) && 'text-right tabular-nums',
+                    )}
+                    value={detailDraft[field.key] ?? ''}
+                    disabled={!canEdit || busy}
+                    onChange={(event) => setDetailDraft((current) => ({ ...current, [field.key]: event.target.value }))}
+                    onBlur={() => void saveDetailField(detailRecord, field)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur() }}
+                    aria-label={`详情 ${field.name}`}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="mt-3 text-[11px] leading-4 text-zinc-600">修改后移出输入框或按回车自动保存。</p>
           </EditorSidePanel>
         ) : null}
       </div>

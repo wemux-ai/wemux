@@ -114,6 +114,8 @@ export interface BaseViewRecord {
 export type BaseAuditAction =
   | 'base.created'
   | 'field.created'
+  | 'field.updated'
+  | 'field.deleted'
   | 'view.created'
   | 'record.created'
   | 'record.updated'

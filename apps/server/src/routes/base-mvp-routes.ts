@@ -13,6 +13,7 @@ import {
   createBaseRecord,
   createBaseView,
   deleteBase,
+  deleteBaseField,
   deleteBaseRecord,
   decideBaseConfirmation,
   exportBaseCsv,
@@ -28,6 +29,7 @@ import {
   renameBase,
   replaceBaseRecord,
   requireBaseByDriveFile,
+  updateBaseField,
   updateBaseRecord,
 } from '../services/base-service'
 import { getUserIdFromHeader, getUserIdFromHeaderAsync, jsonError } from './shared'
@@ -140,6 +142,37 @@ const registerScopeRoutes = (
     const base = await requireBaseByDriveFile({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), 'edit', 'field.create')
     const field = await addBaseField({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, base.id, body as Parameters<typeof addBaseField>[2])
     return c.json({ ok: true, field }, 201)
+  }))
+
+  app.patch(`${basePath}/:fileId/fields/:fieldKey`, requireAuth, handle(async (c) => {
+    const resolved = await withActor(c)
+    if ('error' in resolved) return resolved.error!
+    const body = z.object({
+      name: z.string().min(1).max(200).optional(),
+      required: z.boolean().optional(),
+    }).refine((value) => value.name !== undefined || value.required !== undefined, {
+      message: 'name or required is required',
+    }).parse(await parseJson(c))
+    const base = await requireBaseByDriveFile({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), 'edit', 'field.update')
+    const field = await updateBaseField(
+      { userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId },
+      base.id,
+      String(c.req.param('fieldKey') ?? ''),
+      body,
+    )
+    return c.json({ ok: true, field })
+  }))
+
+  app.delete(`${basePath}/:fileId/fields/:fieldKey`, requireAuth, handle(async (c) => {
+    const resolved = await withActor(c)
+    if ('error' in resolved) return resolved.error!
+    const base = await requireBaseByDriveFile({ userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId }, fileIdOf(c), 'edit', 'field.delete')
+    const deleted = await deleteBaseField(
+      { userId: resolved.userId, scopeWorkspaceId: resolved.scopeWorkspaceId },
+      base.id,
+      String(c.req.param('fieldKey') ?? ''),
+    )
+    return c.json({ ok: true, ...deleted })
   }))
 
   app.post(`${basePath}/:fileId/views`, requireAuth, handle(async (c) => {

@@ -76,6 +76,8 @@ const SHEET_AUDIT_LABELS: Record<SheetAuditAction, string> = {
 const BASE_AUDIT_LABELS: Record<BaseAuditAction, string> = {
   'base.created': '创建多维表格',
   'field.created': '添加字段',
+  'field.updated': '修改字段',
+  'field.deleted': '删除字段',
   'view.created': '创建视图',
   'record.created': '新增记录',
   'record.updated': '修改记录',

@@ -9,6 +9,7 @@ import { Group, Panel, Separator } from 'react-resizable-panels'
 import {
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Database,
   Download,
   File as FileIcon,
@@ -33,7 +34,7 @@ import {
   X,
 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
-import type { BasePendingConfirmation, CloudDriveFileEntry, DocPendingConfirmation, DriveFileRecord, DriveSearchResult, SheetPendingConfirmation } from '@shared/types'
+import type { BasePendingConfirmation, CloudDriveFileEntry, DocBlockInput, DocPendingConfirmation, DriveFileRecord, DriveSearchResult, SheetPendingConfirmation } from '@shared/types'
 import { BASE_MIME_TYPE, DOC_MIME_TYPE, SHEET_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
@@ -61,6 +62,40 @@ type FileSection = 'team' | 'personal'
 
 const isCollabObject = (file: DriveFileRecord) =>
   file.mimeType === DOC_MIME_TYPE || file.mimeType === SHEET_MIME_TYPE || file.mimeType === BASE_MIME_TYPE
+
+type DocTemplateId = 'blank' | 'weekly' | 'meeting'
+
+const DOC_TEMPLATES: Array<{ id: DocTemplateId; label: string; description: string; blocks?: DocBlockInput[] }> = [
+  { id: 'blank', label: '空白文档', description: '从零开始写' },
+  {
+    id: 'weekly',
+    label: '项目周报',
+    description: '本周进展 / 下周计划 / 风险',
+    blocks: [
+      { type: 'heading_1', text: '本周进展' },
+      { type: 'bullet_list_item', text: '完成事项' },
+      { type: 'heading_1', text: '下周计划' },
+      { type: 'bullet_list_item', text: '计划事项' },
+      { type: 'heading_1', text: '风险与需要支持' },
+      { type: 'paragraph', text: '暂无' },
+    ],
+  },
+  {
+    id: 'meeting',
+    label: '会议纪要',
+    description: '议题 / 结论 / 待办',
+    blocks: [
+      { type: 'heading_1', text: '会议纪要' },
+      { type: 'paragraph', text: '时间：\n参会人：\n记录人：' },
+      { type: 'heading_2', text: '议题' },
+      { type: 'bullet_list_item', text: '议题一' },
+      { type: 'heading_2', text: '结论' },
+      { type: 'paragraph', text: '结论摘要' },
+      { type: 'heading_2', text: '待办事项' },
+      { type: 'check_list_item', text: '待办：负责人 / 截止时间', checked: false },
+    ],
+  },
+]
 
 const fileIconFor = (file: DriveFileRecord) => {
   if (file.fileType === 'folder') return Folder
@@ -155,6 +190,7 @@ export function DrivePage() {
   const [pendingDocConfirmations, setPendingDocConfirmations] = useState<DocPendingConfirmation[]>([])
   const [pendingSheetConfirmations, setPendingSheetConfirmations] = useState<SheetPendingConfirmation[]>([])
   const [pendingBaseConfirmations, setPendingBaseConfirmations] = useState<BasePendingConfirmation[]>([])
+  const [approvalOpen, setApprovalOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -163,6 +199,7 @@ export function DrivePage() {
 
   // 根据 workspaceId 与当前活跃分区决定使用哪个 API
   const isTeamApi = activeSection === 'team' && Boolean(workspaceId)
+  const approvalCount = pendingDocConfirmations.length + pendingSheetConfirmations.length + pendingBaseConfirmations.length
 
   const loadPendingDocConfirmations = useCallback(async () => {
     try {
@@ -388,9 +425,14 @@ export function DrivePage() {
     }
   }
 
-  const handleCreateDoc = async (title: string) => {
+  const handleCreateDoc = async (title: string, template: DocTemplateId = 'blank') => {
     try {
-      const res = await api.createDoc(workspaceId ?? null, { title, parentId: currentFolderId ?? null })
+      const blocks = DOC_TEMPLATES.find((item) => item.id === template)?.blocks
+      const res = await api.createDoc(workspaceId ?? null, {
+        title,
+        parentId: currentFolderId ?? null,
+        ...(blocks ? { blocks } : {}),
+      })
       toast.success('文档已创建')
       navigate({ to: '/doc/$fileId', params: { fileId: res.file.id }, search: workspaceId ? { workspaceId } : {} })
     } catch (error) {
@@ -630,6 +672,19 @@ export function DrivePage() {
           <Button
             variant="ghost"
             size="sm"
+            onClick={() => setApprovalOpen(true)}
+            className="h-7 shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+            data-testid="drive-approvals"
+          >
+            <ClipboardCheck className="mr-1 h-3.5 w-3.5" />
+            待确认
+            {approvalCount > 0 ? (
+              <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 text-[10px] font-medium leading-4 text-amber-950">{approvalCount}</span>
+            ) : null}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
             className="h-7 shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
@@ -668,117 +723,17 @@ export function DrivePage() {
         </div>
       </div>
 
-      {pendingDocConfirmations.length > 0 ? (
-        <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-doc-confirmations">
-          <p className="mb-2 font-medium">有 {pendingDocConfirmations.length} 个文档等待你确认 Agent 删除</p>
-          <div className="space-y-1.5">
-            {pendingDocConfirmations.map((item) => (
-              <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="truncate text-left text-amber-50 underline-offset-2 hover:underline"
-                  onClick={() => navigate({
-                    to: '/doc/$fileId',
-                    params: { fileId: item.confirmation.fileId },
-                    search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {},
-                  })}
-                >
-                  {item.fileName}
-                </button>
-                <span className="text-[11px] text-amber-200/70">Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
-                <button
-                  type="button"
-                  className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
-                  onClick={() => void decidePendingDoc(item.confirmation.id, 'approve')}
-                >
-                  批准
-                </button>
-                <button
-                  type="button"
-                  className="rounded border border-amber-800 px-1.5 py-0.5"
-                  onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}
-                >
-                  拒绝
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {pendingSheetConfirmations.length > 0 ? (
-        <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-sheet-confirmations">
-          <p className="mb-2 font-medium">有 {pendingSheetConfirmations.length} 个表格等待你确认 Agent 操作</p>
-          <div className="space-y-1.5">
-            {pendingSheetConfirmations.map((item) => (
-              <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="truncate text-left text-amber-50 underline-offset-2 hover:underline"
-                  onClick={() => navigate({
-                    to: '/sheet/$fileId',
-                    params: { fileId: item.confirmation.fileId },
-                    search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {},
-                  })}
-                >
-                  {item.fileName}
-                </button>
-                <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
-                <button
-                  type="button"
-                  className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
-                  onClick={() => void decidePendingSheet(item.confirmation.id, 'approve')}
-                >
-                  批准
-                </button>
-                <button
-                  type="button"
-                  className="rounded border border-amber-800 px-1.5 py-0.5"
-                  onClick={() => void decidePendingSheet(item.confirmation.id, 'reject')}
-                >
-                  拒绝
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {pendingBaseConfirmations.length > 0 ? (
-        <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-base-confirmations">
-          <p className="mb-2 font-medium">有 {pendingBaseConfirmations.length} 个多维表格等待你确认 Agent 操作</p>
-          <div className="space-y-1.5">
-            {pendingBaseConfirmations.map((item) => (
-              <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className="truncate text-left text-amber-50 underline-offset-2 hover:underline"
-                  onClick={() => navigate({
-                    to: '/base/$fileId',
-                    params: { fileId: item.driveFileId },
-                    search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {},
-                  })}
-                >
-                  {item.fileName}
-                </button>
-                <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
-                <button
-                  type="button"
-                  className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
-                  onClick={() => void decidePendingBase(item.confirmation.id, 'approve')}
-                >
-                  批准
-                </button>
-                <button
-                  type="button"
-                  className="rounded border border-amber-800 px-1.5 py-0.5"
-                  onClick={() => void decidePendingBase(item.confirmation.id, 'reject')}
-                >
-                  拒绝
-                </button>
-              </div>
-            ))}
-          </div>
+      {approvalCount > 0 ? (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/60 bg-amber-950/25 px-3 py-2 text-xs text-amber-100" data-testid="approvals-banner">
+          <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
+          <span className="flex-1">有 {approvalCount} 个 Agent 请求等待你确认</span>
+          <button
+            type="button"
+            className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
+            onClick={() => setApprovalOpen(true)}
+          >
+            查看并处理
+          </button>
         </div>
       ) : null}
 
@@ -1004,6 +959,69 @@ export function DrivePage() {
         />
       )}
 
+      <Dialog open={approvalOpen} onOpenChange={setApprovalOpen}>
+        <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>待确认</DialogTitle>
+            <p className="text-[11px] text-zinc-500">集中处理文档、表格与多维表格中等待你批准的 Agent 请求。</p>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-auto px-5 py-2 text-xs">
+            {approvalCount === 0 ? (
+              <p className="py-10 text-center text-zinc-500">暂无待确认的 Agent 请求。</p>
+            ) : (
+              <>
+                {pendingDocConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-sky-400/10 px-1.5 py-0.5 text-[10px] text-sky-300">文档</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/doc/$fileId', params: { fileId: item.confirmation.fileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">删除文档 · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingDoc(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                {pendingSheetConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-emerald-400/10 px-1.5 py-0.5 text-[10px] text-emerald-300">表格</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/sheet/$fileId', params: { fileId: item.confirmation.fileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingSheet(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingSheet(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                {pendingBaseConfirmations.map((item) => (
+                  <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/40 bg-amber-950/15 px-3 py-2">
+                    <span className="rounded bg-violet-400/10 px-1.5 py-0.5 text-[10px] text-violet-300">多维表格</span>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[240px] flex-1 truncate text-left font-medium text-amber-50 hover:underline"
+                      onClick={() => { setApprovalOpen(false); navigate({ to: '/base/$fileId', params: { fileId: item.driveFileId }, search: item.confirmation.workspaceId ? { workspaceId: item.confirmation.workspaceId } : {} }) }}
+                    >
+                      {item.fileName}
+                    </button>
+                    <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingBase(item.confirmation.id, 'approve')}>批准</button>
+                    <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingBase(item.confirmation.id, 'reject')}>拒绝</button>
+                  </div>
+                ))}
+                <p className="pt-1 text-[11px] leading-4 text-zinc-500">批准后内容不会立刻改变，需同一 Agent 再次提交才会执行；在对应页面也可查看详情。</p>
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <CreateFolderDialog
         open={createFolderOpen}
         onOpenChange={setCreateFolderOpen}
@@ -1012,7 +1030,7 @@ export function DrivePage() {
       <CreateDocDialog
         open={createDocOpen}
         onOpenChange={setCreateDocOpen}
-        onSubmit={(title) => void handleCreateDoc(title)}
+        onSubmit={(title, template) => void handleCreateDoc(title, template)}
       />
       <CreateSheetDialog
         open={createSheetOpen}
@@ -1343,13 +1361,21 @@ function CloudFilesPanel({
 function CreateDocDialog({ open, onOpenChange, onSubmit }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSubmit: (title: string) => void
+  onSubmit: (title: string, template: DocTemplateId) => void
 }) {
   const [title, setTitle] = useState('')
+  const [template, setTemplate] = useState<DocTemplateId>('blank')
+  const submit = () => {
+    if (!title.trim()) return
+    onSubmit(title.trim(), template)
+    setTitle('')
+    setTemplate('blank')
+    onOpenChange(false)
+  }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-sm">
-        <DialogHeader><DialogTitle>新建协作文档</DialogTitle></DialogHeader>
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-md">
+        <DialogHeader><DialogTitle>新建文档</DialogTitle></DialogHeader>
         <div className="space-y-4 px-5 py-4">
           <Input
             autoFocus
@@ -1357,8 +1383,30 @@ function CreateDocDialog({ open, onOpenChange, onSubmit }: {
             placeholder="文档标题"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => { if (event.key === 'Enter' && title.trim()) { onSubmit(title.trim()); setTitle(''); onOpenChange(false) } }}
+            onKeyDown={(event) => { if (event.key === 'Enter') submit() }}
           />
+          <div className="space-y-2">
+            <p className="text-[11px] text-zinc-500">选择模板</p>
+            <div className="grid grid-cols-3 gap-2">
+              {DOC_TEMPLATES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTemplate(item.id)}
+                  className={cn(
+                    'flex flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors',
+                    template === item.id
+                      ? 'border-zinc-500 bg-zinc-900 text-zinc-100'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200',
+                  )}
+                  data-testid={`doc-template-${item.id}`}
+                >
+                  <span className="text-xs font-medium">{item.label}</span>
+                  <span className="text-[10px] leading-4 text-zinc-500">{item.description}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           <DialogFooter>
             <Button
               variant="ghost"
@@ -1367,7 +1415,7 @@ function CreateDocDialog({ open, onOpenChange, onSubmit }: {
             >取消</Button>
             <Button
               disabled={!title.trim()}
-              onClick={() => { onSubmit(title.trim()); setTitle(''); onOpenChange(false) }}
+              onClick={submit}
               className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
             >创建并打开</Button>
           </DialogFooter>

@@ -32,6 +32,7 @@ import {
   appendBaseAudit,
   consumeBaseConfirmation,
   decideBaseConfirmation as decideBaseConfirmationRow,
+  deleteBaseFieldRow,
   deleteBaseRecord as deleteBaseRecordRow,
   getBaseByDriveFileId,
   getBaseById,
@@ -50,6 +51,7 @@ import {
   listPendingBaseConfirmationsByScope,
   listPendingBaseConfirmationsForBase,
   touchBase,
+  updateBaseFieldRow,
   updateBaseRecord as updateBaseRecordRow,
   updateBaseTitle,
 } from '../repositories/base-store'
@@ -479,6 +481,58 @@ export const addBaseField = async (ctx: BaseActorContext, baseId: string, input:
     required: field.required,
   })
   return field
+}
+
+export const updateBaseField = async (
+  ctx: BaseActorContext,
+  baseId: string,
+  key: string,
+  input: { name?: string; required?: boolean },
+): Promise<BaseFieldRecord> => {
+  const base = await requireBase(ctx, baseId, 'edit', 'field.update')
+  const fields = await listBaseFields(baseId)
+  const existing = fields.find((field) => field.key === key)
+  if (!existing) throw new BaseServiceError('FIELD_NOT_FOUND', 'Field not found', 404)
+  const nextName = input.name !== undefined ? input.name.trim() : existing.name
+  if (!nextName) throw new BaseServiceError('INVALID_FIELD_NAME', 'Field name is required')
+  if (nextName.length > 200) throw new BaseServiceError('INVALID_FIELD_NAME', 'Field name is too long')
+  const nextRequired = input.required !== undefined ? input.required : existing.required
+  const updated = await updateBaseFieldRow({
+    baseId,
+    key,
+    name: nextName,
+    required: nextRequired,
+  })
+  if (!updated) throw new BaseServiceError('FIELD_NOT_FOUND', 'Field not found', 404)
+  await touchBase(baseId)
+  await recordAudit(ctx, base, 'field.updated', 'field', updated.id, {
+    key: updated.key,
+    before: { name: existing.name, required: existing.required },
+    after: { name: updated.name, required: updated.required },
+  })
+  return updated
+}
+
+export const deleteBaseField = async (
+  ctx: BaseActorContext,
+  baseId: string,
+  key: string,
+): Promise<{ key: string }> => {
+  const base = await requireBase(ctx, baseId, 'edit', 'field.delete')
+  const fields = await listBaseFields(baseId)
+  const existing = fields.find((field) => field.key === key)
+  if (!existing) throw new BaseServiceError('FIELD_NOT_FOUND', 'Field not found', 404)
+  if (fields.length <= 1) {
+    throw new BaseServiceError('LAST_FIELD', 'At least one field must remain', 400)
+  }
+  await deleteBaseFieldRow(baseId, key)
+  await touchBase(baseId)
+  await recordAudit(ctx, base, 'field.deleted', 'field', existing.id, {
+    key: existing.key,
+    name: existing.name,
+    type: existing.type,
+  })
+  return { key }
 }
 
 export const createBaseView = async (ctx: BaseActorContext, baseId: string, input: BaseViewInput): Promise<BaseViewRecord> => {
