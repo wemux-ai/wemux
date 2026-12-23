@@ -592,17 +592,19 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           return
         }
 
+        // 存活性按服务端收包时间判断，避免 worker 时钟偏差或迟到包影响 45 秒判活窗口。
+        const receivedAt = new Date().toISOString()
         executorRegistry.updatePresence({
           executorId: message.executorId,
           runningTaskIds: message.runningTaskIds,
           queuedTaskIds: message.queuedTaskIds,
-          lastHeartbeatAt: message.at,
+          lastHeartbeatAt: receivedAt,
           telemetry: message.telemetry,
           mesh: message.mesh,
           projectBindings: message.projectBindings,
         })
         reconcileExecutorTerminalSessionsFromFullSnapshot(message.executorId, message.terminalSessions ?? [])
-        syncExecutorWorkspaceTerminalRuntimeSummaries(message.executorId, message.terminalSessions ?? [], message.at)
+        syncExecutorWorkspaceTerminalRuntimeSummaries(message.executorId, message.terminalSessions ?? [], receivedAt)
         refreshExecutorWorkspaceEnvironmentRuntimeSummaries(message.executorId)
         executorRegistry.updateExecutorHeartbeat(message.executorId, {
           status: 'online',
@@ -615,12 +617,12 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           previewIngressDetectedLanIp: message.previewIngressDetectedLanIp,
           sshPubkey: message.sshPubkey,
           ...getExecutorHeartbeatVersionPatch(message.version),
-          lastSeenAt: message.at,
+          lastSeenAt: receivedAt,
         })
         void computerRegistryService.recordExecutorHeartbeat({
           executorId: message.executorId,
           hostCapabilities: message.host,
-          at: message.at,
+          at: receivedAt,
         }).catch((error) => {
           console.error('[executor-ws] failed to mirror computer heartbeat', error)
         })
@@ -632,11 +634,11 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           payload: {
             runningTaskIds: message.runningTaskIds,
             queuedTaskIds: message.queuedTaskIds,
-            at: message.at,
+            at: receivedAt,
           },
         })
-        reconcileExecutorReportedTasks(message.executorId, message.runningTaskIds, message.queuedTaskIds, message.at)
-        syncExecutorWorkspaceSessionHeartbeats(message.executorId, message.runningTaskIds, message.queuedTaskIds, message.at)
+        reconcileExecutorReportedTasks(message.executorId, message.runningTaskIds, message.queuedTaskIds, receivedAt)
+        syncExecutorWorkspaceSessionHeartbeats(message.executorId, message.runningTaskIds, message.queuedTaskIds, receivedAt)
         reconcileControlPlaneTaskQueue()
         sendExecutorLatencyProbe(message.executorId)
         return
