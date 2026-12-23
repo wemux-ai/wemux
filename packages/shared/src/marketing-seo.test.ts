@@ -90,14 +90,19 @@ test('rss feed uses the required description and includes the new blog post', ()
   assert.match(rssXml, /https:\/\/wemux\.ai\/blog\/what-is-an-ai-native-organization-os/)
 })
 
-test('sitemap includes the new pages with 2026-12-18 lastmod dates', () => {
+test('sitemap reflects changed marketing page dates and keeps unchanged pages on their prior lastmod', () => {
   const sitemapXml = buildIndexedMarketingSitemapXml()
+  const expectedLastModified: Record<string, string> = {
+    '/use-cases/ai-native-organization-os': '2026-12-18',
+    '/blog/what-is-an-ai-native-organization-os': '2026-12-23',
+    '/topics/ai-native-organization-os': '2026-12-23',
+  }
 
   for (const path of newPaths) {
     const page = getSeoIndexedMarketingPage(path)
     assert.ok(page, `missing indexed page ${path}`)
-    assert.equal(page.lastModified, '2026-12-18')
-    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>2026-12-18</lastmod>`))
+    assert.equal(page.lastModified, expectedLastModified[path])
+    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>${expectedLastModified[path]}</lastmod>`))
   }
 })
 
