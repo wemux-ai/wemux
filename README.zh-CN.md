@@ -6,7 +6,7 @@
 
 人类设定目标，Agent 在隔离 Git worktree 中执行，每一次变更都回到人工审核——全程可追溯。
 
-[官网](https://wemux.ai) · [自托管指南](docs/SELF-HOSTING.md) · [路线图](ROADMAP.md) · [贡献指南](CONTRIBUTING.md) · [English](README.md)
+[官网](https://wemux.ai) · [下载桌面端](https://wemux.ai/download) · [定价](https://wemux.ai/pricing) · [自托管指南](docs/SELF-HOSTING.md) · [路线图](ROADMAP.md) · [贡献指南](CONTRIBUTING.md) · [English](README.md)
 
 [![CI](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml/badge.svg)](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -241,7 +241,7 @@ pnpm exec tsx --test packages/shared/src/task-workspace.test.ts
 Wemux 编排 OpenCode、Claude Code 与 Codex 运行时，支持运行时支持的任何模型——自带密钥（BYOK）。
 
 **必须自托管吗？**
-不是。同一产品也以托管服务形式提供（wemux.ai），含托管云节点与计费。本仓库是可自托管的社区版。
+不是。同一产品也以托管服务形式提供（[wemux.ai](https://wemux.ai)），含托管云节点与计费。本仓库是可自托管的社区版。
 
 **真的免费吗？**
 是的。本仓库所有内容都是 Apache-2.0，包括自托管云节点运行时。只有独立运营的托管服务——模型网关、托管云节点池、计费、合作商系统——是商业的，而且都不在本仓库中。
@@ -266,6 +266,8 @@ WEMUX_USAGE_REPORTING_DISABLED=1
 
 ## 社区与资源
 
+- [官方博客与指南](https://wemux.ai/blog) — 指南、对比与产品动态
+- [产品对比](https://wemux.ai/compare) — wemux 对比 Cursor、Claude Code、Codex 等
 - [X（推特）](https://x.com/Wemux_ai) — 产品动态与公告
 - [GitHub Issues](https://github.com/wemux-ai/wemux/issues) — 可复现缺陷与范围明确的工程任务
 - [GitHub Discussions](https://github.com/wemux-ai/wemux/discussions) — 使用问题、想法、使用案例与路线图讨论

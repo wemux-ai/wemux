@@ -6,7 +6,7 @@
 
 Humans set goals. Agents execute in isolated Git worktrees on machines you own. Every change comes back for review — with full traceability.
 
-[Website](https://wemux.ai) · [Self-hosting](docs/SELF-HOSTING.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [中文](README.zh-CN.md)
+[Website](https://wemux.ai) · [Download](https://wemux.ai/download) · [Pricing](https://wemux.ai/pricing) · [Self-hosting](docs/SELF-HOSTING.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [中文](README.zh-CN.md)
 
 [![CI](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml/badge.svg)](https://github.com/wemux-ai/wemux/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
@@ -259,7 +259,7 @@ No. The worker just runs the agent CLI locally — model inference happens at yo
 Wemux orchestrates OpenCode, Claude Code and Codex runtimes, with any model your runtime supports — bring your own keys (BYOK).
 
 **Do I have to self-host?**
-No. The same product is offered as a hosted service (wemux.ai) with managed cloud nodes and billing. This repository is the self-hostable community edition.
+No. The same product is offered as a hosted service ([wemux.ai](https://wemux.ai)) with managed cloud nodes and billing. This repository is the self-hostable community edition.
 
 **Is it really free?**
 Yes. Everything in this repository is Apache-2.0, including the self-hosted cloud-node runtime. Only separately operated hosted services — model gateway, hosted cloud-node pool, billing, partner systems — are commercial, and none of them is part of this repo.
@@ -284,6 +284,8 @@ Reporting is best-effort and never blocks anything — disabling it does not aff
 
 ## Community & resources
 
+- [Official site & guides](https://wemux.ai/blog) — guides, comparisons, and product notes
+- [Comparisons](https://wemux.ai/compare) — wemux vs Cursor, Claude Code, Codex, and more
 - [X (Twitter)](https://x.com/Wemux_ai) — product updates and announcements
 - [GitHub Issues](https://github.com/wemux-ai/wemux/issues) — reproducible bugs and clearly scoped engineering tasks
 - [GitHub Discussions](https://github.com/wemux-ai/wemux/discussions) — usage questions, ideas, use cases and roadmap discussion
