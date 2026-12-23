@@ -74,11 +74,24 @@ export const baseMethods = {
       method: 'POST',
       body: JSON.stringify({ values }),
     }),
+  updateBaseRecord: (workspaceId: string | null, fileId: string, recordId: string, patch: Record<string, unknown>, expectedVersion?: number) =>
+    request<{ ok: boolean; record: BaseRecordRecord }>(
+      `${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/records/${encodeURIComponent(recordId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ patch, ...(expectedVersion !== undefined ? { expectedVersion } : {}) }),
+      },
+    ),
   deleteBaseRecord: (workspaceId: string | null, fileId: string, recordId: string) =>
     request<{ ok: boolean; status: string; recordId?: string }>(
       `${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/records/${encodeURIComponent(recordId)}/delete`,
       { method: 'POST', body: JSON.stringify({}) },
     ),
+  renameBase: (workspaceId: string | null, fileId: string, name: string) =>
+    request<{ ok: boolean; file: DriveFileRecord }>(`${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/rename`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    }),
   importBaseCsv: (workspaceId: string | null, fileId: string, contentBase64: string) =>
     request<{ ok: boolean; created: number }>(`${basesPath(workspaceId)}/${encodeURIComponent(fileId)}/import`, {
       method: 'POST',

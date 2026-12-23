@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import {
+  ChevronDown,
   ChevronRight,
   Database,
   Download,
@@ -37,6 +38,7 @@ import { BASE_MIME_TYPE, DOC_MIME_TYPE, SHEET_MIME_TYPE } from '@shared/types'
 import { api } from '../../lib/api'
 import { downloadDriveFile, type DriveQuotaInfo } from '../../lib/api/methods/drive'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../../lib/collaboration-workspace'
+import { shortActorId } from '../../lib/editor-labels'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -44,6 +46,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { Input } from '../ui/input'
@@ -56,13 +59,40 @@ type ViewMode = 'list' | 'grid'
 type DriveSection = 'drive' | 'cloud' | 'trash'
 type FileSection = 'team' | 'personal'
 
+const isCollabObject = (file: DriveFileRecord) =>
+  file.mimeType === DOC_MIME_TYPE || file.mimeType === SHEET_MIME_TYPE || file.mimeType === BASE_MIME_TYPE
+
 const fileIconFor = (file: DriveFileRecord) => {
   if (file.fileType === 'folder') return Folder
+  if (file.mimeType === DOC_MIME_TYPE) return FileText
   if (file.mimeType === SHEET_MIME_TYPE) return Grid2x2
   if (file.mimeType === BASE_MIME_TYPE) return Table2
   if (file.contentType === 'image') return ImageIcon
   if (file.contentType === 'document') return FileText
   return FileIcon
+}
+
+const fileTypeLabel = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return '文件夹'
+  if (file.mimeType === DOC_MIME_TYPE) return '文档'
+  if (file.mimeType === SHEET_MIME_TYPE) return '表格'
+  if (file.mimeType === BASE_MIME_TYPE) return '多维表格'
+  if (file.contentType === 'image') return '图片'
+  return '文件'
+}
+
+const fileTypeColor = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return 'text-amber-400/80'
+  if (file.mimeType === DOC_MIME_TYPE) return 'text-sky-400'
+  if (file.mimeType === SHEET_MIME_TYPE) return 'text-emerald-400'
+  if (file.mimeType === BASE_MIME_TYPE) return 'text-violet-400'
+  return 'text-zinc-500'
+}
+
+const fileSizeLabel = (file: DriveFileRecord) => {
+  if (file.fileType === 'folder') return '—'
+  if (isCollabObject(file)) return '—'
+  return formatSize(file.sizeBytes)
 }
 
 const formatSize = (bytes: number | null) => {
@@ -538,46 +568,44 @@ export function DrivePage() {
     <div className="flex h-full min-h-0 flex-col">
       {/* 顶栏：标题 + 视图切换 + 搜索 + 上传 / 新建（协作/个人目录分区在左侧树中切换） */}
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-900 px-4 py-2.5">
-        <h1 className="text-sm font-semibold text-zinc-100">Drive 云盘</h1>
-        <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
+        <h1 className="shrink-0 whitespace-nowrap text-sm font-semibold text-zinc-100">云盘</h1>
+        <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'drive' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('drive')}
           >文件</button>
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'cloud' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('cloud')}
           >云节点文件</button>
           <button
             className={cn(
-              'flex h-6 items-center rounded-sm px-2 text-xs transition-colors',
+              'flex h-6 shrink-0 items-center whitespace-nowrap rounded-sm px-2 text-xs transition-colors',
               section === 'trash' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300',
             )}
             onClick={() => setSection('trash')}
           >回收站</button>
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
           {quota && (
-            <div className="hidden items-center gap-2 md:flex">
+            <div className="hidden items-center gap-2 2xl:flex">
               <span className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-500">
                 <Database className="h-3 w-3 shrink-0 text-zinc-600" />
                 <span className="whitespace-nowrap">已用 {formatSize(quota.usedStorageBytes)} / {formatSize(quota.totalStorageBytes)}</span>
               </span>
-              <span className="flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-500">
-                <span className="whitespace-nowrap">单文件 ≤ {formatSize(quota.maxFileSizeBytes)}</span>
-              </span>
+              <span className="whitespace-nowrap text-[11px] text-zinc-600">单文件 ≤ {formatSize(quota.maxFileSizeBytes)}</span>
             </div>
           )}
-          <div className="relative">
+          <div className="relative min-w-0">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-600" />
             <Input
-              className="h-7 w-44 rounded-lg pl-8 text-xs"
+              className="h-7 w-36 rounded-lg pl-8 text-xs xl:w-48"
               placeholder="搜索文件…"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
@@ -604,48 +632,45 @@ export function DrivePage() {
             size="sm"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            className="h-7 shrink-0 whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
           >
             {uploading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1.5 h-3.5 w-3.5" />}
             上传
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setCreateDocOpen(true)}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <FileText className="mr-1.5 h-3.5 w-3.5" />新建文档
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setCreateSheetOpen(true)}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <Grid2x2 className="mr-1.5 h-3.5 w-3.5" />新建表格
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setCreateBaseOpen(true)}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <Table2 className="mr-1.5 h-3.5 w-3.5" />新建多维表格
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => setCreateFolderOpen(true)}
-            className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" />新建文件夹
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="sm"
+                className="h-7 shrink-0 whitespace-nowrap rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+                data-testid="drive-new"
+              >
+                <Plus className="mr-1 h-3.5 w-3.5" />
+                新建
+                <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem onClick={() => setCreateDocOpen(true)}>
+                <FileText className="mr-2 h-3.5 w-3.5 text-sky-400" />新建文档
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCreateSheetOpen(true)}>
+                <Grid2x2 className="mr-2 h-3.5 w-3.5 text-emerald-400" />新建表格
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setCreateBaseOpen(true)}>
+                <Table2 className="mr-2 h-3.5 w-3.5 text-violet-400" />新建多维表格
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setCreateFolderOpen(true)}>
+                <Folder className="mr-2 h-3.5 w-3.5 text-amber-400/80" />新建文件夹
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
       {pendingDocConfirmations.length > 0 ? (
         <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-doc-confirmations">
-          <p className="mb-2 font-medium">有 {pendingDocConfirmations.length} 个文档等待确认 Agent 删除</p>
+          <p className="mb-2 font-medium">有 {pendingDocConfirmations.length} 个文档等待你确认 Agent 删除</p>
           <div className="space-y-1.5">
             {pendingDocConfirmations.map((item) => (
               <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
@@ -660,7 +685,7 @@ export function DrivePage() {
                 >
                   {item.fileName}
                 </button>
-                <span className="text-[11px] text-amber-200/70">Agent {item.confirmation.requestedByAgentId ?? ''}</span>
+                <span className="text-[11px] text-amber-200/70">Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                 <button
                   type="button"
                   className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
@@ -683,7 +708,7 @@ export function DrivePage() {
 
       {pendingSheetConfirmations.length > 0 ? (
         <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-sheet-confirmations">
-          <p className="mb-2 font-medium">有 {pendingSheetConfirmations.length} 个表格等待确认 Agent 操作</p>
+          <p className="mb-2 font-medium">有 {pendingSheetConfirmations.length} 个表格等待你确认 Agent 操作</p>
           <div className="space-y-1.5">
             {pendingSheetConfirmations.map((item) => (
               <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
@@ -698,7 +723,7 @@ export function DrivePage() {
                 >
                   {item.fileName}
                 </button>
-                <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {item.confirmation.requestedByAgentId ?? ''}</span>
+                <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                 <button
                   type="button"
                   className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
@@ -721,7 +746,7 @@ export function DrivePage() {
 
       {pendingBaseConfirmations.length > 0 ? (
         <div className="mx-4 mt-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-100" data-testid="drive-base-confirmations">
-          <p className="mb-2 font-medium">有 {pendingBaseConfirmations.length} 个多维表格等待确认 Agent 操作</p>
+          <p className="mb-2 font-medium">有 {pendingBaseConfirmations.length} 个多维表格等待你确认 Agent 操作</p>
           <div className="space-y-1.5">
             {pendingBaseConfirmations.map((item) => (
               <div key={item.confirmation.id} className="flex flex-wrap items-center gap-2">
@@ -736,7 +761,7 @@ export function DrivePage() {
                 >
                   {item.fileName}
                 </button>
-                <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {item.confirmation.requestedByAgentId ?? ''}</span>
+                <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                 <button
                   type="button"
                   className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950"
@@ -1158,11 +1183,11 @@ function DriveFileRow({ file, selected, onOpen, onDownload, onRename, onMove, on
       role="button"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+        <Icon className={cn('h-3.5 w-3.5 shrink-0', fileTypeColor(file))} />
         <span className="truncate">{file.name}</span>
       </span>
-      <span className="truncate text-[11px] text-zinc-600">{file.fileType === 'folder' ? '文件夹' : '文件'}</span>
-      <span className="truncate text-[11px] text-zinc-600">{file.fileType === 'folder' ? '—' : formatSize(file.sizeBytes)}</span>
+      <span className="truncate text-[11px] text-zinc-500">{fileTypeLabel(file)}</span>
+      <span className="truncate text-[11px] text-zinc-600">{fileSizeLabel(file)}</span>
       <span className="truncate text-[11px] text-zinc-600">{formatTime(file.updatedAt)}</span>
       <DriveFileActionsMenu file={file} actions={{ onOpen, onDownload, onRename, onMove, onDelete, onShare, onPermission }} />
     </div>
@@ -1181,10 +1206,10 @@ function DriveFileCard({ file, selected, onOpen, onDownload, onRename, onMove, o
       )}
     >
       <button className="flex min-h-0 flex-1 flex-col items-start gap-1 text-left" onClick={onOpen}>
-        <Icon className="h-5 w-5 text-zinc-500" />
+        <Icon className={cn('h-5 w-5', fileTypeColor(file))} />
         <span className="line-clamp-2 w-full break-all text-[11px] font-medium text-zinc-200">{file.name}</span>
         <span className="text-[10px] text-zinc-600">
-          {file.fileType === 'folder' ? '文件夹' : formatSize(file.sizeBytes)}
+          {fileTypeLabel(file)} · {fileSizeLabel(file)}
         </span>
       </button>
       <div className="flex items-center justify-between text-[10px] text-zinc-600">

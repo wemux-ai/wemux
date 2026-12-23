@@ -1,6 +1,6 @@
 // [INPUT]: fileId (+ optional workspaceId via route search/current collaboration workspace), auth token in localStorage.
-// [OUTPUT]: Collaborative BlockNote document page: realtime editing over Hocuspocus, role-aware read-only mode, Markdown export, version save/list/restore, audit panel, agent-delete confirmation.
-// [POS]: Phase 1 docs MVP web page at /doc/$fileId, embedded in the main web app shell; Drive file rows for collab docs navigate here.
+// [OUTPUT]: Full-canvas BlockNote collaborative document page: shared editor topbar, inline rename, presence, export menu, version/activity side panel, agent-delete confirmation, share/permission dialog.
+// [POS]: Phase 1 docs MVP web page at /doc/$fileId inside the main web app shell.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as Y from 'yjs'
@@ -9,14 +9,25 @@ import { useCreateBlockNote } from '@blocknote/react'
 import { withCollaboration } from '@blocknote/core/yjs'
 import { BlockNoteView } from '@blocknote/mantine'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { ArrowLeft, Download, History, Loader2, Save, X } from 'lucide-react'
+import { Activity, ChevronDown, Download, History, Loader2, Save } from 'lucide-react'
 import type { DocAuditEventRecord, DocConfirmationRecord, DocVersionRecord, DriveFileRecord, DrivePermissionRole } from '@shared/types'
 import '@blocknote/core/fonts/inter.css'
 import '@blocknote/mantine/style.css'
 import '@blocknote/core/style.css'
 import { api } from '../../lib/api'
 import { getStoredCollaborationWorkspaceId } from '../../lib/collaboration-workspace'
+import { actorLabel, docAuditLabel, formatBytes, formatDateTime, shortActorId } from '../../lib/editor-labels'
+import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../ui/dropdown-menu'
+import { EditorSidePanel } from '../editor/editor-side-panel'
+import { EditorTopbar, type EditorPresence } from '../editor/editor-topbar'
+import { DrivePermissionDialog } from '../drive/drive-share-permission-dialogs'
 
 const canEditRole = (role: DrivePermissionRole | undefined) => role === 'owner' || role === 'manage' || role === 'edit'
 
@@ -30,15 +41,6 @@ const storedUserName = () => {
   } catch {
     return '我'
   }
-}
-
-const collectText = (node: any): string => {
-  if (!node) return ''
-  if (typeof node === 'string') return node
-  if (Array.isArray(node)) return node.map(collectText).join('')
-  if (typeof node.text === 'string') return node.text
-  if (Array.isArray(node.content)) return node.content.map(collectText).join('')
-  return ''
 }
 
 function CollabEditor({
@@ -61,11 +63,14 @@ function CollabEditor({
   }), [provider])
 
   return (
-    <div className="min-h-[480px] rounded-xl border border-zinc-800 bg-white p-3 text-zinc-900 shadow-sm">
+    <div className="h-full min-h-[420px] overflow-auto rounded-xl border border-zinc-800 bg-white px-2 py-5 text-zinc-900 shadow-sm">
       <BlockNoteView editor={editor} editable={editable} />
     </div>
   )
 }
+
+type Panel = 'versions' | 'audit' | null
+type Notice = { text: string; tone: 'info' | 'error' }
 
 export function DocPage({ fileId }: { fileId: string }) {
   const navigate = useNavigate()
@@ -79,15 +84,16 @@ export function DocPage({ fileId }: { fileId: string }) {
   const [role, setRole] = useState<DrivePermissionRole | undefined>(undefined)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
   const [status, setStatus] = useState<'idle' | 'connecting' | 'synced' | 'error'>('idle')
   const [session, setSession] = useState<{ ydoc: Y.Doc; provider: HocuspocusProvider } | null>(null)
+  const [presence, setPresence] = useState<EditorPresence[]>([])
+  const [panel, setPanel] = useState<Panel>(null)
   const [versions, setVersions] = useState<DocVersionRecord[]>([])
-  const [versionsOpen, setVersionsOpen] = useState(false)
-  const [auditOpen, setAuditOpen] = useState(false)
   const [auditEvents, setAuditEvents] = useState<DocAuditEventRecord[]>([])
   const [pendingConfirmations, setPendingConfirmations] = useState<DocConfirmationRecord[]>([])
   const [busy, setBusy] = useState(false)
+  const [permissionOpen, setPermissionOpen] = useState(false)
   const userName = useMemo(() => storedUserName(), [])
 
   useEffect(() => {
@@ -140,6 +146,31 @@ export function DocPage({ fileId }: { fileId: string }) {
     }
   }, [file?.id, fileId, token])
 
+  useEffect(() => {
+    const awareness = session?.provider.awareness
+    if (!awareness) {
+      setPresence([])
+      return
+    }
+    const update = () => {
+      const seen = new Set<string>()
+      const next: EditorPresence[] = []
+      for (const state of awareness.getStates().values() as Iterable<Record<string, unknown>>) {
+        const user = state?.user as { name?: string; color?: string } | undefined
+        const name = user?.name?.trim()
+        if (!name || seen.has(name)) continue
+        seen.add(name)
+        next.push({ name, color: user?.color })
+      }
+      setPresence(next)
+    }
+    awareness.on('change', update)
+    update()
+    return () => {
+      awareness.off('change', update)
+    }
+  }, [session])
+
   const canEdit = canEditRole(role)
 
   const loadConfirmations = useCallback(async () => {
@@ -165,17 +196,14 @@ export function DocPage({ fileId }: { fileId: string }) {
       const res = await api.listDocVersions(workspaceId, fileId)
       setVersions(res.versions)
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '加载版本历史失败')
+      setNotice({ text: err instanceof Error ? err.message : '加载版本历史失败', tone: 'error' })
     }
   }, [fileId, workspaceId])
 
   const toggleVersions = () => {
-    const next = !versionsOpen
-    setVersionsOpen(next)
-    if (next) {
-      setAuditOpen(false)
-      void loadVersions()
-    }
+    const next = panel === 'versions' ? null : 'versions'
+    setPanel(next)
+    if (next) void loadVersions()
   }
 
   const loadAudit = useCallback(async () => {
@@ -183,16 +211,24 @@ export function DocPage({ fileId }: { fileId: string }) {
       const res = await api.listDocAudit(workspaceId, fileId)
       setAuditEvents(res.events)
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '加载审计失败')
+      setNotice({ text: err instanceof Error ? err.message : '加载活动记录失败', tone: 'error' })
     }
   }, [fileId, workspaceId])
 
   const toggleAudit = () => {
-    const next = !auditOpen
-    setAuditOpen(next)
-    if (next) {
-      setVersionsOpen(false)
-      void loadAudit()
+    const next = panel === 'audit' ? null : 'audit'
+    setPanel(next)
+    if (next) void loadAudit()
+  }
+
+  const handleRename = async (next: string) => {
+    try {
+      const res = await api.renameDoc(workspaceId, fileId, next)
+      setFile((current) => (current ? res.file : current))
+      setNotice(null)
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : '重命名失败', tone: 'error' })
+      throw err
     }
   }
 
@@ -200,34 +236,37 @@ export function DocPage({ fileId }: { fileId: string }) {
     try {
       setBusy(true)
       await api.decideDocConfirmation(confirmationId, decision)
-      setMessage(decision === 'approve'
-        ? '已批准。文档仍保留，待发起删除的 Agent 再次提交后才会进入回收站。'
-        : '已拒绝该删除请求。')
+      setNotice({
+        text: decision === 'approve'
+          ? '已批准。文档仍保留，待发起删除的 Agent 再次提交后才会进入回收站。'
+          : '已拒绝该删除请求。',
+        tone: 'info',
+      })
       await loadConfirmations()
-      if (auditOpen) await loadAudit()
+      if (panel === 'audit') await loadAudit()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '处理确认失败')
+      setNotice({ text: err instanceof Error ? err.message : '处理确认失败', tone: 'error' })
     } finally {
       setBusy(false)
     }
   }
 
-  const handleExport = async () => {
+  const handleExport = async (format: 'md' | 'txt') => {
     try {
       setBusy(true)
-      const markdown = await api.exportDoc(workspaceId, fileId, 'md')
-      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+      const content = await api.exportDoc(workspaceId, fileId, format)
+      const blob = new Blob([content], { type: format === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = `${(file?.name || 'document').replace(/[\\/:*?"<>|]+/g, '_')}.md`
+      anchor.download = `${(file?.name || 'document').replace(/[\\/:*?"<>|]+/g, '_')}.${format}`
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
       URL.revokeObjectURL(url)
-      setMessage('已导出 Markdown')
+      setNotice({ text: format === 'md' ? '已导出 Markdown' : '已导出纯文本', tone: 'info' })
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '导出失败')
+      setNotice({ text: err instanceof Error ? err.message : '导出失败', tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -237,11 +276,11 @@ export function DocPage({ fileId }: { fileId: string }) {
     try {
       setBusy(true)
       const res = await api.saveDocVersion(workspaceId, fileId)
-      setMessage(`已保存版本 v${res.version.version}`)
-      setVersionsOpen(true)
+      setNotice({ text: `已保存版本 v${res.version.version}`, tone: 'info' })
+      setPanel('versions')
       await loadVersions()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '保存版本失败')
+      setNotice({ text: err instanceof Error ? err.message : '保存版本失败', tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -252,111 +291,130 @@ export function DocPage({ fileId }: { fileId: string }) {
     try {
       setBusy(true)
       await api.restoreDocVersion(workspaceId, fileId, version)
-      setMessage(`已恢复到版本 v${version}`)
+      setNotice({ text: `已恢复到版本 v${version}`, tone: 'info' })
       window.location.reload()
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '恢复版本失败')
+      setNotice({ text: err instanceof Error ? err.message : '恢复版本失败', tone: 'error' })
       setBusy(false)
     }
   }
 
-  const statusText = status === 'synced' ? '已同步' : status === 'error' ? '连接失败' : status === 'connecting' ? '连接中…' : '等待中'
-  const roleText = role === 'owner' ? '所有者' : role === 'manage' ? '可管理' : role === 'edit' ? '可编辑' : role === 'read' ? '只读' : ''
+  const statusView = status === 'synced'
+    ? { label: canEdit ? '已保存 · 刚刚' : '已同步', tone: 'ok' as const }
+    : status === 'error'
+      ? { label: '连接失败', tone: 'error' as const }
+      : { label: status === 'connecting' ? '正在连接…' : '等待连接', tone: 'warn' as const }
+
+  const panelButtonClass = (active: boolean) => cn(
+    'h-7 rounded-md px-2 text-xs',
+    active
+      ? 'bg-zinc-800 text-zinc-100 hover:bg-zinc-800 hover:text-zinc-100'
+      : 'border border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100',
+  )
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[#09090b] text-zinc-100">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-900 px-4 py-2.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate({ to: '/drive' })}
-          className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-        >
-          <ArrowLeft className="mr-1 h-3.5 w-3.5" />Drive
-        </Button>
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-sm font-semibold text-zinc-100" data-testid="doc-title">{file?.name ?? '协作文档'}</h1>
-          {roleText ? <span className="shrink-0 rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[11px] text-zinc-400" data-testid="doc-role">{roleText}</span> : null}
-          <span className="shrink-0 text-[11px] text-zinc-500" data-testid="doc-status">{statusText}</span>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          {canEdit ? (
+      <EditorTopbar
+        kind="doc"
+        title={file?.name ?? '协作文档'}
+        onBack={() => navigate({ to: '/drive' })}
+        onRename={canEdit && file ? handleRename : undefined}
+        canEdit={canEdit && Boolean(file)}
+        role={role}
+        status={statusView}
+        presence={presence}
+        onShare={file ? () => setPermissionOpen(true) : undefined}
+        actions={(
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !file}
+                  className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+                >
+                  <Download className="mr-1 h-3.5 w-3.5" />
+                  导出
+                  <ChevronDown className="ml-1 h-3 w-3 opacity-60" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuItem onClick={() => void handleExport('md')}>Markdown (.md)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleExport('txt')}>纯文本 (.txt)</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               variant="ghost"
               size="sm"
-              disabled={busy || status !== 'synced'}
-              onClick={() => void handleSaveVersion()}
-              className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+              onClick={toggleVersions}
+              className={panelButtonClass(panel === 'versions')}
+              title="版本历史"
             >
-              <Save className="mr-1 h-3.5 w-3.5" />保存版本
+              <History className="mr-1 h-3.5 w-3.5" />
+              版本
             </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void handleExport()}
-            disabled={busy}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <Download className="mr-1 h-3.5 w-3.5" />导出 Markdown
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={toggleVersions}
-            className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <History className="mr-1 h-3.5 w-3.5" />版本历史{versions.length > 0 ? ` (${versions.length})` : ''}
-          </Button>
-          {canEdit ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={toggleAudit}
-              className="h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
-            >
-              审计{auditEvents.length > 0 ? ` (${auditEvents.length})` : ''}
-            </Button>
-          ) : null}
-        </div>
-      </div>
+            {canEdit ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={toggleAudit}
+                className={panelButtonClass(panel === 'audit')}
+                title="活动与审计"
+              >
+                <Activity className="mr-1 h-3.5 w-3.5" />
+                活动
+              </Button>
+            ) : null}
+          </>
+        )}
+      />
 
-      {message ? (
-        <div className="border-b border-zinc-900 bg-zinc-950 px-4 py-1.5 text-xs text-zinc-400" data-testid="doc-message">{message}</div>
+      {notice ? (
+        <div
+          className={cn(
+            'flex shrink-0 items-center border-b px-4 py-1.5 text-[11px]',
+            notice.tone === 'error'
+              ? 'border-red-900/50 bg-red-950/20 text-red-200'
+              : 'border-zinc-800 bg-zinc-950 text-zinc-400',
+          )}
+          data-testid="doc-message"
+        >
+          {notice.text}
+        </div>
       ) : null}
 
       <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 overflow-auto p-4">
+        <div className="min-w-0 flex-1 overflow-hidden p-3">
           {loading ? (
-            <div className="flex items-center justify-center py-20 text-sm text-zinc-500">
+            <div className="flex h-full items-center justify-center text-sm text-zinc-500">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />加载中…
             </div>
           ) : error ? (
-            <div className="mx-auto max-w-lg rounded-xl border border-red-900/60 bg-red-950/20 px-5 py-6 text-sm text-red-300" data-testid="doc-error">
+            <div className="mx-auto mt-10 max-w-lg rounded-xl border border-red-900/60 bg-red-950/20 px-5 py-6 text-sm text-red-300" data-testid="doc-error">
               {error}
             </div>
           ) : session && file ? (
-            <>
+            <div className="flex h-full min-h-0 flex-col gap-2">
               {!canEdit ? (
-                <div className="mb-3 rounded-lg border border-amber-900/50 bg-amber-950/20 px-3 py-2 text-xs text-amber-300">
-                  当前为只读权限，编辑内容不会被保存。
+                <div className="shrink-0 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-[11px] text-zinc-400">
+                  只读模式 · 你可以查看内容，但不能编辑。
                 </div>
               ) : null}
               {canEdit && pendingConfirmations.length > 0 ? (
-                <div className="mb-3 space-y-2" data-testid="doc-confirmations">
+                <div className="shrink-0 space-y-2" data-testid="doc-confirmations">
                   {pendingConfirmations.map((confirmation) => (
-                    <div key={confirmation.id} className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
-                      <p>
-                        Agent {confirmation.requestedByAgentId ?? confirmation.requestedById} 请求删除此文档。
-                        批准后文档仍保留，需该 Agent 再次提交删除才会进入回收站。
-                        {new Date(confirmation.expiresAt).toLocaleString('zh-CN')} 前有效。
-                      </p>
-                      <div className="mt-2 flex gap-2">
+                    <div key={confirmation.id} className="rounded-lg border border-amber-900/60 bg-amber-950/25 px-3 py-2 text-xs text-amber-100">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
+                        <span className="flex-1">
+                          Agent {shortActorId(confirmation.requestedByAgentId ?? confirmation.requestedById)} 请求删除此文档
+                        </span>
                         <button
                           type="button"
                           data-testid="doc-confirm-approve"
                           disabled={busy}
-                          className="rounded-md bg-amber-200 px-2 py-1 text-amber-950 disabled:opacity-50"
+                          className="rounded-md bg-amber-200 px-2 py-0.5 text-amber-950 disabled:opacity-50"
                           onClick={() => void handleDecideConfirmation(confirmation.id, 'approve')}
                         >
                           批准
@@ -365,70 +423,49 @@ export function DocPage({ fileId }: { fileId: string }) {
                           type="button"
                           data-testid="doc-confirm-reject"
                           disabled={busy}
-                          className="rounded-md border border-amber-800 px-2 py-1 text-amber-100 disabled:opacity-50"
+                          className="rounded-md border border-amber-800 px-2 py-0.5 text-amber-100 disabled:opacity-50"
                           onClick={() => void handleDecideConfirmation(confirmation.id, 'reject')}
                         >
                           拒绝
                         </button>
                       </div>
+                      <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">
+                        批准后文档仍保留，需该 Agent 再次提交才会进入回收站。{formatDateTime(confirmation.expiresAt)} 前有效。
+                      </p>
                     </div>
                   ))}
                 </div>
               ) : null}
-              <CollabEditor ydoc={session.ydoc} provider={session.provider} userName={userName} editable={canEdit} />
-            </>
+              <div className="min-h-0 flex-1">
+                <CollabEditor ydoc={session.ydoc} provider={session.provider} userName={userName} editable={canEdit} />
+              </div>
+            </div>
           ) : null}
         </div>
 
-        {auditOpen ? (
-          <aside className="w-72 shrink-0 overflow-auto border-l border-zinc-900 bg-[#060607] p-3" data-testid="doc-audit-panel">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-300">审计</span>
-              <button className="text-zinc-500 hover:text-zinc-200" onClick={() => setAuditOpen(false)} aria-label="关闭审计">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {auditEvents.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-600">暂无审计记录。</p>
-            ) : (
-              <div className="space-y-1.5">
-                {auditEvents.map((event) => (
-                  <div key={event.id} className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs">
-                    <div className="font-medium text-zinc-200">{event.action}</div>
-                    <div className="mt-1 text-[11px] text-zinc-500">
-                      {event.actorType}:{event.actorId}
-                    </div>
-                    <div className="mt-1 text-[11px] text-zinc-600">{new Date(event.createdAt).toLocaleString('zh-CN')}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </aside>
-        ) : null}
-
-        {versionsOpen ? (
-          <aside className="w-72 shrink-0 overflow-auto border-l border-zinc-900 bg-[#060607] p-3" data-testid="doc-versions-panel">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-medium text-zinc-300">版本历史</span>
-              <button className="text-zinc-500 hover:text-zinc-200" onClick={() => setVersionsOpen(false)} aria-label="关闭版本历史">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+        {panel === 'versions' ? (
+          <EditorSidePanel title="版本历史" onClose={() => setPanel(null)} testId="doc-versions-panel">
+            {canEdit ? (
+              <Button
+                size="sm"
+                disabled={busy || status !== 'synced'}
+                onClick={() => void handleSaveVersion()}
+                className="mb-3 h-7 w-full rounded-md bg-zinc-100 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+              >
+                <Save className="mr-1.5 h-3.5 w-3.5" />保存当前版本
+              </Button>
+            ) : null}
             {versions.length === 0 ? (
-              <p className="py-6 text-center text-xs text-zinc-600">暂无版本快照。编辑保存或手动保存版本后出现。</p>
+              <p className="py-6 text-center text-[11px] text-zinc-600">暂无版本快照。编辑保存或手动保存版本后出现。</p>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {versions.map((version) => (
-                  <div key={version.version} className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs">
+                  <div key={version.version} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-zinc-200">v{version.version}</span>
-                      <span className="text-[11px] text-zinc-500">{new Date(version.createdAt).toLocaleString('zh-CN')}</span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
-                      <span>seq {version.lastSeq} · {Math.max(1, Math.round(version.sizeBytes / 1024))} KB</span>
+                      <span className="text-xs font-medium text-zinc-200">版本 v{version.version}</span>
                       {canEdit ? (
                         <button
-                          className="rounded border border-zinc-800 px-1.5 py-0.5 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                          className="rounded border border-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
                           disabled={busy}
                           onClick={() => void handleRestoreVersion(version.version)}
                         >
@@ -436,13 +473,43 @@ export function DocPage({ fileId }: { fileId: string }) {
                         </button>
                       ) : null}
                     </div>
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      {formatDateTime(version.createdAt)} · {formatBytes(version.sizeBytes)}
+                    </p>
                   </div>
                 ))}
               </div>
             )}
-          </aside>
+          </EditorSidePanel>
+        ) : null}
+
+        {panel === 'audit' ? (
+          <EditorSidePanel title="活动与审计" onClose={() => setPanel(null)} testId="doc-audit-panel">
+            {auditEvents.length === 0 ? (
+              <p className="py-6 text-center text-[11px] text-zinc-600">暂无活动记录。</p>
+            ) : (
+              <div className="space-y-2">
+                {auditEvents.map((event) => (
+                  <div key={event.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <p className="text-xs font-medium text-zinc-200">{docAuditLabel(event.action)}</p>
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      {actorLabel(event.actorType, event.actorId)} · {formatDateTime(event.createdAt)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </EditorSidePanel>
         ) : null}
       </div>
+
+      {permissionOpen && file ? (
+        <DrivePermissionDialog
+          file={file}
+          scope={workspaceId ? { kind: 'team', workspaceId } : { kind: 'personal' }}
+          onClose={() => setPermissionOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }
