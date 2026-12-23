@@ -86,10 +86,6 @@ export const processWechatInboundMessage = async ({
     externalUserId: fromUserId,
     externalChatId: fromUserId,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     baseUrl: wechat.baseUrl.trim() || ILINK_DEFAULT_BASE_URL,
     token: wechat.botToken.trim(),

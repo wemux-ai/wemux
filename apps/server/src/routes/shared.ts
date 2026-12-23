@@ -988,15 +988,15 @@ export const aiChatSchema = z.object({
 })
 
 export const agentSchema = z.object({
-  name: z.string().min(1),
-  type: z.string().min(1),
+  name: z.string().trim().min(1, 'Agent 名称不能为空。'),
+  type: z.string().trim().min(1, 'Agent 类型不能为空。'),
   endpoint: z.string().optional(),
   config: z.record(z.unknown()).optional(),
 })
 
 export const agentUpdateSchema = z.object({
-  name: z.string().min(1),
-  type: z.string().min(1),
+  name: z.string().trim().min(1, 'Agent 名称不能为空。'),
+  type: z.string().trim().min(1, 'Agent 类型不能为空。'),
   endpoint: z.string().nullable().optional(),
   config: z.record(z.unknown()).optional(),
 })

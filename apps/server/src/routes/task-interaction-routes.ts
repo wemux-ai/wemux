@@ -960,7 +960,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
         && taskResult.task.status !== 'backlog'
         && payload.startMode === 'now'
       ) {
-        const readiness = resolveAgentDispatchReadiness(nextAssigneeAgentId, userId)
+        const readiness = await resolveAgentDispatchReadiness(nextAssigneeAgentId, userId)
         if (!readiness.ok) {
           return c.json({ message: readiness.message }, 409)
         }
@@ -1063,7 +1063,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
       return c.json({ message: '该 Agent 已在处理这个任务。' }, 409)
     }
 
-    const readiness = resolveAgentDispatchReadiness(assigneeAgentId, userId)
+    const readiness = await resolveAgentDispatchReadiness(assigneeAgentId, userId)
     if (!readiness.ok) return c.json({ message: readiness.message }, 409)
 
     publishAgentEvent({
@@ -1166,7 +1166,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     }
 
     return c.json({
-      commentDispatches: previewTaskCommentEvent(
+      commentDispatches: await previewTaskCommentEvent(
         taskResult.task,
         commentAuthor,
         previewComment,
@@ -1468,7 +1468,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     const activity = listTaskAgentActivities(taskId).find((item) => item.id === eventId)
     if (!activity) return c.json({ message: 'Agent 执行活动不存在。' }, 404)
 
-    const readiness = resolveAgentDispatchReadiness(activity.agentId, userId)
+    const readiness = await resolveAgentDispatchReadiness(activity.agentId, userId)
     if (!readiness.ok) return c.json({ message: readiness.message }, 409)
     if (!retryAgentEvent(eventId, userId, input.data.sessionMode)) {
       return c.json({ message: '当前 Agent 执行状态不能重试。' }, 409)

@@ -6,15 +6,17 @@
 /// <reference types="vite/client" />
 import { isIndexedMarketingPath } from '@shared/site-seo'
 import { isDocsPath } from '@shared/docs-content'
-import { Navigate, Outlet, createRootRoute, useLocation, useRouterState } from '@tanstack/react-router'
+import { Outlet, createRootRoute, useLocation, useRouterState } from '@tanstack/react-router'
 import { LoaderCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Toaster } from 'sonner'
 import appCss from '../index.css?url'
+import { ClientRedirect } from '../components/client-redirect'
 import { DefaultCatchBoundary } from '../components/default-catch-boundary'
 import { NotFound } from '../components/not-found'
 import { MobileBottomNav } from '../components/mobile-bottom-nav'
 import { AppDialogProvider } from '../components/ui/app-dialog-provider'
+import { DesktopComputerAutoEnroll } from '../components/layout/desktop-computer-auto-enroll'
 import { AppProvider, useApp } from '../lib/app-provider'
 import { AuthProvider, useAuth, type User } from '../lib/auth-context'
 import { trackGoogleAnalyticsPageView } from '../lib/analytics'
@@ -129,7 +131,7 @@ function AppShell() {
 
   if (isPublicMarketingPage || isLoginPage || isOnboardingPage) {
     if (!authLoading && user && (isLoginPage || pathname === '/')) {
-      return <Navigate to={resolveAuthenticatedPath(user)} replace />
+      return <ClientRedirect to={resolveAuthenticatedPath(user)} replace />
     }
 
     return <Outlet />
@@ -147,7 +149,7 @@ function AppShell() {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <ClientRedirect to="/login" replace />
   }
 
   if (isComputerConsolePage) {
@@ -248,6 +250,7 @@ function AppShellFrame() {
       </SidebarInset>
       {isMobile ? <MobileBottomNav /> : null}
       <RealtimeNotifierBridge />
+      <DesktopComputerAutoEnroll />
       <FloatingAgentChat />
       <GlobalSearchPalette />
     </>

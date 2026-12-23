@@ -195,6 +195,40 @@ export const ensureAgentMindFiles = async (params: {
   return { mindFolderId: mindFolder.id }
 }
 
+/**
+ * 记忆文件初始化属非关键路径：限制创建接口等待时长，超时/失败返回可重试的提示，
+ * 底层初始化继续在后台完成（错误已捕获，不会变成未处理拒绝）。
+ */
+export const settleMindInitialization = async (
+  initialization: Promise<unknown>,
+  timeoutMs = 1500,
+): Promise<{ ok: true } | { ok: false; message: string }> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const guarded = initialization
+    .then(() => 'ok' as const)
+    .catch((error) => {
+      console.error('[agent-mind] 初始化 Agent 记忆文件失败：', error)
+      return 'failed' as const
+    })
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs)
+  })
+  try {
+    const result = await Promise.race([guarded, timeout])
+    if (result === 'ok') {
+      return { ok: true }
+    }
+    return {
+      ok: false,
+      message: result === 'timeout'
+        ? '记忆文件初始化超时，可在「记忆与灵魂」中保存以重试。'
+        : '记忆文件初始化失败，可在「记忆与灵魂」中保存以重试。',
+    }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 // ---------- 读取（执行时注入） ----------
 
 const decodeText = (bytes: Uint8Array) => new TextDecoder().decode(bytes)

@@ -211,6 +211,14 @@ export const collabWorkspaces = pgTable('collab_workspaces', {
   brainAgentId: text('brain_agent_id'),
   /** 调度大脑行为提示词/注意事项（用户可编辑，覆盖默认模板） */
   brainInstructions: text('brain_instructions'),
+  /** 默认运行目标类型：cloud-headless / computer / executor；null = 未设置（沿用旧默认策略） */
+  defaultRuntimeKind: text('default_runtime_kind').$type<'cloud-headless' | 'computer' | 'executor' | null>(),
+  /** 目标 ID：computerId / executorId；cloud-headless 或未设置时为 null */
+  defaultRuntimeId: text('default_runtime_id'),
+  /** 最后一次修改默认运行目标的用户 */
+  defaultRuntimeUpdatedBy: text('default_runtime_updated_by'),
+  /** 最后一次修改默认运行目标的时间 */
+  defaultRuntimeUpdatedAt: text('default_runtime_updated_at'),
   legacyTeamId: text('legacy_team_id').unique(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),

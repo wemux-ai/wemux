@@ -18,7 +18,7 @@ import { cleanupAgentWorkdirRuntime,
   resolveAgentWorkdirFile,
   touchAgentWorkdirSession,
 } from '../../services/agent-workdir-service'
-import { ensureAgentMindFiles, readAgentMindFile, readAgentMindFiles, writeAgentMindFile } from '../../services/agent-mind-files'
+import { ensureAgentMindFiles, readAgentMindFile, readAgentMindFiles, settleMindInitialization, writeAgentMindFile } from '../../services/agent-mind-files'
 import { triggerHeartbeatScheduleNow, validateHeartbeatCronFrequency } from '../../services/agent-heartbeat-scheduler'
 import { validateCron } from '../../services/automation-cron'
 import { loadState } from '../../storage/app-state-store'
@@ -163,8 +163,12 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
 
   app.post('/api/agents', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
-    const rawPayload = await c.req.json()
-    const payload = agentSchema.parse(rawPayload)
+    const rawPayload = await c.req.json().catch(() => ({}))
+    const parsedPayload = agentSchema.safeParse(rawPayload)
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const workspaceId = typeof rawPayload.workspaceId === 'string' ? rawPayload.workspaceId.trim() : ''
     const normalized = normalizeAgentMutationPayload(payload)
     // 默认头像：未传 avatarUrl 时随机分配一个内置头像（落库稳定，不再显示首字母渐变占位）
@@ -194,31 +198,35 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       agentService.clearOtherPrimaryAgents(userId, agent.id)
     }
     ensureAgentWorkdir(agent.id)
-    // Agent 灵魂与个人记忆文件：在云盘个人域落 mind/ 模板（soul.md + memory/USER.md + MEMORY.md + MEMORY_INDEX.md）
-    await ensureAgentMindFiles({
+    // Agent 灵魂与个人记忆文件（云盘个人域 mind/ 模板）与渠道同步并行；
+    // 存储失败不阻断 Agent 创建，但把可感知的初始化提示随创建响应返回（记忆面板中可重试补齐）。
+    const syncStatusPromise = agent.type.trim().toLowerCase() === 'custom'
+      ? syncAgentChannelBindings({
+          requestUrl: c.req.url,
+          agentId: agent.id,
+          workspaceId: workspaceId || undefined,
+          profile: readCustomAgentConfig(agent.config),
+        })
+      : Promise.resolve(null)
+    const mindInitPromise = settleMindInitialization(ensureAgentMindFiles({
       agentId: agent.id,
       agentName: agent.name,
       userId,
       config: agent.config,
-    }).catch((error) => {
-      // 记忆文件初始化失败不阻断 Agent 创建（Agent 仍可用，后续可在设置页补建）
-      console.error('[agent-mind] 初始化 Agent 记忆文件失败：', error)
-    })
-    if (agent.type.trim().toLowerCase() === 'custom') {
-      const profile = readCustomAgentConfig(agent.config)
-      const syncStatus = await syncAgentChannelBindings({
-        requestUrl: c.req.url,
-        agentId: agent.id,
-        workspaceId: workspaceId || undefined,
-        profile,
-      })
+    }))
+    const [syncStatus, mindInit] = await Promise.all([syncStatusPromise, mindInitPromise])
+    if (syncStatus) {
       return c.json({
         agent,
         syncStatus,
+        ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
       })
     }
 
-    return c.json({ agent })
+    return c.json({
+      agent,
+      ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
+    })
   })
 
   app.get('/api/agents/:id', requireAuth, async (c) => {
@@ -268,10 +276,33 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       return c.json({ message: 'file 必须是 soul / user / memory。' }, 400)
     }
     const ownerUserId = agent.ownerUserId ?? userId
-    const mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
-    const fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
+    let mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
+    let fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
     if (!fileId) {
-      return c.json({ message: '记忆文件尚未初始化。' }, 404)
+      // 传统/早期创建失败或存储抖动时，保存操作会先补齐初始化，再写入内容。
+      const init = await settleMindInitialization(ensureAgentMindFiles({
+        agentId: agent.id,
+        agentName: agent.name,
+        userId: ownerUserId,
+        config: agent.config,
+      }), 5000)
+      if (!init.ok) {
+        return c.json({ message: init.message }, 503)
+      }
+      try {
+        mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
+        fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
+      } catch (error) {
+        console.error('[agent-mind] 读取初始化后的记忆文件失败', error)
+        return c.json({ message: '记忆文件初始化失败，请稍后重试。' }, 503)
+      }
+    }
+    if (!fileId) {
+      return c.json({ message: '记忆文件尚未初始化，请稍后重试。' }, 404)
+    }
+    const currentFile = file === 'soul' ? mind.soul : file === 'user' ? mind.user : mind.memory
+    if (content === '' && !currentFile.content.trim()) {
+      return c.json({ ok: true, initialized: true, message: '记忆文件已初始化。' })
     }
     await writeAgentMindFile({ ownerUserId, actorUserId: userId, fileId, content })
     return c.json({ ok: true, message: '记忆已保存。' })
@@ -655,7 +686,11 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.put('/api/agents/:id', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    const payload = agentUpdateSchema.parse(await c.req.json())
+    const parsedPayload = agentUpdateSchema.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const currentAgent = getOwnedAgent(userId, id)
     if (!currentAgent) {
       return c.json({ message: 'Agent not found' }, 404)

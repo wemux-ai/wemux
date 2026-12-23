@@ -243,10 +243,11 @@ test('/api/bots CRUD aliases expose BotDto while keeping ownership isolation', a
     body: JSON.stringify({ name: '狸猫', type: 'custom', config: { customAgent: { role: 'Coordinator', isPrimary: true } } }),
   })
   assert.equal(create.status, 200)
-  const created = await create.json() as { bot: { botId: string; name: string; isPrimary: boolean; defaultTargetSummary: { kind: string } }; syncStatus: { warnings: string[] } }
+  const created = await create.json() as { bot: { botId: string; name: string; isPrimary: boolean; defaultTargetSummary: { kind: string; runtimeEnforced?: boolean } }; syncStatus: { warnings: string[] } }
   assert.equal(created.bot.name, '狸猫')
   assert.equal(created.bot.isPrimary, true)
   assert.equal(created.bot.defaultTargetSummary.kind, 'cloud-headless')
+  assert.equal(created.bot.defaultTargetSummary.runtimeEnforced, false)
   assert.ok(Array.isArray(created.syncStatus.warnings))
 
   const duplicate = await app.request('/api/bots', {
@@ -255,6 +256,14 @@ test('/api/bots CRUD aliases expose BotDto while keeping ownership isolation', a
     body: JSON.stringify({ name: '狸猫', type: 'custom' }),
   })
   assert.equal(duplicate.status, 409)
+
+  const emptyName = await app.request('/api/bots', {
+    method: 'POST',
+    headers: authHeaders('user-a'),
+    body: JSON.stringify({ name: '', type: 'custom' }),
+  })
+  assert.equal(emptyName.status, 400)
+  assert.match((await emptyName.json() as { message: string }).message, /名称/)
 
   const list = await app.request('/api/bots', { headers: authHeaders('user-a') })
   const listed = await list.json() as { bots: Array<{ botId: string }>; primaryBotId: string }
@@ -318,13 +327,15 @@ test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and 
   const initialPayload = await initial.json() as {
     botId: string
     policy: unknown
-    effectivePolicy: { target: { kind: string }; source: string; allowAgentChoice: boolean }
+    effectivePolicy: { target: { kind: string }; source: string; allowAgentChoice: boolean; runtimeEnforced?: boolean; note?: string }
   }
   assert.equal(initialPayload.botId, 'bot-a')
   assert.equal(initialPayload.policy, null)
   assert.deepEqual(initialPayload.effectivePolicy.target, { kind: 'cloud-headless' })
   assert.equal(initialPayload.effectivePolicy.source, 'system-default')
   assert.equal(initialPayload.effectivePolicy.allowAgentChoice, false)
+  assert.equal(initialPayload.effectivePolicy.runtimeEnforced, false)
+  assert.ok(initialPayload.effectivePolicy.note)
 
   const put = await app.request('/api/bots/bot-a/placement-policy', {
     method: 'PUT',
@@ -338,12 +349,14 @@ test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and 
   assert.equal(put.status, 200)
   const putPayload = await put.json() as {
     policy: { defaultTarget: { kind: string; executorId?: string }; allowAgentChoice: boolean }
-    effectivePolicy: { target: { kind: string; executorId?: string }; source: string; allowAgentChoice: boolean }
+    effectivePolicy: { target: { kind: string; executorId?: string }; source: string; allowAgentChoice: boolean; runtimeEnforced?: boolean; note?: string }
   }
   assert.deepEqual(putPayload.policy.defaultTarget, { kind: 'executor', executorId: 'exec-1' })
   assert.equal(putPayload.policy.allowAgentChoice, true)
   assert.equal(putPayload.effectivePolicy.source, 'bot-default')
   assert.equal(putPayload.effectivePolicy.allowAgentChoice, true)
+  assert.equal(putPayload.effectivePolicy.runtimeEnforced, false)
+  assert.ok(putPayload.effectivePolicy.note)
 
   const flatPut = await app.request('/api/bots/bot-a/placement-policy', {
     method: 'PUT',

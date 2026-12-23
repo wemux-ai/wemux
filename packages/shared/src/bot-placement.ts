@@ -64,6 +64,9 @@ export interface BotEffectivePlacementPolicy {
   allowAgentChoice: boolean
   why: string
   boundComputerId?: string
+  /** False when this effective target is contract metadata not yet enforced by real dispatch (A1/T-47). */
+  runtimeEnforced?: boolean
+  note?: string
 }
 
 export interface BotPlacementPolicyResponse {

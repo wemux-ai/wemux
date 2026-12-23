@@ -276,6 +276,27 @@ test('formatChatListTimestamp switches between clock, day name, and date', () =>
   assert.equal(formatChatListTimestamp('not-a-date', 'zh', now), '')
 })
 
+test('getMainChatSessionPreview skips legacy system-unavailable error bubbles', () => {
+  const rawError = 'Managed cloud runtime provider is disabled. Set VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=boxlite-cli'
+  assert.equal(
+    getMainChatSessionPreview({
+      messages: [
+        { id: 'u1', role: 'user', content: '帮我看下项目', createdAt: '' },
+        { id: 'a1', role: 'assistant', content: rawError, createdAt: '' },
+      ],
+      latestMessagePreview: rawError,
+    } as Parameters<typeof getMainChatSessionPreview>[0]),
+    '帮我看下项目',
+  )
+  assert.equal(
+    getMainChatSessionPreview({
+      messages: [{ id: 'a1', role: 'assistant', content: rawError, createdAt: '' }],
+      latestMessagePreview: rawError,
+    } as Parameters<typeof getMainChatSessionPreview>[0]),
+    '',
+  )
+})
+
 test('getMainChatSessionPreview falls back to the derived preview when list payloads drop messages', () => {
   assert.equal(
     getMainChatSessionPreview({

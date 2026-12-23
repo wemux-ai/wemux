@@ -13,6 +13,7 @@ export type UserFacingErrorCategory =
   | 'timeout'
   | 'network'
   | 'model_unavailable'
+  | 'executor_unavailable'
   | 'unknown'
 
 export type UserFacingErrorMessageMode = 'auto' | 'generic' | 'preserve'
@@ -59,6 +60,10 @@ export const USER_FACING_ERROR_MESSAGES: Record<UserFacingErrorCategory, Record<
     zh: '当前选择的模型不可用，请在「设置 → 模型」中重新选择。',
     en: 'The selected model is unavailable. Choose another model in Settings → Models.',
   },
+  executor_unavailable: {
+    zh: '当前没有可用的执行节点。请先连接电脑或本地执行节点，或在「执行」页启用官方云节点后再试。',
+    en: 'No execution node is available. Connect a computer or local worker, or enable Hosted Cloud on the Execution page, then try again.',
+  },
   unknown: {
     zh: '本次执行没有完成，请稍后重试；如果问题持续，请检查模型设置或执行日志。',
     en: 'The request could not be completed. Try again later; if the problem persists, check your model settings or execution logs.',
@@ -75,6 +80,7 @@ const CATEGORY_ORDER: KnownUserFacingErrorCategory[] = [
   'timeout',
   'network',
   'model_unavailable',
+  'executor_unavailable',
 ]
 
 const CATEGORY_PATTERNS: Record<KnownUserFacingErrorCategory, RegExp[]> = {
@@ -143,6 +149,17 @@ const CATEGORY_PATTERNS: Record<KnownUserFacingErrorCategory, RegExp[]> = {
     /\bmodel\b.{0,30}\b404\b/i,
     /\b404\b.{0,30}\bmodel\b/i,
     /模型.{0,20}(?:不存在|不可用|不支持|未找到|无效)|未找到.{0,10}模型|不支持.{0,10}模型/,
+  ],
+  executor_unavailable: [
+    /Managed cloud runtime provider is disabled/i,
+    /当前没有可用的执行节点/,
+    /本机执行节点（Worker）尚未连接/,
+    /当前\s*BOT\s*绑定的电脑执行节点不可用/i,
+    /当前主对话绑定的执行节点不可见或无权限访问/,
+    /托管云节点当前不可用/,
+    /\bno (?:available )?execution (?:node|executor)\b/i,
+    /\bmanaged cloud runtime (?:is )?(?:disabled|unavailable)\b/i,
+    /\b(?:no|zero) (?:online )?(?:workers?|executors?) (?:are )?(?:available|connected)\b/i,
   ],
 }
 
@@ -318,6 +335,10 @@ export const looksLikePersistedUserFacingError = (content: string) => {
 
   if (KNOWN_FRIENDLY_LOOKUP.has(trimmed)) {
     return false
+  }
+
+  if (CATEGORY_PATTERNS.executor_unavailable.some((pattern) => pattern.test(trimmed))) {
+    return true
   }
 
   if (isRawTechnicalError(trimmed)) {

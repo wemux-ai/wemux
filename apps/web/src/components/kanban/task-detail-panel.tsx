@@ -425,6 +425,12 @@ export function TaskDetailPanel({
     let cancelled = false
     let reconnectTimer: number | undefined
     let abortController: AbortController | undefined
+    let pageHidden = false
+    const handlePageHide = () => {
+      pageHidden = true
+      abortController?.abort()
+    }
+    window.addEventListener('pagehide', handlePageHide)
     const refresh = async (showLoading = false) => {
       if (showLoading) setAgentActivitiesLoading(true)
       try {
@@ -438,6 +444,7 @@ export function TaskDetailPanel({
     }
 
     const connect = async () => {
+      if (pageHidden) return
       abortController = new AbortController()
       try {
         const response = await fetch(resolveApiUrl(`/api/tasks/${task.id}/agent-activities/stream`), {
@@ -471,7 +478,7 @@ export function TaskDetailPanel({
       } catch {
         // Reconnect below unless the drawer intentionally closed the stream.
       }
-      if (!cancelled) reconnectTimer = window.setTimeout(() => void connect(), 1_500)
+      if (!cancelled && !pageHidden) reconnectTimer = window.setTimeout(() => void connect(), 1_500)
     }
 
     setAgentActivities([])
@@ -481,6 +488,7 @@ export function TaskDetailPanel({
     void connect()
     return () => {
       cancelled = true
+      window.removeEventListener('pagehide', handlePageHide)
       abortController?.abort()
       if (reconnectTimer) window.clearTimeout(reconnectTimer)
     }

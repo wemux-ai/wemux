@@ -30,6 +30,10 @@ import {
 import { getUserIdFromHeader, publishState } from './shared'
 import { loadState } from '../storage/app-state-store'
 import { getCommercialGate } from '../services/gate/commercial-gate'
+import {
+  workspaceRuntimeTargetService,
+  type WorkspaceRuntimeTargetService,
+} from '../services/workspace-runtime-target-service'
 
 const createWorkspaceSchema = z.object({
   name: z.string().trim().min(1),
@@ -42,7 +46,30 @@ const brainConfigSchema = z.object({
   brainInstructions: z.string().trim().max(8000).optional(),
 })
 
-export const registerCollaborationWorkspaceRoutes = (app: Hono, requireAuth: MiddlewareHandler) => {
+const runtimeTargetSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('cloud-headless') }),
+  z.object({ kind: z.literal('computer'), computerId: z.string().trim().min(1).max(128) }),
+  z.object({ kind: z.literal('executor'), executorId: z.string().trim().min(1).max(128) }),
+])
+
+const runtimeTargetQuerySchema = z.object({
+  thisComputerId: z.string().trim().min(1).max(128).optional(),
+})
+
+const runtimeTargetUpdateSchema = z.object({
+  target: z.union([runtimeTargetSchema, z.null()]),
+})
+
+export interface CollaborationWorkspaceRouteOptions {
+  runtimeTargetService?: WorkspaceRuntimeTargetService
+}
+
+export const registerCollaborationWorkspaceRoutes = (
+  app: Hono,
+  requireAuth: MiddlewareHandler,
+  options: CollaborationWorkspaceRouteOptions = {},
+) => {
+  const runtimeTargetService = options.runtimeTargetService ?? workspaceRuntimeTargetService
   app.get('/api/collab/workspaces', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     return c.json({ workspaces: await listUserWorkspaces(userId) })
@@ -77,6 +104,42 @@ export const registerCollaborationWorkspaceRoutes = (app: Hono, requireAuth: Mid
       },
       message: 'Workspace 已创建。',
     }, 201)
+  })
+
+  app.get('/api/collab/workspaces/:workspaceId/runtime-target', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const parsed = runtimeTargetQuerySchema.safeParse({
+      thisComputerId: c.req.query('thisComputerId')?.trim() || undefined,
+    })
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效。' }, 400)
+    }
+    const result = await runtimeTargetService.getRuntimeTarget({
+      workspaceId: c.req.param('workspaceId'),
+      actorUserId: userId,
+      thisComputerId: parsed.data.thisComputerId,
+    })
+    if (!result.ok) {
+      return c.json({ code: result.code, message: result.message }, result.status as 400)
+    }
+    return c.json(result.value)
+  })
+
+  app.put('/api/collab/workspaces/:workspaceId/runtime-target', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const parsed = runtimeTargetUpdateSchema.safeParse(await c.req.json().catch(() => null))
+    if (!parsed.success) {
+      return c.json({ code: 'invalid_request', message: '请求参数无效：需要 target（或 null）。' }, 400)
+    }
+    const result = await runtimeTargetService.updateRuntimeTarget({
+      workspaceId: c.req.param('workspaceId'),
+      actorUserId: userId,
+      target: parsed.data.target as import('@shared/runtime-placement').RuntimePlacementTarget | null,
+    })
+    if (!result.ok) {
+      return c.json({ code: result.code, message: result.message }, result.status as 400)
+    }
+    return c.json(result.value)
   })
 
   app.put('/api/collab/workspaces/:workspaceId', requireAuth, async (c) => {

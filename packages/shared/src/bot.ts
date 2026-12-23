@@ -45,6 +45,9 @@ export interface BotDefaultTargetSummary {
   targetId?: string
   source: BotPlacementSource
   allowAgentChoice: boolean
+  /** Whether chat/task dispatch currently enforces this target; absent/false means contract-only metadata. */
+  runtimeEnforced?: boolean
+  note?: string
 }
 
 export interface BotBoundComputerSummary {
@@ -84,6 +87,8 @@ export interface BotDtoProjectionInput {
     target: BotTarget
     source: BotPlacementSource
     allowAgentChoice: boolean
+    runtimeEnforced?: boolean
+    note?: string
   }
   boundComputer?: BotBoundComputerSummary
 }
@@ -104,13 +109,20 @@ export const projectBotDefaultTargetSummary = (params: {
   target: BotTarget
   source: BotPlacementSource
   allowAgentChoice: boolean
+  runtimeEnforced?: boolean
+  note?: string
 }): BotDefaultTargetSummary => {
+  const metadata = {
+    ...(params.runtimeEnforced !== undefined ? { runtimeEnforced: params.runtimeEnforced } : {}),
+    ...(params.note ? { note: params.note } : {}),
+  }
   if (params.target.kind === 'computer') {
     return {
       kind: 'computer',
       targetId: params.target.computerId,
       source: params.source,
       allowAgentChoice: params.allowAgentChoice,
+      ...metadata,
     }
   }
   if (params.target.kind === 'executor') {
@@ -119,12 +131,14 @@ export const projectBotDefaultTargetSummary = (params: {
       targetId: params.target.executorId,
       source: params.source,
       allowAgentChoice: params.allowAgentChoice,
+      ...metadata,
     }
   }
   return {
     kind: 'cloud-headless',
     source: params.source,
     allowAgentChoice: params.allowAgentChoice,
+    ...metadata,
   }
 }
 

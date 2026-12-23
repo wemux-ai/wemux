@@ -13,7 +13,7 @@
    - 浏览器：`spikes/t87-phase0/web/views/SheetsView.tsx`（Univer 加载/编辑/保存/重载快照；SheetJS CE 导入导出 xlsx/csv）
    - 适配器：`spikes/t87-phase0/shared/sheet-io.ts`
 3. **轻量多维表格（base）**：基于现有 Postgres/Drizzle
-   - Drizzle 表：`apps/server/src/storage/postgres/schema-core.ts` 末尾新增 `bases` / `base_fields` / `base_records` / `base_views` / `base_confirmations` / `base_audit_events`（以及 `doc_updates` / `doc_snapshots` / `sheet_snapshots`）；迁移 `apps/server/src/storage/postgres/drizzle-core/0007_t87_phase0_docs_sheets_base.sql`
+   - Drizzle 表：`apps/server/src/storage/postgres/schema-core.ts` 末尾新增 `bases` / `base_fields` / `base_records` / `base_views` / `base_confirmations` / `base_audit_events`（以及 `doc_updates` / `doc_snapshots` / `sheet_snapshots`）；迁移 `apps/server/src/storage/postgres/drizzle-core/0008_t87_phase0_docs_sheets_base.sql`
    - 存储层：`apps/server/src/repositories/base-store.ts`
    - 业务层：`apps/server/src/services/base-service.ts`（Drive ACL、workspace 隔离、字段类型校验、筛选/排序/分页、审计、Agent 删除/覆盖二次确认）
    - MCP 工具：`apps/server/src/integrations/mcp/wemux-mcp-base-tools.ts`（已注册进 `wemux-mcp-tools.ts`）：`base.list/describe/query_records/create_record/update_record/replace_record/delete_record/create_field/create_view/audit_list`

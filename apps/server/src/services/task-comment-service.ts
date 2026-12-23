@@ -449,7 +449,7 @@ export const resolveTaskCommentAgentRoute = (_task: Task, comment: TaskComment) 
   return { ids: [], triggerKind: 'none' as const }
 }
 
-export const previewTaskCommentEvent = (
+export const previewTaskCommentEvent = async (
   task: Task,
   author: TaskCommentAuthor,
   comment: TaskComment,
@@ -466,7 +466,7 @@ export const previewTaskCommentEvent = (
     if (author.type === 'agent' && author.id === agentId) continue
 
     const agent = getAgent(agentId)
-    const readiness = resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
+    const readiness = await resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
     if (!agent || !readiness.ok) {
       outcomes.push({
         targetType: 'agent',
@@ -548,7 +548,7 @@ export const publishTaskCommentEvent = async (
     }
 
     const agent = getAgent(agentId)
-    const readiness = resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
+    const readiness = await resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
     if (!agent || !readiness.ok) {
       outcomes.push({
         targetType: 'agent',

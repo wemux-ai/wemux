@@ -310,11 +310,19 @@ export const getMainChatSessionPreview = (
   session: Partial<Pick<MainChatSession, 'messages' | 'latestMessagePreview'>>,
   language: Language = getCurrentLanguage(),
 ) => {
+  const isSystemUnavailableError = (content: string) => (
+    normalizeUserFacingError(content, { language, mode: 'auto' }).category === 'executor_unavailable'
+  )
   const latestMessage = [...(session.messages ?? [])]
     .reverse()
-    .find((message) => message.role === 'assistant' || message.role === 'user')
+    .find((message) => (
+      (message.role === 'assistant' || message.role === 'user')
+      && message.content.trim().length > 0
+      && !(message.role === 'assistant' && isSystemUnavailableError(message.content))
+    ))
+  const fallbackPreview = session.latestMessagePreview?.trim() || ''
   const rawPreview = latestMessage?.content.replace(/\s+/g, ' ').trim()
-    || session.latestMessagePreview?.replace(/\s+/g, ' ').trim()
+    || (fallbackPreview && !isSystemUnavailableError(fallbackPreview) ? fallbackPreview.replace(/\s+/g, ' ').trim() : '')
     || ''
   if (!rawPreview) {
     return ''

@@ -3,12 +3,24 @@ import test from 'node:test'
 import type { AppState, MainChatSession } from '@shared/types'
 import {
   buildMainChatMissingWorkingDirectoryMessage,
+  MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
   normalizeMainChatPersistedReply,
   removeMainChatSessionsForDeletedAgent,
   resolveFallbackOnlineExecutor,
   resolveMainChatExecutorTarget,
   validateMainChatSessionCwdOnExecutor,
 } from './project-main-chat'
+
+test('executor-unavailable message is actionable and never leaks internal runtime config', () => {
+  assert.match(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /执行节点/)
+  assert.match(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /连接电脑|官方云节点/)
+  assert.doesNotMatch(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /VIBEMUX_|boxlite-cli|Managed cloud runtime provider/i)
+})
+
+test('legacy persisted executor-unavailable assistant messages normalize to the friendly hint', () => {
+  const legacy = '当前没有可用的执行节点（Managed cloud runtime provider is disabled. Set VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=boxlite-cli and restart），请先连接一个执行器后再试。'
+  assert.equal(normalizeMainChatPersistedReply(legacy, '你好'), MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE)
+})
 
 test('resolveFallbackOnlineExecutor picks the first online executor', () => {
   const executors = [

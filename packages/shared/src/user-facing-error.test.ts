@@ -130,6 +130,26 @@ test('persisted chat normalization only rewrites raw error-looking assistant con
   )
 })
 
+test('normalizes executor-unavailable/internal runtime config errors without leaking env names', () => {
+  const raw = '当前没有可用的执行节点（Managed cloud runtime provider is disabled. Set VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=boxlite-cli and restart），请先连接一个执行器后再试。'
+  const zh = normalizeUserFacingError(raw, { language: 'zh' })
+  assert.equal(zh.category, 'executor_unavailable')
+  assert.equal(zh.message, USER_FACING_ERROR_MESSAGES.executor_unavailable.zh)
+  assert.doesNotMatch(zh.message, /VIBEMUX_|boxlite-cli|Managed cloud runtime/i)
+
+  const en = normalizeUserFacingError(raw, { language: 'en' })
+  assert.equal(en.message, USER_FACING_ERROR_MESSAGES.executor_unavailable.en)
+  assert.match(en.message, /execution node/i)
+
+  // 历史已落库的原始错误在会话正文/侧栏预览中会被归一化为可操作提示。
+  assert.equal(looksLikePersistedUserFacingError(raw), true)
+  assert.equal(normalizePersistedChatContent(raw, 'zh'), USER_FACING_ERROR_MESSAGES.executor_unavailable.zh)
+  assert.equal(
+    normalizeUserFacingError('本机执行节点（Worker）尚未连接到控制面，请稍后重试。').category,
+    'executor_unavailable',
+  )
+})
+
 test('getUserFacingErrorMessage returns a string for worker/server boundaries', () => {
   assert.equal(
     getUserFacingErrorMessage(PI_MISSING_KEY_RAW, { mode: 'generic' }),

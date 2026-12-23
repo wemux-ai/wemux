@@ -3,7 +3,7 @@
 // [POS]: 操作页
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { Navigate, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, CircleDot, Loader2, PlayCircle, RefreshCw, ScrollText, Search, SquareArrowOutUpRight, Workflow, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -13,6 +13,7 @@ import type {
   ProjectGitHubWorkflowRunsResponse,
   ProjectGitHubWorkflowRunSummary,
 } from '@shared/types'
+import { ClientRedirect } from '../components/client-redirect'
 import { GitHubAppConnectionLoadingState, GitHubAppConnectionOverlay, useGitHubAppConnectionStatus } from '../components/github/github-app-connection-state'
 import { Button } from '../components/ui/button'
 import { ScrollArea } from '../components/ui/scroll-area'
@@ -195,7 +196,7 @@ function useActionsIsMobile() {
 
 function ActionsRoute() {
   if (!isReviewCenterEnabled()) {
-    return <Navigate to="/dashboard" replace />
+    return <ClientRedirect to="/dashboard" replace />
   }
 
   return <ActionsRouteGuard />

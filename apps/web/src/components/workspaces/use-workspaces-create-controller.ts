@@ -198,9 +198,53 @@ export function useWorkspacesCreateController({
     [createState.projectId, workspaceScopedProjects],
   )
   const executorOptions = useMemo(
-    () => buildExecutorOptionsWithManagedCloud(executors, managedCloudRuntime),
+    () => buildExecutorOptionsWithManagedCloud(executors, managedCloudRuntime)
+      .filter((executor) => executor.executorSource !== 'managed-cloud' && executor.managedBy !== 'vibemux'),
     [executors, managedCloudRuntime],
   )
+  const [orgRuntimeTarget, setOrgRuntimeTarget] = useState<import('@shared/runtime-placement').WorkspaceRuntimeTargetResponse | null>(null)
+  const workspaceIdForRuntimeDefault = createPanelSelectedProject?.workspaceId?.trim() || ''
+  const orgDefaultExecutorId = useMemo(() => {
+    const target = orgRuntimeTarget?.target
+    if (!target || target.kind === 'cloud-headless') {
+      return ''
+    }
+    return target.kind === 'computer' ? target.computerId : target.executorId
+  }, [orgRuntimeTarget])
+  const lastOrgDefaultExecutorIdRef = useRef('')
+  useEffect(() => {
+    if (panelMode !== 'create' || !workspaceIdForRuntimeDefault) {
+      if (!workspaceIdForRuntimeDefault) setOrgRuntimeTarget(null)
+      return
+    }
+    let active = true
+    api.getWorkspaceRuntimeTarget(workspaceIdForRuntimeDefault)
+      .then((response) => {
+        if (active) setOrgRuntimeTarget(response)
+      })
+      .catch(() => {
+        if (active) setOrgRuntimeTarget(null)
+      })
+    return () => { active = false }
+  }, [panelMode, workspaceIdForRuntimeDefault])
+  useEffect(() => {
+    const next = orgDefaultExecutorId
+    const previous = lastOrgDefaultExecutorIdRef.current
+    lastOrgDefaultExecutorIdRef.current = next
+    if (!next || previous === next) {
+      return
+    }
+    setCreateState((current) => {
+      if (current.busy) {
+        return current
+      }
+      const legacyDefault = resolveDefaultWorkspaceCreationExecutorId(createPanelSelectedProject, executorOptions, workspaceExecutionDefaults)
+      if (current.executorId && current.executorId !== previous && current.executorId !== legacyDefault) {
+        return current
+      }
+      return current.executorId === next ? current : { ...current, executorId: next }
+    })
+  }, [executorOptions, orgDefaultExecutorId, createPanelSelectedProject, workspaceExecutionDefaults])
   const githubAppInstallationsRef = useRef<GitHubAppInstallationSummary[]>([])
   const loadGitHubAppInstallations = useCallback(async () => {
     try {
@@ -320,9 +364,12 @@ export function useWorkspacesCreateController({
       : current)
   }, [queryClient, updateWorkspaceDirectoryCache])
   const resolveDefaultExecutorIdForProject = useCallback((projectId: string) => {
+    if (orgDefaultExecutorId) {
+      return orgDefaultExecutorId
+    }
     const project = workspaceScopedProjects.find((item) => item.id === projectId) ?? null
     return resolveDefaultWorkspaceCreationExecutorId(project, executorOptions, workspaceExecutionDefaults)
-  }, [executorOptions, workspaceExecutionDefaults, workspaceScopedProjects])
+  }, [executorOptions, orgDefaultExecutorId, workspaceExecutionDefaults, workspaceScopedProjects])
 
   useEffect(() => {
     if (search.create === '1') {
@@ -1198,5 +1245,6 @@ export function useWorkspacesCreateController({
     handleUpdateCreateState,
     openCreatePanel,
     openCreatePanelForProject,
+    orgRuntimeTarget,
   }
 }

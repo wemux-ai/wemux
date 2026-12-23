@@ -492,10 +492,6 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       externalThreadId: threadId ? String(threadId) : undefined,
     })
 
-    if (!sessionResult.executorId) {
-      return c.json({ ok: false, message: '当前 Agent 所属用户没有可用执行节点。' }, 503)
-    }
-
     const response = await runMainChatResponse({
       state: sessionResult.state,
       userId: ownerUserId,
