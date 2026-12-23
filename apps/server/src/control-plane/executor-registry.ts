@@ -6,6 +6,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { ClusterNode, ExecutorDescriptor, ExecutorLatencySnapshot, ExecutorPairingCodeRecord, ExecutorPairRequest, ExecutorTelemetrySnapshot, ExecutorVisibility, WorkerMeshStatus, WorkerProjectBinding } from '@shared/types'
+import { claimExecutorLivenessOwnership } from './executor-liveness-owner'
 import { clusterConfig } from '../cluster/config'
 import { markDistributedTaskLost, syncDistributedTaskEvent } from '../cluster/task-sync'
 import { createExecutionEvent } from '../storage/execution-event-store'
@@ -57,6 +58,14 @@ const executorProjectBindings = new Map<string, WorkerProjectBinding[]>()
 const staleWorkNotifications = new Set<string>()
 let offlineListener: ((executorId: string, reason: string) => void) | null = null
 let onlineListener: ((executorId: string) => void) | null = null
+
+// 组合构建会把企业扩展单独打包，扩展包内联的 executor-registry 与本模块各持一份
+// socket/presence 内存表；存活性巡检只能由持有真实 socket 的模块实例执行，否则扩展副本
+// 会把 core 上在线的执行器按「无 socket」误判离线并写回数据库，引发周期断连。
+const isExecutorLivenessOwner = claimExecutorLivenessOwnership(
+  globalThis as unknown as Record<symbol, unknown>,
+  Symbol('executor-registry-liveness-owner'),
+)
 
 const EXECUTOR_STALE_TIMEOUT_MS = 45_000
 
@@ -288,7 +297,7 @@ const forceCloseExecutorSocket = (socket: ExecutorSocket | null | undefined) => 
 
 const syncExecutorLiveness = (executorId: string) => {
   const executor = executors.get(executorId)
-  if (!executor || executor.status !== 'online') {
+  if (!isExecutorLivenessOwner || !executor || executor.status !== 'online') {
     return executor ?? null
   }
 
@@ -390,23 +399,25 @@ const reconcileOrphanedExecutorConnections = async () => {
   }
 }
 
-const executorLivenessInterval = setInterval(() => {
-  void (async () => {
-    if (isPostgresConfigured()) {
-      await markStaleClusterNodesOffline()
-    }
-    await reconcileOrphanedExecutorConnections()
-    hydrateRegistryFromStore()
-    for (const executorId of executors.keys()) {
-      syncExecutorLiveness(executorId)
-      markExecutorStaleWorkLost(executorId)
-    }
-  })().catch((error) => {
-    console.error('[executor-registry] liveness loop failed', error)
-  })
-}, 15_000)
+const executorLivenessInterval = isExecutorLivenessOwner
+  ? setInterval(() => {
+      void (async () => {
+        if (isPostgresConfigured()) {
+          await markStaleClusterNodesOffline()
+        }
+        await reconcileOrphanedExecutorConnections()
+        hydrateRegistryFromStore()
+        for (const executorId of executors.keys()) {
+          syncExecutorLiveness(executorId)
+          markExecutorStaleWorkLost(executorId)
+        }
+      })().catch((error) => {
+        console.error('[executor-registry] liveness loop failed', error)
+      })
+    }, 15_000)
+  : null
 
-executorLivenessInterval.unref?.()
+executorLivenessInterval?.unref?.()
 
 export const executorRegistry = {
   async refreshPersistedState() {
