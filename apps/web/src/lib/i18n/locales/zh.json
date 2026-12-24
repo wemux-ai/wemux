@@ -379,7 +379,7 @@
     "nativeUpdateAvailableDescription": "下载并安装后重启应用即可完成更新。",
     "nativeUpdateNow": "立即更新",
     "nativeUpdating": "正在下载更新…",
-    "nativeUpdatingDescription": "下载完成后将自动安装。",
+    "nativeUpdatingDescription": "下载完成后，等本机 Agent 空闲时自动安装。",
     "nativeUpdateInstalled": "更新已完成",
     "nativeUpdateInstalledDescription": "重启应用后生效。",
     "nativeUpdateWaitingForTasks": "本机 Agent 任务运行中，完成后将自动重启并完成更新。",

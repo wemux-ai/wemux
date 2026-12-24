@@ -379,7 +379,7 @@
     "nativeUpdateAvailableDescription": "Download and restart the app to apply the update.",
     "nativeUpdateNow": "Update now",
     "nativeUpdating": "Downloading update…",
-    "nativeUpdatingDescription": "The update will be installed automatically once downloaded.",
+    "nativeUpdatingDescription": "The update will install automatically when local Agent tasks are idle.",
     "nativeUpdateInstalled": "Update installed",
     "nativeUpdateInstalledDescription": "Restart the app to apply it.",
     "nativeUpdateWaitingForTasks": "Local Agent tasks are running. The app will restart automatically to finish updating once they complete.",

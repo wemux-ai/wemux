@@ -869,8 +869,8 @@ const desktopUpdateController = createDesktopUpdateController({
   getAppVersion: () => app.getVersion(),
   isPackaged: () => app.isPackaged,
   emit: emitUpdate,
-  getLocalActivity: () => requestLocalWorkerActivity({
-    workerStatus: workerTrayStatus,
+  getLocalActivity: async () => requestLocalWorkerActivity({
+    workerStatus: await probeWorkerStatus(),
   }),
   quitAndInstall: () => {
     isQuitting = true

@@ -218,11 +218,53 @@ test('requestLocalWorkerActivity queries /api/status and treats missing worker i
   )
 })
 
-test('configure preserves manual download and quit auto-install while starting a check schedules timed checks', async () => {
+test('missing, invalid and disconnected daemon modes cannot authorize installation', () => {
+  for (const daemonMode of [undefined, null, false, 'unknown', 'disconnected']) {
+    assert.equal(parseLocalWorkerActivity({
+      runtime: { daemonMode, runningTaskIds: [], queuedTaskIds: [] },
+    }).state, 'unknown')
+  }
+})
+
+test('stale pairing flags on a failed probe do not authorize a restart', async () => {
+  const workerStatus = { running: false, installed: false, paired: false, reason: 'offline' }
+  assert.equal((await requestLocalWorkerActivity({ workerStatus })).state, 'unknown')
+})
+
+test('explicit quit cannot bypass a deferred restart via the native installer', async () => {
+  for (const activity of [busyActivity, unknownActivity]) {
+    const { controller, updater, timers } = createController({ activity: () => activity })
+    wireSuccessfulUpdate(updater)
+    await controller.checkForUpdates({ manual: false })
+    await flushMicrotasks()
+    assert.ok(controller.getState().restartDeferred)
+    controller.stop()
+    assert.equal(updater.autoInstallOnAppQuit, false)
+    assert.equal(updater.quitCalls.length, 0)
+    assert.equal(timers.pendingCount(), 0)
+  }
+})
+
+test('quit while the activity check is pending cannot trigger a late install', async () => {
+  let finish
+  const pending = new Promise((resolve) => { finish = resolve })
+  const { controller, updater } = createController({ activity: () => pending })
+  wireSuccessfulUpdate(updater)
+  await controller.checkForUpdates({ manual: false })
+  await flushMicrotasks()
+  assert.equal(controller.hasDownloadedUpdate(), true)
+  controller.stop()
+  finish(idleActivity)
+  await flushMicrotasks()
+  assert.equal(updater.autoInstallOnAppQuit, false)
+  assert.equal(updater.quitCalls.length, 0)
+})
+
+test('configure keeps installation under controller control and schedules timed checks', async () => {
   const { controller, updater, timers, events } = createController()
   controller.configure()
   assert.equal(updater.autoDownload, false)
-  assert.equal(updater.autoInstallOnAppQuit, true)
+  assert.equal(updater.autoInstallOnAppQuit, false)
 
   controller.start()
   assert.equal(updater.checkCalls, 0)

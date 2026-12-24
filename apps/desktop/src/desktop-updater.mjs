@@ -1,5 +1,5 @@
 // [INPUT]: Auto-updater instance, app packaging state, local worker runtime status, timers, and renderer event sink.
-// [OUTPUT]: Background update check/download scheduling with retry, deferred restart gated by local Agent task state, and pending update snapshots.
+// [OUTPUT]: Scheduled downloads and retries, pending snapshots, and installation only after a confirmed idle check.
 // [POS]: Desktop main-process update policy; keeps the Electron shell responsive, avoids duplicate downloads, and never restarts while local Agent work is active or its state is unknown.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import process from 'node:process'
@@ -53,10 +53,9 @@ export const parseLocalWorkerActivity = (payload) => {
   if (running > 0 || queued > 0) {
     return { state: 'busy', running, queued, daemonMode }
   }
-  if (daemonMode === 'starting') {
-    // A starting daemon may be reconnecting to work assigned while it was
-    // offline; treat task state as unknown until it reports a stable mode.
-    return { state: 'unknown', running: 0, queued: 0, daemonMode, reason: 'worker-starting' }
+  if (!['running', 'idle', 'unpaired'].includes(daemonMode)) {
+    // An incomplete or disconnected daemon can still be recovering assigned work.
+    return { state: 'unknown', running: 0, queued: 0, daemonMode, reason: daemonMode === 'starting' ? 'worker-starting' : 'worker-not-ready' }
   }
   return { state: 'idle', running: 0, queued: 0, daemonMode }
 }
@@ -77,10 +76,7 @@ export const requestLocalWorkerActivity = async ({
   }
   if (!workerStatus.running) {
     const reason = typeof workerStatus.reason === 'string' ? workerStatus.reason : ''
-    const noLocalWorker = reason === 'not_installed'
-      || reason === 'not_paired'
-      || workerStatus.installed === false
-      || workerStatus.paired === false
+    const noLocalWorker = reason === 'not_installed' || reason === 'not_paired'
     if (noLocalWorker) {
       return { state: 'idle', running: 0, queued: 0, reason: reason || 'no-local-worker' }
     }
@@ -312,7 +308,9 @@ export const createDesktopUpdateController = ({
     if (configured) return
     configured = true
     autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = true
+    // The updater's native quit hook cannot await the activity check. Keep
+    // installation on the gated quitAndInstall path, even on macOS.
+    autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.on('update-available', handleUpdateAvailable)
     autoUpdater.on('update-not-available', handleUpdateNotAvailable)
     autoUpdater.on('download-progress', (progress) => {
