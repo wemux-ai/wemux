@@ -109,8 +109,8 @@ type NativeUpdateUiState =
   | { phase: 'idle' }
   | { phase: 'available'; version?: string }
   | { phase: 'downloading'; received?: number; total?: number }
-  | { phase: 'installed' }
-  | { phase: 'error'; message?: string }
+  | { phase: 'installed'; restartDeferred?: 'agent-tasks-running' | 'agent-status-unknown' }
+  | { phase: 'error'; message?: string; retrying?: boolean }
 
 let nativeUpdateState: NativeUpdateUiState = { phase: 'idle' }
 
@@ -153,8 +153,13 @@ function NativeUpdateToast({
         : i18n.t('app.nativeUpdatingDescription')
   } else if (state.phase === 'installed') {
     title = i18n.t('app.nativeUpdateInstalled')
-    description = i18n.t('app.nativeUpdateInstalledDescription')
-    action = (
+    description =
+      state.restartDeferred === 'agent-tasks-running'
+        ? i18n.t('app.nativeUpdateWaitingForTasks')
+        : state.restartDeferred === 'agent-status-unknown'
+          ? i18n.t('app.nativeUpdateWaitingForTaskStatus')
+          : i18n.t('app.nativeUpdateInstalledDescription')
+    action = state.restartDeferred ? null : (
       <button
         type="button"
         className="inline-flex h-7 items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
@@ -166,7 +171,11 @@ function NativeUpdateToast({
     )
   } else if (state.phase === 'error') {
     title = i18n.t('app.nativeUpdateFailed')
-    description = state.message || i18n.t('app.nativeUpdateFailedDescription')
+    const failureDescription = state.message || i18n.t('app.nativeUpdateFailedDescription')
+    description =
+      state.retrying
+        ? `${failureDescription} ${i18n.t('app.nativeUpdateRetrying')}`
+        : failureDescription
     action = (
       <button
         type="button"
@@ -252,8 +261,13 @@ const handleNativeUpdateEvent = (event: NativeUpdateEvent) => {
     case 'installed':
       renderNativeUpdateToast({ phase: 'installed' })
       break
+    case 'restart-deferred':
+      renderNativeUpdateToast({ phase: 'installed', restartDeferred: event.reason })
+      break
+    case 'restarting':
+      break
     case 'error':
-      renderNativeUpdateToast({ phase: 'error', message: event.message })
+      renderNativeUpdateToast({ phase: 'error', message: event.message, retrying: event.willRetry })
       break
     case 'none':
       // 无可用更新：不打扰
@@ -267,9 +281,15 @@ setupNativeUpdateListener(handleNativeUpdateEvent)
 // web 刷新后恢复：如已有待装新版本（Rust UpdateState），重新弹提示
 if (isDesktopNativeClient()) {
   void getPendingNativeUpdate().then((pending) => {
-    if (pending) {
-      renderNativeUpdateToast({ phase: 'available', version: pending.version })
+    if (!pending) return
+    if (pending.downloaded) {
+      renderNativeUpdateToast({
+        phase: 'installed',
+        restartDeferred: pending.restartDeferred?.reason,
+      })
+      return
     }
+    renderNativeUpdateToast({ phase: 'available', version: pending.version })
   })
 }
 

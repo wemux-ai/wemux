@@ -112,6 +112,9 @@ jobs:
         run: |
           find apps/web/src -name '*.test.ts' -o -name '*.test.tsx' | xargs pnpm exec tsx --test
 
+      - name: Desktop unit tests
+        run: node --test apps/desktop/src/*.test.mjs
+
       - name: Host remote spike tests (desktop dev prototype)
         run: node --test apps/desktop/src/host-remote/*.test.mjs
 

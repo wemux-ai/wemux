@@ -184,19 +184,31 @@ export const setupNativeDeepLinkListener = (navigate: (route: string) => void): 
 
 // ---------- 桌面端自动更新桥 ----------
 
+export type NativeUpdateRestartDeferredReason = 'agent-tasks-running' | 'agent-status-unknown'
+
+export type NativeUpdateRestartDeferred = {
+  reason: NativeUpdateRestartDeferredReason
+  running?: number
+  queued?: number
+}
+
 /** 桌面端自动更新事件，type 区分阶段。 */
 export type NativeUpdateEvent =
-  | { type: 'available'; currentVersion?: string; version?: string; notes?: string }
+  | { type: 'available'; currentVersion?: string; version?: string; notes?: string; autoDownload?: boolean }
   | { type: 'none' }
   | { type: 'downloading'; received?: number; total?: number }
-  | { type: 'installed' }
-  | { type: 'error'; message?: string }
+  | { type: 'installed'; version?: string }
+  | ({ type: 'restart-deferred'; cause?: string } & NativeUpdateRestartDeferred)
+  | { type: 'restarting'; trigger?: string }
+  | { type: 'error'; message?: string; willRetry?: boolean }
 
 /** 待安装新版本信息（check_for_update / pending_update 返回） */
 export interface NativePendingUpdate {
   currentVersion: string
   version: string
   notes?: string
+  downloaded?: boolean
+  restartDeferred?: NativeUpdateRestartDeferred
 }
 
 /**

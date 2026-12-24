@@ -42,6 +42,7 @@ module.exports = {
   },
   files: [
     'src/main.mjs',
+    'src/desktop-updater.mjs',
     'src/local-worker.mjs',
     'src/computer-host.mjs',
     'src/preload.cjs',
