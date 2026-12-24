@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import test from 'node:test'
-import { buildOpencodeServerCacheKey, buildOpencodeServerEnv, terminateOpencodeServerProcess } from './client'
+import { buildOpencodeServerCacheKey, buildOpencodeServerEnv, parseOpencodeServerListeningUrl, terminateOpencodeServerProcess } from './client'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -38,6 +38,12 @@ const isProcessAlive = (pid: number) => {
     return false
   }
 }
+
+test('parseOpencodeServerListeningUrl accepts legacy and current CLI startup lines', () => {
+  assert.equal(parseOpencodeServerListeningUrl('opencode server listening on http://127.0.0.1:4096'), 'http://127.0.0.1:4096')
+  assert.equal(parseOpencodeServerListeningUrl('server listening on http://127.0.0.1:51999'), 'http://127.0.0.1:51999')
+  assert.equal(parseOpencodeServerListeningUrl('server password secret'), null)
+})
 
 test('buildOpencodeServerEnv injects runtime env alongside managed config', () => {
   const env = buildOpencodeServerEnv(JSON.stringify({
@@ -113,4 +119,16 @@ test('terminateOpencodeServerProcess stops a detached server process group', { s
       process.kill(childPid, 'SIGKILL')
     }
   }
+})
+
+test('parseOpencodeServerListeningUrl accepts legacy and current OpenCode serve output', () => {
+  assert.equal(
+    parseOpencodeServerListeningUrl('opencode server listening on http://127.0.0.1:4096'),
+    'http://127.0.0.1:4096',
+  )
+  assert.equal(
+    parseOpencodeServerListeningUrl('server listening on http://127.0.0.1:51999'),
+    'http://127.0.0.1:51999',
+  )
+  assert.equal(parseOpencodeServerListeningUrl('server password secret'), null)
 })

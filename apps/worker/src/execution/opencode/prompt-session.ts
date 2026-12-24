@@ -12,9 +12,11 @@ import type { McpServerPolicy } from '@shared/mcp'
 import { parseOpencodeConfigContent } from '@shared/opencode-config'
 import type { AgentRuntimeSettings, ModelTokenUsage, OpenCodeExecutionConfig } from '@shared/types'
 import { getWorkerEffectiveOpencodeConfigContent, loadWorkerConfig } from '../../core/config'
+import { isOpencodeV2Executable } from '../../core/opencode-runtime'
 import { toAbortError } from '../agent-runner-shared'
 import type { WorkerAgentPromptParams, WorkerAgentPromptResult } from '../agent-runner-shared'
 import { ensureOpencodeSession, getOpencodeClient } from './client'
+import { runOpencodeV2Prompt } from './v2-cli'
 import {
   applyOpenCodePartTextDelta,
   createOpenCodeSessionErrorEvent,
@@ -260,6 +262,21 @@ const promptSession = async (params: {
     opencodeConfig: params.opencodeConfig,
     mcpServers: params.mcpServers,
   })
+  if (isOpencodeV2Executable()) {
+    return runOpencodeV2Prompt({
+      cwd: params.cwd,
+      title: params.title,
+      prompt: params.prompt,
+      resumeSessionId: params.resumeSessionId,
+      agent: promptOptions.agent,
+      executionModel: promptOptions.executionModel,
+      configContent: promptOptions.configContent,
+      runtimeEnv: params.runtimeEnv,
+      signal: params.signal,
+      onEvent: params.onEvent,
+    })
+  }
+
   const client = await getOpencodeClient(params.cwd, promptOptions.configContent, params.runtimeEnv)
   const sessionId = await ensureOpencodeSession(client, params.cwd, params.resumeSessionId, params.title)
   const promptStartedAtMs = Date.now()

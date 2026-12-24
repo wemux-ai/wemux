@@ -11,7 +11,7 @@ import type { ChildProcess } from 'node:child_process'
 import { createOpencodeClient } from '@opencode-ai/sdk'
 import { parseOpencodeConfigContent } from '@shared/opencode-config'
 import { resolveExecutable } from '../../core/command-utils'
-import { resolveOpencodeExecutable } from '../../core/opencode-runtime'
+import { resolveSpawnableOpencodeExecutable } from '../../core/opencode-runtime'
 import { shouldSpawnWithShellOnWindows } from '../agent-runner-shared'
 import { getErrorText, logWorkerOpencodeDebug } from './shared'
 
@@ -75,8 +75,13 @@ export const buildOpencodeServerEnv = (
   }
 }
 
+export const parseOpencodeServerListeningUrl = (line: string): string | null => {
+  const match = line.trim().match(/^(?:opencode\s+)?server listening on\s+(https?:\/\/\S+)/)
+  return match?.[1] ?? null
+}
+
 const resolveOpencodeLaunchCommand = () => {
-  const opencodeExecutable = resolveOpencodeExecutable()
+  const opencodeExecutable = resolveSpawnableOpencodeExecutable()
   if (opencodeExecutable) {
     return {
       command: opencodeExecutable,
@@ -166,19 +171,16 @@ const startOpencodeServer = async (key: string, configContent?: string, runtimeE
 
     const handleOutput = (chunk: Buffer | string) => {
       output += chunk.toString()
-      const lines = output.split('\n')
+      const lines = output.split(/\r?\n/)
       for (const line of lines) {
-        if (!line.startsWith('opencode server listening')) {
+        // OpenCode <=1.x prints "opencode server listening on <url>";
+        // current releases print "server listening on <url>".
+        const url = parseOpencodeServerListeningUrl(line)
+        if (!url) {
           continue
         }
 
-        const match = line.match(/on\s+(https?:\/\/[^\s]+)/)
-        if (!match) {
-          finalize(() => reject(new Error(`Failed to parse server url from output: ${line}`)))
-          return
-        }
-
-        finalize(() => resolve(match[1]))
+        finalize(() => resolve(url))
         return
       }
     }

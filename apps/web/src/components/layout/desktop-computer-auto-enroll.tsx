@@ -20,13 +20,9 @@ export function DesktopComputerAutoEnroll() {
   const settings = useExperimentalSettings()
   const settingsRef = useRef(settings)
   settingsRef.current = settings
-  const attemptedRef = useRef(false)
 
   useEffect(() => {
     if (typeof window === 'undefined' || !isDesktopNativeClient()) {
-      return
-    }
-    if (attemptedRef.current) {
       return
     }
     try {
@@ -34,9 +30,8 @@ export function DesktopComputerAutoEnroll() {
         return
       }
     } catch {
-      // sessionStorage unavailable: still attempt once per mount with ref guard.
+      // sessionStorage unavailable: still attempt on this mount.
     }
-    attemptedRef.current = true
 
     let cancelled = false
     const run = async () => {

@@ -4,7 +4,32 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { resolveOpencodeExecutable } from './opencode-runtime'
+import { resolveOpencodeExecutable, resolveSpawnableOpencodeExecutable } from './opencode-runtime'
+
+test('resolveSpawnableOpencodeExecutable unwraps a Windows cmd shim to the real executable', { skip: process.platform !== 'win32' }, () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vibemux-opencode-wrapper-'))
+  const binDir = path.join(tempDir, 'bin')
+  const realExecutable = path.join(tempDir, 'pkg', 'opencode.exe')
+  const wrapperPath = path.join(binDir, 'opencode.cmd')
+  const previousPath = process.env.PATH
+
+  try {
+    mkdirSync(binDir, { recursive: true })
+    mkdirSync(path.dirname(realExecutable), { recursive: true })
+    writeFileSync(realExecutable, '')
+    writeFileSync(wrapperPath, '@ECHO off\r\n"%~dp0\\..\\pkg\\opencode.exe" %*\r\n')
+    process.env.PATH = binDir
+
+    assert.equal(resolveSpawnableOpencodeExecutable(tempDir), realExecutable)
+  } finally {
+    if (previousPath === undefined) {
+      delete process.env.PATH
+    } else {
+      process.env.PATH = previousPath
+    }
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+})
 
 test('resolveOpencodeExecutable finds Windows npm prefix opencode binary', () => {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), 'vibemux-opencode-runtime-'))
