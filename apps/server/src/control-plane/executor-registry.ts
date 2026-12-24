@@ -1,12 +1,12 @@
 /**
  * [INPUT]: Executor persistence, cluster ownership, presence updates, and live WebSocket instances.
- * [OUTPUT]: The control plane's executor registry, socket lookup, and connection lifecycle operations.
+ * [OUTPUT]: Executor registry, socket lifecycle and live presence snapshots across in-process bundles.
  * [POS]: Authoritative in-process executor connection state for control-plane routing.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { ClusterNode, ExecutorDescriptor, ExecutorLatencySnapshot, ExecutorPairingCodeRecord, ExecutorPairRequest, ExecutorTelemetrySnapshot, ExecutorVisibility, WorkerMeshStatus, WorkerProjectBinding } from '@shared/types'
-import { claimExecutorLivenessOwnership } from './executor-liveness-owner'
+import { claimExecutorLivenessOwnership, getOwnerPresenceReader } from './executor-liveness-owner'
 import { clusterConfig } from '../cluster/config'
 import { markDistributedTaskLost, syncDistributedTaskEvent } from '../cluster/task-sync'
 import { createExecutionEvent } from '../storage/execution-event-store'
@@ -65,6 +65,12 @@ let onlineListener: ((executorId: string) => void) | null = null
 const isExecutorLivenessOwner = claimExecutorLivenessOwnership(
   globalThis as unknown as Record<symbol, unknown>,
   Symbol('executor-registry-liveness-owner'),
+)
+
+const readLivePresence = getOwnerPresenceReader(
+  globalThis as unknown as Record<symbol, unknown>,
+  isExecutorLivenessOwner,
+  (id) => executorPresence.get(id),
 )
 
 const EXECUTOR_STALE_TIMEOUT_MS = 45_000
@@ -941,7 +947,7 @@ export const executorRegistry = {
   listExecutorsWithPresence() {
     return this.listExecutors().map((executor) => ({
       ...executor,
-      presence: executorPresence.get(executor.executorId) ?? {
+      presence: readLivePresence(executor.executorId) ?? {
         runningTaskIds: [],
         queuedTaskIds: [],
         lastHeartbeatAt: executor.lastSeenAt ?? executor.createdAt,
