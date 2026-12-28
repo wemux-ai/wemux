@@ -958,6 +958,13 @@ const stopLocalNodeFromIpc = async () => {
     updateTrayWorkerStatus()
     return preflight
   }
+  if (localWorkerEnsurePromise) {
+    try {
+      await localWorkerEnsurePromise
+    } catch {
+      // Ensure failures are already reflected in workerTrayStatus; continue to stop.
+    }
+  }
   const environment = resolveWorkerProbeEnvironment()
   const candidates = getWorkerProbeCandidates()
   let initialProbe = { running: false, port: null, environment }

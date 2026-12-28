@@ -858,7 +858,11 @@ const orderServiceInstallsForEnvironment = (serviceInstalls, environment) => {
 }
 
 const buildWorkerCliServiceActionArgs = (cliPath, action, serviceName) => {
-  const baseName = path.basename(cliPath).replace(/\.(cmd|bat|exe)$/i, '').toLowerCase()
+  const normalizedPath = String(cliPath || '').replace(/\\/g, '/')
+  const baseName = normalizedPath
+    .slice(normalizedPath.lastIndexOf('/') + 1)
+    .replace(/\.(cmd|bat|exe)$/i, '')
+    .toLowerCase()
   const args = baseName === 'wemux' ? ['worker', 'service', action] : ['service', action]
   if (serviceName) {
     args.push('--name', serviceName)

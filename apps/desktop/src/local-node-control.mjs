@@ -175,10 +175,18 @@ export const stopTrackedDevWorkerProcess = async ({
     })
   }
   try {
-    process.kill(pid, 'SIGTERM')
+    // Desktop dev workers are spawned detached (own process group), so signal
+    // the whole group to also stop a launcher's child runtime; fall back to the
+    // tracked pid when it is not a group leader.
+    process.kill(-pid, 'SIGTERM')
     return { ok: true }
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  } catch {
+    try {
+      process.kill(pid, 'SIGTERM')
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
   }
 }
 
