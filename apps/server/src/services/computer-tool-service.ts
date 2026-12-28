@@ -333,7 +333,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         if (event.holderKind === 'agent' && event.holderAgentId) {
           const promptKey = activePromptKeyByBot.get(event.holderAgentId) ?? 'default'
           yieldedKeys.add(yieldKey(event.holderAgentId, promptKey))
-          approvals.cancelPendingForBot(event.holderAgentId)
+          await approvals.cancelPendingForBot(event.holderAgentId)
           publishEvent({
             computerId: event.computerId,
             type: 'control_lost',
@@ -658,6 +658,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
           sessionId: input.sessionId,
           workspaceId: input.workspaceId,
           workspaceSessionId: input.workspaceSessionId,
+          promptRequestId: input.promptRequestId,
           tool,
           title: copy.title,
           prompt: copy.prompt,

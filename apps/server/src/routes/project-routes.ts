@@ -1163,7 +1163,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     }
 
     const payload = mainChatInteractionResponseSchema.parse(await c.req.json().catch(() => ({})))
-    const result = respondToMainChatInteraction({
+    const result = await respondToMainChatInteraction({
       sessionId,
       interactionId,
       decision: payload.decision,

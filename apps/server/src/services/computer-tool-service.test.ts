@@ -10,6 +10,7 @@ import type {
   ExecutorDescriptor,
 } from '@shared/types'
 import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
+import { createInMemoryComputerApprovalStore } from '../storage/postgres/computer-approval-store-memory.test-helper'
 import { createComputerApprovalService } from './computer-approval-service'
 import { createComputerBindingService } from './computer-binding-service'
 import { createComputerControlLeaseService } from './computer-control-lease-service'
@@ -189,7 +190,10 @@ const createHarness = async (options: {
     generateId: () => `lease-${++idSequence}`,
   })
   const approvalNotifierRecords: ComputerApprovalRequestRecord[] = []
+  const { store: approvalStore } = createInMemoryComputerApprovalStore()
   const approvals = createComputerApprovalService({
+    store: approvalStore,
+    pollIntervalMs: 20,
     now: () => clock,
     generateId: () => `approval-${++idSequence}`,
     approvalTimeoutMs: options.approvalsTimeoutMs ?? 5_000,
@@ -449,7 +453,7 @@ test('approval policy asks for launch_app/secret/hotkey, rejects without executi
   assert.equal(concurrent.ok, false)
   if (!concurrent.ok) assert.equal(concurrent.error.code, 'rate_limited')
 
-  const approvedResolution = harness.approvals.resolveApproval({
+  const approvedResolution = await harness.approvals.resolveApproval({
     approvalId: secondApproval.approvalId,
     decision: 'approve',
     userId: 'user-a',

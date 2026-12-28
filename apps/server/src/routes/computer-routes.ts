@@ -394,7 +394,7 @@ export const registerComputerRoutes = (
     const computerId = c.req.param('id')?.trim() || ''
     const owned = await requireOwnedComputer(c, userId, computerId)
     if (!owned.ok) return owned.response
-    return c.json(approvalService.listPendingForComputer(computerId))
+    return c.json(await approvalService.listPendingForComputer(computerId))
   })
 
   app.post('/api/computers/:id/approvals/:approvalId/respond', requireAuth, async (c) => {
@@ -408,12 +408,19 @@ export const registerComputerRoutes = (
     const approvalId = c.req.param('approvalId')?.trim() || ''
     const owned = await requireOwnedComputer(c, userId, computerId)
     if (!owned.ok) return owned.response
-    const resolved = approvalService.resolveApproval({
+    const resolved = await approvalService.resolveApproval({
       approvalId,
       decision: parsed.data.decision,
       userId,
     })
     if (!resolved.ok) {
+      if (resolved.reason === 'already_resolved' || resolved.reason === 'expired') {
+        return c.json({
+          code: resolved.reason === 'expired' ? 'approval_expired' : 'approval_already_resolved',
+          message: resolved.reason === 'expired' ? '审批已过期。' : '审批已结束。',
+          ...(resolved.existingDecision ? { existingDecision: resolved.existingDecision } : {}),
+        }, 409)
+      }
       return c.json(
         { code: resolved.reason === 'forbidden' ? 'forbidden' : 'approval_not_found', message: '审批不存在或已结束。' },
         resolved.reason === 'forbidden' ? 403 : 404,
@@ -423,6 +430,7 @@ export const registerComputerRoutes = (
       ok: true,
       approvalId: resolved.record.approvalId,
       decision: resolved.decision,
+      ...(resolved.idempotent ? { idempotent: true } : {}),
     })
   })
 

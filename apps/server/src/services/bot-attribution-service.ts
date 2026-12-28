@@ -32,8 +32,8 @@ import { postgresBotAttributionStore, type PostgresBotAttributionStore } from '.
 import { postgresComputerStore, type ComputerAuditLogRecord } from '../storage/postgres/computer-store'
 import { listUsageEvents } from '../storage/postgres/usage-event-store'
 import { listWorkspaces } from '../storage/distributed-task-store'
-import { computerApprovalService, type ComputerApprovalService } from './computer-approval-service'
-import type { ComputerApprovalRequestRecord } from '@shared/types'
+import { computerApprovalService } from './computer-approval-service'
+import type { ComputerApprovalRequestRecord, ComputerPendingApprovalListResponse } from '@shared/types'
 
 export interface BotPlacementAttributionContext {
   entry: BotWorkItemEntry
@@ -103,10 +103,22 @@ export interface BotAttributionQuery {
   eventType?: string | null
 }
 
+export interface ComputerApprovalProjectionSource {
+  listPendingForBotOwner(
+    ownerUserId: string,
+    botId: string,
+  ): ComputerPendingApprovalListResponse | Promise<ComputerPendingApprovalListResponse>
+  listApprovalsForBotOwner?(
+    ownerUserId: string,
+    botId: string,
+    limit?: number,
+  ): ComputerApprovalRequestRecord[] | Promise<ComputerApprovalRequestRecord[]>
+}
+
 export interface BotAttributionServiceDependencies {
   store?: PostgresBotAttributionStore
   sources?: Partial<BotAttributionSources>
-  approvals?: Pick<ComputerApprovalService, 'listPendingForBotOwner'>
+  approvals?: Partial<ComputerApprovalProjectionSource>
   now?: () => string
   generateId?: () => string
 }
@@ -312,7 +324,7 @@ const matchesFilters = (
 
 const defaultSources = (deps: {
   store: PostgresBotAttributionStore
-  approvals: Pick<ComputerApprovalService, 'listPendingForBotOwner'>
+  approvals: Partial<ComputerApprovalProjectionSource>
 }): BotAttributionSources => ({
   listMainChatSessions(ownerUserId) {
     return loadState().mainChatSessions.filter((session) => (
@@ -378,14 +390,21 @@ const defaultSources = (deps: {
     }
     return result
   },
-  listComputerApprovals(ownerUserId, botId) {
-    return deps.approvals.listPendingForBotOwner(ownerUserId, botId).approvals
+  async listComputerApprovals(ownerUserId, botId) {
+    if (typeof deps.approvals.listApprovalsForBotOwner === 'function') {
+      return await deps.approvals.listApprovalsForBotOwner(ownerUserId, botId)
+    }
+    if (typeof deps.approvals.listPendingForBotOwner === 'function') {
+      const page = await deps.approvals.listPendingForBotOwner(ownerUserId, botId)
+      return page.approvals
+    }
+    return []
   },
 })
 
 export const createBotAttributionService = (deps: BotAttributionServiceDependencies = {}) => {
   const store = deps.store ?? postgresBotAttributionStore
-  const approvals = deps.approvals ?? computerApprovalService
+  const approvals: Partial<ComputerApprovalProjectionSource> = deps.approvals ?? computerApprovalService
   const defaults = defaultSources({ store, approvals })
   const sources: BotAttributionSources = {
     listMainChatSessions: deps.sources?.listMainChatSessions ?? defaults.listMainChatSessions,
@@ -546,23 +565,27 @@ export const createBotAttributionService = (deps: BotAttributionServiceDependenc
       }
       for (const approval of computerApprovals) {
         if (approval.ownerUserId !== ownerUserId || approval.botId !== botId) continue
+        const approvalStatus = approval.status ?? 'pending'
         push({
           id: approval.approvalId,
           botId,
           kind: 'computer-approval',
-          status: 'pending',
+          status: approvalStatus,
           title: approval.title,
           computerId: approval.computerId,
           tool: approval.tool,
-          sessionId: approval.sessionId,
-          workspaceId: approval.workspaceId,
-          workspaceSessionId: approval.workspaceSessionId,
+          ...(approval.sessionId ? { sessionId: approval.sessionId } : {}),
+          ...(approval.workspaceId ? { workspaceId: approval.workspaceId } : {}),
+          ...(approval.workspaceSessionId ? { workspaceSessionId: approval.workspaceSessionId } : {}),
           createdAt: approval.createdAt,
+          ...(approval.updatedAt ? { updatedAt: approval.updatedAt } : {}),
           expiresAt: approval.expiresAt,
           detail: {
             reason: approval.reason,
             prompt: approval.prompt,
             argsSummary: approval.argsSummary,
+            ...(approval.resolvedBy ? { resolvedBy: approval.resolvedBy } : {}),
+            ...(approval.resolvedAt ? { resolvedAt: approval.resolvedAt } : {}),
           },
         })
       }

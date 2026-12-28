@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
 import type { BotPlacementSnapshot, BotTarget } from '@shared/bot-placement'
-import type { AgentRecord, AppState, BotComputerPermissions, ExecutorDescriptor, MainChatSession, Task, WorkspaceSession } from '@shared/types'
+import type { AgentRecord, AppState, BotComputerPermissions, ComputerApprovalRequestRecord, ExecutorDescriptor, MainChatSession, Task, WorkspaceSession } from '@shared/types'
 import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
 import { createInMemoryBotAttributionStore } from '../storage/postgres/bot-attribution-memory.test-helper'
 import type { BotRuntimePolicyRecord, BotRuntimePolicyStore } from '../storage/postgres/bot-policy-store'
@@ -406,6 +406,93 @@ test('A3 placement denial writes a denied audit event with botId/owner/error cod
   assert.equal(audit.placement, undefined)
   assert.equal((audit.payload as Record<string, unknown>).errorCode, 'computer_offline')
   assert.equal(harness.executors.has('cloud-exec-1'), false)
+})
+
+test('A3 approvals projection surfaces persistent pending and resolved computer approvals through the A4 source', async () => {
+  const memory = createInMemoryBotAttributionStore()
+  const approvals: ComputerApprovalRequestRecord[] = [
+    {
+      approvalId: 'a4-pending',
+      interactionId: 'interaction-pending',
+      computerId: 'computer-1',
+      ownerUserId: 'user-a',
+      botId: 'bot-a',
+      sessionId: 'session-1',
+      tool: 'computer.launch_app',
+      title: 'Pending launch',
+      reason: 'launch_app_requires_approval',
+      argsSummary: { app: 'Safari' },
+      status: 'pending',
+      createdAt: '2026-12-28T00:00:00.000Z',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      expiresAt: '2026-12-28T00:02:00.000Z',
+    },
+    {
+      approvalId: 'a4-approved',
+      interactionId: 'interaction-approved',
+      computerId: 'computer-1',
+      ownerUserId: 'user-a',
+      botId: 'bot-a',
+      tool: 'computer.type',
+      title: 'Resolved type',
+      reason: 'secret_text_requires_approval',
+      argsSummary: { length: 7, secret: true },
+      status: 'approved',
+      resolvedBy: 'user-a',
+      resolvedAt: '2026-12-28T00:00:10.000Z',
+      createdAt: '2026-12-27T23:59:00.000Z',
+      updatedAt: '2026-12-28T00:00:10.000Z',
+      expiresAt: '2026-12-28T00:01:00.000Z',
+    },
+    {
+      approvalId: 'a4-expired',
+      interactionId: 'interaction-expired',
+      computerId: 'computer-1',
+      ownerUserId: 'user-b',
+      botId: 'bot-a',
+      tool: 'computer.launch_app',
+      title: 'Foreign approval',
+      reason: 'launch_app_requires_approval',
+      argsSummary: { app: 'Safari' },
+      status: 'expired',
+      createdAt: '2026-12-27T23:58:00.000Z',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      expiresAt: '2026-12-28T00:00:00.000Z',
+    },
+  ]
+  const attributionService = createBotAttributionService({
+    store: memory.store,
+    approvals: {
+      listApprovalsForBotOwner: async (ownerUserId, botId) => approvals.filter((approval) => (
+        approval.ownerUserId === ownerUserId && approval.botId === botId
+      )),
+      listPendingForBotOwner: async () => ({ approvals: [] }),
+    },
+    sources: {
+      listMainChatSessions: () => [],
+      listWorkspaceSessions: () => [],
+      listTasks: () => [],
+      listAgentTasks: () => [],
+      listUsageEvents: () => [],
+      listApprovalRequests: () => [],
+      listComputerAudits: () => [],
+    },
+    now: () => NOW,
+  })
+  const page = await attributionService.listApprovals('user-a', 'bot-a', { limit: 100 })
+  assert.deepEqual(page.items.map((item) => [item.id, item.status]).sort(), [
+    ['a4-approved', 'approved'],
+    ['a4-pending', 'pending'],
+  ])
+  const approved = page.items.find((item) => item.id === 'a4-approved')
+  assert.equal(approved?.kind, 'computer-approval')
+  assert.equal(approved?.updatedAt, '2026-12-28T00:00:10.000Z')
+  assert.equal(approved?.detail?.resolvedBy, 'user-a')
+  assert.equal(approved?.detail?.resolvedAt, '2026-12-28T00:00:10.000Z')
+  const filtered = await attributionService.listApprovals('user-a', 'bot-a', { status: 'approved' })
+  assert.deepEqual(filtered.items.map((item) => item.id), ['a4-approved'])
+  const foreign = await attributionService.listApprovals('user-b', 'bot-a', { limit: 100 })
+  assert.deepEqual(foreign.items.map((item) => item.id), ['a4-expired'])
 })
 
 test('A3 resolveAgentDispatchReadiness returns placement snapshot and writes entry audit for agent events', async () => {
