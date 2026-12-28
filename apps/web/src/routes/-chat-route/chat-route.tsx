@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Main-chat controller state, workspace group-chat state, persisted target preference, and right-sidebar preferences.
- * [OUTPUT]: Agent Chat page (with resizable/collapsible Orca-style right sidebar on Agent chat); supports ?agentId= deep link from sidebar Bot list.
+ * [OUTPUT]: Agent Chat page (with resizable/collapsible Orca-style right sidebar on Agent chat); supports ?agentId=&sessionId= deep links from sidebar Bot list.
  * [POS]: Direct Agent and workspace group conversations; task assignment remains Agent-only.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -96,14 +96,15 @@ export function ChatRoutePage() {
     setChatTotalUnread(totalChatUnread)
   }, [totalChatUnread])
 
-  // 从提醒/推送/侧边栏进入：?groupChat= 群聊、?dmPeer= 私聊、?agentId= Bot 长期对话（一次性，随后清理 URL）。
+  // 从提醒/推送/侧边栏进入：?groupChat= 群聊、?dmPeer= 私聊、?agentId= Bot 长期对话、?sessionId= 指定会话（一次性，随后清理 URL）。
   const location = useLocation()
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const groupId = params.get('groupChat')
     const dmPeerId = params.get('dmPeer')
     const agentId = params.get('agentId')?.trim() || ''
-    if (!groupId && !dmPeerId && !agentId) {
+    const sessionId = params.get('sessionId')?.trim() || ''
+    if (!groupId && !dmPeerId && !agentId && !sessionId) {
       return
     }
 
@@ -116,22 +117,35 @@ export function ChatRoutePage() {
       if (isMobile) {
         openMobileDetail()
       }
-    } else if (agentId) {
-      setSelectedAgentId(agentId)
-      setSelectedTarget({ kind: 'agent', id: agentId })
-      void controller.handleSelectChatAgent(agentId)
-      if (isMobile) {
-        openMobileDetail()
+    } else {
+      const targetSession = sessionId
+        ? controller.mainChatSessions.find((session) => session.id === sessionId)
+        : undefined
+      const targetAgentId = agentId || targetSession?.customAgentId?.trim() || ''
+      if (targetAgentId) {
+        setSelectedAgentId(targetAgentId)
+        setSelectedTarget({ kind: 'agent', id: targetAgentId })
+      }
+      if (targetSession) {
+        void controller.handleSelectSession(targetSession.id)
+        if (isMobile) {
+          openMobileDetail()
+        }
+      } else if (agentId) {
+        void controller.handleSelectChatAgent(agentId)
+        if (isMobile) {
+          openMobileDetail()
+        }
       }
     }
 
     window.history.replaceState(window.history.state, '', window.location.pathname)
   }, [controller, dmState, groupState, isMobile, location.search])
 
-  // 侧边栏 openBotChat 会写入 selectedAgentId；URL 无 group/dm/agent 时，用它切到对应 Bot。
+  // 侧边栏 openBotChat 会写入 selectedAgentId；URL 无 group/dm/agent/session 时，用它切到对应 Bot。
   useEffect(() => {
     const params = new URLSearchParams(location.search)
-    if (params.get('groupChat') || params.get('dmPeer') || params.get('agentId')) return
+    if (params.get('groupChat') || params.get('dmPeer') || params.get('agentId') || params.get('sessionId')) return
     const storedAgentId = consumeSelectedAgentId().trim()
     if (!storedAgentId) return
     if (selectedTarget.kind === 'agent' && selectedTarget.id === storedAgentId) return
