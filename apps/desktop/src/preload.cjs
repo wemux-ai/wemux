@@ -1,8 +1,15 @@
+// [INPUT]: Electron contextBridge/ipcRenderer events (`wemux:deep-link`, `wemux:update`, `wemux:remote-fallback`).
+// [OUTPUT]: Narrow frozen `window.__WEMUX_DESKTOP__` bridge, exposed only to the local frontend main frame; never exposes Node primitives.
+// [POS]: Sandboxed preload for local bundled/dev windows only; remote windows load without this preload and main IPC still authorizes every command.
+// [PROTOCOL]: Update this header when the preload bridge contract changes, then check apps/desktop/AGENTS.md.
+
 const { contextBridge, ipcRenderer } = require('electron')
 
 const deepLinkListeners = new Set()
 const updateListeners = new Set()
+const remoteFallbackListeners = new Set()
 const pendingDeepLinks = []
+let pendingRemoteFallback = null
 
 ipcRenderer.on('wemux:deep-link', (_event, urls) => {
   const normalizedUrls = Array.isArray(urls) ? urls.filter((url) => typeof url === 'string') : []
@@ -16,6 +23,15 @@ ipcRenderer.on('wemux:deep-link', (_event, urls) => {
 ipcRenderer.on('wemux:update', (_event, payload) => {
   if (!payload || typeof payload !== 'object') return
   for (const listener of updateListeners) listener(payload)
+})
+
+ipcRenderer.on('wemux:remote-fallback', (_event, payload) => {
+  if (!payload || typeof payload !== 'object') return
+  pendingRemoteFallback = {
+    reason: typeof payload.reason === 'string' ? payload.reason : 'unknown',
+    at: typeof payload.at === 'number' ? payload.at : Date.now(),
+  }
+  for (const listener of remoteFallbackListeners) listener(pendingRemoteFallback)
 })
 
 const invokeComputerHost = (command, args = {}) => (
@@ -60,6 +76,18 @@ const desktopBridge = {
     updateListeners.add(listener)
     return () => updateListeners.delete(listener)
   },
+  onRemoteFallback(listener) {
+    if (typeof listener !== 'function') return () => {}
+    remoteFallbackListeners.add(listener)
+    if (pendingRemoteFallback) {
+      listener(pendingRemoteFallback)
+    }
+    return () => remoteFallbackListeners.delete(listener)
+  },
 }
 
-contextBridge.exposeInMainWorld('__WEMUX_DESKTOP__', Object.freeze(desktopBridge))
+// Only the main frame receives the desktop bridge. Subframes stay unprivileged
+// and the main process independently rejects non-main-frame IPC senders.
+if (process.isMainFrame !== false) {
+  contextBridge.exposeInMainWorld('__WEMUX_DESKTOP__', Object.freeze(desktopBridge))
+}
