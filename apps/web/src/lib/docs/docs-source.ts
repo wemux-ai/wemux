@@ -1,6 +1,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 //
-// INPUT: `src/content/docs/**`（纯 markdown + frontmatter + meta.json），经 Vite `import.meta.glob` 打包
+// INPUT: `src/content/docs/**`（纯 markdown + frontmatter + meta.json），经生成清单静态打入
 // OUTPUT: 文档模型（页面 / 侧边栏树 / 搜索条目）；纯同步，client + SSR 通用
 // POS: 文档站数据装配层。复用 packages/shared 的纯函数，URL 结构保持旧站一致（/docs/{lang}/docs/{slug}）。
 
@@ -19,17 +19,11 @@ import {
   type DocsSection,
 } from '@shared/docs-content'
 
-const contentRoot = '../../content/docs/'
+import docsContentManifest from './docs-content.generated.json'
 
-const rawDocsModules = import.meta.glob('../../content/docs/**/*.mdx', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>
-
-const metaModules = import.meta.glob('../../content/docs/**/meta*.json', {
-  eager: true,
-}) as Record<string, { title?: string; pages?: string[] }>
+// 生成器扫描 `content/docs/**` 产出静态清单，避免 Node SSR 运行时 import.meta.glob。
+const rawDocsModules = docsContentManifest.markdown
+const metaModules = docsContentManifest.meta as Record<string, { title?: string; pages?: string[] }>
 
 const parseMetaModule = (raw: unknown): DocsMetaEntry | null => {
   if (!raw || typeof raw !== 'object') {
@@ -49,8 +43,7 @@ const collectMeta = (locale: DocsLocale) => {
   const rootMeta: DocsMetaEntry = { pages: [] }
   const sectionMeta: Record<string, DocsMetaEntry> = {}
 
-  for (const [key, module] of Object.entries(metaModules)) {
-    const relative = key.replace(contentRoot, '')
+  for (const [relative, module] of Object.entries(metaModules)) {
     // 形如 meta.json / meta.zh.json / getting-started/meta.zh.json
     if (relative.endsWith('.zh.json')) {
       if (locale !== 'zh') {
@@ -90,8 +83,8 @@ export function getDocsModel(locale: DocsLocale): DocsModel {
   }
 
   const pages: DocsPageFile[] = []
-  for (const [key, raw] of Object.entries(rawDocsModules)) {
-    const fileKey = docsFileKey(key.replace(contentRoot, ''))
+  for (const [relative, raw] of Object.entries(rawDocsModules)) {
+    const fileKey = docsFileKey(relative)
     if (!fileKey || fileKey.locale !== locale) {
       continue
     }

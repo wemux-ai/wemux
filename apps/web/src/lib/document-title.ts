@@ -6,7 +6,7 @@ export function getDefaultDocumentTitle() {
 }
 
 export function withDevDocumentTitlePrefix(title: string) {
-  if (!import.meta.env.DEV) {
+  if (!import.meta.env?.DEV) {
     return title
   }
 

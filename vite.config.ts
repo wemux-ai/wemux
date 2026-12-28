@@ -14,6 +14,7 @@ import { nitro } from 'nitro/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { build as esbuild } from 'esbuild'
+import { syncWebContentManifests } from './scripts/lib/web-content-manifests.mjs'
 
 const packageJson = JSON.parse(readFileSync(path.resolve(__dirname, './package.json'), 'utf-8')) as {
   version?: string
@@ -64,6 +65,34 @@ const appVersionManifestPlugin = {
         version: appVersion,
       }, null, 2)}\n`,
     })
+  },
+} satisfies Plugin
+const webContentRoot = path.resolve(webRoot, 'src/content')
+const isWebContentFile = (filePath: string) => filePath.startsWith(`${webContentRoot}${path.sep}`)
+const webContentManifestPlugin = {
+  name: 'vibemux-web-content-manifest',
+  enforce: 'pre' as const,
+  buildStart() {
+    const result = syncWebContentManifests({ rootDir: __dirname })
+    if (result.changed) {
+      this.info(`synced web content manifests (${result.marketingDocumentCount} marketing docs, ${result.docsFileCount} docs pages)`)
+    }
+  },
+  configureServer(server) {
+    syncWebContentManifests({ rootDir: __dirname })
+    const refresh = (filePath: string) => {
+      if (!isWebContentFile(filePath)) {
+        return
+      }
+      const result = syncWebContentManifests({ rootDir: __dirname })
+      if (result.changed) {
+        server.ws.send({ type: 'full-reload' })
+      }
+    }
+    server.watcher.add(webContentRoot)
+    server.watcher.on('add', refresh)
+    server.watcher.on('change', refresh)
+    server.watcher.on('unlink', refresh)
   },
 } satisfies Plugin
 const commercialWebExtensionEntry = path.resolve(__dirname, './apps/web/src/enterprise/index.ts')
@@ -417,5 +446,5 @@ export default defineConfig({
       '@web': path.resolve(__dirname, './apps/web/src'),
     },
   },
-  plugins: [controlPlaneDevProxy, docsAiDevHandler, appVersionManifestPlugin, commercialWebExtensionPlugin, tsconfigPaths(), tanstackStart({ srcDirectory: 'src' }), react(), forceClientHtmlInput, nitro()],
+  plugins: [webContentManifestPlugin, controlPlaneDevProxy, docsAiDevHandler, appVersionManifestPlugin, commercialWebExtensionPlugin, tsconfigPaths(), tanstackStart({ srcDirectory: 'src' }), react(), forceClientHtmlInput, nitro()],
 })
