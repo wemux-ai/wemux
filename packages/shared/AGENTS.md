@@ -29,6 +29,7 @@
 | `skill.ts` / `mcp.ts` / `model-profile.ts` | 能力配置契约 |
 | `task-history.ts` / `timeline.ts` / `task-status-flow.ts` | 状态与历史纯函数 |
 | `marketing-llms.ts` / `marketing-markdown.ts` / `marketing-head-links.ts` | AI Discovery：`/llms.txt`、`/llms-full.txt`、核心页 `.md` 与 `<head>` describedby/alternate 契约 |
+| `docs-seo.ts` | 文档站 SEO 纯契约：`og:locale`、en/zh 实际翻译对的 hreflang 交替链接、可索引文档页面/站点地图条目（排除 `/docs` 重定向与旧链接） |
 | `marketing-faq.ts` / `marketing-structured-data.ts` | 公开 FAQ 单一数据源与 JSON-LD（Organization / SoftwareApplication / FAQPage / CollectionPage 等） |
 | `site-seo.ts` / `marketing-site-seo.ts` / `site-seo-config.ts` | sitemap、robots（含 AI crawler 分组与环境 host 判定）、站点 SEO 配置 |
 | `utils.ts` | 通用纯函数 |

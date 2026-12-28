@@ -100,7 +100,7 @@ const headerNav = [
   { href: '/#agents', label: 'Bot', labelEn: 'Bots' },
   { href: '/pricing', label: '定价', labelEn: 'Pricing' },
   { href: '/faq', label: '常见问题', labelEn: 'FAQ' },
-  { href: '/docs', label: '文档', labelEn: 'Docs' },
+  { href: '/docs/en/docs', label: '文档', labelEn: 'Docs' },
 ]
 
 function DownloadHeader({ language }: { language: Language }) {

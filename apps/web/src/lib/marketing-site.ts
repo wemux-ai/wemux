@@ -1,3 +1,4 @@
+import { resolveDocsSeoOgLocale, type DocsAlternateHeadLink } from '@shared/docs-seo'
 import { buildMarketingDiscoveryHeadLinks } from '@shared/marketing-head-links'
 import { buildPageUrl, isMarketingSeoIndexableHost, siteLogoUrl, siteOgImageUrl, siteOrigin } from '@shared/site-seo'
 import { withDevDocumentTitlePrefix } from './document-title'
@@ -13,12 +14,17 @@ const isIndexableRuntimeHost = () => {
 }
 
 type MarketingHeadOptions = {
+  alternateLinks?: DocsAlternateHeadLink[]
   description: string
   imageAlt?: string
   imageUrl?: string
   path?: string
   structuredData?: Record<string, unknown>
   title: string
+}
+
+export function resolveMarketingOgLocale(path: string) {
+  return resolveDocsSeoOgLocale(path)
 }
 
 export const marketingSite = {
@@ -32,6 +38,7 @@ export const marketingSite = {
 export { buildPageUrl }
 
 export function buildMarketingHead({
+  alternateLinks = [],
   description,
   imageAlt,
   imageUrl,
@@ -45,6 +52,7 @@ export function buildMarketingHead({
   const resolvedImageAlt = imageAlt || resolvedTitle
   const indexable = isIndexableRuntimeHost()
   const robots = indexable ? 'index, follow, max-image-preview:large' : 'noindex, nofollow'
+  const ogLocale = resolveMarketingOgLocale(path)
   const meta: Array<Record<string, unknown>> = [
     { title: resolvedTitle },
     { name: 'description', content: description },
@@ -59,7 +67,7 @@ export function buildMarketingHead({
     { property: 'og:image:alt', content: resolvedImageAlt },
     { property: 'og:image:width', content: '1200' },
     { property: 'og:image:height', content: '630' },
-    { property: 'og:locale', content: 'en_US' },
+    { property: 'og:locale', content: ogLocale },
     { name: 'twitter:card', content: 'summary_large_image' },
     { name: 'twitter:title', content: resolvedTitle },
     { name: 'twitter:description', content: description },
@@ -72,10 +80,21 @@ export function buildMarketingHead({
     meta.push({ 'script:ld+json': structuredData })
   }
 
+  const links: Array<Record<string, unknown>> = []
+  if (indexable) {
+    links.push({ rel: 'canonical', href: pageUrl })
+    for (const alternate of alternateLinks) {
+      links.push({
+        href: alternate.href,
+        hrefLang: alternate.hrefLang,
+        rel: alternate.rel,
+      })
+    }
+  }
+  links.push(...buildMarketingDiscoveryHeadLinks(path))
+
   return {
-    links: indexable
-      ? [{ rel: 'canonical', href: pageUrl }, ...buildMarketingDiscoveryHeadLinks(path)]
-      : buildMarketingDiscoveryHeadLinks(path),
+    links,
     meta,
   }
 }

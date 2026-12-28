@@ -1,4 +1,4 @@
-// [INPUT]: /computers route request
+// [INPUT]: GET /computers 与 /computers/
 // [OUTPUT]: Redirect to the unified workstation/node management page
 // [POS]: Legacy Computers list route; /computers/:computerId remains the full-screen console.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -17,6 +17,7 @@ export const Route = createFileRoute('/computers/')({
         teamId: undefined,
       },
       replace: true,
+      statusCode: 301,
     })
   },
   component: () => null,
