@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { changeLanguage } from '../../lib/i18n'
 import { ConversationFeed, resolveConversationTurnLogFold } from './conversation-feed'
 import type { ConversationTurn } from './conversation-types'
+
+// i18next auto-detects navigator.language in Node, which is the OS locale
+// (zh-CN on Windows, en-US on macOS). Pin the UI language so assertions are OS-independent.
+await changeLanguage('en')
 
 test('ConversationFeed renders a working assistant bubble for streaming replies without text yet', () => {
   const html = renderToStaticMarkup(

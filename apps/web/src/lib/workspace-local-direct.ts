@@ -1,9 +1,15 @@
+// [INPUT]: Local worker loopback endpoints, status/doctor payloads, loopback environment URLs, and mobile web client detection.
+// [OUTPUT]: Local worker diagnostics, environment probe snapshots, and local-direct worker scope eligibility; mobile browsers/WebView skip loopback probes.
+// [POS]: Web-side workspace local-direct diagnostics helper; only desktop browsers/Electron probe the computer's local worker.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import {
   LOCAL_WORKER_DOCTOR_URL,
   LOCAL_WORKER_STATUS_URL,
   readLocalWorkerExecutor,
   resolveLocalWorkerEndpoints,
 } from './browser-local-network-access'
+import { isMobileWebClient } from './mobile-browser'
 
 export type LocalProbeStatus = 'idle' | 'ok' | 'error'
 
@@ -73,6 +79,14 @@ export const readLocalWorkerDiagnostics = async ({
   doctorUrl?: string
 } = {}): Promise<LocalWorkerDiagnosticsSnapshot> => {
   const checkedAt = new Date().toISOString()
+  if (isMobileWebClient()) {
+    return {
+      status: 'error',
+      checkedAt,
+      url: statusUrl,
+      error: 'Local worker diagnostics are unavailable on mobile devices.',
+    }
+  }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timeout = controller
     ? setTimeout(() => controller.abort(), timeoutMs)
