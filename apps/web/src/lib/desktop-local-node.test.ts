@@ -4,6 +4,7 @@ import { writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord, ExecutorRecord } from '@shared/types'
 import {
   buildPrimaryBotDefaultExecutorPayload,
+  ensureDesktopLocalNodeOnline,
   resolveDesktopLocalNodePairingDecision,
   shouldBindPrimaryBotDefaultExecutor,
 } from './desktop-local-node'
@@ -84,4 +85,31 @@ test('primary Bot default executor binding only fills empty bindings', () => {
   const config = payload.config?.customAgent as { defaultExecutorId?: string; role?: string }
   assert.equal(config.defaultExecutorId, 'exec-local')
   assert.equal(config.role, 'CEO Bot')
+})
+
+test('mobile WebView shells never run ensure_local_worker during desktop auto-enroll', async () => {
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let invoked = 0
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      __WEMUX_MOBILE__: {
+        platform: 'android',
+        invoke: async () => {
+          invoked += 1
+          return { executorId: 'must-not-be-used' }
+        },
+      },
+    },
+  })
+  try {
+    assert.deepEqual(await ensureDesktopLocalNodeOnline(), { ok: false, skipped: true })
+    assert.equal(invoked, 0)
+  } finally {
+    if (windowDescriptor) {
+      Object.defineProperty(globalThis, 'window', windowDescriptor)
+    } else {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
+  }
 })

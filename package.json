@@ -104,7 +104,7 @@
     "open-core:push": "node scripts/open-core/push-upstream.mjs --public",
     "content:sync": "node scripts/generate-web-content-manifests.mjs",
     "smoke:server": "node scripts/verify-server-startup.mjs",
-    "test:web": "pnpm content:sync && find apps/web/src -name '*.test.ts' -o -name '*.test.tsx' | xargs pnpm exec tsx --test",
+    "test:web": "pnpm content:sync && node scripts/run-web-tests.mjs",
     "test:mobile": "pnpm --dir apps/mobile test",
     "typecheck": "pnpm content:sync && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json && pnpm typecheck:mobile",
     "typecheck:mobile": "pnpm --dir apps/mobile typecheck",

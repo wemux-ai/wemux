@@ -1,3 +1,8 @@
+// [INPUT]: Local worker loopback endpoints, control-plane local-access plan, browser local-network permission, and mobile web client detection.
+// [OUTPUT]: Local worker health/identity probes and endpoint builders; mobile browsers and WebView shells skip all plan/loopback probes.
+// [POS]: Web-side loopback worker access layer; desktop browsers and Electron remain the only clients probing 127.0.0.1 workers.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import {
   WORKER_CONSOLE_PORT_BASES,
   buildWorkerConsolePortCandidates,
@@ -5,6 +10,7 @@ import {
 } from '@shared/worker-console-ports'
 import type { ExecutorLocalAccessCandidate, ExecutorLocalAccessPlan } from '@shared/types'
 import { request } from './api/client'
+import { isMobileWebClient } from './mobile-browser'
 
 export type LocalNetworkAccessStatus = 'unsupported' | 'unknown' | 'granted' | 'denied'
 
@@ -286,6 +292,15 @@ export const probeLocalWorkerHealth = async ({
   url?: string
 } = {}): Promise<LocalWorkerHealthProbeResult> => {
   const checkedAt = new Date().toISOString()
+  if (isMobileWebClient()) {
+    return {
+      ok: false,
+      readable: false,
+      checkedAt,
+      url,
+      error: 'Local worker health checks are unavailable on mobile devices.',
+    }
+  }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timeout = controller
     ? setTimeout(() => controller.abort(), timeoutMs)
@@ -416,6 +431,9 @@ export const readLocalWorkerExecutorId = async ({
   timeoutMs?: number
   url?: string
 } = {}) => {
+  if (isMobileWebClient()) {
+    return undefined
+  }
   return (await readLocalWorkerIdentityFromUrl({ fetchImpl, timeoutMs, url }))?.executorId
 }
 
@@ -506,6 +524,9 @@ export const readLocalWorkerExecutor = async ({
   cacheTtlMs?: number
   planLoader?: (expectedExecutorId?: string) => Promise<ExecutorLocalAccessPlan>
 } = {}): Promise<LocalWorkerExecutorProbeResult> => {
+  if (isMobileWebClient()) {
+    return {}
+  }
   const normalizedExpectedExecutorId = normalizeExecutorId(expectedExecutorId)
   const cacheKey = [
     normalizedExpectedExecutorId,
