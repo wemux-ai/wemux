@@ -201,25 +201,6 @@ export const checkManagedServiceProcesses = async ({
   if (!install?.serviceName) {
     return { known: false, processAlive: null, pids: [] }
   }
-  if (platform === 'win32') {
-    const serviceRoot = path.dirname(install.envPath || '')
-    const pids = [
-      readPidFile(path.join(serviceRoot, 'worker.pid')),
-      readPidFile(path.join(serviceRoot, 'worker-supervisor.pid')),
-    ].filter((pid) => Number.isInteger(pid))
-    if (pids.length === 0) {
-      return { known: true, processAlive: false, pids: [] }
-    }
-    let anyAlive = false
-    for (const pid of pids) {
-      const alive = probeAliveImpl({ pid, platform })
-      if (alive === null) {
-        return { known: false, processAlive: null, pids }
-      }
-      if (alive === true) anyAlive = true
-    }
-    return { known: true, processAlive: anyAlive, pids }
-  }
   if (platform === 'darwin') {
     const label = install.label || `com.wemux.${install.serviceName}`
     const uid = typeof process.getuid === 'function' ? process.getuid() : 0
@@ -249,7 +230,24 @@ export const checkManagedServiceProcesses = async ({
     }
     return { known: false, processAlive: null, pids: [] }
   }
-  return { known: false, processAlive: null, pids: [] }
+  // Manifest-based pid files (Windows service root; generic for tests/other POSIX).
+  const serviceRoot = path.dirname(install.envPath || '')
+  const pids = [
+    readPidFile(path.join(serviceRoot, 'worker.pid')),
+    readPidFile(path.join(serviceRoot, 'worker-supervisor.pid')),
+  ].filter((pid) => Number.isInteger(pid))
+  if (pids.length === 0) {
+    return { known: true, processAlive: false, pids: [] }
+  }
+  let anyAlive = false
+  for (const pid of pids) {
+    const alive = probeAliveImpl({ pid, platform })
+    if (alive === null) {
+      return { known: false, processAlive: null, pids }
+    }
+    if (alive === true) anyAlive = true
+  }
+  return { known: true, processAlive: anyAlive, pids }
 }
 
 export const resolveManagedLocalNodeTarget = async ({

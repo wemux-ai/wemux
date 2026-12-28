@@ -254,13 +254,16 @@ test('隔离实测：应用管理的 dev 子进程可真正停止（端口关闭
     assert.equal(restored.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).reason, 'stopped_by_user')
 
     let autoStartCalls = 0
+    let restartPort = await getEphemeralPort()
+    while (restartPort === port) restartPort = await getEphemeralPort()
+    const restartCandidates = [{ environment: 'development', port: restartPort }]
     const startOutcome = await startLocalNodeWithVerification({
       environment: 'development',
-      candidates,
+      candidates: restartCandidates,
       probeWorkerImpl: ({ candidates: probeCandidates }) => probeWorker({ candidates: probeCandidates }),
       ensureRunning: async () => {
         autoStartCalls += 1
-        secondChild = await spawnFakeWorker({ scriptPath, port })
+        secondChild = await spawnFakeWorker({ scriptPath, port: restartPort })
         return { started: true, method: 'dev', startedPid: secondChild.pid }
       },
       requestConnect: connectFakeWorker,
@@ -271,8 +274,8 @@ test('隔离实测：应用管理的 dev 子进程可真正停止（端口关闭
     assert.equal(startOutcome.started, true)
     assert.equal(startOutcome.workerRunning, true)
     assert.equal(startOutcome.controlPlaneConnection, 'connected')
-    assert.equal(await probeWorkerPort({ port, timeoutMs: 500 }), true)
-    assert.equal((await checkWorkerStatus(port)).runtime.connected, true)
+    assert.equal(await probeWorkerPort({ port: restartPort, timeoutMs: 500 }), true)
+    assert.equal((await checkWorkerStatus(restartPort)).runtime.connected, true)
     const restarted = restored.confirmLocalNodeStart({
       verified: startOutcome.verified,
       workerRunning: startOutcome.workerRunning,
