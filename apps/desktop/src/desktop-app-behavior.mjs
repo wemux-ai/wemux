@@ -1,0 +1,488 @@
+// [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, and renderer IPC authorization metadata.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, sticky local-node start/stop policy, session-scope isolation, and trusted-local-main-frame settings authorization.
+// [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
+// [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
+
+export const APP_BEHAVIOR_STATE_VERSION = 1
+export const EXIT_PROTECTION_MODES = Object.freeze(['busy', 'always', 'never'])
+export const EXIT_PROMPT_DOUBLE_PRESS_MS = 2_000
+export const APP_BEHAVIOR_COMMANDS = Object.freeze([
+  'app_behavior_get',
+  'app_behavior_set',
+  'local_node_status',
+  'local_node_stop',
+  'local_node_start',
+])
+
+const SETTING_KEYS = Object.freeze(['exitProtection', 'keepLocalNodeRunningAfterExit'])
+
+export const defaultAppBehaviorSettings = () => Object.freeze({
+  exitProtection: 'busy',
+  keepLocalNodeRunningAfterExit: false,
+})
+
+export const normalizeAppBehaviorSettings = (value) => {
+  const defaults = defaultAppBehaviorSettings()
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ...defaults }
+  }
+  const exitProtection = EXIT_PROTECTION_MODES.includes(value.exitProtection)
+    ? value.exitProtection
+    : defaults.exitProtection
+  return {
+    exitProtection,
+    keepLocalNodeRunningAfterExit: typeof value.keepLocalNodeRunningAfterExit === 'boolean'
+      ? value.keepLocalNodeRunningAfterExit
+      : defaults.keepLocalNodeRunningAfterExit,
+  }
+}
+
+export const validateAppBehaviorPatch = (patch) => {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    return { ok: false, error: 'invalid_patch' }
+  }
+  const keys = Object.keys(patch)
+  const unknownFields = keys.filter((key) => !SETTING_KEYS.includes(key))
+  if (unknownFields.length > 0) {
+    return { ok: false, error: 'unknown_fields', fields: unknownFields }
+  }
+  if ('exitProtection' in patch && !EXIT_PROTECTION_MODES.includes(patch.exitProtection)) {
+    return { ok: false, error: 'invalid_exit_protection' }
+  }
+  if ('keepLocalNodeRunningAfterExit' in patch && typeof patch.keepLocalNodeRunningAfterExit !== 'boolean') {
+    return { ok: false, error: 'invalid_keep_local_node_running_after_exit' }
+  }
+  const sanitized = {}
+  if ('exitProtection' in patch) sanitized.exitProtection = patch.exitProtection
+  if ('keepLocalNodeRunningAfterExit' in patch) sanitized.keepLocalNodeRunningAfterExit = patch.keepLocalNodeRunningAfterExit
+  return { ok: true, patch: sanitized }
+}
+
+const uniqueTaskIds = (value) => [...new Set(
+  (Array.isArray(value) ? value : [])
+    .filter((entry) => typeof entry === 'string' && entry.trim())
+    .map((entry) => entry.trim().slice(0, 128)),
+)]
+
+/**
+ * Classify local Agent activity as idle / busy / unknown.
+ * Accepts either a raw worker `/api/status` payload ({ runtime }) or a
+ * normalized activity object ({ state, running, queued, runningTaskIds, queuedTaskIds }).
+ */
+export const classifyLocalTaskActivity = (activity) => {
+  const unknown = (reason) => ({
+    state: 'unknown',
+    runningTaskIds: [],
+    queuedTaskIds: [],
+    running: 0,
+    queued: 0,
+    taskCount: 0,
+    reason,
+  })
+  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
+    return unknown('invalid_activity')
+  }
+
+  if (typeof activity.state === 'string') {
+    const runningTaskIds = uniqueTaskIds(activity.runningTaskIds)
+    const queuedTaskIds = uniqueTaskIds(activity.queuedTaskIds)
+    const running = Math.max(runningTaskIds.length, Number.isFinite(Number(activity.running)) ? Math.max(0, Math.floor(Number(activity.running))) : 0)
+    const queued = Math.max(queuedTaskIds.length, Number.isFinite(Number(activity.queued)) ? Math.max(0, Math.floor(Number(activity.queued))) : 0)
+    const taskCount = Math.max(running + queued, runningTaskIds.length + queuedTaskIds.length)
+    if (running > 0 || queued > 0 || activity.state === 'busy') {
+      return {
+        state: 'busy',
+        runningTaskIds,
+        queuedTaskIds,
+        running,
+        queued,
+        taskCount: Math.max(taskCount, 1),
+        reason: activity.reason ?? 'reported_busy',
+      }
+    }
+    if (activity.state === 'idle') {
+      return {
+        state: 'idle',
+        runningTaskIds: [],
+        queuedTaskIds: [],
+        running: 0,
+        queued: 0,
+        taskCount: 0,
+        reason: activity.reason ?? 'reported_idle',
+      }
+    }
+    return unknown(activity.reason ?? 'reported_unknown')
+  }
+
+  const runtime = activity.runtime
+  if (!runtime || typeof runtime !== 'object' || Array.isArray(runtime)) {
+    return unknown('missing_runtime')
+  }
+  const runningTaskIds = arrayOrNull(runtime.runningTaskIds)
+  const queuedTaskIds = arrayOrNull(runtime.queuedTaskIds)
+  if (!runningTaskIds || !queuedTaskIds) {
+    return unknown('missing_task_lists')
+  }
+  const normalizedRunning = uniqueTaskIds(runningTaskIds)
+  const normalizedQueued = uniqueTaskIds(queuedTaskIds)
+  const running = normalizedRunning.length
+  const queued = normalizedQueued.length
+  if (running > 0 || queued > 0) {
+    return {
+      state: 'busy',
+      runningTaskIds: normalizedRunning,
+      queuedTaskIds: normalizedQueued,
+      running,
+      queued,
+      taskCount: running + queued,
+      reason: 'local_tasks_active',
+    }
+  }
+  const daemonMode = typeof runtime.daemonMode === 'string' ? runtime.daemonMode : ''
+  if (['running', 'idle', 'unpaired'].includes(daemonMode)) {
+    return {
+      state: 'idle',
+      runningTaskIds: [],
+      queuedTaskIds: [],
+      running: 0,
+      queued: 0,
+      taskCount: 0,
+      reason: `daemon_${daemonMode}`,
+    }
+  }
+  return unknown(daemonMode === 'starting' ? 'worker_starting' : 'worker_not_ready')
+}
+
+const arrayOrNull = (value) => (Array.isArray(value) ? value : null)
+
+const affectedTasksOf = (classified) => [
+  ...classified.runningTaskIds.map((id) => ({ id, state: 'running' })),
+  ...classified.queuedTaskIds
+    .filter((id) => !classified.runningTaskIds.includes(id))
+    .map((id) => ({ id, state: 'queued' })),
+]
+
+/**
+ * Decide whether the current activity must be protected on quit.
+ * - busy (default): protect only when local tasks are running/queued or worker state is unknown.
+ * - always: always require confirmation, including when idle.
+ * - never: never protect.
+ */
+export const evaluateExitProtection = ({ settings, activity } = {}) => {
+  const normalizedSettings = normalizeAppBehaviorSettings(settings)
+  const classified = classifyLocalTaskActivity(activity)
+  const tasks = affectedTasksOf(classified)
+  const base = {
+    mode: normalizedSettings.exitProtection,
+    state: classified.state,
+    taskCount: Math.max(classified.taskCount, tasks.length),
+    tasks,
+  }
+  if (normalizedSettings.exitProtection === 'never') {
+    return { ...base, protected: false, reason: 'protection_never' }
+  }
+  if (classified.state === 'idle') {
+    if (normalizedSettings.exitProtection === 'always') {
+      return { ...base, protected: true, reason: 'always_confirm_idle' }
+    }
+    return { ...base, protected: false, reason: 'idle' }
+  }
+  return {
+    ...base,
+    protected: true,
+    reason: classified.state === 'busy' ? 'local_tasks_active' : 'local_tasks_unknown',
+  }
+}
+
+export const parseAppBehaviorState = (raw) => {
+  let value = raw
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      value = null
+    }
+  }
+  const settings = normalizeAppBehaviorSettings(value?.settings)
+  const localNodeDesiredState = value?.localNodeDesiredState === 'stopped' ? 'stopped' : 'running'
+  return { settings, localNodeDesiredState }
+}
+
+export const serializeAppBehaviorState = ({ settings, localNodeDesiredState } = {}) => JSON.stringify({
+  version: APP_BEHAVIOR_STATE_VERSION,
+  settings: normalizeAppBehaviorSettings(settings),
+  localNodeDesiredState: localNodeDesiredState === 'stopped' ? 'stopped' : 'running',
+}, null, 2)
+
+export const authorizeAppBehaviorCommand = ({
+  command,
+  mode,
+  senderIsMainWindow = false,
+  senderIsMainFrame = false,
+  senderOrigin,
+  trustedOrigin,
+} = {}) => {
+  if (!APP_BEHAVIOR_COMMANDS.includes(command)) {
+    return { allowed: false, reason: 'unsupported_command' }
+  }
+  if (mode !== 'local') {
+    return { allowed: false, reason: 'local_mode_required' }
+  }
+  if (!senderIsMainWindow) {
+    return { allowed: false, reason: 'sender_not_main_window' }
+  }
+  if (!senderIsMainFrame) {
+    return { allowed: false, reason: 'sender_not_main_frame' }
+  }
+  if (!trustedOrigin || !senderOrigin || senderOrigin !== trustedOrigin) {
+    return { allowed: false, reason: 'untrusted_origin' }
+  }
+  return { allowed: true, reason: 'trusted_local_main_frame' }
+}
+
+/**
+ * Stateful, Electron-free coordinator for app-behavior behavior. All transient
+ * quit/drain state is scoped to a session epoch; switching server/account scope
+ * or logging out bumps the epoch so late async results from the old session are
+ * ignored. Device-local settings and manual node stop survive scope switches.
+ */
+export const createAppBehaviorController = (initial = {}) => {
+  const restored = parseAppBehaviorState(initial.state ?? initial)
+  let settings = restored.settings
+  let localNodeDesiredState = restored.localNodeDesiredState
+  let scope = {
+    key: typeof initial.scopeKey === 'string' && initial.scopeKey ? initial.scopeKey : 'local',
+    epoch: Number.isInteger(initial.epoch) ? initial.epoch : 0,
+  }
+  let draining = false
+  let lastProtectedQuitAtMs = null
+  let lastActivity = classifyLocalTaskActivity(null)
+
+  const persistSnapshot = () => ({
+    settings: { ...settings },
+    localNodeDesiredState,
+  })
+
+  const getSnapshot = () => ({
+    settings: { ...settings },
+    localNodeDesiredState,
+    stoppedByUser: localNodeDesiredState === 'stopped',
+    draining,
+    scopeKey: scope.key,
+    epoch: scope.epoch,
+    lastActivity: { ...lastActivity },
+  })
+
+  const updateSettings = (patch, auth = {}) => {
+    const authorization = authorizeAppBehaviorCommand({ command: 'app_behavior_set', ...auth })
+    if (!authorization.allowed) {
+      return { ok: false, error: 'unauthorized', reason: authorization.reason }
+    }
+    const validation = validateAppBehaviorPatch(patch)
+    if (!validation.ok) {
+      return { ok: false, error: validation.error, fields: validation.fields }
+    }
+    settings = normalizeAppBehaviorSettings({ ...settings, ...validation.patch })
+    return { ok: true, settings: { ...settings } }
+  }
+
+  const setScope = (key) => {
+    scope = {
+      key: typeof key === 'string' && key ? key.slice(0, 256) : 'local',
+      epoch: scope.epoch + 1,
+    }
+    draining = false
+    lastProtectedQuitAtMs = null
+    return { ...scope }
+  }
+
+  const isCurrentEpoch = (epoch) => epoch === scope.epoch
+
+  const observeActivity = (epoch, activity) => {
+    if (!isCurrentEpoch(epoch)) {
+      return { applied: false, reason: 'stale_session', epoch: scope.epoch }
+    }
+    lastActivity = classifyLocalTaskActivity(activity)
+    return { applied: true, activity: { ...lastActivity } }
+  }
+
+  const resolveActivity = (activity) => classifyLocalTaskActivity(activity ?? lastActivity)
+
+  const evaluateQuit = ({
+    activity,
+    nowMs = Date.now(),
+    isMac = false,
+    forceQuit = false,
+    epoch,
+  } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { decision: 'prompt', reason: 'stale_session', staleSession: true }
+    }
+    const classified = resolveActivity(activity)
+    lastActivity = classified
+    const protection = evaluateExitProtection({ settings, activity: classified })
+    const affectedTasks = affectedTasksOf(classified)
+
+    if (draining) {
+      if (classified.state === 'idle') {
+        draining = false
+        return { decision: 'allow', reason: 'tasks_drained', state: 'idle', taskCount: 0, tasks: [], protection }
+      }
+      return {
+        decision: 'wait',
+        reason: 'waiting_for_tasks',
+        state: classified.state,
+        taskCount: Math.max(classified.taskCount, affectedTasks.length),
+        tasks: affectedTasks,
+        protection,
+      }
+    }
+    if (!protection.protected) {
+      return { decision: 'allow', reason: protection.reason, state: classified.state, taskCount: protection.taskCount, tasks: protection.tasks, protection }
+    }
+    if (forceQuit) {
+      lastProtectedQuitAtMs = null
+      return { decision: 'allow', reason: 'forced_confirmation', state: classified.state, taskCount: protection.taskCount, tasks: protection.tasks, protection }
+    }
+    if (isMac && lastProtectedQuitAtMs !== null && nowMs >= lastProtectedQuitAtMs && nowMs - lastProtectedQuitAtMs <= EXIT_PROMPT_DOUBLE_PRESS_MS) {
+      lastProtectedQuitAtMs = null
+      return { decision: 'allow', reason: 'double_quit_confirmed', state: classified.state, taskCount: protection.taskCount, tasks: protection.tasks, protection }
+    }
+    lastProtectedQuitAtMs = nowMs
+    return {
+      decision: 'prompt',
+      reason: protection.reason,
+      state: classified.state,
+      taskCount: protection.taskCount,
+      tasks: protection.tasks,
+      protection,
+      doublePressWindowMs: EXIT_PROMPT_DOUBLE_PRESS_MS,
+    }
+  }
+
+  const chooseExitOption = (choice, { activity, nowMs = Date.now() } = {}) => {
+    if (choice === 'cancel') {
+      draining = false
+      lastProtectedQuitAtMs = null
+      return { action: 'stay' }
+    }
+    if (choice === 'quit') {
+      draining = false
+      return { action: 'quit', forced: true }
+    }
+    if (choice === 'wait') {
+      const classified = resolveActivity(activity)
+      const tasks = affectedTasksOf(classified)
+      if (classified.state === 'idle') {
+        draining = false
+        return { action: 'quit', forced: false, state: 'idle', taskCount: 0, tasks: [] }
+      }
+      draining = true
+      lastProtectedQuitAtMs = null
+      return {
+        action: 'drain',
+        draining: true,
+        stopAcceptingTasks: true,
+        state: classified.state,
+        taskCount: Math.max(classified.taskCount, tasks.length),
+        tasks,
+        startedAtMs: nowMs,
+      }
+    }
+    return { action: 'stay', error: 'invalid_choice' }
+  }
+
+  const tickDrain = ({ activity } = {}) => {
+    if (!draining) return { action: 'idle' }
+    const classified = resolveActivity(activity)
+    const tasks = affectedTasksOf(classified)
+    if (classified.state === 'idle') {
+      draining = false
+      return { action: 'quit', state: 'idle', taskCount: 0, tasks: [] }
+    }
+    return {
+      action: 'wait',
+      state: classified.state,
+      taskCount: Math.max(classified.taskCount, tasks.length),
+      tasks,
+    }
+  }
+
+  const clearDrain = () => {
+    draining = false
+    return { draining }
+  }
+
+  const stopLocalNode = ({ activity } = {}) => {
+    const classified = resolveActivity(activity)
+    lastActivity = classified
+    const tasks = affectedTasksOf(classified)
+    if (classified.state === 'busy') {
+      return {
+        ok: false,
+        reason: 'tasks_active',
+        state: 'busy',
+        taskCount: Math.max(classified.taskCount, tasks.length),
+        tasks,
+      }
+    }
+    if (classified.state === 'unknown') {
+      return { ok: false, reason: 'activity_unknown', state: 'unknown', taskCount: 0, tasks: [] }
+    }
+    localNodeDesiredState = 'stopped'
+    return { ok: true, action: 'disconnect', desiredState: 'stopped', state: 'idle' }
+  }
+
+  const startLocalNode = () => {
+    localNodeDesiredState = 'running'
+    return { ok: true, action: 'ensure', desiredState: 'running' }
+  }
+
+  const planLocalNodeStart = ({
+    isQuitting = false,
+    appMode = 'local',
+    scopeKey,
+    epoch,
+  } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { action: 'skip', reason: 'stale_session' }
+    }
+    if (localNodeDesiredState === 'stopped') {
+      return { action: 'skip', reason: 'stopped_by_user' }
+    }
+    if (isQuitting && !settings.keepLocalNodeRunningAfterExit) {
+      return { action: 'skip', reason: 'exit_stops_local_node' }
+    }
+    if (draining) {
+      return { action: 'skip', reason: 'draining_exit_protection' }
+    }
+    if (scopeKey !== undefined && scopeKey !== scope.key) {
+      return { action: 'skip', reason: 'scope_mismatch' }
+    }
+    if (appMode !== 'local' && appMode !== 'remote') {
+      return { action: 'skip', reason: 'invalid_app_mode' }
+    }
+    return { action: 'start', reason: 'allowed' }
+  }
+
+  const shouldDisconnectLocalNodeOnExit = () => (
+    settings.keepLocalNodeRunningAfterExit !== true && localNodeDesiredState !== 'stopped'
+  )
+
+  return {
+    getSnapshot,
+    persistSnapshot,
+    updateSettings,
+    setScope,
+    isCurrentEpoch,
+    observeActivity,
+    evaluateQuit,
+    chooseExitOption,
+    tickDrain,
+    clearDrain,
+    stopLocalNode,
+    startLocalNode,
+    planLocalNodeStart,
+    shouldDisconnectLocalNodeOnExit,
+  }
+}
