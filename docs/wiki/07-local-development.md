@@ -15,6 +15,15 @@ pnpm dev:infra:up         # 启动 Postgres + RustFS
 pnpm dev:infra:down       # 关闭基础设施
 pnpm dev:infra:logs       # 查看基础设施日志
 
+# OpenSandbox 本地开发环境（127.0.0.1:8080）
+pnpm dev:opensandbox:up          # 启动 OpenSandbox server 并校验 /health
+pnpm dev:opensandbox:stack       # 同时启动 Postgres + RustFS + OpenSandbox
+pnpm dev:opensandbox:stack:down  # 停止并清理 stack 全部容器（保留数据卷）
+pnpm dev:opensandbox:stack:reset # 停止 stack 并删除全部数据卷
+pnpm dev:opensandbox:down        # 只停止并清理 OpenSandbox 容器（保留数据卷）
+pnpm dev:opensandbox:reset       # 只停止 OpenSandbox 并删除其数据卷
+pnpm dev:opensandbox:smoke       # 创建临时沙箱、执行命令、校验加固并清理
+
 # Hybrid 开发
 pnpm dev:hybrid           # 三段式 hybrid（web/server Docker，worker 宿主机）
 pnpm dev:hybrid:up        # 启动 hybrid 容器
@@ -93,3 +102,4 @@ cp .env.production.local.example .env.production.local
 
 - [HYBRID-DEV.md](../../HYBRID-DEV.md)
 - [Hybrid 开发模式](./16-hybrid-development.md)
+- [OpenSandbox 本地开发环境](../OPENSANDBOX-DEV.md)

@@ -13,5 +13,6 @@ Start with:
 - [`../README.md`](../README.md) for installation and product overview.
 - [`SELF-HOSTING.md`](SELF-HOSTING.md) for Railway and other deployments.
 - [`wiki/07-local-development.md`](wiki/07-local-development.md) for local development.
+- [`OPENSANDBOX-DEV.md`](OPENSANDBOX-DEV.md) for the one-command local OpenSandbox dev environment.
 - [`TELEMETRY.md`](TELEMETRY.md) for community telemetry behavior.
 - [`COMMUNITY-GOVERNANCE.md`](COMMUNITY-GOVERNANCE.md) for GitHub Issues and Discussions channel rules.
