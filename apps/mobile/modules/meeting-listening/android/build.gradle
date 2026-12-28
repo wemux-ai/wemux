@@ -40,6 +40,10 @@ android {
     cmake {
       path 'src/main/cpp/CMakeLists.txt'
       version '3.22.1'
+      if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+        // Keep the CMake/FetchContent work tree short for Windows MAX_PATH.
+        buildStagingDirectory new File(System.getProperty('java.io.tmpdir'), 'wemux-mcx')
+      }
     }
   }
 }

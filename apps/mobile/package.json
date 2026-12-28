@@ -2,6 +2,7 @@
   "name": "@wemux/mobile",
   "version": "0.0.0",
   "private": true,
+  "packageManager": "pnpm@10.24.0",
   "main": "node_modules/expo/AppEntry.js",
   "expo": {
     "autolinking": {
@@ -16,6 +17,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
     "export": "expo export --platform all"
   },
   "dependencies": {
