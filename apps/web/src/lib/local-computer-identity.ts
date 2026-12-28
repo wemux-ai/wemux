@@ -1,5 +1,5 @@
-// [INPUT]: Electron worker_daemon_status bridge, loopback local worker identity probe, and mobile WebView shell detection.
-// [OUTPUT]: Normalized trusted local executor identities and a polling React hook for the "current computer" marker; mobile WebView shells skip all loopback worker probes.
+// [INPUT]: Electron worker_daemon_status bridge, loopback local worker identity probe, mobile WebView shell detection, and mobile browser detection.
+// [OUTPUT]: Normalized trusted local executor identities and a polling React hook for the "current computer" marker; mobile WebView shells and mobile browsers skip all loopback worker probes.
 // [POS]: Web-side trusted local identity resolver; never trusts hostname/machineName for current-computer matching.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -10,19 +10,30 @@ import {
 } from '@shared/local-computer-identity'
 import { readLocalWorkerExecutor } from './browser-local-network-access'
 import { DESKTOP_LOCAL_NODE_ONLINE_EVENT } from './desktop-local-node'
+import { isMobileBrowserClient } from './mobile-browser'
 import { invokeNativeShell, isDesktopNativeClient, isReactNativeMobileClient } from './native-client'
 
 export interface TrustedLocalComputerIdentityDeps {
   isDesktop?: boolean
   /** Mobile WebView shells must never probe loopback worker ports. */
   isMobileShell?: boolean
+  /** Ordinary mobile browsers (phones/tablets) must never probe loopback worker ports either. */
+  isMobileBrowser?: boolean
   readDesktopStatus?: () => Promise<{ executorId?: string | null } | null>
   probeLoopbackWorker?: () => Promise<{ executorId?: string } | null>
 }
 
 export const shouldProbeLocalWorkerIdentity = (
-  deps: Pick<TrustedLocalComputerIdentityDeps, 'isMobileShell'> = {},
-): boolean => !(deps.isMobileShell ?? isReactNativeMobileClient())
+  deps: Pick<TrustedLocalComputerIdentityDeps, 'isMobileShell' | 'isMobileBrowser'> = {},
+): boolean => {
+  if (deps.isMobileShell ?? isReactNativeMobileClient()) {
+    return false
+  }
+  if (deps.isMobileBrowser ?? isMobileBrowserClient()) {
+    return false
+  }
+  return true
+}
 
 const readDesktopWorkerIdentity = async () => (
   invokeNativeShell<{ executorId?: string | null }>('worker_daemon_status')

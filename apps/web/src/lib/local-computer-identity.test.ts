@@ -83,3 +83,30 @@ test('mobile WebView shells skip local worker identity polling and never touch l
   assert.equal(desktopReads, 0)
   assert.equal(loopbackProbes, 0)
 })
+
+test('ordinary mobile browsers skip local worker identity polling while desktop browsers stay enabled', async () => {
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: false, isMobileBrowser: true }), false)
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: true, isMobileBrowser: true }), false)
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: true, isMobileBrowser: false }), false)
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: false, isMobileBrowser: false }), true)
+
+  let desktopReads = 0
+  let loopbackProbes = 0
+  const identities = await readTrustedLocalComputerIdentities({
+    isDesktop: true,
+    isMobileShell: false,
+    isMobileBrowser: true,
+    readDesktopStatus: async () => {
+      desktopReads += 1
+      return { executorId: 'exec-desktop' }
+    },
+    probeLoopbackWorker: async () => {
+      loopbackProbes += 1
+      return { executorId: 'exec-loopback' }
+    },
+  })
+
+  assert.deepEqual(identities, [])
+  assert.equal(desktopReads, 0)
+  assert.equal(loopbackProbes, 0)
+})
