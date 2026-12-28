@@ -109,6 +109,57 @@ export type BotPlacementResult =
   | { ok: true; decision: PlacementDecision }
   | PlacementFailure
 
+
+export const BOT_WORK_ITEM_ENTRIES = [
+  'main-chat',
+  'channel',
+  'workspace',
+  'task',
+  'agent-event',
+  'cron',
+] as const
+export type BotWorkItemEntry = typeof BOT_WORK_ITEM_ENTRIES[number]
+
+/**
+ * Persisted work-item/execution attribution snapshot for A3.
+ * Captures which Bot, which target/node, and which placement source produced the decision.
+ */
+export interface BotPlacementSnapshot {
+  botId: string
+  ownerUserId?: string
+  entry?: BotWorkItemEntry
+  workItemKind?: BotWorkItemKind
+  workItemId?: string
+  target: BotTarget
+  resolvedNode: PlacementResolvedNode
+  source: BotPlacementSource
+  fallback: boolean
+  why: string
+  decidedAt: string
+}
+
+export const createBotPlacementSnapshot = (params: {
+  decision: PlacementDecision
+  botId: string
+  ownerUserId?: string
+  entry?: BotWorkItemEntry
+  workItemKind?: BotWorkItemKind
+  workItemId?: string
+  decidedAt?: string
+}): BotPlacementSnapshot => ({
+  botId: params.botId,
+  ...(params.ownerUserId ? { ownerUserId: params.ownerUserId } : {}),
+  ...(params.entry ? { entry: params.entry } : {}),
+  ...(params.workItemKind ? { workItemKind: params.workItemKind } : {}),
+  ...(params.workItemId ? { workItemId: params.workItemId } : {}),
+  target: params.decision.target,
+  resolvedNode: params.decision.resolved,
+  source: params.decision.source,
+  fallback: params.decision.fallback,
+  why: params.decision.why,
+  decidedAt: params.decidedAt ?? new Date().toISOString(),
+})
+
 export interface BotPlacementPolicyInput {
   defaultTarget: BotTarget
   allowAgentChoice: boolean

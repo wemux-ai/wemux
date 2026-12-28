@@ -20,6 +20,7 @@ import {
   getAgentTasks,
   getAgentTasksByStatus,
   startAgentTask,
+  updateAgentTaskPayload,
   updatePendingAgentTaskPayload,
   waitAgentTask,
   agentHeartbeat,
@@ -32,6 +33,8 @@ import { createAgentTaskRun, getAgentTaskRun, updateAgentTaskRun } from '../stor
 import { withPostgresLease } from '../storage/postgres/db'
 import { resolveAgentOwnerUserId } from './agent-channel-session-service'
 import { botPlacementService, type BotPlacementService } from './bot-placement-service'
+import type { BotPlacementAttributionContext } from './bot-attribution-service'
+import { withMainChatSessionPlacement } from './bot-session-attribution'
 import { buildAgentAttentionContextCapsule } from './agent-attention-context'
 import { buildBrainFileDigestContext, buildWorkspaceBrainContextSnapshot } from './workspace-brain-service'
 import { bindMainChatExecutionAbortSignal, stopMainChatExecution } from './main-chat-runtime-state'
@@ -668,6 +671,7 @@ export const resolveAgentEventExecutor = async (
     workspaceId?: string | null
     sessionExecutorNodeId?: string | null
     workItemKind?: import('@shared/bot').BotWorkItemKind
+    attribution?: BotPlacementAttributionContext
   },
   deps?: {
     placementService?: BotPlacementService
@@ -675,13 +679,24 @@ export const resolveAgentEventExecutor = async (
   },
 ) => {
   const placementService = deps?.placementService ?? botPlacementService
+  const workItemKind = params.workItemKind ?? 'inbox-event'
+  const defaultEntry: import('@shared/bot-placement').BotWorkItemEntry = workItemKind === 'cron'
+    ? 'cron'
+    : workItemKind === 'project-task'
+      ? 'task'
+      : 'agent-event'
   return placementService.resolveBotExecutionPlacement({
     ownerUserId: params.userId,
     botId: params.agentId,
-    workItemKind: params.workItemKind ?? 'inbox-event',
+    workItemKind,
     sessionExecutorId: params.sessionExecutorNodeId ?? null,
     workspaceId: params.workspaceId ?? null,
     state: deps?.state ?? loadState(),
+    attribution: params.attribution ?? {
+      entry: defaultEntry,
+      workItemKind,
+      ...(params.workspaceId?.trim() ? { workspaceId: params.workspaceId.trim() } : {}),
+    },
   })
 }
 
@@ -694,6 +709,7 @@ export const resolveAgentDispatchReadiness = async (
     placementService?: BotPlacementService
     resolveOwnerUserId?: typeof resolveAgentOwnerUserId
     state?: AppState
+    attribution?: BotPlacementAttributionContext
   },
 ) => {
   const agent = (deps?.getAgent ?? getAgent)(agentId)
@@ -711,7 +727,7 @@ export const resolveAgentDispatchReadiness = async (
     return { ok: false as const, message: '目标 Bot 没有可用的 acting user。' }
   }
 
-  const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId }, {
+  const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId, attribution: deps?.attribution }, {
     placementService: deps?.placementService,
     state: deps?.state,
   })
@@ -733,7 +749,7 @@ export const resolveAgentDispatchReadiness = async (
     }
   }
 
-  return { ok: true as const, agent, profile, userId, executorId }
+  return { ok: true as const, agent, profile, userId, executorId, placementSnapshot: resolution.snapshot }
 }
 
 const ensureRuntimeSession = async (params: {
@@ -746,6 +762,7 @@ const ensureRuntimeSession = async (params: {
   deleteProcessId?: string
   defaultExecutorId?: string
   forceFresh?: boolean
+  attribution?: BotPlacementAttributionContext
 }) => {
   const normalizedState = ensureMainChatState(params.state, params.userId)
   const externalConversationId = `agent-runtime:${params.conversationKey}`
@@ -760,15 +777,27 @@ const ensureRuntimeSession = async (params: {
       agentId: params.agentId,
       workspaceId: params.workspaceId,
       sessionExecutorNodeId: existing.executorId?.trim() || null,
+      attribution: params.attribution,
     })
     if (!resolution.ok) {
       return { state: normalizedState, session: existing, resolution }
     }
     const executorId = resolution.executorId
+    const placedSession = withMainChatSessionPlacement(existing, resolution.snapshot)
     if (!executorId || existing.executorId === executorId) {
-      return { state: normalizedState, session: existing, resolution }
+      if (placedSession === existing) {
+        return { state: normalizedState, session: existing, resolution }
+      }
+      return {
+        state: {
+          ...normalizedState,
+          mainChatSessions: normalizedState.mainChatSessions.map((item) => (item.id === placedSession.id ? placedSession : item)),
+        },
+        session: placedSession,
+        resolution,
+      }
     }
-    const session = { ...existing, executorId }
+    const session = { ...placedSession, executorId }
     return {
       state: {
         ...normalizedState,
@@ -788,9 +817,11 @@ const ensureRuntimeSession = async (params: {
     userId: params.userId,
     agentId: params.agentId,
     workspaceId: params.workspaceId,
+    attribution: params.attribution,
   })
   if (!resolution.ok) {
     const session = createMainChatSession(params.title, {
+      ownerUserId: params.userId,
       customAgentId: params.agentId,
       executorId: defaults.executorId,
       executionModel: defaults.executionModel,
@@ -799,12 +830,13 @@ const ensureRuntimeSession = async (params: {
     return { state: normalizedState, session, resolution }
   }
   const executorId = resolution.executorId || defaults.executorId
-  const session: MainChatSession = createMainChatSession(params.title, {
+  const session: MainChatSession = withMainChatSessionPlacement(createMainChatSession(params.title, {
+    ownerUserId: params.userId,
     customAgentId: params.agentId,
     executorId,
     executionModel: defaults.executionModel,
     externalConversationId,
-  })
+  }), resolution.snapshot)
   return {
     state: { ...normalizedState, mainChatSessions: [session, ...normalizedState.mainChatSessions] },
     session,
@@ -1096,7 +1128,26 @@ const runPendingAgentEvent = async (task: AgentTask) => {
     const project = loadState().projects.find((item) => item.id === projectId)
     return project?.workspaceId?.trim() || undefined
   })()
-  const readiness = await resolveAgentDispatchReadiness(task.agentId, event.actingUserId, eventWorkspaceId)
+  const eventScope = event.scope && typeof event.scope === 'object' ? event.scope as Record<string, unknown> : {}
+  const agentEntry: import('@shared/bot-placement').BotWorkItemEntry = task.type.includes('heartbeat')
+    || task.type.includes('cron')
+    || typeof eventScope.scheduleId === 'string'
+    ? 'cron'
+    : 'agent-event'
+  const taskAttribution: BotPlacementAttributionContext = {
+    entry: agentEntry,
+    workItemKind: agentEntry === 'cron' ? 'cron' : 'inbox-event',
+    workItemId: task.id,
+    ...(typeof eventScope.taskId === 'string' && eventScope.taskId.trim() ? { taskId: eventScope.taskId.trim() } : {}),
+    ...(eventWorkspaceId ? { workspaceId: eventWorkspaceId } : {}),
+    ...(typeof eventScope.workspaceSessionId === 'string' && eventScope.workspaceSessionId.trim()
+      ? { workspaceSessionId: eventScope.workspaceSessionId.trim() }
+      : {}),
+    conversationId: event.conversationKey,
+  }
+  const readiness = await resolveAgentDispatchReadiness(task.agentId, event.actingUserId, eventWorkspaceId, {
+    attribution: taskAttribution,
+  })
   if (!readiness.ok) {
     failAgentEvent(task, readiness.message, readiness.retryableInfrastructure === true)
     return
@@ -1119,12 +1170,24 @@ const runPendingAgentEvent = async (task: AgentTask) => {
         title: `Agent Event · ${task.type}`,
         defaultExecutorId: profile.defaultExecutorId,
         forceFresh: event.retrySessionMode === 'fresh',
+        attribution: { ...taskAttribution, recordAudit: false },
       })
       if (!runtime.resolution.ok) throw new Error(runtime.resolution.message)
       if (!runtime.session.executorId) throw new Error('当前 Bot 所属用户没有可用的运行电脑。')
+      const runtimeSnapshot = runtime.resolution.snapshot ?? readiness.placementSnapshot
       runtimeSessionId = runtime.session.id
       saveStateMeta(runtime.state)
       executionBinding = bindMainChatExecutionAbortSignal({ userId, sessionId: runtime.session.id })
+      const currentTaskPayload = getAgentTask(task.id)?.payload ?? task.payload
+      updateAgentTaskPayload(task.id, {
+        ...currentTaskPayload,
+        botId: agent.id,
+        placement: runtimeSnapshot,
+      })
+      updateAgentTaskRun(task.id, {
+        botId: agent.id,
+        placement: runtimeSnapshot,
+      })
       startAgentTask(task.id)
       const primaryInboxItemId = typeof task.payload.inboxItemId === 'string' ? task.payload.inboxItemId : ''
       if (primaryInboxItemId) void markInboxItemRead(agent.id, primaryInboxItemId, 'agent')
@@ -1254,6 +1317,8 @@ const runPendingAgentEvent = async (task: AgentTask) => {
         runId: task.id,
         userId,
         agentId: agent.id,
+        botId: agent.id,
+        placement: runtimeSnapshot,
         agentName: agent.name,
         conversationId: runtime.session.id,
         taskId: quickCreatedTask?.id,

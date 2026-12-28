@@ -120,6 +120,15 @@ export const createComputerApprovalService = (deps: ComputerApprovalServiceDepen
       return false
     },
 
+    listPendingForBotOwner(ownerUserId: string, botId: string): ComputerPendingApprovalListResponse {
+      return {
+        approvals: [...pending.values()]
+          .map((entry) => entry.record)
+          .filter((record) => record.ownerUserId === ownerUserId && record.botId === botId)
+          .sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
+      }
+    },
+
     listPendingForComputer(computerId: string): ComputerPendingApprovalListResponse {
       return {
         approvals: [...pending.values()]

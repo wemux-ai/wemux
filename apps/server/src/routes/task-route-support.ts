@@ -1576,6 +1576,8 @@ export const persistTaskConversationTurn = async (params: {
           runKind: 'workspace_turn',
           runId: turnId,
           userId: params.userId,
+          botId: workspaceSession?.placement?.botId ?? workspaceSession?.customAgentId ?? params.task.botId ?? params.task.assigneeAgentId,
+          placement: workspaceSession?.placement ?? params.task.placement,
           agentName: workspaceSession?.agentType ? getServerAgentLabel(workspaceSession.agentType) : undefined,
           conversationId: conversation.id,
           workspaceId: params.workspaceId ?? workspaceId,

@@ -1,6 +1,6 @@
 // [INPUT]: Authenticated owner HTTP requests for Bots and placement policy, plus optional agent/placement adapters.
-// [OUTPUT]: /api/bots CRUD aliases (BotDto) and /api/bots/:botId/placement-policy GET/PUT endpoints.
-// [POS]: HTTP protocol layer for the A1 BOT contract, keeping /api/agents behavior untouched.
+// [OUTPUT]: /api/bots CRUD aliases (BotDto), placement-policy GET/PUT, and A3 work-items/approvals/audit projections.
+// [POS]: HTTP protocol layer for the A1/A3 BOT contract, keeping /api/agents behavior untouched.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type { Hono, MiddlewareHandler } from 'hono'
@@ -14,6 +14,7 @@ import { agentService } from '../integrations/agent/service'
 import { ensureAgentMindFiles, settleMindInitialization } from '../services/agent-mind-files'
 import { ensureAgentWorkdir } from '../services/agent-workdir-service'
 import { botPlacementService, type BotPlacementService, type BotPlacementServiceResult } from '../services/bot-placement-service'
+import { botAttributionService, isValidBotProjectionCursor, MAX_BOT_PROJECTION_LIMIT, type BotAttributionQuery, type BotAttributionService } from '../services/bot-attribution-service'
 import { loadState } from '../storage/app-state-store'
 import { removeMainChatSessionsForDeletedAgent } from './project-main-chat'
 import { agentSchema, agentUpdateSchema, getUserIdFromHeader, withState } from './shared'
@@ -59,6 +60,7 @@ export interface BotRouteSideEffects {
 export interface BotRouteOptions {
   agents?: BotCrudAdapter
   placementService?: BotPlacementService
+  attributionService?: BotAttributionService
   sideEffects?: Partial<BotRouteSideEffects>
 }
 
@@ -143,6 +145,7 @@ export const registerBotRoutes = (
 ) => {
   const crud: BotCrudAdapter = options.agents ?? agentService
   const placementService = options.placementService ?? botPlacementService
+  const attributionService = options.attributionService ?? botAttributionService
   const sideEffects: BotRouteSideEffects = {
     ...defaultSideEffects,
     ...options.sideEffects,
@@ -163,6 +166,78 @@ export const registerBotRoutes = (
     }
     return c.json(result.value)
   }
+
+  const parseProjectionQuery = (c: Parameters<MiddlewareHandler>[0]): BotAttributionQuery | null => {
+    const limitRaw = c.req.query('limit')?.trim()
+    if (limitRaw) {
+      const limit = Number.parseInt(limitRaw, 10)
+      if (!Number.isFinite(limit) || String(limit) !== limitRaw || limit < 1 || limit > MAX_BOT_PROJECTION_LIMIT) {
+        return null
+      }
+    }
+    const cursor = c.req.query('cursor')?.trim() || null
+    if (!isValidBotProjectionCursor(cursor)) {
+      return null
+    }
+    return {
+      ...(limitRaw ? { limit: Number.parseInt(limitRaw, 10) } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(c.req.query('entry')?.trim() ? { entry: c.req.query('entry')!.trim() } : {}),
+      ...(c.req.query('source')?.trim() ? { source: c.req.query('source')!.trim() } : {}),
+      ...(c.req.query('status')?.trim() ? { status: c.req.query('status')!.trim() } : {}),
+      ...(c.req.query('kind')?.trim() ? { kind: c.req.query('kind')!.trim() } : {}),
+      ...(c.req.query('type')?.trim() ? { type: c.req.query('type')!.trim() } : {}),
+      ...(c.req.query('eventType')?.trim() ? { eventType: c.req.query('eventType')!.trim() } : {}),
+    }
+  }
+
+  const requireOwnedBotForProjection = (
+    c: Parameters<MiddlewareHandler>[0],
+  ): { ok: true; userId: string; botId: string } | { ok: false; response: Response } => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) return { ok: false, response: c.json({ message: '未登录' }, 401) }
+    const botId = c.req.param('botId')?.trim() || ''
+    if (!botId) {
+      return { ok: false, response: c.json({ code: 'invalid_request', message: '缺少 BOT ID。' }, 400) }
+    }
+    if (!getOwnedAgent(userId, botId)) {
+      return { ok: false, response: botNotFound(c) }
+    }
+    return { ok: true, userId, botId }
+  }
+
+  app.get('/api/bots/:botId/work-items', requireAuth, async (c) => {
+    const owned = requireOwnedBotForProjection(c)
+    if (!owned.ok) return owned.response
+    const query = parseProjectionQuery(c)
+    if (!query) {
+      return c.json({ code: 'invalid_request', message: '分页参数无效。' }, 400)
+    }
+    const page = await attributionService.listWorkItems(owned.userId, owned.botId, query)
+    return c.json({ botId: owned.botId, ...page })
+  })
+
+  app.get('/api/bots/:botId/approvals', requireAuth, async (c) => {
+    const owned = requireOwnedBotForProjection(c)
+    if (!owned.ok) return owned.response
+    const query = parseProjectionQuery(c)
+    if (!query) {
+      return c.json({ code: 'invalid_request', message: '分页参数无效。' }, 400)
+    }
+    const page = await attributionService.listApprovals(owned.userId, owned.botId, query)
+    return c.json({ botId: owned.botId, ...page })
+  })
+
+  app.get('/api/bots/:botId/audit', requireAuth, async (c) => {
+    const owned = requireOwnedBotForProjection(c)
+    if (!owned.ok) return owned.response
+    const query = parseProjectionQuery(c)
+    if (!query) {
+      return c.json({ code: 'invalid_request', message: '分页参数无效。' }, 400)
+    }
+    const page = await attributionService.listAudit(owned.userId, owned.botId, query)
+    return c.json({ botId: owned.botId, ...page })
+  })
 
   app.get('/api/bots/:botId/placement-policy', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)

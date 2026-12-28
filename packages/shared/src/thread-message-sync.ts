@@ -8,6 +8,7 @@
 import { chatMessageToThreadMessage, projectPartsToPlainText, threadMessageToChatMessage } from './thread-message-codec'
 import type { ChatMessageDecodeExtras } from './thread-message-codec'
 import type { ThreadMessage, ThreadRuntimeState } from './thread-message'
+import type { BotPlacementSnapshot } from './bot-placement'
 import type { ChatMessage, MainChatSession } from './types'
 
 /**
@@ -60,6 +61,7 @@ export type ThreadUpsertPlan = {
   externalUserId?: string
   pinnedAt?: string
   runtime?: ThreadRuntimeState
+  placement?: BotPlacementSnapshot
   createdAt: string
   updatedAt: string
 }
@@ -119,11 +121,13 @@ const isSameMessageFingerprint = (
 const buildThreadRuntimeState = (session: MainChatSession): ThreadRuntimeState | undefined => {
   const runtime: ThreadRuntimeState = {
     ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
+    ...(session.botId === undefined ? {} : { botId: session.botId }),
     ...(session.agentRunningStatus === undefined ? {} : { agentRunningStatus: session.agentRunningStatus }),
     ...(session.currentStep === undefined ? {} : { currentStep: session.currentStep }),
     ...(session.runtimeSessionIds === undefined ? {} : { runtimeSessionIds: session.runtimeSessionIds }),
     ...(session.runtimeContinuations === undefined ? {} : { runtimeContinuations: session.runtimeContinuations }),
     ...(session.handoffSnapshot === undefined ? {} : { handoffSnapshot: session.handoffSnapshot }),
+    ...(session.placement === undefined ? {} : { placement: session.placement }),
   }
 
   return Object.keys(runtime).length === 0 ? undefined : runtime
@@ -147,6 +151,7 @@ const buildThreadPlan = (session: MainChatSession): ThreadUpsertPlan => {
     ...(session.externalUserId === undefined ? {} : { externalUserId: session.externalUserId }),
     ...(session.pinnedAt === undefined ? {} : { pinnedAt: session.pinnedAt }),
     ...(runtime === undefined ? {} : { runtime }),
+    ...(session.placement === undefined ? {} : { placement: session.placement }),
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
   }
@@ -263,6 +268,7 @@ export type ThreadRow = {
   externalConversationId?: string
   externalUserId?: string
   runtime?: ThreadRuntimeState
+  placement?: BotPlacementSnapshot
   createdAt: string
   updatedAt: string
 }
@@ -294,6 +300,7 @@ export const buildMainChatSessionFromThread = (
     id: row.id,
     title: row.title,
     ...(row.ownerUserId === undefined ? {} : { ownerUserId: row.ownerUserId }),
+    ...(row.runtime?.botId === undefined ? {} : { botId: row.runtime.botId }),
     ...(row.pinnedAt === undefined ? {} : { pinnedAt: row.pinnedAt }),
     ...(row.orchestratorAgentId === undefined ? {} : { customAgentId: row.orchestratorAgentId }),
     ...(row.executorId === undefined ? {} : { executorId: row.executorId }),
@@ -303,6 +310,7 @@ export const buildMainChatSessionFromThread = (
     ...(row.runtime?.runtimeSessionIds === undefined ? {} : { runtimeSessionIds: row.runtime.runtimeSessionIds }),
     ...(row.runtime?.runtimeContinuations === undefined ? {} : { runtimeContinuations: row.runtime.runtimeContinuations }),
     ...(row.runtime?.handoffSnapshot === undefined ? {} : { handoffSnapshot: row.runtime.handoffSnapshot }),
+    ...((row.placement ?? row.runtime?.placement) === undefined ? {} : { placement: row.placement ?? row.runtime?.placement }),
     ...(row.sourceChannel === undefined ? {} : { sourceChannel: row.sourceChannel }),
     ...(row.externalConversationId === undefined ? {} : { externalConversationId: row.externalConversationId }),
     ...(row.externalUserId === undefined ? {} : { externalUserId: row.externalUserId }),

@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type { ModelTokenUsage } from './types/task-domain'
+import type { BotPlacementSnapshot } from './bot-placement'
 
 /**
  * 产生 usage 的执行入口类型。
@@ -31,7 +32,10 @@ export type UsageEventRecord = {
   /** 发起人 / 消费方（谁触发消耗算谁）。 */
   userId: string
   agentId?: string
+  /** Explicit Bot attribution (botId = agents.id); mirrors agentId for new events. */
+  botId?: string
   agentName?: string
+  placement?: BotPlacementSnapshot
   conversationId?: string
   workspaceId?: string
   workspaceSessionId?: string

@@ -6,6 +6,7 @@
  */
 
 import type { TaskChatAttachment } from './task-chat-attachment'
+import type { BotPlacementSnapshot } from './bot-placement'
 import type { AgentType } from './agent-type'
 import type {
   AgentRunningStatus,
@@ -35,11 +36,14 @@ export type MessageAuthorType = 'user' | 'agent' | 'system'
  */
 export interface ThreadRuntimeState {
   cwd?: string
+  botId?: string
   agentRunningStatus?: AgentRunningStatus
   currentStep?: string
   runtimeSessionIds?: Partial<Record<AgentType, string>>
   runtimeContinuations?: MainChatRuntimeContinuation[]
   handoffSnapshot?: ConversationHandoffSnapshot
+  /** A3: latest Bot placement decision snapshot for this main-chat session. */
+  placement?: BotPlacementSnapshot
 }
 
 export interface MessageAuthor {

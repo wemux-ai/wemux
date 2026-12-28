@@ -759,6 +759,7 @@ export const createWorkspaceSession = (params: {
   executorNodeId?: string
   customAgentId?: string
   customAgentName?: string
+  placement?: WorkspaceSession['placement']
   agentInvocationMode?: WorkspaceSession['agentInvocationMode']
   sessionKind?: WorkspaceSession['sessionKind']
   sessionRole?: WorkspaceSession['sessionRole']
@@ -820,6 +821,7 @@ export const createWorkspaceSession = (params: {
     agentType,
     customAgentId: params.customAgentId,
     customAgentName: params.customAgentName,
+    placement: params.placement,
     agentInvocationMode: params.agentInvocationMode,
     mountedSkillNames: [],
     mountedMcpServerNames: [],
@@ -984,6 +986,7 @@ export const mergeWorkspaceSession = (task: Task | null | undefined, session: Wo
     agentType,
     customAgentId: patch.customAgentId ?? session.customAgentId,
     customAgentName: patch.customAgentName ?? session.customAgentName,
+    placement: hasPatchValue(patch, 'placement') ? patch.placement : session.placement,
     agentInvocationMode: patch.agentInvocationMode ?? session.agentInvocationMode,
     mountedSkillNames: resolveStringArrayPatch({ value: patch.mountedSkillNames }, session.mountedSkillNames),
     mountedMcpServerNames: resolveStringArrayPatch({ value: patch.mountedMcpServerNames }, session.mountedMcpServerNames),

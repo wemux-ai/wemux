@@ -46,6 +46,7 @@ import {
 } from '../services/workspace-environment-template-service'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
 import { botPlacementFailureStatus, botPlacementService, type BotPlacementService } from '../services/bot-placement-service'
+import { withWorkspaceSessionPlacement } from '../services/bot-session-attribution'
 import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
 import { getDefaultUserAgent } from '../repositories/agent'
 import { saveAuditLog } from '../storage/postgres/governance-store'
@@ -428,11 +429,17 @@ const resolveWorkspaceExecutorNodeId = async (params: {
   if (!isManagedCloudAutoExecutorId(executorNodeId)) {
     return executorNodeId
   }
+  const workspaceId = params.projectWorkspaceId?.trim() || null
   const placement = await botPlacementService.resolveBotExecutionPlacement({
     ownerUserId: params.userId,
     explicitExecutorId: executorNodeId,
-    workspaceId: params.projectWorkspaceId?.trim() || null,
+    workspaceId,
     state: params.state,
+    attribution: {
+      entry: 'workspace',
+      workItemKind: 'workspace-session-turn',
+      ...(workspaceId ? { workspaceId } : {}),
+    },
   })
   if (!placement.ok) {
     throw new Error(placement.message)
@@ -466,6 +473,11 @@ export const resolveWorkspaceCreationExecutorPlacement = async (
       explicitExecutorId: input.explicitExecutorId ?? null,
       workspaceId,
       state: params.state,
+      attribution: {
+        entry: 'workspace',
+        workItemKind: 'workspace-session-turn',
+        ...(workspaceId ? { workspaceId } : {}),
+      },
     })
   )
 
@@ -1743,6 +1755,7 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
             listWorkspaceSessionRecordsForWorkspace(savedWorkspaceRecord.id),
           ),
         }), savedWorkspaceRecord)
+    workspaceSession = withWorkspaceSessionPlacement(workspaceSession, placement.snapshot)
     await saveWorkspaceSessionAndWait(workspaceSession)
     if (payload.agentSettings) {
       workspaceSession = {

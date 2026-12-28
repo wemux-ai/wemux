@@ -14,6 +14,7 @@ import type { WorkspaceDeliverySummary } from '../workspace-delivery'
 import type { WorkspaceSessionHistoryProjection } from '../workspace-session-history'
 import type { WorkspaceRuntimeSummary, WorkspaceSessionRuntimeSummary } from '../workspace-runtime'
 import type { AgentType } from '../agent-type'
+import type { BotPlacementSnapshot } from '../bot-placement'
 
 import type {
   AgentManaged,
@@ -71,6 +72,8 @@ export interface AgentTaskRunRecord {
   failureMessage?: string
   transcript: ChatMessage[]
   usage?: ModelTokenUsage
+  botId?: string
+  placement?: BotPlacementSnapshot
   startedAt?: string
   completedAt?: string
   lastHeartbeatAt?: string
@@ -247,6 +250,7 @@ export interface TaskExecutionRun {
   executionModel?: string
   usage?: ModelTokenUsage
   result?: TaskExecutionResult
+  placement?: BotPlacementSnapshot
   createdAt: string
   updatedAt: string
 }
@@ -391,6 +395,8 @@ export interface TaskRecord extends TaskDraftState, TaskAssignmentState, TaskExe
   originId?: string
   title: string
   description: string
+  botId?: string
+  placement?: BotPlacementSnapshot
   /** 任务级附件（R8.5）：Drive 引用附件列表。 */
   attachments?: TaskChatAttachment[]
   /** 任务级表情反应（R8.5）：自由 emoji。 */
@@ -521,6 +527,7 @@ export interface WorkspaceSession {
   agentType?: Task['agentType']
   customAgentId?: string
   customAgentName?: string
+  placement?: BotPlacementSnapshot
   agentInvocationMode?: WorkspaceSessionAgentInvocationMode
   mountedSkillNames?: string[]
   mountedMcpServerNames?: string[]
@@ -788,6 +795,8 @@ export interface MainChatSession {
   title: string
   pinnedAt?: string
   customAgentId?: string
+  botId?: string
+  placement?: BotPlacementSnapshot
   executorId?: string
   workspaceId?: string
   /**

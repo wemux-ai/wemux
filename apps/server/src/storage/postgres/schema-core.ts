@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm'
 import { bigint, boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, unique, uniqueIndex } from 'drizzle-orm/pg-core'
 import type { UsageEventBillingStatus, UsageEventRunKind, UsageEventTokenCounts } from '@shared/usage-events'
+import type { BotPlacementSnapshot } from '@shared/bot-placement'
 import type {
   AgentRunningStatus,
   AgentType,
@@ -592,6 +593,8 @@ export const tasks = pgTable('tasks', {
   creatorJson: jsonb('creator_json').$type<CreatorIdentity>(),
   originType: text('origin_type').$type<Task['originType']>(),
   originId: text('origin_id'),
+  botId: text('bot_id'),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   title: text('title').notNull(),
   description: text('description').notNull(),
   assigneeId: text('assignee_id'),
@@ -632,6 +635,7 @@ export const tasks = pgTable('tasks', {
     .on(table.originType, table.originId)
     .where(sql`${table.originId} is not null`),
   index('tasks_project_created_idx').on(table.projectId, table.createdAt.desc()),
+  index('tasks_bot_updated_idx').on(table.botId, table.updatedAt.desc()),
 ])
 
 export const taskCollaboration = pgTable('task_collaboration', {
@@ -659,6 +663,7 @@ export const taskRuns = pgTable('task_runs', {
   agentSessionId: text('agent_session_id'),
   executionModel: text('execution_model'),
   usageJson: jsonb('usage_json').$type<ModelTokenUsage>(),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   status: text('status').$type<TaskRun['status']>().notNull(),
   summary: text('summary'),
   resultJson: jsonb('result_json').$type<TaskRun['result']>(),
@@ -678,6 +683,8 @@ export const usageEvents = pgTable('usage_events', {
   runId: text('run_id').notNull(),
   userId: text('user_id').notNull(),
   agentId: text('agent_id'),
+  botId: text('bot_id'),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   agentName: text('agent_name'),
   conversationId: text('conversation_id'),
   workspaceId: text('workspace_id'),
@@ -702,6 +709,7 @@ export const usageEvents = pgTable('usage_events', {
   index('usage_events_user_created_idx').on(table.userId, table.createdAt.desc()),
   index('usage_events_agent_created_idx').on(table.agentId, table.createdAt.desc()),
   index('usage_events_workspace_created_idx').on(table.workspaceId, table.createdAt.desc()),
+  index('usage_events_bot_created_idx').on(table.botId, table.createdAt.desc()),
 ])
 
 
@@ -812,6 +820,7 @@ export const workspaceSessions = pgTable('workspace_sessions', {
   agentType: text('agent_type').$type<AgentType>(),
   customAgentId: text('custom_agent_id'),
   customAgentName: text('custom_agent_name'),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   agentInvocationMode: text('agent_invocation_mode').$type<WorkspaceSession['agentInvocationMode']>(),
   mountedSkillNamesJson: jsonb('mounted_skill_names_json').$type<string[]>(),
   mountedMcpServerNamesJson: jsonb('mounted_mcp_server_names_json').$type<string[]>(),

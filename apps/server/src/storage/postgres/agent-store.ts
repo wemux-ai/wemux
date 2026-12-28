@@ -640,6 +640,20 @@ export const updatePendingAgentTaskPayload = (taskId: string, payload: Record<st
   return cloneJson(task)
 }
 
+export const updateAgentTaskPayload = (taskId: string, payload: Record<string, unknown>): AgentTask | null => {
+  const task = cache.tasks.find((item) => item.id === taskId)
+  if (!task) return null
+  task.payload = payload
+  schedulePersistence(
+    'update-agent-task-payload',
+    getDrizzleDb()
+      .update(agentTasks)
+      .set({ payloadJson: task.payload })
+      .where(eq(agentTasks.id, task.id)),
+  )
+  return cloneJson(task)
+}
+
 export const startAgentTask = (taskId: string): void => {
   const task = cache.tasks.find((item) => item.id === taskId)
   if (!task || task.status === 'canceled') return

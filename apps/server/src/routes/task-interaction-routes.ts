@@ -138,13 +138,19 @@ export const resolveTaskAgentExecutorNodeId = async (params: {
   projectWorkspaceId?: string
   executorNodeId?: string
 }, placementService: import('../services/bot-placement-service').BotPlacementService = botPlacementService) => {
+  const workspaceId = params.projectWorkspaceId?.trim() || params.workspaceId?.trim() || null
   const placement = await placementService.resolveBotExecutionPlacement({
     ownerUserId: params.userId,
     botId: params.botId?.trim() || null,
     workItemKind: 'project-task',
     sessionExecutorId: params.executorNodeId?.trim() || null,
-    workspaceId: params.projectWorkspaceId?.trim() || params.workspaceId?.trim() || null,
+    workspaceId,
     state: params.state,
+    attribution: {
+      entry: 'task',
+      workItemKind: 'project-task',
+      ...(workspaceId ? { workspaceId } : {}),
+    },
   })
   if (!placement.ok) {
     const error = new Error(placement.message) as Error & { code?: string; status?: number }
