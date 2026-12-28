@@ -9,6 +9,8 @@ import type { Task } from '@shared/types'
 import { getAgent } from '../repositories/agent'
 import { getUserById } from '../repositories/auth'
 import { publishAgentEventWithOutcome, resolveAgentDispatchReadiness } from './agent-event-runtime'
+import { withTaskPlacement } from './bot-session-attribution'
+import { saveTask } from '../storage/app-state-store'
 import { isSelfDelivery, publishInboxItem } from './inbox-service'
 import { buildTaskAssignmentAgentObserveItem, buildTaskAssignmentInboxItem } from './task-assignment-inbox'
 import {
@@ -134,7 +136,14 @@ export const deliverTaskAssignment = async (params: {
   }
 
   const assigneeAgentId = task.assigneeAgentId!
-  const readiness = await resolveAgentDispatchReadiness(assigneeAgentId, params.actingUserId)
+  const readiness = await resolveAgentDispatchReadiness(assigneeAgentId, params.actingUserId, undefined, {
+    attribution: {
+      entry: 'task',
+      workItemKind: 'project-task',
+      workItemId: task.id,
+      taskId: task.id,
+    },
+  })
   if (!readiness.ok) {
     // 想启动但启动不了：也留一条 observe，否则这次指派同样无声无息。
     await publishInboxItem(buildTaskAssignmentAgentObserveItem({
@@ -145,6 +154,11 @@ export const deliverTaskAssignment = async (params: {
       at: params.at,
     }))
     return { decision, dispatched: false, recorded: true, notReadyMessage: readiness.message }
+  }
+
+  if (readiness.placementSnapshot) {
+    Object.assign(task, withTaskPlacement(task, readiness.placementSnapshot, assigneeAgentId))
+    saveTask(task)
   }
 
   // 用 WithOutcome 而不是 publishAgentEvent：去重命中时不会有新事件也不会有新 inbox item，

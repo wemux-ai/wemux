@@ -241,6 +241,7 @@ export const executeTaskOnWorkspace = async (params: ExecuteTaskOnWorkspaceInput
     returnMode,
     gitIdentityMode: params.gitIdentityMode ?? 'personal',
     status: 'queued',
+    ...(bindingState.task.placement ? { placement: bindingState.task.placement } : {}),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }

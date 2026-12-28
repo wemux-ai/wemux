@@ -66,6 +66,7 @@ import {
 import { resolveTaskRuntimeCapabilitySnapshot } from '../services/custom-agent-runtime'
 import { loadAgentModelOptionsFromExecutor } from '../services/task-chat-dispatch/workspace-executor'
 import { getDefaultUserAgent } from '../repositories/agent'
+import { withMainChatStatePlacement } from '../services/bot-session-attribution'
 import { bindMainChatExecutionAbortSignal } from '../services/main-chat-runtime-state'
 import { getScopedState, publishState, withState } from './shared'
 import { resolveCustomChatAgent, type ResolvedCustomChatAgent } from './project-main-chat-agent'
@@ -345,6 +346,11 @@ export const resolveMainChatExecutor = async (
 
   if (customAgent?.agent.id) {
     const placementService = options?.placementService ?? botPlacementService
+    const entry: import('@shared/bot-placement').BotWorkItemEntry = session.sourceChannel
+      ? 'channel'
+      : session.externalConversationId?.trim().startsWith('agent-runtime:')
+        ? 'agent-event'
+        : 'main-chat'
     const placement = await placementService.resolveBotExecutionPlacement({
       ownerUserId: userId,
       botId: customAgent.agent.id,
@@ -353,6 +359,13 @@ export const resolveMainChatExecutor = async (
       sessionExecutorId: session.executorId?.trim() || null,
       workspaceId: session.workspaceId?.trim() || null,
       state,
+      attribution: {
+        entry,
+        workItemKind: 'chat-turn',
+        workItemId: session.id,
+        conversationId: session.id,
+        ...(session.workspaceId?.trim() ? { workspaceId: session.workspaceId.trim() } : {}),
+      },
     })
     if (!placement.ok) {
       return {
@@ -379,6 +392,7 @@ export const resolveMainChatExecutor = async (
       executorId: executor.executorId,
       computerContext: placement.computerContext,
       placement: placement.decision,
+      placementSnapshot: placement.snapshot,
     }
   }
 
@@ -883,6 +897,8 @@ export const executeMainAgentChat = async (
       runId: assistantMessage.id,
       userId,
       agentId: author.authorId,
+      botId: targetSession.placement?.botId ?? targetSession.botId ?? targetSession.customAgentId ?? author.authorId,
+      placement: targetSession.placement,
       agentName: author.authorName,
       conversationId: targetSessionId,
       workspaceId: targetSession.workspaceId,
@@ -1419,6 +1435,7 @@ export const requestMainChatExecutorReply = async (params: {
       sessionId: result.sessionId,
       agentType: effectiveAgentType,
       continuationScope,
+      placementSnapshot: executorResult.placementSnapshot,
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
       usage: result.usage,
@@ -1628,7 +1645,7 @@ export const streamMainChatResponse = async (params: {
           'idle',
           '',
         )
-        const persistedAbortResponse = await withState(stateWithAbortMessage, undefined, params.userId)
+        const persistedAbortResponse = await withState(withMainChatStatePlacement(stateWithAbortMessage, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
         params.sendEvent({
           type: 'error',
           content: errorMessage,
@@ -1664,7 +1681,7 @@ export const streamMainChatResponse = async (params: {
           )
         : stateWithRunningSession
 
-      await publishState(updateMainChatSessionRuntimeState(stateAfterUserStop, params.sessionId, 'idle', ''))
+      await publishState(withMainChatStatePlacement(updateMainChatSessionRuntimeState(stateAfterUserStop, params.sessionId, 'idle', ''), params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot))
       if (partialOutput) {
         publishMainChatEvent(resolvedSessionId, 'message_saved', {
           content: partialOutput,
@@ -1685,7 +1702,7 @@ export const streamMainChatResponse = async (params: {
           'idle',
           '',
         )
-        const persistedErrorResponse = await withState(stateAfterEphemeralError, undefined, params.userId)
+        const persistedErrorResponse = await withState(withMainChatStatePlacement(stateAfterEphemeralError, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
         params.sendEvent({
           type: 'error',
           content: errorMessage,
@@ -1720,7 +1737,7 @@ export const streamMainChatResponse = async (params: {
         'idle',
         '',
       )
-      const persistedErrorResponse = await withState(stateWithErrorMessage, undefined, params.userId)
+      const persistedErrorResponse = await withState(withMainChatStatePlacement(stateWithErrorMessage, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
       params.sendEvent({
         type: 'error',
         content: errorMessage,
@@ -1766,7 +1783,7 @@ export const streamMainChatResponse = async (params: {
       streamResult.continuationScope,
       streamResult.sessionId,
     )
-    const persistedResponse = await withState(stateWithRuntimeSession, undefined, params.userId)
+    const persistedResponse = await withState(withMainChatStatePlacement(stateWithRuntimeSession, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
 
     const doneEvent: Record<string, unknown> = {
       type: 'done',
@@ -1820,7 +1837,7 @@ export const runMainChatResponse = async (params: {
     }
   }
 
-  const response = await executeMainAgentChat(normalizedState, params.userId, params.message, {
+  const response = await executeMainAgentChat(withMainChatStatePlacement(normalizedState, params.sessionId ?? normalizedState.selectedMainChatSessionId, result.placementSnapshot), params.userId, params.message, {
     output: result.output,
     sessionId: result.sessionId,
     agentType: result.agentType,

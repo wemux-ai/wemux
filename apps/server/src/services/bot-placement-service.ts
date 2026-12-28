@@ -1,12 +1,13 @@
 // [INPUT]: Owner-scoped BOT ids, placement policy payloads, agent/computer/executor adapters, and clocks.
-// [OUTPUT]: bot_runtime_policies read/write APIs, effective policy resolution, BotDto projection, and unified work-item placement resolution.
-// [POS]: A2 control-plane placement/policy service; unified dispatch resolution across chat/channel/workspace/event entries.
+// [OUTPUT]: bot_runtime_policies read/write APIs, effective policy resolution, BotDto projection, unified work-item placement resolution, and A3 placement snapshots/audit.
+// [POS]: A2/A3 control-plane placement/policy service; unified dispatch resolution across chat/channel/workspace/event entries.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { readCustomAgentConfig } from '@shared/custom-agent'
 import { projectBotDto, type BotBoundComputerSummary, type BotDto } from '@shared/bot'
 import {
   botTargetKey,
+  createBotPlacementSnapshot,
   normalizeBotTarget,
   resolveBotDefaultTarget,
   resolveBotPlacement,
@@ -19,6 +20,7 @@ import {
   type BotPlacementPolicyResponse,
   type BotPlacementPolicyUpdateRequest,
   type BotPlacementResult,
+  type BotPlacementSnapshot,
   type BotTarget,
   type PlacementDecision,
   type PlacementErrorCode,
@@ -39,6 +41,11 @@ import {
   type BotPlacementFailureStatus,
 } from './bot-placement-cloud'
 import { buildBotPlacementNodes, loadPlacementCandidateSet } from './placement-candidate-service'
+import {
+  botAttributionService,
+  type BotPlacementAttributionContext,
+  type BotPlacementAttributionSink,
+} from './bot-attribution-service'
 import {
   postgresBotRuntimePolicyStore,
   type BotRuntimePolicyRecord,
@@ -82,6 +89,7 @@ export interface BotPlacementServiceDependencies {
   cloud?: BotPlacementCloudAdapter
   loadAppState?: () => AppState
   isManagedExecutor?: (executor: ExecutorDescriptor) => boolean
+  attribution?: BotPlacementAttributionSink
   now?: () => string
 }
 
@@ -95,6 +103,7 @@ export interface ResolveBotPlacementForWorkItemParams {
   sessionLocked?: boolean
   requirements?: BotPlacementCapabilityRequirements
   cloud?: BotPlacementCloudState | null
+  attribution?: BotPlacementAttributionContext
 }
 
 export interface ResolveBotExecutionPlacementParams {
@@ -117,16 +126,19 @@ export interface ResolveBotExecutionPlacementParams {
   ensureCloud?: boolean
   /** Default true: an offline managed-cloud executor is started rather than treated as a generic offline node. */
   allowManagedCloudStart?: boolean
+  attribution?: BotPlacementAttributionContext
 }
 
 export type BotWorkItemPlacementResult =
-  | BotPlacementResult
+  | (Extract<BotPlacementResult, { ok: true }> & { snapshot: BotPlacementSnapshot })
+  | Extract<BotPlacementResult, { ok: false }>
   | { ok: false; code: 'bot_not_found'; message: string }
 
 export type BotExecutionPlacementResult =
   | {
       ok: true
       decision: PlacementDecision
+      snapshot: BotPlacementSnapshot
       executorId: string
       executor: ExecutorDescriptor | null
       cloudEnsured: boolean
@@ -225,6 +237,63 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
     }
   })
   const now = deps.now ?? (() => new Date().toISOString())
+  const attribution = deps.attribution ?? botAttributionService
+
+  const buildSnapshot = (params: {
+    ownerUserId: string
+    botId: string
+    decision: PlacementDecision
+    context?: BotPlacementAttributionContext
+  }): BotPlacementSnapshot => createBotPlacementSnapshot({
+    decision: params.decision,
+    botId: params.botId,
+    ownerUserId: params.ownerUserId,
+    entry: params.context?.entry,
+    workItemKind: params.context?.workItemKind,
+    workItemId: params.context?.workItemId,
+    decidedAt: now(),
+  })
+
+  const recordResolved = async (params: {
+    ownerUserId: string
+    botId: string
+    decision: PlacementDecision
+    snapshot: BotPlacementSnapshot
+    context?: BotPlacementAttributionContext
+  }) => {
+    if (!params.context || params.context.recordAudit === false || !params.botId) return
+    await Promise.resolve(attribution.recordPlacementResolved({
+      ownerUserId: params.ownerUserId,
+      botId: params.botId,
+      context: params.context,
+      decision: params.decision,
+      snapshot: params.snapshot,
+    })).catch((error) => {
+      console.error('[bot-placement] audit resolved write failed', error instanceof Error ? error.message : String(error))
+    })
+  }
+
+  const recordDenied = async (params: {
+    ownerUserId: string
+    botId?: string | null
+    context?: BotPlacementAttributionContext
+    code: string
+    message: string
+    target?: BotTarget | null
+  }) => {
+    if (!params.context || params.context.recordAudit === false || !trim(params.botId)) return
+    await Promise.resolve(attribution.recordPlacementDenied({
+      ownerUserId: params.ownerUserId,
+      botId: trim(params.botId),
+      context: params.context,
+      code: params.code,
+      message: params.message,
+      target: params.target ?? null,
+      decidedAt: now(),
+    })).catch((error) => {
+      console.error('[bot-placement] audit denied write failed', error instanceof Error ? error.message : String(error))
+    })
+  }
 
   const getOwnedAgent = (ownerUserId: string, botId: string) => {
     const agent = agents.getAgent(botId)
@@ -587,12 +656,26 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       }
       const context = await loadWorkItemContext(ownerUserId, params.botId)
       if (!context.ok) {
+        await recordDenied({
+          ownerUserId,
+          botId: params.botId,
+          context: params.attribution,
+          code: context.code,
+          message: context.message,
+        })
         return { ok: false, code: context.code, message: context.message }
       }
       if (context.policyRecord && context.policyRecord.ownerUserId !== ownerUserId) {
+        await recordDenied({
+          ownerUserId,
+          botId: params.botId,
+          context: params.attribution,
+          code: 'node_not_allowed',
+          message: 'BOT 策略归属账号与当前账号不一致。',
+        })
         return { ok: false, code: 'node_not_allowed', message: 'BOT 策略归属账号与当前账号不一致。' }
       }
-      return resolvePlacementFromContext({
+      const result = resolvePlacementFromContext({
         ownerUserId,
         botId: params.botId,
         workItemKind: params.workItemKind,
@@ -602,6 +685,30 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         sessionLocked: params.sessionLocked,
         requirements: params.requirements,
       }, context, params.cloud ?? null)
+      if (!result.ok) {
+        await recordDenied({
+          ownerUserId,
+          botId: params.botId,
+          context: params.attribution,
+          code: result.code,
+          message: result.message,
+        })
+        return result
+      }
+      const snapshot = buildSnapshot({
+        ownerUserId,
+        botId: params.botId,
+        decision: result.decision,
+        context: params.attribution,
+      })
+      await recordResolved({
+        ownerUserId,
+        botId: params.botId,
+        decision: result.decision,
+        snapshot,
+        context: params.attribution,
+      })
+      return { ...result, snapshot }
     },
 
     async resolveBotExecutionPlacement(
@@ -617,22 +724,35 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         }
       }
       const botId = trim(params.botId)
-      let context = await loadWorkItemContext(ownerUserId, botId || null)
-      if (!context.ok) {
+      const attributionContext = params.attribution
+      const deny = async (
+        code: PlacementErrorCode | 'bot_not_found',
+        status: BotPlacementFailureStatus,
+        message: string,
+        alternatives?: import('@shared/bot-placement').PlacementAlternative[],
+      ): Promise<BotExecutionPlacementResult> => {
+        await recordDenied({
+          ownerUserId,
+          botId,
+          context: attributionContext,
+          code,
+          message,
+        })
         return {
           ok: false,
-          code: context.code,
-          status: botPlacementFailureStatus(context.code),
-          message: context.message,
+          code,
+          status,
+          message,
+          ...(alternatives ? { alternatives } : {}),
         }
       }
+
+      let context = await loadWorkItemContext(ownerUserId, botId || null)
+      if (!context.ok) {
+        return deny(context.code, botPlacementFailureStatus(context.code), context.message)
+      }
       if (context.policyRecord && context.policyRecord.ownerUserId !== ownerUserId) {
-        return {
-          ok: false,
-          code: 'node_not_allowed',
-          status: 403,
-          message: 'BOT 策略归属账号与当前账号不一致。',
-        }
+        return deny('node_not_allowed', 403, 'BOT 策略归属账号与当前账号不一致。')
       }
 
       const explicitRequest = params.explicitRequest
@@ -672,12 +792,7 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
               state,
             })
             if (!started.ok) {
-              return {
-                ok: false,
-                code: started.code,
-                status: botPlacementFailureStatus(started.code),
-                message: started.message,
-              }
+              return deny(started.code, botPlacementFailureStatus(started.code), started.message)
             }
             const refreshed = await loadWorkItemContext(ownerUserId, botId || null)
             if (refreshed.ok) {
@@ -693,20 +808,28 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       }
 
       if (!resolution.ok) {
-        return {
-          ok: false,
-          code: resolution.code,
-          status: botPlacementFailureStatus(resolution.code),
-          message: resolution.message,
-          ...(resolution.alternatives ? { alternatives: resolution.alternatives } : {}),
-        }
+        return deny(resolution.code, botPlacementFailureStatus(resolution.code), resolution.message, resolution.alternatives)
       }
 
       if (resolution.decision.target.kind === 'cloud-headless') {
         if (params.ensureCloud === false) {
+          const snapshot = buildSnapshot({
+            ownerUserId,
+            botId: botId || 'owner-default',
+            decision: resolution.decision,
+            context: attributionContext,
+          })
+          await recordResolved({
+            ownerUserId,
+            botId: botId || 'owner-default',
+            decision: resolution.decision,
+            snapshot,
+            context: attributionContext,
+          })
           return {
             ok: true,
             decision: resolution.decision,
+            snapshot,
             executorId: resolution.decision.resolved.nodeId,
             executor: null,
             cloudEnsured: false,
@@ -719,12 +842,7 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
           state,
         })
         if (!ensured.ok) {
-          return {
-            ok: false,
-            code: ensured.code,
-            status: botPlacementFailureStatus(ensured.code),
-            message: ensured.message,
-          }
+          return deny(ensured.code, botPlacementFailureStatus(ensured.code), ensured.message)
         }
         const decision = {
           ...resolution.decision,
@@ -734,10 +852,24 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
             displayName: ensured.displayName?.trim() || resolution.decision.resolved.displayName,
           },
         }
+        const snapshot = buildSnapshot({
+          ownerUserId,
+          botId: botId || 'owner-default',
+          decision,
+          context: attributionContext,
+        })
+        await recordResolved({
+          ownerUserId,
+          botId: botId || 'owner-default',
+          decision,
+          snapshot,
+          context: attributionContext,
+        })
         const executor = ensured.executor ?? executors.getExecutor(ensured.executorId) ?? null
         return {
           ok: true,
           decision,
+          snapshot,
           executorId: ensured.executorId,
           executor,
           cloudEnsured: true,
@@ -757,16 +889,25 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         promptRequestId: params.promptRequestId,
       })
       if (!bound.ok) {
-        return {
-          ok: false,
-          code: bound.code,
-          status: botPlacementFailureStatus(bound.code),
-          message: bound.message,
-        }
+        return deny(bound.code, botPlacementFailureStatus(bound.code), bound.message)
       }
+      const snapshot = buildSnapshot({
+        ownerUserId,
+        botId: botId || 'owner-default',
+        decision: resolution.decision,
+        context: attributionContext,
+      })
+      await recordResolved({
+        ownerUserId,
+        botId: botId || 'owner-default',
+        decision: resolution.decision,
+        snapshot,
+        context: attributionContext,
+      })
       return {
         ok: true,
         decision: resolution.decision,
+        snapshot,
         executorId,
         executor,
         cloudEnsured: false,

@@ -232,6 +232,10 @@ const createHarness = async (matrixCase: MatrixCase) => {
     },
     cloud,
     loadAppState: () => minimalState,
+    attribution: {
+      async recordPlacementResolved() {},
+      async recordPlacementDenied() {},
+    },
     now: () => NOW,
   })
 

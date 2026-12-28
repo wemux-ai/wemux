@@ -1332,6 +1332,13 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
           workspaceId: session.workspaceId?.trim() || null,
           state,
           ensureCloud: false,
+          attribution: {
+            entry: session.sourceChannel ? 'channel' : 'main-chat',
+            workItemKind: 'chat-turn',
+            workItemId: session.id,
+            conversationId: session.id,
+            ...(session.workspaceId?.trim() ? { workspaceId: session.workspaceId.trim() } : {}),
+          },
         })
         if (!placement.ok) {
           return c.json({ code: placement.code, message: placement.message }, placement.status as 400)

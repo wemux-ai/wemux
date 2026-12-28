@@ -35,6 +35,7 @@ import {
 } from '@shared/task-workspace'
 import type { AppState, ExecutionModelOption, ExecutorAgentPromptAbortReason, ExecutorAgentPromptEvent, ExecutorAgentPromptResult, ExecutorComputerContext, ExecutorWorkspaceOperationEvent, OpenCodeExecutionConfig, Project, ResolvedModelImportBinding, Task, Workspace, WorkspaceSession } from '@shared/types'
 import { botPlacementService, type BotPlacementService } from '../bot-placement-service'
+import { withWorkspaceSessionPlacement } from '../bot-session-attribution'
 import { getTaskConversationWithMessages } from '../../control-plane/conversation-service'
 import { listAvailableModels as listAgentModels } from '../../integrations/coding-agent/registry'
 import { normalizeModelResponse } from '../../integrations/opencode/core'
@@ -958,8 +959,10 @@ export const resolveWorkspaceChatBotExecutor = async (
     requestedExecutorId?: string | null
     workspaceId?: string | null
     workspaceSessionId?: string | null
+    taskId?: string | null
     state: AppState
     workItemKind?: import('@shared/bot').BotWorkItemKind
+    recordAudit?: boolean
   },
   placementService: BotPlacementService = botPlacementService,
 ) => placementService.resolveBotExecutionPlacement({
@@ -970,6 +973,14 @@ export const resolveWorkspaceChatBotExecutor = async (
   workspaceId: params.workspaceId ?? null,
   workspaceSessionId: params.workspaceSessionId ?? null,
   state: params.state,
+  attribution: {
+    entry: 'workspace',
+    workItemKind: params.workItemKind ?? 'workspace-session-turn',
+    ...(params.workspaceSessionId ? { workItemId: params.workspaceSessionId, workspaceSessionId: params.workspaceSessionId } : {}),
+    ...(params.workspaceId ? { workspaceId: params.workspaceId } : {}),
+    ...(params.taskId ? { taskId: params.taskId } : {}),
+    ...(params.recordAudit === false ? { recordAudit: false } : {}),
+  },
 })
 
 export const resolveWorkspaceChatDispatchAvailability = (params: {
@@ -1070,7 +1081,9 @@ export const resolveWorkspaceChatDispatchAvailabilityAsync = async (params: {
       requestedExecutorId: sessionExecutor.executorId,
       workspaceId: params.workspaceId,
       workspaceSessionId: params.workspaceSessionId ?? sessionExecutor.workspaceSession?.id ?? null,
+      taskId: params.task.id,
       state: params.state,
+      recordAudit: false,
     })
     if (!placement.ok) {
       return {
@@ -1182,6 +1195,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
   const botId = sessionExecutor.workspaceSession?.customAgentId?.trim()
   let executorId = sessionExecutor.executorId
   let botWorkspaceRoot: string | undefined
+  let placementSnapshot: import('@shared/bot-placement').BotPlacementSnapshot | undefined
   if (botId) {
     const placement = await resolveWorkspaceChatBotExecutor({
       ownerUserId: params.userId,
@@ -1189,6 +1203,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
       requestedExecutorId: executorId,
       workspaceId: params.workspaceId,
       workspaceSessionId: sessionExecutor.workspaceSession?.id ?? params.workspaceSessionId,
+      taskId: params.task.id,
       state: params.state,
     })
     if (!placement.ok) {
@@ -1201,6 +1216,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
     }
     executorId = placement.executorId
     botWorkspaceRoot = placement.botWorkspaceRoot
+    placementSnapshot = placement.snapshot
   }
   if (!executorId) {
     const error = buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
@@ -1284,6 +1300,7 @@ export const ensureWorkspaceChatTaskReady = async (params: {
     applyWorkspaceCodeStateToSession(mergeWorkspaceSession(boundTask, baseSession, {
       executorNodeId: executorId,
       agentType: baseSession.agentType ?? workspace.agentType,
+      ...(placementSnapshot ? { placement: placementSnapshot } : {}),
       updatedAt: new Date().toISOString(),
     }), workspace),
     workspace,
@@ -1545,6 +1562,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
   const requestedExecutorId = resolveWorkspaceSessionExecutorId(params.session, workspace.executorNodeId)
   let executorId = requestedExecutorId
   let computerContext: ExecutorComputerContext | undefined
+  let placementSnapshot: import('@shared/bot-placement').BotPlacementSnapshot | undefined
   const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
   const botId = params.session.customAgentId?.trim()
   if (botId) {
@@ -1554,6 +1572,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       requestedExecutorId,
       workspaceId: params.workspaceId,
       workspaceSessionId: workspaceInteractionSessionId,
+      taskId: params.task.id,
       state: params.state,
     })
     if (!placement.ok) {
@@ -1561,6 +1580,7 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     }
     executorId = placement.executorId
     computerContext = placement.computerContext
+    placementSnapshot = placement.snapshot
   }
   if (!executorId) {
     return buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
@@ -2025,9 +2045,10 @@ export const runWorkspaceMessageViaExecutor = async (params: {
       session: params.session,
       primaryMcpServers: visiblePrimaryMcpServers,
     })
-    const runtimeSession = mergeWorkspaceSession(params.task, params.session, {
+    const runtimeSession = mergeWorkspaceSession(params.task, withWorkspaceSessionPlacement(params.session, placementSnapshot), {
       mountedSkillNames: mergedExecutionSkills.map((skill) => skill.name),
       mountedMcpServerNames,
+      ...(placementSnapshot ? { executorNodeId: executorId } : {}),
       updatedAt: new Date().toISOString(),
     })
     saveWorkspaceSession(runtimeSession)

@@ -13,6 +13,8 @@ export type RecordUsageEventParams = {
   runId: string
   userId: string
   agentId?: string
+  botId?: string
+  placement?: import('@shared/bot-placement').BotPlacementSnapshot
   agentName?: string
   conversationId?: string
   workspaceId?: string
@@ -43,6 +45,8 @@ export const recordUsageEvent = async (params: RecordUsageEventParams): Promise<
     runId: params.runId,
     userId: params.userId,
     agentId: params.agentId,
+    botId: params.botId ?? params.agentId,
+    placement: params.placement,
     agentName: params.agentName,
     conversationId: params.conversationId,
     workspaceId: params.workspaceId,

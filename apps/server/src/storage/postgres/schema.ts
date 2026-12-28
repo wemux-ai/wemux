@@ -32,6 +32,7 @@ import type {
   BotComputerPermissions,
   BotTarget,
   BotTargetKind,
+  BotPlacementSnapshot,
   ComputerAuditActorType,
   ComputerDesktopClientKind,
   ComputerDesktopCodecState,
@@ -918,6 +919,7 @@ export const agentTaskRuns = pgTable('agent_task_runs', {
   failureMessage: text('failure_message'),
   transcriptJson: jsonb('transcript_json').$type<ChatMessage[]>().notNull(),
   usageJson: jsonb('usage_json').$type<ModelTokenUsage>(),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   startedAt: text('started_at'),
   completedAt: text('completed_at'),
   lastHeartbeatAt: text('last_heartbeat_at'),
@@ -1056,6 +1058,9 @@ export const auditLogs = pgTable('audit_logs', {
   agentSessionId: text('agent_session_id'),
   approvalRequestId: text('approval_request_id'),
   channelBindingId: text('channel_binding_id'),
+  botId: text('bot_id'),
+  ownerUserId: text('owner_user_id'),
+  placementJson: jsonb('placement_json').$type<BotPlacementSnapshot>(),
   eventType: text('event_type').notNull(),
   actorType: text('actor_type').$type<'user' | 'agent' | 'system' | 'channel'>().notNull(),
   actorId: text('actor_id'),
@@ -1064,6 +1069,7 @@ export const auditLogs = pgTable('audit_logs', {
 }, (table) => [
   index('audit_logs_task_idx').on(table.taskId, table.createdAt.desc()),
   index('audit_logs_conversation_idx').on(table.conversationId, table.createdAt.desc()),
+  index('audit_logs_owner_bot_created_idx').on(table.ownerUserId, table.botId, table.createdAt.desc()),
 ])
 
 /**

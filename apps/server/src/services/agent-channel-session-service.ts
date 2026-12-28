@@ -12,6 +12,7 @@ import type { AgentRecord } from '../repositories/agent'
 import { createMainChatSession } from '../routes/project-main-chat'
 import { resolveNewMainChatSessionDefaults } from '../routes/project-main-chat-session'
 import { botPlacementService, type BotExecutionPlacementResult, type BotPlacementService } from './bot-placement-service'
+import { withMainChatSessionPlacement } from './bot-session-attribution'
 
 const trimString = (value?: string | null) => value?.trim() || undefined
 
@@ -43,6 +44,7 @@ const updateSession = (
     externalChatId?: string
     externalThreadId?: string
     executorId?: string
+    placement?: MainChatSession['placement']
   },
 ) => {
   const nextTitle = (session.messages?.length ?? 0) > 0 ? session.title : params.title
@@ -56,6 +58,7 @@ const updateSession = (
     externalChatId: trimString(params.externalChatId) || session.externalChatId,
     externalThreadId: trimString(params.externalThreadId) || session.externalThreadId,
     executorId: trimString(params.executorId),
+    ...(params.placement ? { placement: params.placement, botId: params.placement.botId } : {}),
   }
 }
 
@@ -128,6 +131,9 @@ export const resolveAgentChannelSessionPlacement = async (
     agentId: string
     workspaceId?: string | null
     existingExecutorId?: string | null
+    sourceChannel?: MainChatSession['sourceChannel']
+    sessionId?: string | null
+    externalConversationId?: string | null
   },
   deps?: { placementService?: BotPlacementService },
 ): Promise<BotExecutionPlacementResult> => {
@@ -138,6 +144,13 @@ export const resolveAgentChannelSessionPlacement = async (
     workItemKind: 'chat-turn',
     sessionExecutorId: params.existingExecutorId?.trim() || null,
     workspaceId: params.workspaceId?.trim() || null,
+    attribution: {
+      entry: 'channel',
+      workItemKind: 'chat-turn',
+      ...(params.sessionId ? { workItemId: params.sessionId, conversationId: params.sessionId } : {}),
+      ...(params.externalConversationId ? { channelBindingId: params.externalConversationId } : {}),
+      ...(params.workspaceId?.trim() ? { workspaceId: params.workspaceId.trim() } : {}),
+    },
   })
 }
 
@@ -170,6 +183,9 @@ export const ensureAgentChannelSession = async (params: {
     agentId: params.agentId,
     workspaceId,
     existingExecutorId: existingSession?.executorId,
+    sourceChannel: params.sourceChannel,
+    sessionId: existingSession?.id,
+    externalConversationId: params.externalConversationId,
   }, deps)
   const executorId = placement.ok
     ? placement.executorId
@@ -179,6 +195,7 @@ export const ensureAgentChannelSession = async (params: {
     const nextSession = updateSession(existingSession, {
       ...params,
       executorId,
+      placement: placement.ok ? placement.snapshot : existingSession.placement,
     })
 
     return {
@@ -189,7 +206,8 @@ export const ensureAgentChannelSession = async (params: {
     }
   }
 
-  const session: MainChatSession = createMainChatSession(params.title, {
+  const session: MainChatSession = withMainChatSessionPlacement(createMainChatSession(params.title, {
+    ownerUserId: params.ownerUserId,
     customAgentId: params.agentId,
     workspaceId,
     executionModel: defaults.executionModel,
@@ -198,7 +216,7 @@ export const ensureAgentChannelSession = async (params: {
     externalUserId: params.externalUserId,
     externalChatId: params.externalChatId,
     externalThreadId: params.externalThreadId,
-  })
+  }), placement.ok ? placement.snapshot : null)
   session.executorId = executorId
 
   const selectedSessionId = params.state.selectedMainChatSessionId || session.id

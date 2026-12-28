@@ -16,6 +16,8 @@ const mapRow = (row: UsageEventRow): UsageEventRecord => ({
   runId: row.runId,
   userId: row.userId,
   agentId: row.agentId ?? undefined,
+  botId: row.botId ?? row.agentId ?? undefined,
+  placement: row.placementJson ?? undefined,
   agentName: row.agentName ?? undefined,
   conversationId: row.conversationId ?? undefined,
   workspaceId: row.workspaceId ?? undefined,
@@ -42,6 +44,8 @@ const mapToRow = (record: UsageEventRecord): UsageEventRow => ({
   runId: record.runId,
   userId: record.userId,
   agentId: record.agentId ?? null,
+  botId: record.botId ?? record.agentId ?? null,
+  placementJson: record.placement ?? null,
   agentName: record.agentName ?? null,
   conversationId: record.conversationId ?? null,
   workspaceId: record.workspaceId ?? null,
@@ -77,6 +81,7 @@ export type UsageEventQuery = {
   userId?: string
   userIds?: string[]
   agentId?: string
+  botId?: string
   workspaceId?: string
   workspaceSessionId?: string
   taskId?: string
@@ -104,6 +109,9 @@ export const listUsageEvents = async (query: UsageEventQuery = {}): Promise<Usag
   }
   if (query.agentId) {
     conditions.push(eq(usageEvents.agentId, query.agentId))
+  }
+  if (query.botId) {
+    conditions.push(eq(usageEvents.botId, query.botId))
   }
   if (query.workspaceId) {
     conditions.push(eq(usageEvents.workspaceId, query.workspaceId))

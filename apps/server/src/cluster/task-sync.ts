@@ -383,6 +383,8 @@ const syncDistributedTaskResultNow = async (task: DistributedTask, sequence?: nu
     if (usageOwnerUserId) {
       persistence.push(() => recordUsageEvent({
         runKind: 'task',
+        botId: originTask.botId ?? originTask.assigneeAgentId,
+        placement: taskRun.placement ?? originTask.placement,
         runId: taskRun.id,
         agentName: persistedDistributedTask.agentType ? getServerAgentLabel(persistedDistributedTask.agentType) : undefined,
         userId: usageOwnerUserId,

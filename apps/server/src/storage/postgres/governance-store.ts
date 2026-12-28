@@ -68,6 +68,9 @@ export type AuditLogRecord = {
   agentSessionId?: string
   approvalRequestId?: string
   channelBindingId?: string
+  botId?: string
+  ownerUserId?: string
+  placement?: import('@shared/bot-placement').BotPlacementSnapshot
   eventType: string
   actorType: AuditActorType
   actorId?: string
@@ -144,6 +147,9 @@ const mapAuditLogRow = (row: AuditLogRow): AuditLogRecord => ({
   agentSessionId: row.agentSessionId ?? undefined,
   approvalRequestId: row.approvalRequestId ?? undefined,
   channelBindingId: row.channelBindingId ?? undefined,
+  botId: row.botId ?? undefined,
+  ownerUserId: row.ownerUserId ?? undefined,
+  placement: row.placementJson ?? undefined,
   eventType: row.eventType,
   actorType: row.actorType,
   actorId: row.actorId ?? undefined,
@@ -324,6 +330,25 @@ export const listRecentAuditLogs = (limit = 50) => {
   return cloneJson(cache.auditLogs.slice(0, normalizedLimit))
 }
 
+const toAuditLogRow = (auditLog: AuditLogRecord) => ({
+  id: auditLog.id,
+  workspaceId: auditLog.workspaceId ?? null,
+  projectId: auditLog.projectId ?? null,
+  taskId: auditLog.taskId ?? null,
+  conversationId: auditLog.conversationId ?? null,
+  agentSessionId: auditLog.agentSessionId ?? null,
+  approvalRequestId: auditLog.approvalRequestId ?? null,
+  channelBindingId: auditLog.channelBindingId ?? null,
+  botId: auditLog.botId ?? null,
+  ownerUserId: auditLog.ownerUserId ?? null,
+  placementJson: auditLog.placement ?? null,
+  eventType: auditLog.eventType,
+  actorType: auditLog.actorType,
+  actorId: auditLog.actorId ?? null,
+  payloadJson: auditLog.payload ?? {},
+  createdAt: auditLog.createdAt,
+})
+
 export const saveAuditLog = (auditLog: AuditLogRecord) => {
   const nextAuditLog = cloneJson(auditLog)
   cache.auditLogs.unshift(nextAuditLog)
@@ -332,20 +357,19 @@ export const saveAuditLog = (auditLog: AuditLogRecord) => {
     `save-audit-log:${nextAuditLog.id}`,
     getDrizzleDb()
       .insert(auditLogs)
-      .values({
-        id: nextAuditLog.id,
-        workspaceId: nextAuditLog.workspaceId ?? null,
-        projectId: nextAuditLog.projectId ?? null,
-        taskId: nextAuditLog.taskId ?? null,
-        conversationId: nextAuditLog.conversationId ?? null,
-        agentSessionId: nextAuditLog.agentSessionId ?? null,
-        approvalRequestId: nextAuditLog.approvalRequestId ?? null,
-        channelBindingId: nextAuditLog.channelBindingId ?? null,
-        eventType: nextAuditLog.eventType,
-        actorType: nextAuditLog.actorType,
-        actorId: nextAuditLog.actorId ?? null,
-        payloadJson: nextAuditLog.payload ?? {},
-        createdAt: nextAuditLog.createdAt,
-      }),
+      .values(toAuditLogRow(nextAuditLog)),
   )
+}
+
+export const saveAuditLogAndWait = async (auditLog: AuditLogRecord) => {
+  const nextAuditLog = cloneJson(auditLog)
+  cache.auditLogs.unshift(nextAuditLog)
+  try {
+    await ensurePostgresReady()
+    await getDrizzleDb()
+      .insert(auditLogs)
+      .values(toAuditLogRow(nextAuditLog))
+  } catch (error) {
+    console.error('[audit-log] persist failed', error instanceof Error ? error.message : String(error))
+  }
 }
