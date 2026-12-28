@@ -7,7 +7,9 @@ import { registerComputerControlPlaneRoutes } from './computer-control-plane-rou
 import { registerComputerRoutes } from './computer-routes'
 import { createComputerRegistryService, type ComputerExecutorAdapter } from '../services/computer-registry-service'
 import { createComputerDesktopSessionService } from '../services/computer-desktop-session-service'
+import { createComputerApprovalService, type ComputerApprovalService } from '../services/computer-approval-service'
 import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
+import { createInMemoryComputerApprovalStore } from '../storage/postgres/computer-approval-store-memory.test-helper'
 
 const createExecutor = (overrides: Partial<ExecutorDescriptor> = {}): ExecutorDescriptor => ({
   executorId: 'executor-1',
@@ -26,7 +28,7 @@ const createExecutor = (overrides: Partial<ExecutorDescriptor> = {}): ExecutorDe
   ...overrides,
 })
 
-const createTestApp = () => {
+const createTestApp = (options: { approvalService?: ComputerApprovalService } = {}) => {
   const { store } = createInMemoryComputerStore()
   const executors = new Map<string, ExecutorDescriptor>()
   let sequence = 0
@@ -102,7 +104,9 @@ const createTestApp = () => {
       return executors.get(executorId) ?? null
     },
   })
-  registerComputerRoutes(app, requireAuth as any, service, desktopSessionService)
+  registerComputerRoutes(app, requireAuth as any, service, desktopSessionService, {
+    ...(options.approvalService ? { approvalService: options.approvalService } : {}),
+  })
   return {
     app,
     desktopSessionService,
@@ -327,4 +331,85 @@ test('invalid enrollment codes are generic 400 and malformed requests are reject
     body: JSON.stringify({}),
   })
   assert.equal(rotateNoToken.status, 401)
+})
+
+test('computer approval routes list persistent approvals, resolve with owner check, and return idempotent/conflict results', async () => {
+  const { store: approvalStore } = createInMemoryComputerApprovalStore()
+  let sequence = 0
+  const approvalService = createComputerApprovalService({
+    store: approvalStore,
+    now: () => '2026-12-18T00:00:00.000Z',
+    generateId: () => `route-approval-${++sequence}`,
+    notifier: () => undefined,
+    publishInteractionEvent: () => undefined,
+  })
+  const { app } = createTestApp({ approvalService })
+  const enrolled = await enrollViaRoutes(app)
+  const computerId = enrolled.executorId
+  const created = await approvalService.createApproval({
+    computerId,
+    ownerUserId: 'user-a',
+    botId: 'bot-route',
+    tool: 'computer.launch_app',
+    title: 'BOT 请求启动应用：Safari',
+    prompt: '动作：computer.launch_app',
+    reason: 'launch_app_requires_approval',
+    argsSummary: { app: 'Safari' },
+  })
+  assert.equal(created.ok, true)
+  if (!created.ok) return
+
+  const pending = await app.request(`/api/computers/${computerId}/approvals`, {
+    headers: { 'x-test-user': 'user-a' },
+  })
+  assert.equal(pending.status, 200)
+  const pendingPayload = await pending.json() as { approvals: Array<{ approvalId: string; status?: string }> }
+  assert.equal(pendingPayload.approvals.length, 1)
+  assert.equal(pendingPayload.approvals[0]?.approvalId, created.record.approvalId)
+  assert.equal(pendingPayload.approvals[0]?.status, 'pending')
+
+  const crossOwner = await app.request(`/api/computers/${computerId}/approvals/${created.record.approvalId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-b' },
+    body: JSON.stringify({ decision: 'approve' }),
+  })
+  assert.equal(crossOwner.status, 404)
+
+  const approved = await app.request(`/api/computers/${computerId}/approvals/${created.record.approvalId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
+    body: JSON.stringify({ decision: 'approve' }),
+  })
+  assert.equal(approved.status, 200)
+  const approvedPayload = await approved.json() as { ok: boolean; approvalId: string; decision: string; idempotent?: boolean }
+  assert.equal(approvedPayload.ok, true)
+  assert.equal(approvedPayload.decision, 'approve')
+  assert.equal(approvedPayload.idempotent, undefined)
+
+  const duplicate = await app.request(`/api/computers/${computerId}/approvals/${created.record.approvalId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
+    body: JSON.stringify({ decision: 'approve' }),
+  })
+  assert.equal(duplicate.status, 200)
+  const duplicatePayload = await duplicate.json() as { ok: boolean; idempotent?: boolean }
+  assert.equal(duplicatePayload.ok, true)
+  assert.equal(duplicatePayload.idempotent, true)
+
+  const conflict = await app.request(`/api/computers/${computerId}/approvals/${created.record.approvalId}/respond`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
+    body: JSON.stringify({ decision: 'reject' }),
+  })
+  assert.equal(conflict.status, 409)
+  const conflictPayload = await conflict.json() as { code: string; existingDecision?: string }
+  assert.equal(conflictPayload.code, 'approval_already_resolved')
+  assert.equal(conflictPayload.existingDecision, 'approve')
+
+  const after = await app.request(`/api/computers/${computerId}/approvals`, {
+    headers: { 'x-test-user': 'user-a' },
+  })
+  assert.equal(after.status, 200)
+  assert.deepEqual((await after.json() as { approvals: unknown[] }).approvals, [])
+  await approvalService.clearForTests()
 })

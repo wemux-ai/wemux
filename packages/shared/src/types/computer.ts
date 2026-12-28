@@ -315,6 +315,8 @@ export interface ComputerActionEvent {
   data?: Record<string, unknown>
 }
 
+export type ComputerApprovalRequestStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'canceled'
+
 export interface ComputerApprovalRequestRecord {
   approvalId: string
   interactionId: string
@@ -329,6 +331,11 @@ export interface ComputerApprovalRequestRecord {
   prompt?: string
   reason: string
   argsSummary: Record<string, unknown>
+  /** Persistent lifecycle status; omitted by legacy read models only when still pending. */
+  status?: ComputerApprovalRequestStatus
+  resolvedBy?: string
+  resolvedAt?: string
+  updatedAt?: string
   createdAt: string
   expiresAt: string
 }
@@ -343,6 +350,7 @@ export interface ComputerApprovalResolveResponse {
   ok: true
   approvalId: string
   decision: ComputerApprovalResolveDecision
+  idempotent?: boolean
 }
 
 export interface ComputerPendingApprovalListResponse {

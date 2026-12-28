@@ -8,7 +8,7 @@ import {
 } from './main-chat-interaction-registry'
 import { respondToMainChatInteraction } from './main-chat-interaction-service'
 
-test('workspace session interaction responds and forwards to the waiting worker request', () => {
+test('workspace session interaction responds and forwards to the waiting worker request', async () => {
   clearMainChatInteractionRegistryForTests()
   beginMainChatInteractionRequest({
     sessionId: 'workspace-session-1',
@@ -31,7 +31,7 @@ test('workspace session interaction responds and forwards to the waiting worker 
     interactionId: string
     decision: 'approve' | 'reject'
   }> = []
-  const result = respondToMainChatInteraction({
+  const result = await respondToMainChatInteraction({
     sessionId: 'workspace-session-1',
     interactionId: 'interaction-workspace-1',
     decision: 'approve',
@@ -56,7 +56,7 @@ test('workspace session interaction responds and forwards to the waiting worker 
   })?.interaction.status, 'answered')
 })
 
-test('workspace session interaction reject marks the pending interaction cancelled', () => {
+test('workspace session interaction reject marks the pending interaction cancelled', async () => {
   clearMainChatInteractionRegistryForTests()
   beginMainChatInteractionRequest({
     sessionId: 'workspace-session-2',
@@ -74,7 +74,7 @@ test('workspace session interaction reject marks the pending interaction cancell
   })
 
   let forwardedDecision = ''
-  const result = respondToMainChatInteraction({
+  const result = await respondToMainChatInteraction({
     sessionId: 'workspace-session-2',
     interactionId: 'interaction-workspace-2',
     decision: 'reject',

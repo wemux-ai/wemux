@@ -6,7 +6,7 @@
  */
 
 import { executorWsService } from '../control-plane/executor-ws-service'
-import { computerApprovalService } from './computer-approval-service'
+import { computerApprovalService, type ComputerApprovalService } from './computer-approval-service'
 import { publishMainChatEvent } from './main-chat-ws-service'
 import {
   resolveMainChatInteractionDecisionStatus,
@@ -14,7 +14,7 @@ import {
   updateMainChatInteractionStatus,
 } from './main-chat-interaction-registry'
 
-export const respondToMainChatInteraction = (params: {
+export const respondToMainChatInteraction = async (params: {
   sessionId: string
   interactionId: string
   decision: 'approve' | 'reject'
@@ -25,13 +25,15 @@ export const respondToMainChatInteraction = (params: {
     executorId: string,
     payload: { requestId: string; interactionId: string; decision: 'approve' | 'reject' },
   ) => boolean
+  approvalService?: Pick<ComputerApprovalService, 'resolveApproval'>
 }) => {
   const target = resolveMainChatInteractionTarget({
     sessionId: params.sessionId,
     interactionId: params.interactionId,
   })
   if (!target) {
-    const computerApproval = computerApprovalService.resolveApproval({
+    const approvals = params.approvalService ?? computerApprovalService
+    const computerApproval = await approvals.resolveApproval({
       interactionId: params.interactionId,
       decision: params.decision,
       userId: params.userId,

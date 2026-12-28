@@ -27,7 +27,9 @@ import type {
   ProjectPullRequestReviewSummary,
   ChatMessage,
   ComputerAccessPolicy,
+  ComputerApprovalRequestStatus,
   ComputerApprovalStatus,
+  ComputerToolName,
   BotComputerBindingStatus,
   BotComputerPermissions,
   BotTarget,
@@ -583,6 +585,44 @@ export const botRuntimePolicies = pgTable('bot_runtime_policies', {
   updatedAt: text('updated_at').notNull(),
 }, (table) => [
   index('bot_runtime_policies_owner_idx').on(table.ownerUserId, table.updatedAt.desc()),
+])
+
+export const computerApprovalRequests = pgTable('computer_approval_requests', {
+  approvalId: text('approval_id').primaryKey(),
+  interactionId: text('interaction_id').notNull(),
+  ownerUserId: text('owner_user_id').notNull(),
+  botId: text('bot_id').notNull(),
+  computerId: text('computer_id').notNull(),
+  sessionId: text('session_id'),
+  workspaceId: text('workspace_id'),
+  workspaceSessionId: text('workspace_session_id'),
+  promptRequestId: text('prompt_request_id'),
+  toolName: text('tool_name').$type<ComputerToolName>().notNull(),
+  title: text('title').notNull(),
+  prompt: text('prompt'),
+  reason: text('reason').notNull(),
+  argsSummaryJson: jsonb('args_summary_json').$type<Record<string, unknown>>().notNull(),
+  status: text('status').$type<ComputerApprovalRequestStatus>().notNull(),
+  resolvedBy: text('resolved_by'),
+  resolvedAt: text('resolved_at'),
+  resultJson: jsonb('result_json').$type<Record<string, unknown>>(),
+  errorJson: jsonb('error_json').$type<Record<string, unknown>>(),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+  expiresAt: text('expires_at').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+  version: integer('version').notNull().default(1),
+}, (table) => [
+  uniqueIndex('computer_approval_requests_interaction_uq').on(table.interactionId),
+  uniqueIndex('computer_approval_requests_one_pending_per_bot_uq')
+    .on(table.botId)
+    .where(sql`${table.status} = 'pending'`),
+  index('computer_approval_requests_owner_bot_created_idx')
+    .on(table.ownerUserId, table.botId, table.createdAt.desc()),
+  index('computer_approval_requests_bot_status_idx').on(table.botId, table.status),
+  index('computer_approval_requests_computer_status_expires_idx')
+    .on(table.computerId, table.status, table.expiresAt),
+  index('computer_approval_requests_status_expires_idx').on(table.status, table.expiresAt),
 ])
 
 export const computerAuditLogs = pgTable('computer_audit_logs', {
