@@ -58,7 +58,7 @@ cd apps/mobile/android
 
 The generated project signs with a debug keystore, which is fine for local testing. For a production-grade build, configure your own release keystore in `android/app/build.gradle`.
 
-iOS on device/simulator: open `apps/mobile/ios/Wemux.xcworkspace` in Xcode, select your own development team under Signing & Capabilities, then run the `Wemux` scheme.
+iOS on device/simulator: open `apps/mobile/ios/Wemux.xcworkspace` in Xcode, select your own development team under Signing & Capabilities, then run the `Wemux` scheme. See `apps/mobile/TESTFLIGHT.md` for the iOS simulator smoke checklist and TestFlight / App Store prerequisites.
 
 ```bash
 pnpm build:mobile      # expo export: static renderer bundle into apps/mobile/dist
