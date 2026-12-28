@@ -2,6 +2,7 @@ const path = require('node:path')
 const { readFileSync } = require('node:fs')
 
 const productPackage = JSON.parse(readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'))
+const embedDebugBundle = process.env.WEMUX_MOBILE_EMBED_DEBUG_BUNDLE === '1'
 
 module.exports = {
   expo: {
@@ -42,6 +43,7 @@ module.exports = {
     plugins: [
       'expo-notifications',
       './plugins/with-meeting-listening.cjs',
+      ...(embedDebugBundle ? ['./plugins/with-debug-bundle.cjs'] : []),
     ],
   },
 }

@@ -25,6 +25,9 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Install Mobile Dependencies
+        run: pnpm --dir apps/mobile install --frozen-lockfile
+
       - name: Typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=4096

@@ -1,31 +1,31 @@
 {
-  "version": "0.3.132",
-  "generatedAt": "2026-12-21T03:59:33.138Z",
+  "version": "0.3.133",
+  "generatedAt": "2026-12-28T13:03:59.041Z",
   "files": [
     {
-      "name": "Wemux-0.3.132-arm64-mac.zip",
-      "size": 162552779,
-      "sha512": "P9YdZBVgTdaj0LqYC5b/V9f/LD9pjwewKpq0fbLIbQWu3CYwqMHSRdNc+E87BZAIdYEii11zrtISevxyq3NHLg=="
+      "name": "Wemux-0.3.133-arm64-mac.zip",
+      "size": 167597023,
+      "sha512": "SP9M+7WOK1Jpt1I7ngaFlrNm9SVbdTqJwhwXw21z08ikOtdTC9jQ1dm0sNcPr9Wwls5x4jHl3Q/pSNmhyyTJZg=="
     },
     {
-      "name": "Wemux-0.3.132-arm64.dmg",
-      "size": 163947101,
-      "sha512": "bnZjd4hyyW4E7vK6PDmz3lC8fGUcrWN8YEoVzWnAEnMoUX7vWprkxbeNwCK8/qexp6NfeugH/txiDxA0WpCtAg=="
+      "name": "Wemux-0.3.133-arm64.dmg",
+      "size": 169075151,
+      "sha512": "rKQrXP4VB4lRRJuV3jQ1zDSm3IhXYjW3YJqGTskF926TyC1dP9KnDU6zfidAg/z9vs4Gr5j63zX3Rh4t03UPPw=="
     },
     {
-      "name": "Wemux-0.3.132-mac.zip",
-      "size": 169517189,
-      "sha512": "dnW13Mu/Q659X0ISGUjbILe5nObi5I1afNKbvuD14J/ZyyxL/sdAERURCswzAzRKzBupoEtsTeKxN1REGtdS8g=="
+      "name": "Wemux-0.3.133-mac.zip",
+      "size": 174561483,
+      "sha512": "BgH/50wbrfqUrG7/GzXuIPKxKB9YbYYNq02Rx7j5SFEdzaoAEIJtpBI7eYYWaXqaH+z0vKqVFSrsSa2ABSjskw=="
     },
     {
-      "name": "Wemux-0.3.132-x64-setup.exe",
-      "size": 143291699,
-      "sha512": "Qd22gXygvlw0aejUu3y2K1OFQwFWJMnzLtLCnV0cyyEGbfqG4Jp+riBXFzR8fcWJYVKJ33wyi9x2ms2y6ECT6w=="
+      "name": "Wemux-0.3.133-x64-setup.exe",
+      "size": 147605828,
+      "sha512": "92udRenMlarxwZ1BUdrbwQMmqdjJ5KyHp6Bz1r/1oDE+UmHVEWuyefKt5aAH8sjJV79mMXO9HpSCc3Cbug5wZg=="
     },
     {
-      "name": "Wemux-0.3.132-x64.dmg",
-      "size": 170878486,
-      "sha512": "Fr+ABNS0sr/WxYpLDld0WJWByTNSsCbUV61G5x0xPxlCbLsoKnz99dQKrVWAr/JOmksAy4cWTqDx+1sfpriWQw=="
+      "name": "Wemux-0.3.133-x64.dmg",
+      "size": 176075600,
+      "sha512": "STK/U1kHLT6y9xL0rEweSKYoOHj2RtdY/l9xgNwwoOTt18NITVzVhFeEfVbE9YqhaFhohukHk5FcK4RUILxq6A=="
     }
   ]
 }

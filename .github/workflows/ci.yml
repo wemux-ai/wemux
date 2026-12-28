@@ -80,14 +80,20 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            apps/mobile/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
 
+      - name: Install mobile dependencies
+        run: pnpm --dir apps/mobile install --frozen-lockfile --prefer-offline
+
       - name: Apply Drizzle migrations (CI Postgres)
         run: pnpm exec tsx scripts/run-migrations.ts
 
-      - name: Typecheck (web + server + worker + shared)
+      - name: Typecheck (web + server + worker + shared + mobile)
         env:
           NODE_OPTIONS: --max-old-space-size=8192
         run: |

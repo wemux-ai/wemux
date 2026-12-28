@@ -1,0 +1,164 @@
+name: mobile-ci
+
+on:
+  pull_request:
+    branches: [main, preview]
+    paths:
+      - 'apps/mobile/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/mobile-ci.yml'
+  push:
+    branches: [main, preview]
+    paths:
+      - 'apps/mobile/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/mobile-ci.yml'
+  workflow_dispatch:
+    inputs:
+      mobile_app_url:
+        description: EXPO_PUBLIC_WEMUX_APP_URL baked into the debug APK
+        required: false
+        default: https://wemux.ai/chat
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.24.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Mobile typecheck
+        run: pnpm typecheck
+
+      - name: Mobile unit tests
+        run: pnpm test
+
+  android-debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_WEMUX_APP_URL: ${{ inputs.mobile_app_url || 'https://wemux.ai/chat' }}
+      WEMUX_MOBILE_EMBED_DEBUG_BUNDLE: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.24.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Prebuild Android project
+        run: pnpm exec expo prebuild --platform android --no-install
+
+      - name: Cache Android SDK native packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/27.1.12297006
+            /usr/local/lib/android/sdk/ndk/27.0.12077973
+            /usr/local/lib/android/sdk/cmake/3.22.1
+            /usr/local/lib/android/sdk/build-tools/36.0.0
+            /usr/local/lib/android/sdk/platforms/android-36
+          key: ${{ runner.os }}-android-sdk-ndk27.1-27.0-cmake3.22.1-bt36-p36
+
+      - name: Install Android SDK packages
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.1.12297006" "ndk;27.0.12077973"
+
+      - name: Cache Gradle wrapper and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/build.gradle', 'apps/mobile/android/app/build.gradle', 'apps/mobile/android/gradle.properties', 'apps/mobile/android/settings.gradle', 'apps/mobile/modules/meeting-listening/android/build.gradle') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Cache CMake native dependencies and build
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/mobile/modules/meeting-listening/android/.cxx
+            apps/mobile/node_modules/.pnpm/*/node_modules/expo-modules-core/android/.cxx
+            apps/mobile/node_modules/.pnpm/*/node_modules/expo-updates/android/.cxx
+          key: ${{ runner.os }}-cmake-${{ hashFiles('apps/mobile/pnpm-lock.yaml', 'apps/mobile/modules/meeting-listening/android/build.gradle', 'apps/mobile/modules/meeting-listening/android/src/main/cpp/**', 'apps/mobile/modules/meeting-listening/android/src/main/java/**', 'apps/mobile/android/gradle.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-cmake-
+
+      - name: Cache Expo CLI state
+        uses: actions/cache@v4
+        with:
+          path: ~/.expo
+          key: ${{ runner.os }}-expo-${{ hashFiles('apps/mobile/pnpm-lock.yaml', 'apps/mobile/app.config.cjs') }}
+          restore-keys: |
+            ${{ runner.os }}-expo-
+
+      - name: Build Android debug APK
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon --console=plain --stacktrace
+
+      - name: Verify APK contents and checksum
+        working-directory: apps/mobile/android
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk"
+          ls -lh "$apk"
+          sha256sum "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libwemux_meeting_runtime.so'
+          unzip -l "$apk" | grep -q 'lib/x86_64/libwemux_meeting_runtime.so'
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          "$SDK_ROOT/build-tools/36.0.0/aapt2" dump badging "$apk" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|application-label:)' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wemux-android-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -10,14 +10,19 @@ import { loadWorkerConfig } from '../core/config'
 import { updateWorkerRuntimeState } from '../core/runtime-state'
 import { getHostComputerController, resetHostComputerRuntimeForTests } from '../host/computer/runtime'
 
-const createRequest = (method: string, body?: unknown) => {
+const createRequest = (method: string, body?: unknown, headers: http.IncomingHttpHeaders = {}) => {
   const request = new EventEmitter() as unknown as http.IncomingMessage
   request.method = method
+  request.headers = {
+    host: '127.0.0.1:48121',
+    ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    ...headers,
+  }
   Object.defineProperty(request, 'socket', {
-    value: { remoteAddress: '127.0.0.1' },
+    value: { remoteAddress: '127.0.0.1', localPort: 48121 },
     writable: true,
   })
-  const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
+  const chunks = body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]
   request[Symbol.asyncIterator] = async function* () {
     for (const chunk of chunks) {
       yield chunk
@@ -49,8 +54,9 @@ const readJsonBody = async <T,>(request: http.IncomingMessage) => {
 const invokeHostRoute = async (method: string, pathname: string, options: {
   remoteAddress?: string
   body?: unknown
+  headers?: http.IncomingHttpHeaders
 } = {}) => {
-  const request = createRequest(method, options.body)
+  const request = createRequest(method, options.body, options.headers)
   if (options.remoteAddress) {
     ;(request as unknown as { socket: { remoteAddress?: string } }).socket.remoteAddress = options.remoteAddress
   }
@@ -130,6 +136,65 @@ test('host local API rejects non-loopback requests and exposes local status/enab
       readJsonBody,
     })
     assert.equal(unrelated, false)
+  })
+})
+
+test('host local API rejects cross-origin and simple text/plain writes before mutation', async () => {
+  await withTempWorkerHome(async () => {
+    const remotePost = await invokeHostRoute('POST', '/api/host/enable', {
+      remoteAddress: '10.0.0.8',
+      body: {},
+    })
+    assert.equal(remotePost.statusCode, 403)
+
+    const crossOrigin = await invokeHostRoute('POST', '/api/host/enable', {
+      body: {},
+      headers: {
+        origin: 'https://evil.example',
+        'content-type': 'application/json',
+      },
+    })
+    assert.equal(crossOrigin.statusCode, 403)
+    assert.equal((crossOrigin.payload as { code?: string }).code, 'forbidden_origin')
+
+    const simpleForm = await invokeHostRoute('POST', '/api/host/stop', {
+      body: 'ignored',
+      headers: {
+        origin: 'https://evil.example',
+        'content-type': 'text/plain',
+      },
+    })
+    assert.equal(simpleForm.statusCode, 403)
+    assert.equal((simpleForm.payload as { code?: string }).code, 'forbidden_origin')
+
+    const sameOriginSimple = await invokeHostRoute('POST', '/api/host/stop', {
+      body: 'ignored',
+      headers: {
+        origin: 'http://127.0.0.1:48121',
+        'content-type': 'text/plain',
+      },
+    })
+    assert.equal(sameOriginSimple.statusCode, 403)
+    assert.equal((sameOriginSimple.payload as { code?: string }).code, 'unsupported_content_type')
+
+    const reboundHost = await invokeHostRoute('POST', '/api/host/stop', {
+      body: {},
+      headers: {
+        host: 'evil.example:48121',
+        'content-type': 'application/json',
+      },
+    })
+    assert.equal(reboundHost.statusCode, 403)
+    assert.equal((reboundHost.payload as { code?: string }).code, 'invalid_host')
+
+    const sameOrigin = await invokeHostRoute('POST', '/api/host/stop', {
+      body: {},
+      headers: {
+        origin: 'http://127.0.0.1:48121',
+        'content-type': 'application/json',
+      },
+    })
+    assert.equal(sameOrigin.statusCode, 200)
   })
 })
 

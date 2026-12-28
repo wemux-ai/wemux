@@ -7,6 +7,7 @@ import http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { createRequire } from 'node:module'
 import { WebSocket as NodeWebSocket, type RawData } from 'ws'
+import { getEnv } from '@shared/env'
 
 type NodeFetchRequestInit = RequestInit & {
   duplex?: 'half'
@@ -153,7 +154,7 @@ export const isAllowedMeshBridgeTargetHost = (hostname: string) => {
   }
 
   if (isLoopbackHost(normalized)) {
-    return process.env[MESH_BRIDGE_ALLOW_LOOPBACK_TARGETS] === '1'
+    return getEnv(MESH_BRIDGE_ALLOW_LOOPBACK_TARGETS) === '1'
   }
 
   if (normalized.endsWith('.local') || normalized.endsWith('.internal')) {
