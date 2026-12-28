@@ -30,7 +30,7 @@ const resolvePushSupported = () => {
     return false
   }
   // DEV 模式 SW 未注册（register-service-worker 会 unregister），不订阅。
-  if (import.meta.env.DEV) {
+  if (import.meta.env?.DEV) {
     return false
   }
   return true

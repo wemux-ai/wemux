@@ -46,7 +46,7 @@ async function collectEntryIssues(entry: MarketingContentEntry) {
   if (entry.path !== `/${entry.collection}/${entry.slug}`) {
     issues.push({
       severity: 'error',
-      message: `${entry.path}: path must match /${entry.collection}/${entry.slug} so the markdown glob maps it`,
+      message: `${entry.path}: path must match /${entry.collection}/${entry.slug} so the marketing content manifest maps it`,
     })
   }
 

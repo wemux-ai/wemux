@@ -1,29 +1,26 @@
+// [INPUT]: generated marketing content manifest + shared marketing metadata
+// [OUTPUT]: MarketingContentDocument lists/lookups and topic markdown
+// [POS]: web marketing content data layer (client + SSR)
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { getMarketingContentEntryByCollectionSlug, getMarketingContentEntryByPath, listFeaturedMarketingContentEntriesByCollection, listPublishedMarketingContentEntries, listPublishedMarketingContentEntriesByCollection, listPublishedMarketingContentEntriesByTopic, type MarketingContentCollection, type MarketingContentEntry } from '@shared/marketing-content'
 import { getMarketingTopicBySlug, listMarketingTopics, listRelatedMarketingTopics } from '@shared/marketing-topics'
 
-import topicAiNativeOrganizationOsMarkdown from '../content/topics/ai-native-organization-os.md?raw'
+import marketingContentManifest from './marketing-content.generated.json'
 
 export type MarketingContentDocument = MarketingContentEntry & {
   markdown: string
 }
 
-// 内容目录即路由来源：新增 markdown 会自动进入映射，不再维护手写清单。
-const contentMarkdownModules = import.meta.glob('../content/*/*.md', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>
-
+// 内容目录即路由来源：生成器扫描 `content/*/*.md` 产出静态清单，
+// dev/build/typecheck 自动同步，Vite 与 Node 服务器产物均无需运行时 glob。
 const contentMarkdownByPath = new Map<string, string>(
-  Object.entries(contentMarkdownModules).map(([modulePath, markdown]) => [
-    modulePath.replace(/^\.\.\/content/, '').replace(/\.md$/, ''),
-    markdown,
-  ]),
+  Object.entries(marketingContentManifest.documents),
 )
 
-const topicMarkdownBySlug = new Map<string, string>([
-  ['ai-native-organization-os', topicAiNativeOrganizationOsMarkdown],
-])
+const topicMarkdownBySlug = new Map<string, string>(
+  Object.entries(marketingContentManifest.topics),
+)
 
 export function getMarketingTopicMarkdown(slug: string) {
   return topicMarkdownBySlug.get(slug) ?? null

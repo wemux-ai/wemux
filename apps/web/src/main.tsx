@@ -30,7 +30,7 @@ const router = getRouter()
 const APP_UPDATE_TOAST_ID = 'app-update-available'
 const NATIVE_UPDATE_TOAST_ID = 'native-update-available'
 
-if (import.meta.env.DEV) {
+if (import.meta.env?.DEV) {
   void import('react-grep')
 }
 

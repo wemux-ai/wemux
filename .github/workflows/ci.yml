@@ -109,8 +109,7 @@ jobs:
           find apps/server/src -name '*.test.ts' -o -name '*.test.tsx' | sort | xargs -n 25 pnpm exec tsx --test --test-force-exit
 
       - name: Unit tests (web)
-        run: |
-          find apps/web/src -name '*.test.ts' -o -name '*.test.tsx' | xargs pnpm exec tsx --test
+        run: pnpm test:web
 
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
@@ -126,3 +125,6 @@ jobs:
 
       - name: Build (web + server)
         run: pnpm build
+
+      - name: Built server startup smoke
+        run: pnpm smoke:server

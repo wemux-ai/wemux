@@ -21,7 +21,8 @@ React + Vite + TanStack Start 前端控制台：UI、路由、交互状态、表
 | `lib/` | 客户端逻辑：API client、状态、工具函数、Electron/RN 原生桥适配 |
 | `components/commercial-*-gate.ts` | 可选扩展 UI/路由注册边界；默认为空注册表，由独立扩展按需注入 |
 | `content/` `data/` | 静态内容与数据（营销内容、`docs/` 文档站 MDX） |
-| `lib/docs/*` | 文档站数据层（shared 纯函数 + import.meta.glob 装配）、渲染、布局、搜索、AI 问答（`docs-ai-handler` 仅供 dev 中间件） |
+| `lib/marketing-content.generated.json` `lib/docs/docs-content.generated.json` | 由 `scripts/generate-web-content-manifests.mjs` 扫描 `content/` 生成；dev/build/typecheck 自动同步，确保 Vite 与 Node 服务器产物都不依赖运行时 `import.meta.glob` |
+| `lib/docs/*` | 文档站数据层（shared 纯函数 + 生成清单装配）、渲染、布局、搜索、AI 问答（`docs-ai-handler` 仅供 dev 中间件） |
 
 ## 对外接口
 
