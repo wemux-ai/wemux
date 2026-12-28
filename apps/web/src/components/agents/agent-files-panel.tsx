@@ -164,7 +164,7 @@ function AgentCloudExecutionFiles({
       <div className="flex shrink-0 items-center gap-1 border-b border-zinc-900 bg-zinc-950/60 px-3 py-1.5 text-[10px] text-zinc-500">
         <span>
           {language === 'zh'
-            ? '单一权威 = 执行位置。云节点运行时 Agent 实际读写的 R2 目录。'
+            ? '单一权威 = 执行位置。云节点运行时 Bot 实际读写的 R2 目录。'
             : 'Single source of truth = execution location. R2 files the agent reads/writes on cloud nodes.'}
         </span>
       </div>
@@ -192,7 +192,7 @@ function AgentCloudExecutionFiles({
                 <div className="flex flex-col items-center gap-2 p-8 text-center text-xs text-zinc-500">
                   <FolderOpen className="size-8 text-zinc-700" />
                   {language === 'zh'
-                    ? '暂无云节点执行文件。在此 Agent 的云节点会话中产生的文件会显示在这里。'
+                    ? '暂无云节点执行文件。在此 Bot 的云节点会话中产生的文件会显示在这里。'
                     : 'No cloud execution files yet. Files created during cloud-node runs for this agent appear here.'}
                 </div>
               ) : (
@@ -364,7 +364,7 @@ function AgentDriveFilesBrowser({ agentId }: { agentId: string }) {
           <div className="flex flex-col items-center gap-2 p-8 text-center text-xs text-zinc-500">
             <FolderOpen className="size-8 text-zinc-700" />
             {language === 'zh'
-              ? '云盘里还没有这个 Agent 的目录。创建 Agent 或首次保存灵魂/记忆后会自动初始化 agents/<id>/。'
+              ? '云盘里还没有这个 Bot 的目录。创建 Bot 或首次保存灵魂/记忆后会自动初始化 agents/<id>/。'
               : 'This agent folder is not in Drive yet. It is created when the agent is provisioned or mind files are first saved.'}
           </div>
         ) : children.length === 0 ? (
@@ -459,9 +459,9 @@ export function AgentFilesPanel({
       <section className="shrink-0 space-y-1 border border-zinc-800 bg-[#09090b] p-4">
         <SectionHeader
           icon={<FolderOpen className="size-4" />}
-          title={language === 'zh' ? 'Agent 文件' : 'Agent files'}
+          title={language === 'zh' ? 'Bot 文件' : 'Bot files'}
           description={language === 'zh'
-            ? '并排查看执行位置与云盘目录，分辨 Agent 在不同位置存了哪些东西。'
+            ? '并排查看执行位置与云盘目录，分辨 Bot 在不同位置存了哪些东西。'
             : 'Compare execution storage and Drive side by side to see where this agent keeps its files.'}
         />
       </section>

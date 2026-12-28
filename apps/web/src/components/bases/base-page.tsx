@@ -822,7 +822,7 @@ export function BasePage({ fileId }: { fileId: string }) {
       await api.decideBaseConfirmation(confirmationId, decision)
       setNotice({
         text: decision === 'approve'
-          ? '已批准。记录尚未改变，等待同一 Agent 再次提交后才会生效。'
+          ? '已批准。记录尚未改变，等待同一 Bot 再次提交后才会生效。'
           : '已拒绝该请求。',
         tone: 'info',
       })
@@ -966,14 +966,14 @@ export function BasePage({ fileId }: { fileId: string }) {
                       const target = confirmationTarget(item)
                       return (
                         <div key={item.id} className="flex flex-wrap items-center gap-2">
-                          <span>Agent {shortActorId(item.requestedByAgentId ?? item.requestedById)} 请求{actionLabel(item.action)}{target ? `「${target}」` : ''}</span>
+                          <span>Bot {shortActorId(item.requestedByAgentId ?? item.requestedById)} 请求{actionLabel(item.action)}{target ? `「${target}」` : ''}</span>
                           <button type="button" className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950" onClick={() => void decide(item.id, 'approve')}>批准</button>
                           <button type="button" className="rounded border border-amber-800 px-1.5 py-0.5 text-amber-100" onClick={() => void decide(item.id, 'reject')}>拒绝</button>
                         </div>
                       )
                     })}
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">批准后内容不会立刻改变，需同一 Agent 再次提交才会生效。</p>
+                  <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">批准后内容不会立刻改变，需同一 Bot 再次提交才会生效。</p>
                 </div>
               ) : null}
 

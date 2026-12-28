@@ -432,7 +432,7 @@ export const registerRuntimeSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       return c.json({ ok: false, message: '请至少填写一个模型 ID。' }, 400)
     }
     if (!executor) {
-      return c.json({ ok: false, message: '没有在线执行节点，无法检测 Coding Agent。' }, 400)
+      return c.json({ ok: false, message: '没有在线执行节点，无法检测 Coding Bot。' }, 400)
     }
 
     try {
@@ -641,8 +641,8 @@ export const registerRuntimeSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       ok: true,
       syncedExecutorIds,
       message: syncedExecutorIds.length > 0
-        ? `已向 ${syncedExecutorIds.length} 个在线执行节点同步 Agent 运行时配置。`
-        : '当前没有在线执行节点，新的执行节点在连接控制面后会自动获取 Agent 运行时配置。',
+        ? `已向 ${syncedExecutorIds.length} 个在线执行节点同步 Bot 运行时配置。`
+        : '当前没有在线执行节点，新的执行节点在连接控制面后会自动获取 Bot 运行时配置。',
     })
   }
 
@@ -1249,7 +1249,7 @@ export const registerRuntimeSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         userId,
         config: nextState.config,
       })
-      const messageParts = ['Agent 配置已保存。']
+      const messageParts = ['Bot 配置已保存。']
       if (managedCloudSync.totalCount > 0) {
         messageParts.push(`已重写 ${managedCloudSync.rewrittenConfigCount} 个官方云节点 worker 配置`)
         if (managedCloudSync.relabeledCount > 0) {
@@ -1267,7 +1267,7 @@ export const registerRuntimeSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       const message = messageParts.join('')
       return c.json(await withState(nextState, message, userId))
     } catch (error) {
-      return c.json({ message: error instanceof Error ? error.message : 'Agent 配置保存失败。' }, 400)
+      return c.json({ message: error instanceof Error ? error.message : 'Bot 配置保存失败。' }, 400)
     }
   })
 

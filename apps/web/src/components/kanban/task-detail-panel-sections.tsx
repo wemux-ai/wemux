@@ -1192,7 +1192,7 @@ export function TaskDetailCommentsSection({
                     {activeAgentActivities.length > 0 ? (
                       <div
                         className="mt-2 flex flex-wrap items-center gap-1.5"
-                        aria-label="正在处理此评论的 Agent"
+                        aria-label="正在处理此评论的 Bot"
                         aria-live="polite"
                       >
                         {activeAgentActivities.map((activity) => {
@@ -1245,7 +1245,7 @@ export function TaskDetailCommentsSection({
                         className="inline-flex items-center gap-1 text-[10px] text-zinc-600 hover:text-zinc-300 disabled:opacity-50"
                       >
                         <AtSign className="h-3 w-3" />
-                        交给 Agent
+                        交给 Bot
                       </button>
                       {!comment.parentCommentId && !isDeleted ? (
                         <button
@@ -1397,7 +1397,7 @@ export function TaskDetailCommentsSection({
             <div className="mb-2 overflow-hidden rounded-md border border-zinc-800 bg-[#09090b] py-1 shadow-xl">
               {filteredMentionOptions.length > 0 ? filteredMentionOptions.map((option, index) => {
                 const isAgent = option.kind === 'agent' || option.id.startsWith('agent:')
-                const targetLabel = option.kind === 'all' ? '全部' : isAgent ? 'Agent' : '成员'
+                const targetLabel = option.kind === 'all' ? '全部' : isAgent ? 'Bot' : '成员'
                 return (
                   <button
                     type="button"
@@ -1420,7 +1420,7 @@ export function TaskDetailCommentsSection({
                   </button>
                 )
               }) : (
-                <div className="px-2.5 py-2 text-xs text-zinc-600">没有匹配的成员或 Agent</div>
+                <div className="px-2.5 py-2 text-xs text-zinc-600">没有匹配的成员或 Bot</div>
               )}
             </div>
           ) : null}
@@ -1463,7 +1463,7 @@ export function TaskDetailCommentsSection({
               void uploadCommentAttachments(files)
             }}
             onClick={(event) => updateMentionMenuFromInput(commentInput, event.currentTarget.selectionStart ?? commentInput.length)}
-            placeholder="留下评论… 输入 @ 提及成员或 Agent"
+            placeholder="留下评论… 输入 @ 提及成员或 Bot"
             className="min-h-[72px] resize-y border-none bg-transparent px-0 py-0 text-[13px] leading-5 text-zinc-300 shadow-none focus-visible:ring-0"
           />
 

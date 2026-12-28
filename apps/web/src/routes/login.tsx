@@ -289,7 +289,7 @@ export function LoginPage() {
               <span className="text-lg font-semibold text-zinc-100">Wemux</span>
             </div>
             <p className="mt-10 max-w-lg text-3xl font-semibold leading-tight text-zinc-50 lg:text-4xl">
-              {tr('让任务、Agent 与工作区在同一个交付界面协作。', 'Bring tasks, agents, and workspaces into one delivery surface.')}
+              {tr('让任务、Bot 与工作区在同一个交付界面协作。', 'Bring tasks, bots, and workspaces into one delivery surface.')}
             </p>
             <p className="mt-4 max-w-lg text-sm leading-6 text-zinc-400">
               {tr('从需求分派到代码、日志和评审，桌面端持续连接你的执行环境。', 'From dispatch to code, logs, and review, the desktop app stays connected to your execution environment.')}
@@ -297,7 +297,7 @@ export function LoginPage() {
             <div className="mt-8 space-y-3 text-sm text-zinc-300">
               {[
                 tr('统一查看任务与工作区状态', 'See task and workspace status together'),
-                tr('实时跟踪 Agent 执行过程', 'Track agent execution in real time'),
+                tr('实时跟踪 Bot 执行过程', 'Track bot execution in real time'),
                 tr('集中审阅代码与交付结果', 'Review code and delivery results in one place'),
               ].map((item) => (
                 <div key={item} className="flex items-center gap-2.5">

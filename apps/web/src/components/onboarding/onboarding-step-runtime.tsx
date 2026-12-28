@@ -68,7 +68,7 @@ export function OnboardingStepRuntime({
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <h2 className="text-xl font-semibold text-zinc-50">先确认 coding agent 和模型</h2>
+        <h2 className="text-xl font-semibold text-zinc-50">先确认 coding bot 和模型</h2>
         <p className="text-sm leading-6 text-zinc-400">
           这一步可以直接从节点读取本机配置，也可以手动补一个模型进系统。
         </p>
@@ -93,7 +93,7 @@ export function OnboardingStepRuntime({
               <div>
                 <div className="text-sm font-medium text-zinc-100">从节点获取</div>
                 <div className="mt-1 text-xs text-zinc-500">
-                  {detectedExecutorName ? `检查 ${detectedExecutorName} 上已有的 agent 和模型` : '节点连上后自动检查本机状态'}
+                  {detectedExecutorName ? `检查 ${detectedExecutorName} 上已有的 Bot 和模型` : '节点连上后自动检查本机状态'}
                 </div>
               </div>
             </div>
@@ -188,7 +188,7 @@ export function OnboardingStepRuntime({
                     {selectedModel ? formatExecutionModelLabel(selectedModel) : (defaultModel ? formatExecutionModelLabel(defaultModel) : '未检测到默认模型')}
                   </div>
                   <div className="mt-1 text-xs text-zinc-500">
-                    当前 agent：{selectedAgent?.label || selectedAgentType}
+                    当前 Bot：{selectedAgent?.label || selectedAgentType}
                   </div>
                 </div>
               </div>
@@ -254,8 +254,8 @@ export function OnboardingStepRuntime({
                 </div>
                 <div className="mt-1 text-xs text-zinc-500">
                   {matchedProviderTemplate
-                    ? `${matchedProviderTemplate.label} · 加入后所有 coding agent 都能选`
-                    : '添加后会进入系统模型库，所有 coding agent 都能使用'}
+                    ? `${matchedProviderTemplate.label} · 加入后所有 coding bot 都能选`
+                    : '添加后会进入系统模型库，所有 coding bot 都能使用'}
                 </div>
               </div>
             </div>
@@ -299,7 +299,7 @@ export function OnboardingStepRuntime({
           </Field>
 
           <p className="mt-3 text-xs leading-5 text-zinc-500">
-            保存后会把这个模型写入系统模型库，并同步给所有 coding agent 使用。
+            保存后会把这个模型写入系统模型库，并同步给所有 coding bot 使用。
           </p>
         </div>
       )}

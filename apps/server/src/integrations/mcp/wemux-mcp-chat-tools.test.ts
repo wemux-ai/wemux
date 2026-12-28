@@ -69,7 +69,7 @@ test('chat.send 非 Agent 身份调用报错', async () => {
     (error: unknown) => {
       assert.ok(error instanceof McpError)
       assert.equal((error as McpError).code, ErrorCode.InvalidParams)
-      assert.match(String((error as McpError).message), /Agent 身份/)
+      assert.match(String((error as McpError).message), /Bot 身份/)
       return true
     },
   )

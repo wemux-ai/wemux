@@ -470,7 +470,7 @@ export function WorkspaceSessionChatMentionMenu({
         ) : null}
 
         {(visibleAvailableAgents.length > 0 || visibleUnavailableAgents.length > 0) ? (
-          <MentionSection title="Agent">
+          <MentionSection title="Bot">
             {visibleAvailableAgents.map(({ agent, avatarClassName, avatarUrl, description }) => (
               <MentionRow
                 key={agent.id}

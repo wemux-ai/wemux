@@ -688,7 +688,7 @@ export const taskSchema = z.object({
   gitIdentityMode: z.enum(['personal']).optional(),
   baseBranch: z.string().trim().min(1).optional(),
 }).refine((value) => [value.assigneeId, value.assigneeAgentId, value.assigneeAgentGroupId].filter(Boolean).length <= 1, {
-  message: '人类、Agent 与 Squad 负责人只能设置一个。',
+  message: '人类、Bot 与 Squad 负责人只能设置一个。',
 })
 
 export const taskWorkspaceBindingSchema = z.object({
@@ -953,7 +953,7 @@ export const taskAssigneeSchema = z.object({
   handoffPrompt: z.string().trim().max(4000).optional(),
   idempotencyKey: z.string().trim().min(1).max(200).optional(),
 }).refine((value) => [value.assigneeId, value.assigneeAgentId, value.assigneeAgentGroupId].filter(Boolean).length <= 1, {
-  message: '人类、Agent 与 Squad 负责人只能设置一个。',
+  message: '人类、Bot 与 Squad 负责人只能设置一个。',
 })
 
 export const taskUpdateSchema = z.object({
@@ -988,15 +988,15 @@ export const aiChatSchema = z.object({
 })
 
 export const agentSchema = z.object({
-  name: z.string().trim().min(1, 'Agent 名称不能为空。'),
-  type: z.string().trim().min(1, 'Agent 类型不能为空。'),
+  name: z.string().trim().min(1, 'Bot 名称不能为空。'),
+  type: z.string().trim().min(1, 'Bot 类型不能为空。'),
   endpoint: z.string().optional(),
   config: z.record(z.unknown()).optional(),
 })
 
 export const agentUpdateSchema = z.object({
-  name: z.string().trim().min(1, 'Agent 名称不能为空。'),
-  type: z.string().trim().min(1, 'Agent 类型不能为空。'),
+  name: z.string().trim().min(1, 'Bot 名称不能为空。'),
+  type: z.string().trim().min(1, 'Bot 类型不能为空。'),
   endpoint: z.string().nullable().optional(),
   config: z.record(z.unknown()).optional(),
 })

@@ -140,8 +140,8 @@ export function ModelCenterRuntimePanel({
       <Section
         title={language === 'zh' ? '默认工作区执行配置' : 'Default Workspace Execution'}
         description={language === 'zh'
-          ? '新工作区优先使用这里的节点、Coding Agent 和模型；已有工作区会优先沿用上一次成功执行的组合。'
-          : 'New workspaces use this worker, coding agent, and model. Existing workspaces prefer their last successful combination.'}
+          ? '新工作区优先使用这里的节点、Coding Bot 和模型；已有工作区会优先沿用上一次成功执行的组合。'
+          : 'New workspaces use this worker, coding bot, and model. Existing workspaces prefer their last successful combination.'}
       >
         <div className="grid gap-4 md:grid-cols-3">
           <Field label={language === 'zh' ? '执行节点' : 'Worker'}>
@@ -171,7 +171,7 @@ export function ModelCenterRuntimePanel({
               })}
             />
           </Field>
-          <Field label="Coding Agent">
+          <Field label="Coding Bot">
             <NativeSelect
               value={workspaceDefaultAgentType ?? ''}
               disabled={!workspaceDefaults.executorNodeId}
@@ -283,7 +283,7 @@ export function ModelCenterRuntimePanel({
                   })}
                 />
               </Field>
-              <Field label="Agent">
+              <Field label="Bot">
                 <Input
                   value={config.agentSettings.OpenCode.agent}
                   onChange={(event) => onConfigChange({
@@ -483,7 +483,7 @@ export function ModelCenterRuntimePanel({
                   })}
                 />
               </Field>
-              <Field label="Agent Dir" hint={language === 'zh' ? 'Pi 侧 agent 目录，可选。' : 'Optional Pi-side agent directory.'}>
+              <Field label="Bot Dir" hint={language === 'zh' ? 'Pi 侧 bot 目录，可选。' : 'Optional Pi-side bot directory.'}>
                 <Input
                   value={config.agentSettings.Pi.agentDir || ''}
                   onChange={(event) => onConfigChange({

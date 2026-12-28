@@ -189,7 +189,7 @@ export function ChatRightTaskDetail({
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-300" />
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-amber-100">
-                    {text(language, 'Agent 正在等待你的确认', 'Agent is waiting for your confirmation')}
+                    {text(language, 'Bot 正在等待你的确认', 'Bot is waiting for your confirmation')}
                   </p>
                   <p className="mt-1 leading-4 text-amber-100/70">
                     {text(language, '确认后任务将收起待确认状态并继续后续流程。', 'Confirm to clear the pending confirmation and continue.')}
@@ -291,7 +291,7 @@ export function ChatRightTaskDetail({
               <div className="space-y-2.5">
                 {sortedComments.map((comment) => {
                   const authorName = comment.authorName?.trim()
-                    || (comment.authorType === 'agent' ? text(language, 'Agent', 'Agent') : text(language, '成员', 'Member'))
+                    || (comment.authorType === 'agent' ? text(language, 'Bot', 'Bot') : text(language, '成员', 'Member'))
                   const initial = authorName.slice(0, 2).toUpperCase()
                   return (
                     <div key={comment.id} className="rounded-lg border border-zinc-900 bg-zinc-950/60 p-2.5">

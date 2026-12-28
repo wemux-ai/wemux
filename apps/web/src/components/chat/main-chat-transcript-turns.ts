@@ -240,8 +240,8 @@ export const buildMainChatTranscriptTurns = (
         turn.error = {
           message: normalizePersistedChatContent(item.entry.currentStep, getCurrentLanguage()) || (
             getCurrentLanguage() === 'zh'
-              ? 'Agent 系统对话失败'
-              : 'Agent system conversation failed'
+              ? 'Bot 系统对话失败'
+              : 'Bot system conversation failed'
           ),
         }
       }
@@ -290,7 +290,7 @@ export const formatMainChatTranscriptTurnsForCopy = (turns: ChatTranscriptTurn[]
       ].filter(Boolean)
       blocks.push(details.join('\n'))
     } else if (entry.kind === 'assistant' && entry.message.text.trim()) {
-      blocks.push(`[Agent]\n${entry.message.text.trim()}`)
+      blocks.push(`[Bot]\n${entry.message.text.trim()}`)
     }
   }
   return blocks

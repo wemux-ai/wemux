@@ -383,7 +383,7 @@ function ProviderEditorCard({
           <div className="min-w-0">
             <h4 className="text-xs font-medium text-zinc-200">{t('models.dialog.agentTest.title', { defaultValue: '可用性检测' })}</h4>
             <p className="mt-0.5 text-[11px] leading-4 text-zinc-500">
-              {t('models.dialog.agentTest.description', { defaultValue: '先测接口是否通，再用 Codex、Claude Code、OpenCode、Pi 真正发起一次短请求。只有检测通过的 Agent 会保存模型绑定。' })}
+              {t('models.dialog.agentTest.description', { defaultValue: '先测接口是否通，再用 Codex、Claude Code、OpenCode、Pi 真正发起一次短请求。只有检测通过的 Bot 会保存模型绑定。' })}
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
@@ -395,7 +395,7 @@ function ProviderEditorCard({
               {testingAgents ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
               {testingAgents
                 ? t('models.dialog.actions.testingAgents', { defaultValue: '检测中...' })
-                : t('models.dialog.actions.testAgents', { defaultValue: '检测 Agent 可用性' })}
+                : t('models.dialog.actions.testAgents', { defaultValue: '检测 Bot 可用性' })}
             </Button>
           </div>
         </div>
@@ -497,7 +497,7 @@ function AgentAvailabilityLogs({
   return (
     <div className="mt-4 overflow-hidden rounded-lg border border-zinc-900 bg-black/50">
       <div className="border-b border-zinc-900 px-3 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-500">
-        {t('models.dialog.agentTest.logs.title', { defaultValue: 'Coding Agent 检测日志' })}
+        {t('models.dialog.agentTest.logs.title', { defaultValue: 'Coding Bot 检测日志' })}
       </div>
       <div className="max-h-56 space-y-3 overflow-y-auto p-3 font-mono text-[11px] leading-5 text-zinc-300">
         {MODEL_PROFILE_AGENT_TEST_TYPES.map((agentType) => {
@@ -888,12 +888,12 @@ function ModelProfileDialog({
     const successCount = results.filter((result) => result.ok).length
     if (successCount > 0) {
       toast.success(t('models.dialog.agentTest.messages.completed', {
-        defaultValue: 'Coding Agent 检测完成：{{successCount}}/{{totalCount}} 可用',
+        defaultValue: 'Coding Bot 检测完成：{{successCount}}/{{totalCount}} 可用',
         successCount,
         totalCount: MODEL_PROFILE_AGENT_TEST_TYPES.length,
       }))
     } else {
-      toast.error(t('models.dialog.agentTest.messages.allFailed', { defaultValue: 'Coding Agent 全部检测失败，请检查模型、Key、Base URL 或 worker 状态。' }))
+      toast.error(t('models.dialog.agentTest.messages.allFailed', { defaultValue: 'Coding Bot 全部检测失败，请检查模型、Key、Base URL 或 worker 状态。' }))
     }
     setTestingAgentProviderKey((current) => (current === provider.key ? '' : current))
   }
@@ -912,7 +912,7 @@ function ModelProfileDialog({
 
     const bindings = buildExpandedBindings(providers, mode)
     if (bindings.length === 0) {
-      toast.error(t('models.dialog.validation.agentRequired', { defaultValue: '请至少检测通过一个 Coding Agent。' }))
+      toast.error(t('models.dialog.validation.agentRequired', { defaultValue: '请至少检测通过一个 Coding Bot。' }))
       return
     }
 

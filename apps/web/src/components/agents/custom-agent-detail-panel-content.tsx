@@ -329,7 +329,7 @@ export function CustomAgentDetailPanel({
   const chatBlockedReason = creating
     ? ''
     : draft.archived
-      ? language === 'zh' ? '归档后的 Agent 不会出现在可调用列表中。' : 'Archived agents are hidden from invocation lists.'
+      ? language === 'zh' ? '归档后的 Bot 不会出现在可调用列表中。' : 'Archived agents are hidden from invocation lists.'
       : !draft.enabled
         ? language === 'zh' ? '启用后，它才会出现在可调用列表中。' : 'Enable it before it can be invoked.'
         : validation.errors[0] || ''
@@ -549,7 +549,7 @@ export function CustomAgentDetailPanel({
               icon={<Cpu className="h-4 w-4" />}
               title={t('agents.custom.tabs.model')}
               description={language === 'zh'
-                ? '设置这个 Agent 的默认模型、执行端和执行节点。'
+                ? '设置这个 Bot 的默认模型、执行端和执行节点。'
                 : 'Set this agent’s default model, runtime, and executor.'}
             />
             <Field label={t('agents.custom.detail.runtime.preferredModel')}>
@@ -628,7 +628,7 @@ export function CustomAgentDetailPanel({
               icon={<Settings2 className="h-4 w-4" />}
               title={language === 'zh' ? '高级设置' : 'Advanced settings'}
               description={language === 'zh'
-                ? '管理 Agent 的治理权限。'
+                ? '管理 Bot 的治理权限。'
                 : 'Manage agent governance permissions.'}
             />
             <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
@@ -971,7 +971,7 @@ export function CustomAgentDetailPanel({
                   {selectedWorkspaceIds.size === 0 && selectedProjectIds.size === 0
                     ? (selectedAgent?.ownerUserId
                         ? (language === 'zh' ? '未共享：当前仅创建者可使用。' : 'Not shared: only the creator can use this agent.')
-                        : (language === 'zh' ? '系统 Agent 未限制作用域。' : 'This system agent is not scope-restricted.'))
+                        : (language === 'zh' ? '系统 Bot 未限制作用域。' : 'This system agent is not scope-restricted.'))
                     : (language === 'zh'
                         ? `已共享到 ${selectedWorkspaceIds.size} 个协作组织、${selectedProjectIds.size} 个项目。`
                         : `Shared with ${selectedWorkspaceIds.size} collaboration workspace(s) and ${selectedProjectIds.size} project(s).`)}

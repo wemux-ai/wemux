@@ -451,7 +451,7 @@ export function TaskDetailPanel({
           headers: getAuthHeaders(),
           signal: abortController.signal,
         })
-        if (!response.ok || !response.body) throw new Error(`Agent activity stream failed: ${response.status}`)
+        if (!response.ok || !response.body) throw new Error(`Bot activity stream failed: ${response.status}`)
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
@@ -917,9 +917,9 @@ export function TaskDetailPanel({
     try {
       const response = await api.cancelTaskAgentActivity(task.id, eventId)
       setAgentActivities(response.activities)
-      toast.success('已取消 Agent 执行。')
+      toast.success('已取消 Bot 执行。')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '取消 Agent 执行失败。')
+      toast.error(error instanceof Error ? error.message : '取消 Bot 执行失败。')
     } finally {
       setAgentActivityActionId('')
     }
@@ -938,7 +938,7 @@ export function TaskDetailPanel({
       setAssignedAgentStartPrompt('')
       toast.success(response.message)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '启动 Agent 失败。')
+      toast.error(error instanceof Error ? error.message : '启动 Bot 失败。')
     } finally {
       setAssignedAgentStarting(false)
     }
@@ -950,10 +950,10 @@ export function TaskDetailPanel({
     try {
       const response = await api.retryTaskAgentActivity(task.id, eventId, sessionMode)
       setAgentActivities(response.activities)
-      toast.success(sessionMode === 'fresh' ? '已用干净会话重新加入 Agent 队列。' : '已续接原会话重新加入 Agent 队列。')
+      toast.success(sessionMode === 'fresh' ? '已用干净会话重新加入 Bot 队列。' : '已续接原会话重新加入 Bot 队列。')
       return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '重试 Agent 执行失败。')
+      toast.error(error instanceof Error ? error.message : '重试 Bot 执行失败。')
       return false
     } finally {
       setAgentActivityActionId('')
@@ -964,11 +964,11 @@ export function TaskDetailPanel({
     try {
       const response = await api.selectMainChatSession(sessionId)
       if (response.state.selectedMainChatSessionId !== sessionId) {
-        throw new Error('这条 Agent 对话已不存在或无法访问。')
+        throw new Error('这条 Bot 对话已不存在或无法访问。')
       }
       window.location.assign('/chat')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '打开 Agent 对话失败。')
+      toast.error(error instanceof Error ? error.message : '打开 Bot 对话失败。')
     }
   }
 
@@ -1473,15 +1473,15 @@ export function TaskDetailPanel({
               <DialogTitle className="text-sm font-semibold">指派给 {pendingAgentAssignee?.name}</DialogTitle>
               <DialogDescription className="text-xs text-zinc-500">
                 {task.status === 'backlog'
-                  ? 'Backlog 任务只保存负责人，移出 Backlog 后才会启动 Agent。'
-                  : '可以立即启动 Agent，也可以先只保存负责人。'}
+                  ? 'Backlog 任务只保存负责人，移出 Backlog 后才会启动 Bot。'
+                  : '可以立即启动 Bot，也可以先只保存负责人。'}
               </DialogDescription>
 
               {task.status !== 'backlog' ? (
                 <Textarea
                   value={assignmentHandoffPrompt}
                   onChange={(event) => setAssignmentHandoffPrompt(event.target.value.slice(0, 4000))}
-                  placeholder="给 Agent 的补充指令（可选）"
+                  placeholder="给 Bot 的补充指令（可选）"
                   className="min-h-[96px] resize-y border-zinc-800 bg-zinc-950 text-sm text-zinc-200 placeholder:text-zinc-600"
                 />
               ) : null}
@@ -1522,14 +1522,14 @@ export function TaskDetailPanel({
           >
             <DialogContent className="max-w-md border-zinc-800 bg-[#09090b] text-zinc-100">
               <DialogBody className="space-y-3">
-              <DialogTitle className="text-sm font-semibold">启动已指派的 Agent</DialogTitle>
+              <DialogTitle className="text-sm font-semibold">启动已指派的 Bot</DialogTitle>
               <DialogDescription className="text-xs text-zinc-500">
-                不改变任务负责人，为当前任务创建一轮新的 Agent 执行。
+                不改变任务负责人，为当前任务创建一轮新的 Bot 执行。
               </DialogDescription>
               <Textarea
                 value={assignedAgentStartPrompt}
                 onChange={(event) => setAssignedAgentStartPrompt(event.target.value.slice(0, 4000))}
-                placeholder="给本轮 Agent 的补充指令（可选）"
+                placeholder="给本轮 Bot 的补充指令（可选）"
                 className="min-h-[96px] resize-y border-zinc-800 bg-zinc-950 text-sm text-zinc-200 placeholder:text-zinc-600"
               />
               <div className="flex justify-end gap-2">
@@ -1548,7 +1548,7 @@ export function TaskDetailPanel({
                   onClick={() => void handleStartAssignedAgent()}
                   className="h-8 bg-zinc-100 px-3 text-xs text-zinc-950 hover:bg-zinc-200"
                 >
-                  {assignedAgentStarting ? '正在启动…' : '启动 Agent'}
+                  {assignedAgentStarting ? '正在启动…' : '启动 Bot'}
                 </Button>
               </div>
               </DialogBody>

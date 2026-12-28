@@ -87,7 +87,7 @@ export const sendAgentChatMessage = async (params: {
 
   const agent = getAgent(params.agentId)
   if (!agent || (agent.ownerUserId && agent.ownerUserId !== params.userId)) {
-    return { ok: false, status: 403, message: 'Agent 不存在或无权使用。' }
+    return { ok: false, status: 403, message: 'Bot 不存在或无权使用。' }
   }
   const agentName = agent.name.trim() || agent.id
   const normalizedAttachments = (params.attachments ?? [])
@@ -105,7 +105,7 @@ export const sendAgentChatMessage = async (params: {
       return { ok: false, status: 404, message: '群聊不存在或无权访问。' }
     }
     if (!isAgentGroupMember(groupId!, params.agentId)) {
-      return { ok: false, status: 403, message: 'Agent 不是该群聊成员，无法发送消息。' }
+      return { ok: false, status: 403, message: 'Bot 不是该群聊成员，无法发送消息。' }
     }
     const sessionDetail = getWorkspaceGroupSessionDetail(workspaceId!, groupId!, sessionId!)
     if (!sessionDetail) {
@@ -133,7 +133,7 @@ export const sendAgentChatMessage = async (params: {
     const targetAgentId = params.targetAgentId?.trim()
     const targetAgent = getAgent(targetAgentId!)
     if (!targetAgent || (targetAgent.ownerUserId && targetAgent.ownerUserId !== params.userId)) {
-      return { ok: false, status: 403, message: '目标 Agent 不存在或无权使用。' }
+      return { ok: false, status: 403, message: '目标 Bot 不存在或无权使用。' }
     }
 
     publishAgentEvent({

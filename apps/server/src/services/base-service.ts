@@ -735,7 +735,7 @@ const requestConfirmation = async (
     baseId: base.id,
     ...(targetType === 'record' ? { recordId: targetId } : {}),
     expiresAt: confirmation.expiresAt,
-    message: 'Destructive Agent operation requires human confirmation before it can run.',
+    message: 'Destructive Bot operation requires human confirmation before it can run.',
   }
 }
 
@@ -757,7 +757,7 @@ const assertApprovedConfirmation = async (
     confirmation.requestedByAgentId === (ctx.agentId ?? null) &&
     confirmation.requestedById === ctx.userId
   if (!sameRequest) {
-    throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Agent or target', 403)
+    throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Bot or target', 403)
   }
   if (confirmation.status !== 'approved') {
     throw new BaseServiceError('CONFIRMATION_NOT_APPROVED', `Confirmation status is ${confirmation.status}`, 409)

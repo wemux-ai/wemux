@@ -72,7 +72,7 @@ export const ChatComposer = forwardRef<HTMLTextAreaElement, ChatComposerProps>(f
   overlay,
   overlayPlacement = 'inside',
   mentionEmptyText = 'No matching members.',
-  mentionHintText = 'Type @ to mention a member or agent.',
+  mentionHintText = 'Type @ to mention a member or bot.',
   mentionOptions = [],
   mentionTitle = 'Group Members',
   onSelectMention,

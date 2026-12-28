@@ -361,11 +361,11 @@ export function MeetingRecordsPage() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-background px-3 py-2 text-xs text-muted-foreground">
           {brainStatus?.workspaceId ? (
             brainStatus.enabled && brainStatus.brainAgentId ? (
-              <span className="text-emerald-600">已连接 Agent Brain{brainStatus.contextItemCount > 0 ? ` · ${brainStatus.contextItemCount} 条上下文` : ''}</span>
+              <span className="text-emerald-600">已连接 Bot Brain{brainStatus.contextItemCount > 0 ? ` · ${brainStatus.contextItemCount} 条上下文` : ''}</span>
             ) : brainStatus.enabled ? (
-              <span>Agent Brain 已开启，但当前工作区还没有可用的 Brain Agent。</span>
+              <span>Bot Brain 已开启，但当前工作区还没有可用的 Brain Bot。</span>
             ) : (
-              <span>当前工作区未启用 Agent Brain，价值片段不会进入 Brain。</span>
+              <span>当前工作区未启用 Bot Brain，价值片段不会进入 Brain。</span>
             )
           ) : (
             <span>未选择工作区，仅执行本地转录和价值判断。</span>
@@ -376,7 +376,7 @@ export function MeetingRecordsPage() {
 
       {listening?.running ? (
         <p className="text-sm text-emerald-600">
-          背后听写正在进行。有价值的文本会同步到 Agent 上下文。
+          背后听写正在进行。有价值的文本会同步到 Bot 上下文。
         </p>
       ) : listening?.lastError ? (
         <p className="text-sm text-destructive">{listening.lastError}</p>

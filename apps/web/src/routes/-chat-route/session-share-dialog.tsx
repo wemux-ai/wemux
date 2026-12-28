@@ -131,7 +131,7 @@ export function SessionShareDialog({ language, shareActions }: SessionShareDialo
                 <div className="space-y-1.5">
                   {directShares.map((share) => (
                     <div key={share.id} className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-sm text-zinc-300">
-                      <span className="truncate">{share.targetType === 'agent' ? text(language, 'Agent', 'Agent') : text(language, '成员', 'Member')} · {share.targetId}</span>
+                      <span className="truncate">{share.targetType === 'agent' ? text(language, 'Bot', 'Bot') : text(language, '成员', 'Member')} · {share.targetId}</span>
                       <Button
                         type="button"
                         size="icon"

@@ -114,7 +114,7 @@ export const getAgentAvatarClassName = (seed: string) => {
 export const getMainChatAgentDisplayName = (
   language: Language = getCurrentLanguage(),
 ) => {
-  return text(language, 'Agent', 'Agent')
+  return text(language, 'Bot', 'Bot')
 }
 
 export const getMainChatAgentDisplaySubtitle = (
@@ -143,8 +143,8 @@ export const createWelcomeMessage = (
   role: 'assistant',
   content: text(
     language,
-    '我是 Agent。直接说需求、问进度，或者让我帮你创建任务。',
-    'I am Agent. Tell me what you need, ask for progress, or ask me to create a task.',
+    '我是 Bot。直接说需求、问进度，或者让我帮你创建任务。',
+    'I am Bot. Tell me what you need, ask for progress, or ask me to create a task.',
   ),
   createdAt: new Date().toISOString(),
   timelineOrder: 1,
@@ -438,8 +438,8 @@ export const consumeLeadingUserEcho = (remainingEcho: string, incoming: string) 
 }
 
 const getSessionRoleLabels = (language: Language) => [
-  text(language, '协调 Agent', 'Coordinator Agent'),
-  text(language, 'Agent', 'Agent'),
+  text(language, '协调 Bot', 'Coordinator Bot'),
+  text(language, 'Bot', 'Bot'),
   text(language, '技术负责人', 'Tech Lead'),
   text(language, '需求分析师', 'Requirements Analyst'),
   text(language, '交付协调', 'Delivery Coordinator'),

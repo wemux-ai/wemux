@@ -241,7 +241,7 @@ const getMessageSenderLabel = (
 
   if (message.role === 'assistant') {
     return getWorkspaceGroupMessageAgent(options.agents, message)?.name
-      || text(language, 'Agent', 'Agent')
+      || text(language, 'Bot', 'Bot')
   }
 
   if (message.role === 'user') {
@@ -472,7 +472,7 @@ export function useWorkspaceGroupChatState(language: Language) {
           createdAt: new Date().toISOString(),
           externalRef: {
             agentId: reply.agentId,
-            agentName: agent?.name || text(language, 'Agent', 'Agent'),
+            agentName: agent?.name || text(language, 'Bot', 'Bot'),
             toolCalls: reply.toolCalls,
             streaming: true,
           },
@@ -1264,7 +1264,7 @@ export function useWorkspaceGroupChatState(language: Language) {
 
           if (event.type === 'delta') {
             const respondingAgent = options.agents.find((agent) => agent.id === event.agentId) || mentionedAgent
-            const responseStatus = `${respondingAgent?.name || text(language, 'Agent', 'Agent')} ${text(language, '正在回复...', 'is responding...')}`
+            const responseStatus = `${respondingAgent?.name || text(language, 'Bot', 'Bot')} ${text(language, '正在回复...', 'is responding...')}`
             setStreamStatus(responseStatus)
             setSessionExecutionById((current) => ({
               ...current,
@@ -1514,7 +1514,7 @@ export function WorkspaceGroupMainPanel(props: {
     return groupState.options.members.find((member) => member.id === updatedBy)?.name || ''
   }, [detail?.conversation.announcementUpdatedBy, groupState.options.members])
   const activeResponderAgent = groupState.activeResponderAgent
-  const activeResponderLabel = activeResponderAgent?.name || text(language, 'Agent', 'Agent')
+  const activeResponderLabel = activeResponderAgent?.name || text(language, 'Bot', 'Bot')
   const activeResponderAvatarUrl = activeResponderAgent?.avatarUrl?.trim() || undefined
   const memberAvatarById = useMemo(() => {
     return new Map(
@@ -1563,7 +1563,7 @@ export function WorkspaceGroupMainPanel(props: {
           label: agent.name,
           description: agent.role,
           avatarUrl: agent.avatarUrl?.trim() || undefined,
-          kindLabel: text(language, 'Agent', 'Agent'),
+          kindLabel: text(language, 'Bot', 'Bot'),
           keywords: [agent.name, agent.role, agent.status, agent.kind],
         })
         return items
@@ -1826,8 +1826,8 @@ export function WorkspaceGroupMainPanel(props: {
           <p className="mt-2 text-sm text-zinc-600">
             {text(
               language,
-              '群聊消息只有在 @ 到 Agent 时才会触发回复；多个 @ 会按出现顺序依次处理，并共享同一会话上下文。',
-              'Group messages only trigger replies when they mention agents. Multiple mentions run in order and share the same session context.',
+              '群聊消息只有在 @ 到 Bot 时才会触发回复；多个 @ 会按出现顺序依次处理，并共享同一会话上下文。',
+              'Group messages only trigger replies when they mention bots. Multiple mentions run in order and share the same session context.',
             )}
           </p>
         </div>
@@ -2033,8 +2033,8 @@ export function WorkspaceGroupMainPanel(props: {
               emptyTitle={text(language, '还没有消息', 'No messages yet')}
               emptyDescription={text(
                 language,
-                '发一条消息，开始这次群会话。输入 @ 可提及成员、Agent、会话、文档或工作区。',
-                'Send a message to start this group session. Type @ to mention a member, agent, session, document, or workspace.',
+                '发一条消息，开始这次群会话。输入 @ 可提及成员、Bot、会话、文档或工作区。',
+                'Send a message to start this group session. Type @ to mention a member, bot, session, document, or workspace.',
               )}
               hideProcessBehindLog
               mentionTargets={memberMentionTargets}
@@ -2063,12 +2063,12 @@ export function WorkspaceGroupMainPanel(props: {
             mentionOptions={mentionOptions}
             onMentionQueryChange={setMentionQuery}
             mentionTitle={text(language, '提及', 'Mentions')}
-            mentionHintText={text(language, '输入 @ 选择成员、Agent、会话、工作区或文档', 'Type @ to mention a member, agent, session, workspace, or document.')}
+            mentionHintText={text(language, '输入 @ 选择成员、Bot、会话、工作区或文档', 'Type @ to mention a member, bot, session, workspace, or document.')}
             mentionEmptyText={text(language, '没有匹配的成员或文档。', 'No matching members or documents.')}
             placeholder={text(
               language,
-              '输入消息：@Agent 会启动回复，@成员会发送通知，@文档会附带引用。',
-              'Type a message: @Agent starts a reply, @member sends a notification, @document adds a reference.',
+              '输入消息：@Bot 会启动回复，@成员会发送通知，@文档会附带引用。',
+              'Type a message: @Bot starts a reply, @member sends a notification, @document adds a reference.',
             )}
             className={cn(
               'px-3 py-3 pr-1 text-sm leading-6',
@@ -2169,7 +2169,7 @@ export function WorkspaceGroupMainPanel(props: {
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-500">
                   <span className="inline-flex items-center gap-1.5">
                     <AtSign className="size-3" />
-                    {text(language, '@Agent 启动回复，@成员发送通知', '@Agent starts a reply; @member sends a notification')}
+                    {text(language, '@Bot 启动回复，@成员发送通知', '@Bot starts a reply; @member sends a notification')}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <CornerDownLeft className="size-3" />

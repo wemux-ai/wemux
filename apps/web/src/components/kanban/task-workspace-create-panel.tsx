@@ -246,9 +246,9 @@ function TaskWorkspaceCreateFooterControls({
             ...option,
             icon: <RuntimeIcon runtime={option.value} size={15} />,
           }))}
-          placeholder="选择 Agent"
-          searchPlaceholder="搜索 Agent"
-          emptyText="没有匹配的 Agent"
+          placeholder="选择 Bot"
+          searchPlaceholder="搜索 Bot"
+          emptyText="没有匹配的 Bot"
           triggerClassName={contextTriggerClassName}
           contentClassName="w-72"
           onChange={(value) => onAgentTypeChange(value as Task['agentType'])}

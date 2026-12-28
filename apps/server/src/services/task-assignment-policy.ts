@@ -26,19 +26,19 @@ export type TaskAssignmentDecision = {
 }
 
 export const TASK_ASSIGNMENT_REQUIRED_MESSAGE = [
-  '任务还没有负责 Agent。默认行为是先问用户指派给谁，不要自己接单执行。',
-  '用 agent.list 读取候选 Agent，把候选列表给用户；用户选定后用 task.assign 指派，必要时带上 handoffPrompt。',
+  '任务还没有负责 Bot。默认行为是先问用户指派给谁，不要自己接单执行。',
+  '用 agent.list 读取候选 Bot，把候选列表给用户；用户选定后用 task.assign 指派，必要时带上 handoffPrompt。',
   '只有用户明确要求你自己做时，才把负责人指派给你自己并继续执行。',
 ].join('')
 
 const messages: Record<TaskAssignmentDispatchReason, string> = {
-  dispatch: '任务已指派给负责 Agent，并已加入执行队列。',
-  self: '你就是这个任务的负责 Agent，不会再排队新的指派事件；本轮按工作区原则继续执行。',
+  dispatch: '任务已指派给负责 Bot，并已加入执行队列。',
+  self: '你就是这个任务的负责 Bot，不会再排队新的指派事件；本轮按工作区原则继续执行。',
   unassigned: TASK_ASSIGNMENT_REQUIRED_MESSAGE,
   backlog: 'Backlog 任务只登记负责人，不启动执行；任务离开 Backlog 后再启动。',
   // 不要再指向 task.assign(startMode="now")：负责人已登记，重复指派会命中 unchanged 而不派发。
-  parked: '任务已登记负责人但未启动；需要执行时由用户在任务里启动 Agent。',
-  unchanged: '负责人没有变化，不重复派发；需要重跑时由用户在任务里启动 Agent。',
+  parked: '任务已登记负责人但未启动；需要执行时由用户在任务里启动 Bot。',
+  unchanged: '负责人没有变化，不重复派发；需要重跑时由用户在任务里启动 Bot。',
 }
 
 /**

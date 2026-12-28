@@ -296,7 +296,7 @@ export function DocPage({ fileId }: { fileId: string }) {
       await api.decideDocConfirmation(confirmationId, decision)
       setNotice({
         text: decision === 'approve'
-          ? '已批准。文档仍保留，待发起删除的 Agent 再次提交后才会进入回收站。'
+          ? '已批准。文档仍保留，待发起删除的 Bot 再次提交后才会进入回收站。'
           : '已拒绝该删除请求。',
         tone: 'info',
       })
@@ -488,7 +488,7 @@ export function DocPage({ fileId }: { fileId: string }) {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
                         <span className="flex-1">
-                          Agent {shortActorId(confirmation.requestedByAgentId ?? confirmation.requestedById)} 请求删除此文档
+                          Bot {shortActorId(confirmation.requestedByAgentId ?? confirmation.requestedById)} 请求删除此文档
                         </span>
                         <button
                           type="button"
@@ -510,7 +510,7 @@ export function DocPage({ fileId }: { fileId: string }) {
                         </button>
                       </div>
                       <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">
-                        批准后文档仍保留，需该 Agent 再次提交才会进入回收站。{formatDateTime(confirmation.expiresAt)} 前有效。
+                        批准后文档仍保留，需该 Bot 再次提交才会进入回收站。{formatDateTime(confirmation.expiresAt)} 前有效。
                       </p>
                     </div>
                   ))}

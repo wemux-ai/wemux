@@ -224,7 +224,7 @@ test('Agent lifecycle entries keep one activity identity and expose the run summ
 
   assert.ok(lifecycleEntries.length >= 3)
   assert.ok(lifecycleEntries.every((entry) => entry.activityId === 'event-1'))
-  assert.ok(lifecycleEntries.every((entry) => entry.activityLabel === '评论 @Agent · 第 1 次'))
+  assert.ok(lifecycleEntries.every((entry) => entry.activityLabel === '评论 @Bot · 第 1 次'))
   assert.equal(
     lifecycleEntries.find((entry) => entry.kind === 'agent_finished')?.detail,
     'Updated README and verified the focused tests.',

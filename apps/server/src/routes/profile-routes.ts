@@ -152,9 +152,9 @@ export const registerProfileRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     const viewerId = getUserIdFromHeader(c)!
     const agentId = c.req.param('agentId')
     const agent = getAgent(agentId)
-    if (!agent) return jsonError(c, 'Agent 不存在。', 404)
+    if (!agent) return jsonError(c, 'Bot 不存在。', 404)
     if (!(await canReadAgentProfile(viewerId, agent.ownerUserId ?? null))) {
-      return jsonError(c, '无权查看该 Agent 工作记录。', 403)
+      return jsonError(c, '无权查看该 Bot 工作记录。', 403)
     }
     const records = await listWorkRecords('agent', agentId, 50)
     return c.json({ workRecords: records })
@@ -176,9 +176,9 @@ export const registerProfileRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     const viewerId = getUserIdFromHeader(c)!
     const agentId = c.req.param('agentId')
     const agent = getAgent(agentId)
-    if (!agent) return jsonError(c, 'Agent 不存在。', 404)
+    if (!agent) return jsonError(c, 'Bot 不存在。', 404)
     if (!(await canReadAgentProfile(viewerId, agent.ownerUserId ?? null))) {
-      return jsonError(c, '无权查看该 Agent 画像。', 403)
+      return jsonError(c, '无权查看该 Bot 画像。', 403)
     }
     const profile = await getAgentProfile(agentId)
     return c.json({ profile })
@@ -189,9 +189,9 @@ export const registerProfileRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     const userId = getUserIdFromHeader(c)!
     const agentId = c.req.param('agentId')
     const agent = getAgent(agentId)
-    if (!agent) return jsonError(c, 'Agent 不存在。', 404)
+    if (!agent) return jsonError(c, 'Bot 不存在。', 404)
     if (agent.ownerUserId && agent.ownerUserId !== userId) {
-      return jsonError(c, '只有 Agent 的所有者才能更新画像。', 403)
+      return jsonError(c, '只有 Bot 的所有者才能更新画像。', 403)
     }
     const parsed = agentProfileSchema.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) return jsonError(c, '参数错误。', 400)
@@ -220,7 +220,7 @@ export const registerProfileRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     if (parsed.data.actorType === 'agent') {
       const agent = getAgent(parsed.data.actorId)
       if (!agent || (agent.ownerUserId && agent.ownerUserId !== userId)) {
-        return jsonError(c, 'Agent 不存在或无权记录。', 403)
+        return jsonError(c, 'Bot 不存在或无权记录。', 403)
       }
     }
     const record = await createWorkRecord(parsed.data)

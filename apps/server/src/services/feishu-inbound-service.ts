@@ -91,10 +91,10 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
   const data = event as FeishuInboundEvent
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const feishu = readCustomAgentConfig(agent.config).channels.feishu
-  if (!feishu.enabled) return { ok: false, error: { status: 400, message: '当前 Agent 未启用飞书渠道。' } }
+  if (!feishu.enabled) return { ok: false, error: { status: 400, message: '当前 Bot 未启用飞书渠道。' } }
 
   const message = data.message
   if (message?.message_type !== 'text') return { ok: true, ignored: true, reason: 'unsupported_message_type' }
@@ -112,7 +112,7 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
   const text = parseText(message.content)
   if (!senderUserId || !messageId || !text) return { ok: true, ignored: true, reason: 'invalid_message' }
   if (!feishu.appId.trim() || !feishu.appSecret.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 的飞书 App ID / App Secret 未配置。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 的飞书 App ID / App Secret 未配置。' } }
   }
 
   const config = { appId: feishu.appId, appSecret: feishu.appSecret }
@@ -139,7 +139,7 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
   })
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
-  if (!ownerUserId) return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+  if (!ownerUserId) return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
@@ -208,7 +208,7 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
     })
     .catch(async (error) => {
       await clearWorkingReaction()
-      const message = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const message = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[feishu] Failed to generate inbound response:', error)
       if (cardUpdater) {
         const updated = await cardUpdater.finish('error', message)

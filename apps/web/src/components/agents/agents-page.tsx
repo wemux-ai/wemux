@@ -40,7 +40,7 @@ import { CustomAgentDetailPanel } from './custom-agent-detail-panel'
 import { CustomAgentRegistrySidebar } from './custom-agent-registry-sidebar'
 import { CreateWizardPanel, type SettingsTab } from './custom-agent-detail-panel-shared'
 
-const getAgentInitials = (name: string) => (name.trim() || 'Agent').slice(0, 2).toUpperCase()
+const getAgentInitials = (name: string) => (name.trim() || 'Bot').slice(0, 2).toUpperCase()
 
 export function AgentsPage({
   requestedAgentId,
@@ -174,7 +174,7 @@ export function AgentsPage({
   const selectedProfile = selectedAgent ? parseCustomAgentProfile(selectedAgent) : null
   const liveStatuses = useAgentLiveStatuses()
   const selectedAgentLiveStatus = selectedAgent ? getAgentLiveStatus(liveStatuses, selectedAgent.id, selectedAgent.name) : undefined
-  const agentDisplayName = selectedAgent?.name || (language === 'zh' ? '选择一个 Agent' : 'Select an agent')
+  const agentDisplayName = selectedAgent?.name || (language === 'zh' ? '选择一个 Bot' : 'Select an agent')
   const agentStatus = draft.archived
       ? { label: language === 'zh' ? '已归档' : 'Archived', dotClassName: 'bg-rose-400' }
       : !draft.enabled
@@ -261,14 +261,14 @@ export function AgentsPage({
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label={language === 'zh' ? '更多 Agent 操作' : 'More agent actions'}
+                    aria-label={language === 'zh' ? '更多 Bot 操作' : 'More agent actions'}
                     className="border-zinc-800 bg-zinc-950 text-zinc-400 hover:bg-zinc-900 hover:text-zinc-50"
                   >
                     <MoreHorizontal />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuLabel>{language === 'zh' ? '管理 Agent' : 'Manage agent'}</DropdownMenuLabel>
+                  <DropdownMenuLabel>{language === 'zh' ? '管理 Bot' : 'Manage agent'}</DropdownMenuLabel>
                   <DropdownMenuGroup>
                     <DropdownMenuItem disabled={importing} onSelect={() => importInputRef.current?.click()}>
                       <Upload />

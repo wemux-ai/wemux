@@ -442,7 +442,7 @@ const TableRowItem = memo(function TableRowItem({
           />
         </div>
 
-        {/* Agent */}
+        {/* Bot */}
         <div className="flex items-center">
           {workspace.agentType ? (
             <RuntimeLabel runtime={workspace.agentType} size={14} showLabel={false} />

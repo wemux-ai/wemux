@@ -100,12 +100,12 @@ export function SessionForwardDialog({ language, shareActions }: SessionForwardD
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">{text(language, '协作 Agent', 'Agents')}</p>
+                  <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">{text(language, '协作 Bot', 'Bots')}</p>
                   <span className="text-[11px] text-zinc-600">{forwardTargetAgentIds.length} {text(language, '已选', 'selected')}</span>
                 </div>
                 <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/40 p-2">
                   {forwardOptions.agents.length === 0 ? (
-                    <p className="px-2 py-4 text-center text-xs text-zinc-600">{text(language, '暂无可用 Agent', 'No agents available')}</p>
+                    <p className="px-2 py-4 text-center text-xs text-zinc-600">{text(language, '暂无可用 Bot', 'No bots available')}</p>
                   ) : forwardOptions.agents.map((agent) => {
                     const checked = forwardTargetAgentIds.includes(agent.id)
                     return (

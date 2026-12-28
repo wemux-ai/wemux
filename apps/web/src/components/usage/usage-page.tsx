@@ -641,7 +641,7 @@ function TeamAgentsCard({ teamId, period }: { teamId: string; period: UsagePerio
       setAgents(response.agents)
       setError('')
     } else {
-      setError(response?.message || '无法加载团队 Agent')
+      setError(response?.message || '无法加载团队 Bot')
     }
   }, [teamId, period])
 
@@ -669,21 +669,21 @@ function TeamAgentsCard({ teamId, period }: { teamId: string; period: UsagePerio
         <div className="flex items-center gap-1.5">
           <Bot className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
           <div>
-            <h3 className="text-xs font-medium text-zinc-400">团队 Agent</h3>
-            <p className="mt-0.5 text-[10px] text-zinc-600">协作区成员拥有的 Agent；管理员可启停，Agent 仍归成员所有</p>
+            <h3 className="text-xs font-medium text-zinc-400">团队 Bot</h3>
+            <p className="mt-0.5 text-[10px] text-zinc-600">协作区成员拥有的 Bot；管理员可启停，Bot 仍归成员所有</p>
           </div>
         </div>
       </div>
       {error ? <p className="px-4 py-4 text-xs text-rose-400 sm:px-5">{error}</p> : null}
       {agents !== null && agents.length === 0 ? (
-        <p className="px-4 py-6 text-center text-xs text-zinc-500 sm:px-5">协作区成员还没有创建 Agent。</p>
+        <p className="px-4 py-6 text-center text-xs text-zinc-500 sm:px-5">协作区成员还没有创建 Bot。</p>
       ) : null}
       {agents !== null && agents.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-zinc-800 text-[11px] uppercase tracking-wider text-zinc-500">
-                <th className="py-2 pl-4 pr-4 font-medium sm:pl-5">Agent</th>
+                <th className="py-2 pl-4 pr-4 font-medium sm:pl-5">Bot</th>
                 <th className="py-2 pr-4 font-medium">归属成员</th>
                 <th className="py-2 pr-4 font-medium">状态</th>
                 <th className="py-2 pr-4 font-medium">运行次数</th>
@@ -831,7 +831,7 @@ export function UsagePage() {
 
   const tabs: Array<{ id: UsageTabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'summary', label: '我的用量', icon: UserIcon },
-    { id: 'agents', label: '我的 Agent', icon: Bot },
+    { id: 'agents', label: '我的 Bot', icon: Bot },
     { id: 'team', label: '团队用量', icon: Users },
   ]
 
@@ -840,7 +840,7 @@ export function UsagePage() {
       <section className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-base font-semibold text-zinc-50">{t('nav.usage')}</h1>
-          <p className="mt-0.5 text-xs text-zinc-500">Token 用量统计：个人、Agent 与团队维度</p>
+          <p className="mt-0.5 text-xs text-zinc-500">Token 用量统计：个人、Bot 与团队维度</p>
         </div>
         <div className="flex items-center gap-1 self-start rounded-lg border border-zinc-800 bg-zinc-950/60 p-0.5">
           {PERIOD_OPTIONS.map((option) => (
@@ -986,16 +986,16 @@ export function UsagePage() {
                 </div>
               </div>
               <div className="min-w-0 border-t border-zinc-800 p-4 sm:p-5 xl:border-l xl:border-t-0">
-                <PanelHeader title={tab !== 'team' ? '按 Agent' : '成员用量'} />
+                <PanelHeader title={tab !== 'team' ? '按 Bot' : '成员用量'} />
                 <div className="mt-4">
                   {tab !== 'team' ? (
                     <UsageBarList
                       rows={activeSummary.byAgent.map((row) => ({
-                        label: row.agentName ?? row.agentId ?? '未命名 Agent',
+                        label: row.agentName ?? row.agentId ?? '未命名 Bot',
                         value: row.totals.totalTokens,
                         meta: `${formatTokenCount(row.totals.totalTokens)} tokens · ${row.runCount} 次`,
                       }))}
-                      emptyLabel="还没有 Agent 调用记录"
+                      emptyLabel="还没有 Bot 调用记录"
                     />
                   ) : (
                     <MemberTable members={teamData?.members ?? []} isAdmin={isTeamAdminView} onSetQuota={setQuotaDialogMember} />
@@ -1054,7 +1054,7 @@ export function UsagePage() {
         </div>
       ) : (
         <div className="rounded-xl border border-zinc-800 bg-zinc-950/55 p-10 text-center text-sm text-zinc-500">
-          还没有 token 消耗数据。Agent 执行产生用量后这里会显示统计。
+          还没有 token 消耗数据。Bot 执行产生用量后这里会显示统计。
         </div>
       )}
     </div>
@@ -1065,7 +1065,7 @@ const RUN_KIND_LABEL: Record<string, string> = {
   task: '任务执行',
   main_chat: '主聊天',
   workspace_turn: '工作区会话',
-  agent_event: 'Agent 事件',
+  agent_event: 'Bot 事件',
   direct_chat: '直聊',
   group_chat: '群聊',
 }

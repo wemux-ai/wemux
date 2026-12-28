@@ -45,7 +45,7 @@ export const MEETING_MODEL_CATALOG: readonly MeetingModelDefinition[] = [
   {
     id: 'minicpm5-value',
     name: 'MiniCPM5 价值判断模型',
-    description: 'GGUF Q4_K_M，约 656 MB；负责判断哪些会议片段值得进入 Agent 上下文。',
+    description: 'GGUF Q4_K_M，约 656 MB；负责判断哪些会议片段值得进入 Bot 上下文。',
     fileName: 'MiniCPM5-1B-Q4_K_M.gguf',
     sizeBytes: 688_065_920,
     sha256: '81b64d05a23b17b34c475f42b3e72fbde62d4b92cc34541f7a8031d0752deafa',

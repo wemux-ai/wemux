@@ -165,7 +165,7 @@ export function CreateTaskModal({
   const modalTaskLabel = parentTask
     ? t('createTask.modal.newSubtask')
     : isAgentQuickCreate
-      ? '通过 Agent 创建'
+      ? '通过 Bot 创建'
     : requirementType === 'requirement'
       ? t('createTask.modal.newRequirement')
       : t('createTask.modal.newTask')
@@ -204,8 +204,8 @@ export function CreateTaskModal({
     () => [
       {
         value: '',
-        label: creationMode === 'agent' ? '由 Agent 选择' : t('createTask.modal.noProject'),
-        description: creationMode === 'agent' ? 'Agent 会根据任务内容和项目上下文选择' : t('createTask.modal.projectPlaceholder'),
+        label: creationMode === 'agent' ? '由 Bot 选择' : t('createTask.modal.noProject'),
+        description: creationMode === 'agent' ? 'Bot 会根据任务内容和项目上下文选择' : t('createTask.modal.projectPlaceholder'),
         shortcutHint: '0',
       },
       ...projectOptions,
@@ -220,7 +220,7 @@ export function CreateTaskModal({
     () => quickCreateAgentCandidates.map((agent) => ({
       value: agent.id.replace(/^agent:/, ''),
       label: agent.name,
-      description: 'Agent',
+      description: 'Bot',
       avatarUrl: agent.avatarUrl,
     })),
     [quickCreateAgentCandidates],
@@ -588,7 +588,7 @@ export function CreateTaskModal({
               <span className="inline-flex h-6 max-w-[12rem] items-center rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-300">
                 <span className="truncate">
                   {creationMode === 'agent' && !localProjectId
-                    ? '由 Agent 选择'
+                    ? '由 Bot 选择'
                     : currentProject?.name ?? t('createTask.modal.unselectedProject')}
                 </span>
               </span>
@@ -663,7 +663,7 @@ export function CreateTaskModal({
                   className="h-8 px-3 text-xs"
                 >
                   <Bot data-icon="inline-start" />
-                  通过 Agent
+                  通过 Bot
                 </Button>
               </div>
             ) : null}
@@ -676,7 +676,7 @@ export function CreateTaskModal({
                     <AssigneeChipSelect
                       value={creatorAgentId}
                       options={quickCreateAgentOptions}
-                      emptyLabel="选择 Agent"
+                      emptyLabel="选择 Bot"
                       triggerClassName="max-w-[12rem]"
                       side="bottom"
                       sideOffset={6}
@@ -688,7 +688,7 @@ export function CreateTaskModal({
                     <ProjectChipSelect
                       value={localProjectId}
                       options={searchableProjectOptions}
-                      emptyLabel="由 Agent 选择"
+                      emptyLabel="由 Bot 选择"
                       triggerClassName="max-w-[12rem]"
                       side="bottom"
                       sideOffset={6}
@@ -703,7 +703,7 @@ export function CreateTaskModal({
                     autoFocus
                     value={quickCreateRequest}
                     onChange={(event) => setQuickCreateRequest(event.target.value)}
-                    placeholder="告诉 Agent 要创建什么任务，例如：修复 Web 项目里收件箱加载缓慢的问题"
+                    placeholder="告诉 Bot 要创建什么任务，例如：修复 Web 项目里收件箱加载缓慢的问题"
                     className={cn(
                       'resize-none rounded-lg',
                       expanded ? 'min-h-[24rem] flex-1' : 'min-h-[10rem]',
@@ -755,14 +755,14 @@ export function CreateTaskModal({
                   value={handoffPrompt}
                   onChange={(event) => setHandoffPrompt(event.target.value.slice(0, 4000))}
                   disabled={assignmentStartMode === 'parked' || status === 'backlog'}
-                  placeholder="给 Agent 的补充指令（可选）"
+                  placeholder="给 Bot 的补充指令（可选）"
                   className="min-h-[64px] resize-y border-zinc-800 bg-zinc-950 text-xs text-zinc-200 placeholder:text-zinc-600"
                 />
                 <Switch
                   checked={status !== 'backlog' && assignmentStartMode === 'now'}
                   disabled={status === 'backlog'}
                   onCheckedChange={(checked) => setAssignmentStartMode(checked ? 'now' : 'parked')}
-                  label={status === 'backlog' ? 'Backlog 任务只保存负责人' : '指派后立即启动 Agent'}
+                  label={status === 'backlog' ? 'Backlog 任务只保存负责人' : '指派后立即启动 Bot'}
                   containerClassName="px-0 py-0"
                   labelClassName="text-[11px] text-zinc-400"
                 />

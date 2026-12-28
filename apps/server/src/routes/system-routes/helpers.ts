@@ -144,7 +144,7 @@ export const findConflictingAgentName = (name: string, userId: string, currentId
 }
 
 export const resolveImportedAgentName = (name: string, userId: string) => {
-  const baseName = name.trim().slice(0, 80) || 'Imported Agent'
+  const baseName = name.trim().slice(0, 80) || 'Imported Bot'
   if (!findConflictingAgentName(baseName, userId)) {
     return baseName
   }

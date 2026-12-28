@@ -366,7 +366,7 @@ export function SheetPage({ fileId }: { fileId: string }) {
     try {
       await api.decideSheetConfirmation(confirmationId, decision)
       setNotice({
-        text: decision === 'approve' ? '已批准。表格内容尚未改变，等待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。',
+        text: decision === 'approve' ? '已批准。表格内容尚未改变，等待同一 Bot 再次提交后才会生效。' : '已拒绝该请求。',
         tone: 'info',
       })
       await loadConfirmations()
@@ -499,19 +499,19 @@ export function SheetPage({ fileId }: { fileId: string }) {
             <div className="mx-4 mt-3 shrink-0 rounded-lg border border-amber-900/60 bg-amber-950/25 px-3 py-2 text-xs text-amber-100" data-testid="sheet-confirmations">
               <p className="mb-1.5 flex items-center gap-2 font-medium">
                 <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
-                有 {confirmations.length} 个 Agent 操作等待你确认
+                有 {confirmations.length} 个 Bot 操作等待你确认
               </p>
               <div className="space-y-1.5">
                 {confirmations.map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center gap-2">
                     <span>{actionLabel(item.action)}</span>
-                    <span className="text-[11px] text-amber-200/70">Agent {shortActorId(item.requestedByAgentId ?? item.requestedById)}</span>
+                    <span className="text-[11px] text-amber-200/70">Bot {shortActorId(item.requestedByAgentId ?? item.requestedById)}</span>
                     <button type="button" className="rounded bg-amber-200 px-1.5 py-0.5 text-amber-950" onClick={() => void decide(item.id, 'approve')}>批准</button>
                     <button type="button" className="rounded border border-amber-800 px-1.5 py-0.5 text-amber-100" onClick={() => void decide(item.id, 'reject')}>拒绝</button>
                   </div>
                 ))}
               </div>
-              <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">批准后内容不会立刻改变，需同一 Agent 再次提交才会生效。</p>
+              <p className="mt-1.5 text-[11px] leading-4 text-amber-200/60">批准后内容不会立刻改变，需同一 Bot 再次提交才会生效。</p>
             </div>
           ) : null}
 

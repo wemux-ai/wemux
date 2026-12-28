@@ -627,8 +627,8 @@ export const executorWsRequests = {
       executorId,
       pending: pendingAgentSessionLists,
       timeoutMs,
-      offlineMessage: '执行器当前未在线，无法读取本地 Agent 会话。',
-      timeoutMessage: '执行器读取本地 Agent 会话超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法读取本地 Bot 会话。',
+      timeoutMessage: '执行器读取本地 Bot 会话超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent-sessions.list.request',
         requestId,
@@ -649,8 +649,8 @@ export const executorWsRequests = {
       executorId,
       pending: pendingAgentSessionReads,
       timeoutMs,
-      offlineMessage: '执行器当前未在线，无法读取本地 Agent 会话详情。',
-      timeoutMessage: '执行器读取本地 Agent 会话详情超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法读取本地 Bot 会话详情。',
+      timeoutMessage: '执行器读取本地 Bot 会话详情超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent-sessions.read.request',
         requestId,
@@ -1415,8 +1415,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirResult>({
       executorId, pending: pendingAgentWorkdirRequests, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法访问 Agent 工作目录。',
-      timeoutMessage: '执行器 Agent 工作目录请求超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法访问 Bot 工作目录。',
+      timeoutMessage: '执行器 Bot 工作目录请求超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.request',
         requestId,
@@ -1441,8 +1441,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirDownloadResult>({
       executorId, pending: pendingAgentWorkdirDownloads, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法下载 Agent 工作目录文件。',
-      timeoutMessage: '执行器 Agent 工作目录下载超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法下载 Bot 工作目录文件。',
+      timeoutMessage: '执行器 Bot 工作目录下载超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.download.request',
         requestId,
@@ -1465,8 +1465,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirReadResult>({
       executorId, pending: pendingAgentWorkdirReads, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法预览 Agent 工作目录文件。',
-      timeoutMessage: '执行器 Agent 工作目录文件预览超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法预览 Bot 工作目录文件。',
+      timeoutMessage: '执行器 Bot 工作目录文件预览超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.read.request',
         requestId,

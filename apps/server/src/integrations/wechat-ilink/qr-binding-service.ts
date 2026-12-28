@@ -70,7 +70,7 @@ const createSession = (agentId: string, initiatorUserId: string, qrcode: string,
 
 const saveBoundConfig = (agentId: string, result: WeixinQrStatusResponse) => {
   const current = agentService.getAgent(agentId)
-  if (!current) throw new Error('Agent 不存在。')
+  if (!current) throw new Error('Bot 不存在。')
   const profile = readCustomAgentConfig(current.config)
   const updated = agentService.updateAgent(current.id, {
     name: current.name,
@@ -91,7 +91,7 @@ const saveBoundConfig = (agentId: string, result: WeixinQrStatusResponse) => {
       },
     }),
   })
-  if (!updated) throw new Error('Agent 不存在。')
+  if (!updated) throw new Error('Bot 不存在。')
   return updated
 }
 
@@ -186,9 +186,9 @@ const runBindingPollLoop = async (sessionId: string, session: BindingSession) =>
 export const beginWechatQrBinding = async (agentId: string, initiatorUserId: string) => {
   cleanExpiredSessions()
   const current = agentService.getAgent(agentId)
-  if (!current) throw new Error('Agent 不存在。')
+  if (!current) throw new Error('Bot 不存在。')
   if (readCustomAgentConfig(current.config).channels.wechat.enabled) {
-    throw new Error('当前 Agent 已绑定微信，请先断开再重新绑定。')
+    throw new Error('当前 Bot 已绑定微信，请先断开再重新绑定。')
   }
 
   const sessionId = randomUUID()

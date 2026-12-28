@@ -10,14 +10,17 @@ import {
   resolveDesktopHostNativeBinary,
   buildWorkerConfigCandidates,
   buildWorkerConsolePortCandidates,
+  buildEnvironmentWorkerPortCandidates,
   buildWorkerPortProbeCandidates,
   ensureLocalWorker,
   inspectLocalWorkerInstallation,
+  pairLocalWorkerWithCode,
   planLocalWorkerEnsure,
   probeWorker,
   probeWorkerPort,
   readWorkerPairingState,
   resolveDesktopWorkerEnvironment,
+  resolveDevWorkerLauncher,
   startLocalWorkerService,
 } from './local-worker.mjs'
 
@@ -165,7 +168,11 @@ test('ensure planner never starts a running worker and reports stable offline re
   )
   assert.deepEqual(
     planLocalWorkerEnsure({ running: false, paired: false, cliAvailable: true, serviceInstalled: false }),
-    { action: 'none', reason: 'not_paired' },
+    { action: 'start', reason: 'pairing_required' },
+  )
+  assert.deepEqual(
+    planLocalWorkerEnsure({ running: false, paired: false, cliAvailable: false, serviceInstalled: true }),
+    { action: 'start', reason: 'pairing_required' },
   )
   assert.deepEqual(
     planLocalWorkerEnsure({ running: false, paired: true, cliAvailable: false, serviceInstalled: true }),
@@ -222,11 +229,15 @@ test('ensureLocalWorker reports not_installed without calling start', async () =
   assert.equal(startCalls, 0)
 })
 
-test('ensureLocalWorker reports not_paired without calling start', async () => {
+test('ensureLocalWorker starts an installed unpaired worker so the desktop shell can pair it', async () => {
   let startCalls = 0
+  let probeCalls = 0
   const status = await ensureLocalWorker({
-    probe: async () => offlineProbe,
-    installationLoader: () => ({ ...installedAndPaired, paired: false }),
+    probe: async () => {
+      probeCalls += 1
+      return probeCalls >= 2 ? onlineProbe : offlineProbe
+    },
+    installationLoader: () => ({ ...installedAndPaired, paired: false, executorId: null }),
     start: async () => {
       startCalls += 1
       return { started: true, method: 'supervisor' }
@@ -236,8 +247,10 @@ test('ensureLocalWorker reports not_paired without calling start', async () => {
     sleepImpl: async () => {},
   })
 
-  assert.equal(status.reason, 'not_paired')
-  assert.equal(startCalls, 0)
+  assert.equal(status.reason, 'started')
+  assert.equal(status.running, true)
+  assert.equal(status.paired, false)
+  assert.equal(startCalls, 1)
 })
 
 test('ensureLocalWorker starts once and waits for the worker to answer', async () => {
@@ -573,4 +586,97 @@ test('ensureLocalWorker passes the host sidecar environment to the worker launch
   })
   assert.equal(status.reason, 'started')
   assert.equal(seenEnv?.WEMUX_HOST_NATIVE_BINARY, '/resources/host-native/wemux-host-darwin')
+})
+
+
+test('buildEnvironmentWorkerPortCandidates keeps the desktop probe inside its own environment', () => {
+  const development = buildEnvironmentWorkerPortCandidates({ environment: 'development' })
+  assert.deepEqual(development[0], { environment: 'development', port: 48121 })
+  assert.ok(development.every((candidate) => candidate.environment === 'development'))
+  assert.ok(!development.some((candidate) => candidate.port === 48123))
+
+  const preview = buildEnvironmentWorkerPortCandidates({ environment: 'preview' })
+  assert.deepEqual(preview[0], { environment: 'preview', port: 48123 })
+
+  const production = buildEnvironmentWorkerPortCandidates({ environment: 'production' })
+  assert.deepEqual(production[0], { environment: 'production', port: 48100 })
+})
+
+test('resolveDevWorkerLauncher points at the repo worker entry without hardcoding machine names', () => {
+  const files = new Set([
+    '/repo/package.json',
+    '/repo/node_modules/tsx/dist/cli.mjs',
+    '/repo/apps/worker/src/index.ts',
+  ])
+  const launcher = resolveDevWorkerLauncher({
+    repoRoot: '/repo',
+    env: { WEMUX_DEV_NODE_PATH: '/opt/node/bin/node' },
+    exists: (filePath) => files.has(filePath),
+    platform: 'darwin',
+  })
+  assert.equal(launcher.command, '/opt/node/bin/node')
+  assert.deepEqual(launcher.args, [
+    '/repo/node_modules/tsx/dist/cli.mjs',
+    '/repo/apps/worker/src/index.ts',
+    'daemon',
+  ])
+  assert.equal(launcher.cwd, '/repo')
+  assert.equal(launcher.env.NODE_ENV, 'development')
+  assert.equal(launcher.env.WEMUX_WORKER_PORT_PROFILE, 'development')
+  assert.equal(launcher.env.WEMUX_WORKER_PORT, '48121')
+  assert.equal(launcher.env.WEMUX_CLOUD_URL, 'http://127.0.0.1:8989')
+})
+
+test('startLocalWorkerService launches the repo dev worker', async () => {
+  const commandCalls = []
+  const result = await startLocalWorkerService({
+    platform: 'darwin',
+    installation: {
+      cliPath: null,
+      serviceInstalls: [],
+      paired: false,
+      devWorker: {
+        command: '/opt/node/bin/node',
+        args: ['/repo/node_modules/tsx/dist/cli.mjs', '/repo/apps/worker/src/index.ts', 'daemon'],
+        cwd: '/repo',
+        env: { NODE_ENV: 'development', WEMUX_WORKER_PORT_PROFILE: 'development' },
+      },
+    },
+    spawnImpl: (command, args, options) => {
+      commandCalls.push([command, ...args, options.cwd])
+      return createDetachedChild()
+    },
+  })
+  assert.deepEqual(result, { started: true, method: 'dev' })
+  assert.equal(commandCalls.length, 1)
+  assert.equal(commandCalls[0][0], '/opt/node/bin/node')
+})
+
+test('pairLocalWorkerWithCode posts the pairing code to the loopback worker API', async () => {
+  const calls = []
+  const result = await pairLocalWorkerWithCode({
+    port: 48121,
+    pairingCode: 'ABC12345',
+    name: 'test-machine',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init })
+      return new Response(JSON.stringify({ config: { executorId: 'exec-local' } }), { status: 200 })
+    },
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.executorId, 'exec-local')
+  assert.equal(calls[0].url, 'http://127.0.0.1:48121/api/pair')
+  assert.equal(calls[0].init.method, 'POST')
+  assert.deepEqual(JSON.parse(calls[0].init.body), { pairingCode: 'ABC12345', name: 'test-machine' })
+})
+
+test('pairLocalWorkerWithCode surfaces worker pairing errors', async () => {
+  const result = await pairLocalWorkerWithCode({
+    port: 48121,
+    pairingCode: 'EXPIRED',
+    fetchImpl: async () => new Response(JSON.stringify({ message: '配对码已过期。' }), { status: 400 }),
+  })
+  assert.deepEqual(result, { ok: false, statusCode: 400, error: '配对码已过期。' })
+  assert.equal((await pairLocalWorkerWithCode({ port: 0, pairingCode: 'X' })).ok, false)
+  assert.equal((await pairLocalWorkerWithCode({ port: 48121, pairingCode: '' })).ok, false)
 })

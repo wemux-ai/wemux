@@ -19,7 +19,7 @@ export const GLOBAL_SEARCH_GROUP_ORDER: GlobalSearchType[] = [
 export const GLOBAL_SEARCH_GROUP_LABELS: Record<GlobalSearchType, { zh: string; en: string }> = {
   chat: { zh: '会话', en: 'Chats' },
   workspace: { zh: '工作区', en: 'Workspaces' },
-  agent: { zh: 'Agent', en: 'Agents' },
+  agent: { zh: 'Bot', en: 'Bots' },
   contact: { zh: '联系人', en: 'Contacts' },
   project: { zh: '项目', en: 'Projects' },
   task: { zh: '任务', en: 'Tasks' },

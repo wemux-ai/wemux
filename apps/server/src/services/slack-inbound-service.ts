@@ -48,11 +48,11 @@ export const processSlackInboundMessage = async ({
 }): Promise<SlackInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const slack = readCustomAgentConfig(agent.config).channels.slack
   if (!slack.enabled || !slack.botToken.trim() || !slack.appToken.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用 Slack 渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用 Slack 渠道。' } }
   }
   if (event.isBot) return { ok: true, ignored: true, reason: 'bot_message' }
   if (!event.ts) return { ok: true, ignored: true, reason: 'missing_ts' }
@@ -60,7 +60,7 @@ export const processSlackInboundMessage = async ({
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
   const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
@@ -91,7 +91,7 @@ export const processSlackInboundMessage = async ({
       if (!result.ok) console.error('[slack] Failed to reply to inbound message:', result.message)
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[slack] Failed to generate inbound response:', error)
       const result = await sendSlackMessage({
         botToken: slack.botToken.trim(),

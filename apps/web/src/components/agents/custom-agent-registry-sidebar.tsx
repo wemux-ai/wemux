@@ -22,7 +22,7 @@ export type AgentRegistryRuntimeFilter = 'all' | RuntimeId
 export type AgentRegistryCategoryFilter = 'all' | CustomAgentProfile['category']
 export type TemplateLibraryCategoryFilter = 'all' | CustomAgentProfile['category']
 
-const getAgentInitials = (name: string) => (name.trim() || 'Agent').slice(0, 2).toUpperCase()
+const getAgentInitials = (name: string) => (name.trim() || 'Bot').slice(0, 2).toUpperCase()
 
 export function CustomAgentRegistrySidebar({
   loading,

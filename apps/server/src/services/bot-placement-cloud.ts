@@ -22,7 +22,7 @@ export const BOT_PLACEMENT_SERVICE_ERROR_MESSAGES = {
   cloud_provider_disabled: '托管云节点当前不可用。',
   cloud_start_failed: '托管云节点启动失败。',
   no_eligible_node: '没有可用的执行节点。',
-  agent_choice_disabled: 'BOT 策略未允许 Agent 自主选择节点。',
+  agent_choice_disabled: 'BOT 策略未允许 Bot 自主选择节点。',
   session_node_locked: '当前会话节点已锁定，不能在运行中切换节点。',
 } as const
 

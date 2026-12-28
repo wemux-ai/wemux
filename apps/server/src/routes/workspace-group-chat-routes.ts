@@ -128,7 +128,7 @@ const buildAgentOptions = (userId: string, collaborationWorkspaceId: string) => 
       return {
         id: agent.id,
         name: agent.name,
-        role: access.profile.role || access.profile.category || '自定义 Agent',
+        role: access.profile.role || access.profile.category || '自定义 Bot',
         avatarUrl: access.profile.avatarUrl || undefined,
         status: agent.status,
         kind: 'custom' as const,
@@ -140,7 +140,7 @@ const buildAgentOptions = (userId: string, collaborationWorkspaceId: string) => 
 
 const BRAIN_INTENT_LABELS: Record<WorkspaceBrainDecision['intent'], string> = {
   task_request: '任务请求',
-  agent_request: 'Agent 请求',
+  agent_request: 'Bot 请求',
   question: '提问',
   chat: '闲聊',
   none: '未识别',
@@ -190,8 +190,8 @@ const buildProjectedHistoryContent = (
   }
 
   if (message.role === 'assistant') {
-    const agentName = readExternalRefString(message, 'agentName') || 'Agent'
-    return `[Agent ${agentName}] ${message.content}`
+    const agentName = readExternalRefString(message, 'agentName') || 'Bot'
+    return `[Bot ${agentName}] ${message.content}`
   }
 
   return message.content
@@ -398,12 +398,12 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
     const validAgentIds = new Set(availableAgents.map((agent) => agent.id))
     const requestedAgentIds = new Set(payload.agentMemberIds.map((item) => item.trim()).filter(Boolean))
     if (requestedAgentIds.size === 0) {
-      return jsonError(c, '请至少选择一个群内 Agent。', 400)
+      return jsonError(c, '请至少选择一个群内 Bot。', 400)
     }
 
     for (const agentId of requestedAgentIds) {
       if (!validAgentIds.has(agentId)) {
-        return jsonError(c, `Agent ${agentId} 不存在或不可用。`, 404)
+        return jsonError(c, `Bot ${agentId} 不存在或不可用。`, 404)
       }
     }
     const members = await listWorkspaceMembers(workspaceId)
@@ -494,16 +494,16 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
 
     if (payload.orchestratorAgentId) {
       if (!buildAgentOptions(userId, workspaceId).some((agent) => agent.id === payload.orchestratorAgentId)) {
-        return jsonError(c, 'Agent 不存在或不可用。', 404)
+        return jsonError(c, 'Bot 不存在或不可用。', 404)
       }
       if (!detail.members.some((member) => (
         member.memberType === 'agent' && member.memberId === payload.orchestratorAgentId
       ))) {
-        return jsonError(c, '主持 Agent 必须是群内 Agent。', 400)
+        return jsonError(c, '主持 Bot 必须是群内 Bot。', 400)
       }
 
       const updatedDetail = updateWorkspaceGroupOrchestrator(workspaceId, conversationId, payload.orchestratorAgentId)
-      if (!updatedDetail) return jsonError(c, '主持 Agent 更新失败。', 409)
+      if (!updatedDetail) return jsonError(c, '主持 Bot 更新失败。', 409)
       detail = updatedDetail
 
       for (const task of loadState().tasks) {
@@ -601,7 +601,7 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
     } else {
       const availableAgents = buildAgentOptions(userId, workspaceId)
       if (!availableAgents.some((agent) => agent.id === payload.memberId)) {
-        return jsonError(c, 'Agent 不存在或不可用。', 404)
+        return jsonError(c, 'Bot 不存在或不可用。', 404)
       }
     }
 
@@ -642,7 +642,7 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
     if (memberType === 'agent') {
       const agentCount = currentDetail.members.filter((member) => member.memberType === 'agent').length
       if (agentCount <= 1) {
-        return jsonError(c, '群里至少需要保留一个 Agent。', 400)
+        return jsonError(c, '群里至少需要保留一个 Bot。', 400)
       }
       if (currentDetail.conversation.orchestratorAgentId === memberId) {
         const clearedDetail = clearWorkspaceGroupOrchestrator(workspaceId, conversationId)
@@ -1023,9 +1023,9 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
 
         sendEvent({
           type: 'status',
-          content: '群聊 Agent 正在分析上下文...',
+          content: '群聊 Bot 正在分析上下文...',
           status: 'thinking',
-          currentStep: '群聊 Agent 正在分析上下文...',
+          currentStep: '群聊 Bot 正在分析上下文...',
         })
 
         try {
@@ -1067,7 +1067,7 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
           const appState = ensureMainChatState(loadState(), userId)
           for (const [index, targetAgentId] of mentionedAgentIds.entries()) {
             const selectedAgent = availableAgents.find((agent) => agent.id === targetAgentId)
-            const agentName = selectedAgent?.name || 'Agent'
+            const agentName = selectedAgent?.name || 'Bot'
             sendEvent({
               type: 'status',
               content: `${agentName} 正在分析上下文...`,
@@ -1208,7 +1208,7 @@ export const registerWorkspaceGroupChatRoutes = (app: Hono, requireAuth: Middlew
             content: '',
             toolCalls: allToolCalls,
             status: 'complete',
-            currentStep: `已完成 ${mentionedAgentIds.length} 个 Agent 的顺序回复`,
+            currentStep: `已完成 ${mentionedAgentIds.length} 个 Bot 的顺序回复`,
           })
           completed = mentionedAgentIds.length > 0
         } catch (error) {

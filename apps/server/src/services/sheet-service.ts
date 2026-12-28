@@ -270,10 +270,10 @@ const rememberSnapshot = async (file: DriveFileRecord, saved: BaseSheetSnapshotR
 }
 
 const confirmationMessage = (action: SheetConfirmationAction) => {
-  if (action === 'delete_sheet') return 'Deleting a sheet as an Agent requires human confirmation.'
-  if (action === 'import_sheet') return 'Importing over a sheet as an Agent requires human confirmation.'
-  if (action === 'restore_sheet') return 'Restoring a sheet version as an Agent requires human confirmation.'
-  return 'Overwriting a sheet as an Agent requires human confirmation.'
+  if (action === 'delete_sheet') return 'Deleting a sheet as a Bot requires human confirmation.'
+  if (action === 'import_sheet') return 'Importing over a sheet as a Bot requires human confirmation.'
+  if (action === 'restore_sheet') return 'Restoring a sheet version as a Bot requires human confirmation.'
+  return 'Overwriting a sheet as a Bot requires human confirmation.'
 }
 
 const requestConfirmation = async (
@@ -328,7 +328,7 @@ const consumeMatchingConfirmation = async (
     confirmation.requestedByType === 'agent' &&
     confirmation.requestedByAgentId === ctx.agentId &&
     confirmation.requestedById === ctx.userId
-  if (!sameRequest) throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Agent or sheet', 403)
+  if (!sameRequest) throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Bot or sheet', 403)
   if (confirmation.status !== 'approved') throw new BaseServiceError('CONFIRMATION_NOT_APPROVED', `Confirmation status is ${confirmation.status}`, 409)
   if (Date.parse(confirmation.expiresAt) <= Date.now()) throw new BaseServiceError('CONFIRMATION_EXPIRED', 'Confirmation has expired', 410)
   if (confirmation.payloadHash !== payloadHash) throw new BaseServiceError('CONFIRMATION_STALE', 'Confirmation payload does not match', 409)

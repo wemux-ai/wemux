@@ -123,7 +123,7 @@ function clampSidebarWidth(width: number) {
 }
 
 function getAgentInitials(name: string) {
-  return (name.trim() || "Agent").slice(0, 2).toUpperCase()
+  return (name.trim() || "Bot").slice(0, 2).toUpperCase()
 }
 
 function getSidebarAgentProfile(agent: AgentRecord) {
@@ -1886,36 +1886,6 @@ export function AppSidebar() {
                       })}
                     </ProjectSidebarSubsection>
                   ) : null}
-                </SidebarSection>
-
-                <SidebarSection
-                  title={t('nav.agents')}
-                  isAlpha
-                  onAdd={openAgentCreate}
-                >
-                  {agents.length > 0 ? (
-                    <AgentSidebarGroups
-                      agents={agents}
-                      currentPath={currentPath}
-                      executors={executors}
-                      language={language}
-                      selectedAgentId={isInboxActive ? '' : selectedAgentId}
-                      primaryAgentId={serverPrimaryAgentId ?? resolvePrimaryAgentId(agents)}
-                      onSelectAgent={openBotChat}
-                      onOpenSettings={openAgentsPage}
-                      isMobile={isMobile}
-                      t={t}
-                    />
-                  ) : agentsLoading ? (
-                    <div className="space-y-2 rounded-lg border border-zinc-900/70 bg-zinc-950/30 px-3 py-3">
-                      <div className="h-8 animate-pulse rounded-md bg-zinc-900/80" />
-                      <div className="h-8 animate-pulse rounded-md bg-zinc-900/60" />
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/40 px-3 py-3 text-xs text-zinc-500">
-                      {t('sidebar.noAgents')}
-                    </div>
-                  )}
                 </SidebarSection>
 
                 <section className="space-y-0.5 px-3">

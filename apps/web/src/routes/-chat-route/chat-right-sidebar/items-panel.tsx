@@ -281,7 +281,7 @@ export function ChatRightItemsPanel({
                 : text(language, '暂无任务', 'No tasks yet')}
               description={scope === 'relevant' && allTasks.length > 0
                 ? text(language, '切换到“全部”可以查看所有可见任务。', 'Switch to All to browse every visible task.')
-                : text(language, 'Agent 创建任务或向你提出任务提案后会出现在这里。', 'Tasks created by your agent or proposed to you will show up here.')}
+                : text(language, 'Bot 创建任务或向你提出任务提案后会出现在这里。', 'Tasks created by your bot or proposed to you will show up here.')}
             />
           ) : null}
 

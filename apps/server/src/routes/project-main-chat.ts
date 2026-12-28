@@ -190,7 +190,7 @@ const resolveSessionAssistantAuthor = (session: MainChatSession, userId: string)
 
   return {
     authorType: 'agent' as const,
-    authorName: 'Agent',
+    authorName: 'Bot',
   }
 }
 
@@ -857,7 +857,7 @@ export const executeMainAgentChat = async (
   const normalizedState = ensureMainChatState(state, userId)
   const assistantPatch: Partial<ChatMessage> = {
     agentRunningStatus: 'complete',
-    currentStep: 'Agent 系统对话已完成',
+    currentStep: 'Bot 系统对话已完成',
     reasoning: prepared.reasoning,
     toolCalls: prepared.toolCalls,
     usage: prepared.usage,
@@ -959,7 +959,7 @@ const buildCustomChatWorkerPrompt = (
     ),
     '',
     `默认工作目录: ${workDirPath}`,
-    '这个 Agent 的自由文件工作区仅限默认工作目录。Agent 根目录下的隐藏 .system 区域属于 wemux 自己管理，不应主动读写。',
+    '这个 Bot 的自由文件工作区仅限默认工作目录。Bot 根目录下的隐藏 .system 区域属于 wemux 自己管理，不应主动读写。',
     '',
     historySection,
     `用户消息：${message.trim()}`,
@@ -1167,7 +1167,7 @@ export const requestMainChatExecutorReply = async (params: {
   params.onEvent?.({
     type: 'status',
     status: 'thinking',
-    currentStep: 'Agent 系统正在分析上下文...',
+    currentStep: 'Bot 系统正在分析上下文...',
   })
 
   if (!customAgent && targetSession.cwd?.trim()) {
@@ -1211,7 +1211,7 @@ export const requestMainChatExecutorReply = async (params: {
       cwd,
       agentWorkdir: customAgent ? { agentId: customAgent.agent.id, sessionId: targetSession.id, workspaceId: targetSession.workspaceId } : undefined,
       computer: executorResult.computerContext,
-      title: customAgent ? `wemux Agent Chat · ${customAgent.agent.name}` : 'wemux Main Agent Chat',
+      title: customAgent ? `wemux Bot Chat · ${customAgent.agent.name}` : 'wemux Main Bot Chat',
       prompt,
       executionModel,
       agentSettings,
@@ -1275,7 +1275,7 @@ export const requestMainChatExecutorReply = async (params: {
             params.onEvent?.({
               type: 'status',
               status: 'executing',
-              currentStep: statusPayload.message?.trim() || 'Agent 系统正在调用工具与整理回复',
+              currentStep: statusPayload.message?.trim() || 'Bot 系统正在调用工具与整理回复',
             })
             return
           }
@@ -1284,7 +1284,7 @@ export const requestMainChatExecutorReply = async (params: {
             params.onEvent?.({
               type: 'status',
               status: 'thinking',
-              currentStep: statusPayload.message?.trim() || 'Agent 系统正在重试',
+              currentStep: statusPayload.message?.trim() || 'Bot 系统正在重试',
             })
           }
           return
@@ -1406,7 +1406,7 @@ export const requestMainChatExecutorReply = async (params: {
           params.onEvent?.({
             type: 'status',
             status: part.state.status === 'pending' || part.state.status === 'running' ? 'executing' : 'thinking',
-            currentStep: `Agent 系统正在调用工具：${part.tool}`,
+            currentStep: `Bot 系统正在调用工具：${part.tool}`,
           })
         }
       },
@@ -1447,7 +1447,7 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: false as const,
       status: 503 as const,
-      output: normalizeMainChatErrorMessage(error instanceof Error ? error.message : 'Agent 系统对话失败。'),
+      output: normalizeMainChatErrorMessage(error instanceof Error ? error.message : 'Bot 系统对话失败。'),
       sessionId: undefined,
       agentType: effectiveAgentType,
       continuationScope,
@@ -1512,7 +1512,7 @@ export const streamMainChatResponse = async (params: {
       stateWithUserMsg,
       params.sessionId,
       'thinking',
-      'Agent 系统正在分析上下文...',
+      'Bot 系统正在分析上下文...',
     )
     await publishState(stateWithRunningSession)
 
@@ -1675,7 +1675,7 @@ export const streamMainChatResponse = async (params: {
     }
 
     if (!streamResult.ok) {
-      const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || 'Agent 系统对话失败')
+      const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || 'Bot 系统对话失败')
       if (streamResult.ephemeral) {
         // 执行节点/运行时不可用属于系统条件下，不作为助手消息写入会话或侧栏预览，
         // 只把会话运行态恢复为 idle 并通过 error 事件把可操作提示返回当前页面。
@@ -1747,7 +1747,7 @@ export const streamMainChatResponse = async (params: {
         params.sessionId,
         {
           agentRunningStatus: 'complete',
-          currentStep: 'Agent 系统对话已完成',
+          currentStep: 'Bot 系统对话已完成',
           // 正常收尾也显式标注，渲染层才能区分「完整」与「未记录」，
           // 而不是把 undefined 一律当成完整回答。
           finishReason: 'end_turn',
@@ -1776,7 +1776,7 @@ export const streamMainChatResponse = async (params: {
       toolCalls: streamResult.toolCalls,
       usage: streamResult.usage,
       status: 'complete',
-      currentStep: 'Agent 系统对话已完成',
+      currentStep: 'Bot 系统对话已完成',
     }
     params.sendEvent(doneEvent)
     publishMainChatEvent(resolvedSessionId, 'message_saved', {

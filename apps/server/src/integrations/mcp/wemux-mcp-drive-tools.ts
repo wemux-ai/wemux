@@ -101,8 +101,8 @@ const fileIdSchema = z.object({ fileId: z.string().min(1).describe('文件/文�
 
 const permissionsSetSchema = z.object({
   fileId: z.string().min(1).describe('文件/文件夹 ID'),
-  principalType: z.enum(['user', 'agent']).describe('协作者类型：user=用户 / agent=Agent'),
-  principalId: z.string().min(1).describe('协作者 ID（用户 ID 或 Agent ID）'),
+  principalType: z.enum(['user', 'agent']).describe('协作者类型：user=用户 / agent=Bot'),
+  principalId: z.string().min(1).describe('协作者 ID（用户 ID 或 Bot ID）'),
   role: z.enum(['read', 'edit', 'manage']).describe('权限角色：read=只读 / edit=可编辑 / manage=可管理'),
 })
 
@@ -222,7 +222,7 @@ export const registerWemuxMcpDriveTools = (server: McpServer, ctx: WemuxMcpConte
     description: '在云盘创建或覆盖文本文件（Markdown / HTML / 纯文本）。\n'
       + '- 创建：传 workspaceId（组织）或不传 personal（个人）+ name + content\n'
       + '- 覆盖：传 fileId，用新内容直接覆盖原文件（不保留版本历史）\n'
-      + 'Agent 会话中生成的文档/报告/页面请用本工具写入云盘，供人类与其他 Agent 查看。',
+      + 'Bot 会话中生成的文档/报告/页面请用本工具写入云盘，供人类与其他 Bot 查看。',
     inputSchema: textFileSchema,
   }, async (input) => {
     // 覆盖已有文件（写回：直接覆盖，不建版本历史）

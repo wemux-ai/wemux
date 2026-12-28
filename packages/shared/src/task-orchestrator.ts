@@ -17,8 +17,8 @@ const pickAgent = (_description: string, _difficulty: TaskDifficulty) => DEFAULT
 const stepDefinitions: Array<Pick<OrchestrationStep, 'key' | 'title' | 'detail'>> = [
   { key: 'understand', title: '需求理解', detail: '解析自然语言需求并补齐项目上下文。' },
   { key: 'worktree', title: 'Worktree 准备', detail: '创建 feature 分支和独立 worktree。' },
-  { key: 'select_agent', title: 'Agent 选择', detail: '根据任务难度与本地依赖确认合适的 Coding Agent 执行链路。' },
-  { key: 'dispatch', title: '需求裁剪下发', detail: '将需求转成子 Agent 更容易执行的指令。' },
+  { key: 'select_agent', title: 'Bot 选择', detail: '根据任务难度与本地依赖确认合适的 Coding Bot 执行链路。' },
+  { key: 'dispatch', title: '需求裁剪下发', detail: '将需求转成子 Bot 更容易执行的指令。' },
   { key: 'verify', title: '结果验证', detail: '检查变更结果并准备运行验证。' },
   { key: 'handoff', title: '人工确认', detail: '校验通过后等待人工最终确认。' },
 ]
@@ -152,7 +152,7 @@ export const createTaskFromRequirement = (
     toolCalls: [],
     logs: [
       createExecutionLog('user', trimmedDescription),
-      createExecutionLog('system', '协调 Agent 已接收需求，正在做需求理解与技术栈分析。'),
+      createExecutionLog('system', '协调 Bot 已接收需求，正在做需求理解与技术栈分析。'),
     ],
     history: [{ id: crypto.randomUUID(), label: '待处理', at: timestamp }],
     orchestration: createOrchestration(),
@@ -253,8 +253,8 @@ export const advanceTask = (task: Task, config: AgentConfig): Task => {
     nextStatus === 'in_progress'
       ? `${task.agentType} 已收到裁剪需求，正在准备执行环境。`
       : nextStatus === 'in_review'
-        ? `执行 Agent 已返回结果，协调 Agent 开始验证。当前最大重试次数为 ${config.maxRetries}。`
-        : '协调 Agent 已完成结果验证，任务进入人工确认阶段。'
+        ? `执行 Bot 已返回结果，协调 Bot 开始验证。当前最大重试次数为 ${config.maxRetries}。`
+        : '协调 Bot 已完成结果验证，任务进入人工确认阶段。'
 
   return {
     ...task,
@@ -276,7 +276,7 @@ export const retryTask = (task: Task): Task => {
     retryCount: task.retryCount + 1,
     updatedAt: timestamp,
     needsHumanConfirm: false,
-    logs: [...task.logs, createExecutionLog('review', '协调 Agent 发起重试：补充失败上下文并要求执行 Agent 修复后重新提交。')],
+    logs: [...task.logs, createExecutionLog('review', '协调 Bot 发起重试：补充失败上下文并要求执行 Bot 修复后重新提交。')],
     history: [...task.history, { id: crypto.randomUUID(), label: '开发中', at: timestamp }],
     orchestration: task.orchestration.map((step) => ({
       ...step,
@@ -302,7 +302,7 @@ export const buildAssistantReply = (task: Task): ChatMessage => ({
   role: 'assistant',
   content: task.requirementType === 'requirement'
     ? `我已记录新需求“${task.title}”。它会先停留在 Backlog，等待进一步排期或转成可执行任务。`
-    : `我已创建任务“${task.title}”。接下来请在任务详情里选择工作区、执行 Agent 和起始分支，再启动执行。`,
+    : `我已创建任务“${task.title}”。接下来请在任务详情里选择工作区、执行 Bot 和起始分支，再启动执行。`,
   createdAt: new Date().toISOString(),
 })
 

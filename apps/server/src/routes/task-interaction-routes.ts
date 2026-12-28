@@ -1030,7 +1030,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     const message = nextAssigneeAgentGroupId
       ? '任务已指派给 Squad，由负责人接单协调。'
       : nextAssigneeAgentId
-        ? '任务已指派给 Agent。'
+        ? '任务已指派给 Bot。'
         : nextAssigneeId
           ? '任务负责人已更新。'
           : '已清除任务负责人。'
@@ -1041,16 +1041,16 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     const userId = getUserIdFromHeader(c)!
     const taskId = c.req.param('id')
     const input = taskAssignedAgentStartSchema.safeParse(await c.req.json().catch(() => ({})))
-    if (!input.success) return c.json({ message: 'Agent 启动参数无效。' }, 400)
+    if (!input.success) return c.json({ message: 'Bot 启动参数无效。' }, 400)
 
     const state = loadState()
     const taskResult = getAuthorizedTask(state, userId, taskId)
     if (!taskResult.task || !taskResult.project) return jsonError(c, taskResult.message, taskResult.status)
     if (!taskResult.task.assigneeAgentId) {
-      return c.json({ message: '请先给任务指派一个 Agent。' }, 409)
+      return c.json({ message: '请先给任务指派一个 Bot。' }, 409)
     }
     if (taskResult.task.status === 'backlog') {
-      return c.json({ message: 'Backlog 任务不能启动 Agent，请先调整任务状态。' }, 409)
+      return c.json({ message: 'Backlog 任务不能启动 Bot，请先调整任务状态。' }, 409)
     }
 
     const assignment = resolveTaskAgentAssignment({
@@ -1060,13 +1060,13 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     })
     if (!assignment.ok) return c.json({ message: assignment.message }, assignment.status)
     const assigneeAgentId = assignment.agentId
-    if (!assigneeAgentId) return c.json({ message: '请先给任务指派一个 Agent。' }, 409)
+    if (!assigneeAgentId) return c.json({ message: '请先给任务指派一个 Bot。' }, 409)
     const activeActivity = listTaskAgentActivities(taskId).find((activity) => (
       activity.agentId === assigneeAgentId
       && (activity.status === 'pending' || activity.status === 'running' || activity.status === 'waiting')
     ))
     if (activeActivity) {
-      return c.json({ message: '该 Agent 已在处理这个任务。' }, 409)
+      return c.json({ message: '该 Bot 已在处理这个任务。' }, 409)
     }
 
     const readiness = await resolveAgentDispatchReadiness(assigneeAgentId, userId)
@@ -1090,7 +1090,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     })
 
     return c.json({
-      message: 'Agent 已加入执行队列。',
+      message: 'Bot 已加入执行队列。',
       activities: listTaskAgentActivities(taskId),
     })
   })
@@ -1394,7 +1394,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
 
     const activity = listTaskAgentActivities(taskId).find((item) => item.id === eventId)
     if (!activity) {
-      return c.json({ message: 'Agent 执行活动不存在。' }, 404)
+      return c.json({ message: 'Bot 执行活动不存在。' }, 404)
     }
     const run = getAgentTaskRun(eventId)
     if (run?.transcript.length) {
@@ -1413,7 +1413,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
       return c.json({
         session: {
           id: activity.conversationSessionId ?? run.id,
-          title: `${activity.agentName} · Agent Task Run`,
+          title: `${activity.agentName} · Bot Task Run`,
           customAgentId: activity.agentId,
           agentRunningStatus: activity.status === 'running' ? 'executing' : 'idle',
           currentStep: run.failureMessage ?? '',
@@ -1426,10 +1426,10 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
       })
     }
     if (!activity.conversationSessionId) {
-      return c.json({ message: '这轮 Agent 执行还没有可查看的过程。' }, 404)
+      return c.json({ message: '这轮 Bot 执行还没有可查看的过程。' }, 404)
     }
     const session = state.mainChatSessions.find((item) => item.id === activity.conversationSessionId)
-    if (!session) return c.json({ message: 'Agent 执行过程不存在。' }, 404)
+    if (!session) return c.json({ message: 'Bot 执行过程不存在。' }, 404)
     const messages = selectAgentEventTranscriptMessages(session.messages ?? [], eventId)
 
     return c.json({
@@ -1455,10 +1455,10 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     const taskResult = getAuthorizedTask(loadState(), userId, taskId)
     if (!taskResult.task) return jsonError(c, taskResult.message, taskResult.status)
     if (!listTaskAgentActivities(taskId).some((activity) => activity.id === eventId)) {
-      return c.json({ message: 'Agent 执行活动不存在。' }, 404)
+      return c.json({ message: 'Bot 执行活动不存在。' }, 404)
     }
     if (!cancelAgentEvent(eventId)) {
-      return c.json({ message: '当前 Agent 执行状态不能取消。' }, 409)
+      return c.json({ message: '当前 Bot 执行状态不能取消。' }, 409)
     }
     return c.json({ activities: listTaskAgentActivities(taskId) })
   })
@@ -1472,12 +1472,12 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
     const taskResult = getAuthorizedTask(loadState(), userId, taskId)
     if (!taskResult.task) return jsonError(c, taskResult.message, taskResult.status)
     const activity = listTaskAgentActivities(taskId).find((item) => item.id === eventId)
-    if (!activity) return c.json({ message: 'Agent 执行活动不存在。' }, 404)
+    if (!activity) return c.json({ message: 'Bot 执行活动不存在。' }, 404)
 
     const readiness = await resolveAgentDispatchReadiness(activity.agentId, userId)
     if (!readiness.ok) return c.json({ message: readiness.message }, 409)
     if (!retryAgentEvent(eventId, userId, input.data.sessionMode)) {
-      return c.json({ message: '当前 Agent 执行状态不能重试。' }, 409)
+      return c.json({ message: '当前 Bot 执行状态不能重试。' }, 409)
     }
     return c.json({ activities: listTaskAgentActivities(taskId) })
   })

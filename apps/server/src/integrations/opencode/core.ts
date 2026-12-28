@@ -275,7 +275,7 @@ export const getRecentConversation = (logs?: ExecutionLog[]) => {
   return (logs ?? [])
     .filter((log) => log.role !== 'system')
     .slice(-8)
-    .map((log) => `${log.role === 'user' ? '用户' : log.role === 'agent' ? 'Agent' : '审核'}: ${log.content}`)
+    .map((log) => `${log.role === 'user' ? '用户' : log.role === 'agent' ? 'Bot' : '审核'}: ${log.content}`)
     .join('\n')
 }
 

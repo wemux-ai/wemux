@@ -37,20 +37,20 @@ export const resolveCustomAgentProjectAccess = (params: {
   mode: WorkspaceSessionAgentInvocationMode
 }) => {
   if (params.agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false as const, status: 404 as const, message: 'Agent 负责人不存在。' }
+    return { ok: false as const, status: 404 as const, message: 'Bot 负责人不存在。' }
   }
 
   const profile = readCustomAgentConfig(params.agent.config)
   if (!isCustomAgentEnabled(profile)) {
-    return { ok: false as const, status: 409 as const, message: 'Agent 负责人当前不可用。' }
+    return { ok: false as const, status: 409 as const, message: 'Bot 负责人当前不可用。' }
   }
   if (!profile.allowedModes.includes(params.mode)) {
     return {
       ok: false as const,
       status: 403 as const,
       message: params.mode === 'mention'
-        ? '该 Agent 未开启 @ 调用。'
-        : '该 Agent 未开启任务委派。',
+        ? '该 Bot 未开启 @ 调用。'
+        : '该 Bot 未开启任务委派。',
     }
   }
 
@@ -61,7 +61,7 @@ export const resolveCustomAgentProjectAccess = (params: {
     projectId: params.projectId,
   })
   if (!accessible) {
-    return { ok: false as const, status: 403 as const, message: '该 Agent 未开放给当前项目或组织。' }
+    return { ok: false as const, status: 403 as const, message: '该 Bot 未开放给当前项目或组织。' }
   }
 
   return { ok: true as const, agent: params.agent, profile }
@@ -74,7 +74,7 @@ const validateAgentAssignment = (params: {
 }) => {
   const agent = getAgent(params.agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false as const, status: 404 as const, message: 'Agent 负责人不存在。' }
+    return { ok: false as const, status: 404 as const, message: 'Bot 负责人不存在。' }
   }
 
   const access = resolveCustomAgentProjectAccess({
@@ -103,7 +103,7 @@ export const resolveTaskAgentAssignment = (params: {
   const agentId = params.assigneeAgentId?.trim()
   const groupId = params.assigneeAgentGroupId?.trim()
   if (agentId && groupId) {
-    return { ok: false as const, status: 400 as const, message: 'Agent 与 Squad 负责人不能同时设置。' }
+    return { ok: false as const, status: 400 as const, message: 'Bot 与 Squad 负责人不能同时设置。' }
   }
   if (agentId) {
     return validateAgentAssignment({ project: params.project, userId: params.userId, agentId })

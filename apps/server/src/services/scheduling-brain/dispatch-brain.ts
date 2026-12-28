@@ -54,7 +54,7 @@ export const resolveBrainGroupChatDispatch = async (
       return {
         decision: {
           ...decision,
-          action: { kind: 'none', reason: `目标 Agent 不在群内：${targetAgentId}`, confidence: decision.action.confidence },
+          action: { kind: 'none', reason: `目标 Bot 不在群内：${targetAgentId}`, confidence: decision.action.confidence },
         },
         implicitAgentIds: [],
       }

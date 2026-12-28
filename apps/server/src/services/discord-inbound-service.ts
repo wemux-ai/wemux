@@ -48,11 +48,11 @@ export const processDiscordInboundMessage = async ({
 }): Promise<DiscordInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const discord = readCustomAgentConfig(agent.config).channels.discord
   if (!discord.enabled || !discord.botToken.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用 Discord 渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用 Discord 渠道。' } }
   }
   if (event.isBot) return { ok: true, ignored: true, reason: 'bot_message' }
   // guildId 限定：配置了限定服务器但消息来自其他服务器时忽略
@@ -63,7 +63,7 @@ export const processDiscordInboundMessage = async ({
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
   const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
@@ -92,7 +92,7 @@ export const processDiscordInboundMessage = async ({
       if (!result.ok) console.error('[discord] Failed to reply to inbound message:', result.message)
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[discord] Failed to generate inbound response:', error)
       const result = await sendDiscordMessage({
         botToken: discord.botToken.trim(),

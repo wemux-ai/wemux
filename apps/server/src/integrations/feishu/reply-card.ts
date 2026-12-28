@@ -218,7 +218,7 @@ export const createFeishuReplyCardUpdater = (params: {
       state = {
         status,
         content,
-        currentStep: status === 'error' ? '请稍后重试，或检查 Agent 与执行节点配置。' : undefined,
+        currentStep: status === 'error' ? '请稍后重试，或检查 Bot 与执行节点配置。' : undefined,
         timeline: state.timeline?.map((item) => item.status === 'running'
           ? { ...item, status: status === 'complete' ? 'complete' as const : 'error' as const }
           : item),

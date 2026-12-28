@@ -60,7 +60,7 @@ test('buildInboxItem defaults chainStartedAt to the supplied createdAt', () => {
 
 test('buildInboxItem never leaves an item unattributed', () => {
   assert.equal(buildInboxItem(input()).actorName, 'Alice')
-  assert.equal(buildInboxItem(input({ actor: { type: 'agent', id: 'agent-1' } })).actorName, 'Agent')
+  assert.equal(buildInboxItem(input({ actor: { type: 'agent', id: 'agent-1' } })).actorName, 'Bot')
   assert.equal(buildInboxItem(input({ actor: { type: 'system' } })).actorName, '系统')
   assert.equal(buildInboxItem(input({ actor: { type: 'user', id: 'user-2' } })).actorName, '团队成员')
   assert.equal(buildInboxItem(input({ actor: { type: 'user', id: 'user-2', name: '   ' } })).actorName, '团队成员')

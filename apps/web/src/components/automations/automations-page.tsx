@@ -705,7 +705,7 @@ export function AutomationsPage() {
                           {tr(language, '提示词', 'Prompt')}
                         </label>
                         <span className="text-[10px] text-zinc-600">
-                          {tr(language, '每次运行时 Agent 会读取', 'Agent reads on every run')}
+                          {tr(language, '每次运行时 Bot 会读取', 'Bot reads on every run')}
                         </span>
                       </div>
                       <Textarea
@@ -761,17 +761,17 @@ export function AutomationsPage() {
                       />
                     </div>
 
-                    {/* Agent */}
+                    {/* Bot */}
                     <div>
                       <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                        {tr(language, '执行 Agent', 'Agent')}
+                        {tr(language, '执行 Bot', 'Bot')}
                       </label>
                       <SearchableSelect
                         value={form.agentType}
                         onChange={(value) => setForm((c) => ({ ...c, agentType: value as AutomationRecord['agentType'] }))}
                         options={agentOptions}
-                        placeholder={tr(language, '选择 Agent', 'Select agent')}
-                        emptyText={tr(language, '无可用 Agent', 'No agents')}
+                        placeholder={tr(language, '选择 Bot', 'Select agent')}
+                        emptyText={tr(language, '无可用 Bot', 'No agents')}
                         searchPlaceholder={tr(language, '搜索', 'Search')}
                         triggerClassName="h-8 rounded-lg px-2.5 text-xs"
                       />
