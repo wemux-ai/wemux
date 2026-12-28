@@ -31,9 +31,7 @@ import { loadState, saveStateMeta, saveTask } from '../storage/app-state-store'
 import { createAgentTaskRun, getAgentTaskRun, updateAgentTaskRun } from '../storage/postgres/agent-task-run-store'
 import { withPostgresLease } from '../storage/postgres/db'
 import { resolveAgentOwnerUserId } from './agent-channel-session-service'
-import { botPlacementService } from './bot-placement-service'
-import { workspaceRuntimeTargetService } from './workspace-runtime-target-service'
-import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
+import { botPlacementService, type BotPlacementService } from './bot-placement-service'
 import { buildAgentAttentionContextCapsule } from './agent-attention-context'
 import { buildBrainFileDigestContext, buildWorkspaceBrainContextSnapshot } from './workspace-brain-service'
 import { bindMainChatExecutionAbortSignal, stopMainChatExecution } from './main-chat-runtime-state'
@@ -663,25 +661,42 @@ export const setAgentEventWait = (params: {
   return true
 }
 
-const resolveAgentEventExecutor = async (params: {
-  userId: string
-  agentId: string
-  workspaceId?: string | null
-  sessionExecutorNodeId?: string | null
-}) => {
-  const botDefault = await botPlacementService.resolveConfiguredBotDefaultTarget(params.userId, params.agentId)
-  const state = loadState()
-  return workspaceRuntimeTargetService.resolveForDispatch({
-    actorUserId: params.userId,
+export const resolveAgentEventExecutor = async (
+  params: {
+    userId: string
+    agentId: string
+    workspaceId?: string | null
+    sessionExecutorNodeId?: string | null
+    workItemKind?: import('@shared/bot').BotWorkItemKind
+  },
+  deps?: {
+    placementService?: BotPlacementService
+    state?: AppState
+  },
+) => {
+  const placementService = deps?.placementService ?? botPlacementService
+  return placementService.resolveBotExecutionPlacement({
+    ownerUserId: params.userId,
+    botId: params.agentId,
+    workItemKind: params.workItemKind ?? 'inbox-event',
+    sessionExecutorId: params.sessionExecutorNodeId ?? null,
     workspaceId: params.workspaceId ?? null,
-    botDefault,
-    sessionExecutorNodeId: params.sessionExecutorNodeId ?? null,
-    userDefaultExecutorId: state.config.workspaceExecutionDefaults.executorNodeId?.trim() || null,
+    state: deps?.state ?? loadState(),
   })
 }
 
-export const resolveAgentDispatchReadiness = async (agentId: string, actingUserId?: string, workspaceId?: string) => {
-  const agent = getAgent(agentId)
+export const resolveAgentDispatchReadiness = async (
+  agentId: string,
+  actingUserId?: string,
+  workspaceId?: string,
+  deps?: {
+    getAgent?: typeof getAgent
+    placementService?: BotPlacementService
+    resolveOwnerUserId?: typeof resolveAgentOwnerUserId
+    state?: AppState
+  },
+) => {
+  const agent = (deps?.getAgent ?? getAgent)(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
     return { ok: false as const, message: '目标自定义 Agent 不存在。' }
   }
@@ -691,24 +706,28 @@ export const resolveAgentDispatchReadiness = async (agentId: string, actingUserI
     return { ok: false as const, message: '目标 Agent 当前不可用。' }
   }
 
-  const userId = actingUserId?.trim() || resolveAgentOwnerUserId(agent)
+  const userId = actingUserId?.trim() || (deps?.resolveOwnerUserId ?? resolveAgentOwnerUserId)(agent)
   if (!userId) {
     return { ok: false as const, message: '目标 Agent 没有可用的 acting user。' }
   }
 
-  const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId })
+  const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId }, {
+    placementService: deps?.placementService,
+    state: deps?.state,
+  })
   if (!resolution.ok) {
     return {
       ok: false as const,
+      code: resolution.code,
       message: resolution.message,
       retryableInfrastructure: true as const,
     }
   }
-  const executorId = resolution.executorNodeId
-    || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '')
+  const executorId = resolution.executorId
   if (!executorId) {
     return {
       ok: false as const,
+      code: 'no_eligible_node' as const,
       message: '当前 Agent 所属用户没有可用的运行电脑。',
       retryableInfrastructure: true as const,
     }
@@ -745,8 +764,7 @@ const ensureRuntimeSession = async (params: {
     if (!resolution.ok) {
       return { state: normalizedState, session: existing, resolution }
     }
-    const executorId = resolution.executorNodeId
-      || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '')
+    const executorId = resolution.executorId
     if (!executorId || existing.executorId === executorId) {
       return { state: normalizedState, session: existing, resolution }
     }
@@ -780,8 +798,7 @@ const ensureRuntimeSession = async (params: {
     })
     return { state: normalizedState, session, resolution }
   }
-  const executorId = resolution.executorNodeId
-    || (resolution.target.kind === 'cloud-headless' ? MANAGED_CLOUD_AUTO_EXECUTOR_ID : '') || defaults.executorId
+  const executorId = resolution.executorId || defaults.executorId
   const session: MainChatSession = createMainChatSession(params.title, {
     customAgentId: params.agentId,
     executorId,

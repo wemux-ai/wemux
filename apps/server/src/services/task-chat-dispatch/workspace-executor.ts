@@ -34,7 +34,7 @@ import {
   setWorkspaceRuntimeSessionId,
 } from '@shared/task-workspace'
 import type { AppState, ExecutionModelOption, ExecutorAgentPromptAbortReason, ExecutorAgentPromptEvent, ExecutorAgentPromptResult, ExecutorComputerContext, ExecutorWorkspaceOperationEvent, OpenCodeExecutionConfig, Project, ResolvedModelImportBinding, Task, Workspace, WorkspaceSession } from '@shared/types'
-import { computerBindingService } from '../computer-binding-service'
+import { botPlacementService, type BotPlacementService } from '../bot-placement-service'
 import { getTaskConversationWithMessages } from '../../control-plane/conversation-service'
 import { listAvailableModels as listAgentModels } from '../../integrations/coding-agent/registry'
 import { normalizeModelResponse } from '../../integrations/opencode/core'
@@ -951,6 +951,27 @@ export const buildWorkerOnlyTaskDetailResult = (agentType: ServerAgentType): Tas
 export const OFFLINE_TASK_CHAT_QUEUE_WAIT_MESSAGE = '执行器当前离线，消息已保留在队列中，等待恢复后自动发送。'
 export const MANAGED_CLOUD_TASK_CHAT_QUEUE_WAIT_MESSAGE = '官方云节点正在启动，消息已进入队列，准备完成后会自动发送。'
 
+export const resolveWorkspaceChatBotExecutor = async (
+  params: {
+    ownerUserId: string
+    botId: string
+    requestedExecutorId?: string | null
+    workspaceId?: string | null
+    workspaceSessionId?: string | null
+    state: AppState
+    workItemKind?: import('@shared/bot').BotWorkItemKind
+  },
+  placementService: BotPlacementService = botPlacementService,
+) => placementService.resolveBotExecutionPlacement({
+  ownerUserId: params.ownerUserId,
+  botId: params.botId,
+  workItemKind: params.workItemKind ?? 'workspace-session-turn',
+  sessionExecutorId: params.requestedExecutorId?.trim() || null,
+  workspaceId: params.workspaceId ?? null,
+  workspaceSessionId: params.workspaceSessionId ?? null,
+  state: params.state,
+})
+
 export const resolveWorkspaceChatDispatchAvailability = (params: {
   state: AppState
   userId: string
@@ -1028,18 +1049,59 @@ export const resolveWorkspaceChatDispatchAvailabilityAsync = async (params: {
   workspaceId?: string
   workspaceSessionId?: string
 }) => {
-  const availability = resolveWorkspaceChatDispatchAvailability(params)
-  if (availability.ready || !params.workspaceId) {
-    return availability
+  if (!params.workspaceId) {
+    return resolveWorkspaceChatDispatchAvailability(params)
   }
-
   const workspace = getScopedWorkspaceForProject(params.userId, params.project, params.workspaceId)
+  if (!workspace) {
+    return resolveWorkspaceChatDispatchAvailability(params)
+  }
   const sessionExecutor = resolveWorkspaceSessionExecutor({
     task: params.task,
-    workspaceExecutorId: workspace?.executorNodeId,
+    workspaceExecutorId: workspace.executorNodeId,
     workspaceId: params.workspaceId,
     workspaceSessionId: params.workspaceSessionId,
   })
+  const botId = sessionExecutor.workspaceSession?.customAgentId?.trim()
+  if (botId) {
+    const placement = await resolveWorkspaceChatBotExecutor({
+      ownerUserId: params.userId,
+      botId,
+      requestedExecutorId: sessionExecutor.executorId,
+      workspaceId: params.workspaceId,
+      workspaceSessionId: params.workspaceSessionId ?? sessionExecutor.workspaceSession?.id ?? null,
+      state: params.state,
+    })
+    if (!placement.ok) {
+      return {
+        ready: false as const,
+        shouldQueue: false as const,
+        code: placement.code,
+        message: placement.message,
+      }
+    }
+    const resolvedExecutor = placement.executor ?? executorRegistry.getExecutor(placement.executorId)
+    if (resolvedExecutor?.status === 'online' && executorRegistry.getSocket(placement.executorId)) {
+      return {
+        ready: true as const,
+        shouldQueue: false as const,
+        message: undefined,
+      }
+    }
+    const queueMessage = getManagedCloudGate().isManagedExecutor(resolvedExecutor)
+      ? MANAGED_CLOUD_TASK_CHAT_QUEUE_WAIT_MESSAGE
+      : OFFLINE_TASK_CHAT_QUEUE_WAIT_MESSAGE
+    return {
+      ready: false as const,
+      shouldQueue: true as const,
+      message: queueMessage,
+    }
+  }
+
+  const availability = resolveWorkspaceChatDispatchAvailability(params)
+  if (availability.ready) {
+    return availability
+  }
   const executorId = sessionExecutor.executorId
   const executor = executorId ? executorRegistry.getExecutor(executorId) : null
   if (!availability.shouldQueue || !executorId || !getManagedCloudGate().isManagedExecutor(executor)) {
@@ -1121,25 +1183,24 @@ export const ensureWorkspaceChatTaskReady = async (params: {
   let executorId = sessionExecutor.executorId
   let botWorkspaceRoot: string | undefined
   if (botId) {
-    const dispatch = await computerBindingService.resolveDispatchForBot({
+    const placement = await resolveWorkspaceChatBotExecutor({
       ownerUserId: params.userId,
       botId,
       requestedExecutorId: executorId,
       workspaceId: params.workspaceId,
       workspaceSessionId: sessionExecutor.workspaceSession?.id ?? params.workspaceSessionId,
+      state: params.state,
     })
-    if (!dispatch.ok) {
-      const error = buildFailedWorkspaceMessageResult(dispatch.message, params.turnId)
+    if (!placement.ok) {
+      const error = buildFailedWorkspaceMessageResult(placement.message, params.turnId)
       return {
         task: params.task,
         ...(sessionExecutor.workspaceSession ? { session: sessionExecutor.workspaceSession } : {}),
         error,
       }
     }
-    if (dispatch.bound) {
-      executorId = dispatch.executorId
-      botWorkspaceRoot = dispatch.botWorkspaceRoot
-    }
+    executorId = placement.executorId
+    botWorkspaceRoot = placement.botWorkspaceRoot
   }
   if (!executorId) {
     const error = buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)
@@ -1487,20 +1548,19 @@ export const runWorkspaceMessageViaExecutor = async (params: {
   const workspaceInteractionSessionId = params.workspaceSessionId ?? params.session.id
   const botId = params.session.customAgentId?.trim()
   if (botId) {
-    const dispatch = await computerBindingService.resolveDispatchForBot({
+    const placement = await resolveWorkspaceChatBotExecutor({
       ownerUserId: params.userId,
       botId,
       requestedExecutorId,
       workspaceId: params.workspaceId,
       workspaceSessionId: workspaceInteractionSessionId,
+      state: params.state,
     })
-    if (!dispatch.ok) {
-      return buildFailedWorkspaceMessageResult(dispatch.message, params.turnId)
+    if (!placement.ok) {
+      return buildFailedWorkspaceMessageResult(placement.message, params.turnId)
     }
-    if (dispatch.bound) {
-      executorId = dispatch.executorId
-      computerContext = dispatch.context
-    }
+    executorId = placement.executorId
+    computerContext = placement.computerContext
   }
   if (!executorId) {
     return buildFailedWorkspaceMessageResult('当前工作区尚未绑定执行节点。', params.turnId)

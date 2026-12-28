@@ -209,7 +209,11 @@ export const normalizeBotTarget = (target: BotTarget): BotTarget => {
     return { kind: 'computer', computerId: target.computerId.trim() }
   }
   if (target.kind === 'executor') {
-    return { kind: 'executor', executorId: target.executorId.trim() }
+    const executorId = target.executorId.trim()
+    if (isManagedCloudAutoExecutorId(executorId)) {
+      return { kind: 'cloud-headless' }
+    }
+    return { kind: 'executor', executorId }
   }
   return { kind: 'cloud-headless' }
 }

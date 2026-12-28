@@ -140,7 +140,7 @@ export const processFeishuInboundEvent = async ({ agentId, workspaceId, event }:
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
-  const session = ensureAgentChannelSession({
+  const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
     ownerUserId,

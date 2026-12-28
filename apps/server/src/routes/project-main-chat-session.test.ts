@@ -69,7 +69,7 @@ test('resolveNewMainChatSessionDefaults prefers the currently selected session w
   })
 
   assert.equal(defaults.customAgentId, 'agent-1')
-  assert.equal(defaults.executorId, 'executor-custom')
+  assert.equal(defaults.executorId, undefined)
   assert.equal(defaults.executionModel, 'openrouter/deepseek-r1')
 })
 
@@ -105,7 +105,7 @@ test('resolveNewMainChatSessionDefaults falls back to the latest session for the
   })
 
   assert.equal(defaults.customAgentId, 'agent-2')
-  assert.equal(defaults.executorId, 'executor-new')
+  assert.equal(defaults.executorId, undefined)
   assert.equal(defaults.executionModel, 'openai/gpt-5')
 })
 
@@ -196,7 +196,7 @@ test('resolveNewCustomAgentChatSessionDefaults keeps the current session model e
   })
 
   assert.equal(defaults.customAgentId, 'agent-1')
-  assert.equal(defaults.executorId, 'executor-agent-1')
+  assert.equal(defaults.executorId, undefined)
   assert.equal(defaults.executionModel, 'openrouter/deepseek-r1')
 })
 
@@ -218,7 +218,7 @@ test('resolveNewCustomAgentChatSessionDefaults keeps the inherited model when th
   })
 
   assert.equal(defaults.customAgentId, 'agent-2')
-  assert.equal(defaults.executorId, 'executor-agent-2')
+  assert.equal(defaults.executorId, undefined)
   assert.equal(defaults.executionModel, 'anthropic/claude-sonnet-4')
 })
 

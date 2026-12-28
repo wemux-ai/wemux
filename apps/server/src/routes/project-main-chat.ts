@@ -44,7 +44,6 @@ import type {
 } from '@shared/types'
 import { executorWsService } from '../control-plane/executor-ws-service'
 import { executorRegistry } from '../control-plane/executor-registry'
-import { computerBindingService } from '../services/computer-binding-service'
 import { botPlacementService } from '../services/bot-placement-service'
 import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
 import { resolveMentionedConversationIdsForUser, resolveMentionedWorkspaceIds } from '../control-plane/conversation-service'
@@ -328,14 +327,61 @@ export const resolveMainChatExecutorTarget = (params: {
   return { kind: 'managed-cloud-auto' }
 }
 
-const resolveMainChatExecutor = async (
+export const resolveMainChatExecutor = async (
   userId: string,
   session: MainChatSession,
   preferredLocalExecutorId?: string,
+  options?: {
+    placementService?: import('../services/bot-placement-service').BotPlacementService
+    resolveCustomAgent?: typeof resolveCustomChatAgent
+    loadState?: typeof loadState
+    visibleExecutors?: ReturnType<typeof listVisibleExecutorsForUser>
+  },
 ) => {
-  const customAgent = resolveCustomChatAgent(session, userId)
-  const visibleExecutors = listVisibleExecutorsForUser(userId)
+  const customAgent = (options?.resolveCustomAgent ?? resolveCustomChatAgent)(session, userId)
+  const visibleExecutors = options?.visibleExecutors ?? listVisibleExecutorsForUser(userId)
   const visibleExecutorById = new Map(visibleExecutors.map((executor) => [executor.executorId, executor]))
+  const state = (options?.loadState ?? loadState)()
+
+  if (customAgent?.agent.id) {
+    const placementService = options?.placementService ?? botPlacementService
+    const placement = await placementService.resolveBotExecutionPlacement({
+      ownerUserId: userId,
+      botId: customAgent.agent.id,
+      workItemKind: 'chat-turn',
+      explicitExecutorId: preferredLocalExecutorId?.trim() || null,
+      sessionExecutorId: session.executorId?.trim() || null,
+      workspaceId: session.workspaceId?.trim() || null,
+      state,
+    })
+    if (!placement.ok) {
+      return {
+        ok: false as const,
+        status: placement.status,
+        code: placement.code,
+        message: placement.message,
+      }
+    }
+    const executor = placement.executor
+      ?? visibleExecutorById.get(placement.executorId)
+      ?? executorRegistry.getExecutor(placement.executorId)
+    if (!executor) {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        code: 'node_offline' as const,
+        message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
+      }
+    }
+    return {
+      ok: true as const,
+      executor,
+      executorId: executor.executorId,
+      computerContext: placement.computerContext,
+      placement: placement.decision,
+    }
+  }
+
   const preferredLocal = preferredLocalExecutorId?.trim() || ''
   const preferredRecord = preferredLocal
     ? (visibleExecutorById.get(preferredLocal) ?? executorRegistry.getExecutor(preferredLocal))
@@ -354,10 +400,6 @@ const resolveMainChatExecutor = async (
     && !preferredIsCloud
     ? preferredLocal
     : null
-  const botDefault = customAgent?.agent.id
-    ? await botPlacementService.resolveConfiguredBotDefaultTarget(userId, customAgent.agent.id)
-    : null
-  const state = loadState()
   const sessionExecutorId = session.executorId?.trim() || ''
   const fixedSessionExecutorId = sessionExecutorId && !isManagedCloudAutoExecutorId(sessionExecutorId)
     ? sessionExecutorId
@@ -365,7 +407,6 @@ const resolveMainChatExecutor = async (
   const resolution = await workspaceRuntimeTargetService.resolveForDispatch({
     actorUserId: userId,
     workspaceId: session.workspaceId?.trim() || null,
-    botDefault,
     sessionExecutorNodeId: fixedSessionExecutorId,
     userDefaultExecutorId: state.config.workspaceExecutionDefaults.executorNodeId?.trim() || null,
     onlineLocalPreferenceExecutorId,
@@ -377,10 +418,15 @@ const resolveMainChatExecutor = async (
         ? 503 as const
         : resolution.status === 402
           ? 402 as const
-          : 400 as const
+          : resolution.status === 404
+            ? 404 as const
+            : resolution.status === 409
+              ? 409 as const
+              : 400 as const
     return {
       ok: false as const,
       status,
+      code: resolution.code,
       message: resolution.message,
     }
   }
@@ -393,38 +439,15 @@ const resolveMainChatExecutor = async (
       return {
         ok: false as const,
         status: 403 as const,
+        code: 'node_not_found' as const,
         message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
       }
     }
-
-    let computerContext: import('@shared/types').ExecutorComputerContext | undefined
-    if (customAgent?.agent.id) {
-      const dispatch = await computerBindingService.resolveDispatchForBot({
-        ownerUserId: userId,
-        botId: customAgent.agent.id,
-        requestedExecutorId: executor.executorId,
-        workspaceId: session.workspaceId?.trim() || undefined,
-        promptRequestId: undefined,
-      })
-      if (!dispatch.ok) {
-        return {
-          ok: false as const,
-          status: dispatch.code === 'computer_offline' ? 503 as const : 403 as const,
-          message: dispatch.code === 'computer_offline'
-            ? dispatch.message || MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE
-            : dispatch.message,
-        }
-      }
-      if (dispatch.bound) {
-        computerContext = dispatch.context
-      }
-    }
-
     return {
       ok: true as const,
       executor,
       executorId: executor.executorId,
-      computerContext,
+      computerContext: undefined,
     }
   }
 
@@ -452,17 +475,18 @@ const resolveMainChatExecutor = async (
       return {
         ok: false as const,
         status: 402 as const,
+        code: 'quota_exceeded' as const,
         message: normalizeMainChatErrorMessage(error instanceof Error ? error.message : '官方云节点暂不可用。'),
       }
     }
     return {
       ok: false as const,
       status: 503 as const,
+      code: 'cloud_provider_disabled' as const,
       message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
     }
   }
 }
-
 export const buildMainChatMissingWorkingDirectoryMessage = (params: {
   cwd: string
   executorName: string
@@ -519,7 +543,7 @@ export const validateMainChatSessionCwdOnExecutor = async (params: {
 
 export const loadMainChatModelOptions = async (userId: string, session: MainChatSession): Promise<{
   ok: boolean
-  status?: 400 | 402 | 403 | 503
+  status?: 400 | 402 | 403 | 404 | 409 | 503
   models: ExecutionModelOption[]
   defaultModel?: string
   message?: string
@@ -1002,6 +1026,7 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: false as const,
       status: executorResult.status,
+      code: executorResult.code,
       output: executorResult.message,
       ephemeral: true as const,
       reasoning: [] as string[],
@@ -1664,6 +1689,7 @@ export const streamMainChatResponse = async (params: {
         params.sendEvent({
           type: 'error',
           content: errorMessage,
+          code: streamResult.code,
           state: persistedErrorResponse.state,
           reasoning: streamResult.reasoning,
           toolCalls: streamResult.toolCalls,
@@ -1771,7 +1797,7 @@ export const runMainChatResponse = async (params: {
   sessionId?: string
   signal?: AbortSignal
   onEvent?: (event: MainChatResponseEvent) => void
-}): Promise<{ state: AppState; message: string | undefined; taskProposal?: TaskProposal; reasoning?: string[]; toolCalls?: ToolCall[]; usage?: ModelTokenUsage; aborted?: boolean; status?: 200 | 400 | 402 | 403 | 404 | 429 | 503 }> => {
+}): Promise<{ state: AppState; message: string | undefined; taskProposal?: TaskProposal; reasoning?: string[]; toolCalls?: ToolCall[]; usage?: ModelTokenUsage; aborted?: boolean; status?: 200 | 400 | 402 | 403 | 404 | 409 | 429 | 503 }> => {
   const normalizedState = ensureMainChatState(params.state, params.userId)
   const result = await requestMainChatExecutorReply({
     state: normalizedState,

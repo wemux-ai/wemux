@@ -6,7 +6,7 @@
 import type { Hono, MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import { buildDisplayOrderPatch, resolveNextDisplayOrder } from '@shared/project-workspace-order'
-import { isManagedCloudAutoExecutorId, MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { isPlaygroundProjectId, PLAYGROUND_PROJECT_ID, PLAYGROUND_PROJECT_NAME } from '@shared/playground-workspace'
 import { resolveEffectiveProjectEnvironmentTemplate, resolveProjectEnvironmentPreview } from '@shared/project-environment-template'
 import { validateProjectEnvironmentPreviewPorts } from '@shared/types'
@@ -17,7 +17,7 @@ import { applyWorkspaceCodeStateToSession, buildWorkspaceTaskExecutionView, crea
 import type { WorkspaceSessionEventRecord, WorkspaceSessionRuntimeSnapshot, WorkspaceSessionTurnRecord } from '@shared/workspace-session-history'
 import type { RuntimeEnvironmentExecutionPayload } from '@shared/runtime-environment'
 import type { AgentRuntimeSettings, AppState, ExecutorRecord, Project, Task, TaskRuntimeGitIdentity, WorkspaceSession, Workspace, WorkspaceRecord } from '@shared/types'
-import type { RuntimePlacementTarget } from '@shared/runtime-placement'
+import type { BotTarget } from '@shared/bot-placement'
 import { canUserUseExecutorForProject, listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { enqueueTaskChatMessage, listTaskChatQueueEntriesForWorkspaceSession, removeTaskChatQueueEntriesForWorkspace, removeTaskChatQueueEntriesForWorkspaceSession } from '../control-plane/task-chat-service'
 import { validateProjectExecutorPathAccess } from '../services/project-executor-ownership'
@@ -45,7 +45,9 @@ import {
   saveWorkspaceEnvironmentTemplate,
 } from '../services/workspace-environment-template-service'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { botPlacementFailureStatus, botPlacementService, type BotPlacementService } from '../services/bot-placement-service'
 import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
+import { getDefaultUserAgent } from '../repositories/agent'
 import { saveAuditLog } from '../storage/postgres/governance-store'
 import { canUserManageProjectWorkspace, getProjectWorkspaceManagementDeniedMessage } from '../services/project-workspace-management-access'
 import { resolveScopedRuntimeEnvironment, saveWorkspaceRuntimeEnvironmentConfig } from '../services/runtime-environment-service'
@@ -395,48 +397,25 @@ export const applyWorkspaceSessionCreatePayload = (params: {
   )
 }
 
-const resolveWorkspaceManagedCloudExecutorId = async (params: {
-  state: AppState
-  userId: string
-  projectWorkspaceId?: string
-}) => {
-  getManagedCloudGate().ensureDevOnlyAccess()
-  await getManagedCloudGate().ensureUsageAccess({
-    state: params.state,
-    userId: params.userId,
-  })
-
-  const result = await getManagedCloudGate().ensureExecutor({
-    config: params.state.config,
-    ownerUserId: params.userId,
-    workspaceId: params.projectWorkspaceId?.trim() || undefined,
-    projects: params.state.projects,
-  })
-  return result.executor.executorId
-}
-
 /**
- * 新建工作区默认节点策略：本地在线优先，无在线本地节点时返回 null（由调用方回退云节点）。
- * preferredExecutorId 命中最先，其余保持原顺序。
+ * Legacy pure helper retained for compatibility. A2 default placement is cloud-headless / Bot policy;
+ * never pick an unrelated online local executor when no explicit preferred node is given.
  */
 export const resolveDefaultWorkspaceExecutorId = (params: {
   visibleExecutors: Array<Pick<ExecutorRecord, 'executorId' | 'status' | 'executorSource' | 'managedBy'>>
   preferredExecutorId?: string
 }): string | null => {
-  const onlineLocalExecutors = params.visibleExecutors.filter((executor) => (
-    executor.status === 'online'
+  const preferredExecutorId = params.preferredExecutorId?.trim()
+  if (!preferredExecutorId) {
+    return null
+  }
+  const preferred = params.visibleExecutors.find((executor) => (
+    executor.executorId === preferredExecutorId
+    && executor.status === 'online'
     && executor.executorSource !== 'managed-cloud'
     && executor.managedBy !== 'vibemux'
   ))
-  if (onlineLocalExecutors.length === 0) {
-    return null
-  }
-
-  const preferredExecutorId = params.preferredExecutorId?.trim()
-  const preferred = preferredExecutorId
-    ? onlineLocalExecutors.find((executor) => executor.executorId === preferredExecutorId)
-    : undefined
-  return preferred?.executorId ?? onlineLocalExecutors[0].executorId
+  return preferred?.executorId ?? null
 }
 
 const resolveWorkspaceExecutorNodeId = async (params: {
@@ -449,12 +428,90 @@ const resolveWorkspaceExecutorNodeId = async (params: {
   if (!isManagedCloudAutoExecutorId(executorNodeId)) {
     return executorNodeId
   }
-
-  return resolveWorkspaceManagedCloudExecutorId({
+  const placement = await botPlacementService.resolveBotExecutionPlacement({
+    ownerUserId: params.userId,
+    explicitExecutorId: executorNodeId,
+    workspaceId: params.projectWorkspaceId?.trim() || null,
     state: params.state,
-    userId: params.userId,
-    projectWorkspaceId: params.projectWorkspaceId,
   })
+  if (!placement.ok) {
+    throw new Error(placement.message)
+  }
+  return placement.executorId
+}
+
+export const resolveWorkspaceCreationExecutorPlacement = async (
+  params: {
+    state: AppState
+    userId: string
+    project: Project
+    explicitExecutorNodeId?: string | null
+    botId?: string | null
+  },
+  placementService: BotPlacementService = botPlacementService,
+  deps?: {
+    readWorkspaceDefaultTarget?: (workspaceId: string) => Promise<BotTarget | null>
+  },
+) => {
+  const ownerUserId = params.userId
+  const botId = params.botId?.trim() || getDefaultUserAgent(ownerUserId)?.id || null
+  const explicitExecutorNodeId = params.explicitExecutorNodeId?.trim() || ''
+  const workspaceId = params.project.workspaceId?.trim() || null
+  const runPlacement = (input: { explicitRequest?: BotTarget | null; explicitExecutorId?: string | null }) => (
+    placementService.resolveBotExecutionPlacement({
+      ownerUserId,
+      botId,
+      workItemKind: 'workspace-session-turn',
+      explicitRequest: input.explicitRequest ?? null,
+      explicitExecutorId: input.explicitExecutorId ?? null,
+      workspaceId,
+      state: params.state,
+    })
+  )
+
+  if (explicitExecutorNodeId) {
+    const explicitTarget: BotTarget = isManagedCloudAutoExecutorId(explicitExecutorNodeId)
+      ? { kind: 'cloud-headless' }
+      : { kind: 'executor', executorId: explicitExecutorNodeId }
+    return runPlacement({ explicitRequest: explicitTarget })
+  }
+
+  if (botId) {
+    const preview = await placementService.resolveBotPlacementForWorkItem({
+      ownerUserId,
+      botId,
+      workItemKind: 'workspace-session-turn',
+    })
+    if (!preview.ok) {
+      return {
+        ok: false as const,
+        code: preview.code,
+        status: botPlacementFailureStatus(preview.code),
+        message: preview.message,
+      }
+    }
+    if (preview.decision.source !== 'system-default') {
+      return runPlacement({})
+    }
+  }
+
+  const readWorkspaceDefaultTarget = deps?.readWorkspaceDefaultTarget
+    ?? ((targetWorkspaceId: string) => workspaceRuntimeTargetService.readWorkspaceDefaultTarget(targetWorkspaceId))
+  const orgDefaultTarget = workspaceId
+    ? await readWorkspaceDefaultTarget(workspaceId)
+    : null
+  if (orgDefaultTarget) {
+    return runPlacement({ explicitRequest: orgDefaultTarget })
+  }
+  const userDefaultExecutorId = params.state.config.workspaceExecutionDefaults.executorNodeId?.trim() || ''
+  if (userDefaultExecutorId) {
+    return runPlacement({ explicitExecutorId: userDefaultExecutorId })
+  }
+  const projectPreferredExecutorId = params.project.preferredExecutorId?.trim() || ''
+  if (projectPreferredExecutorId) {
+    return runPlacement({ explicitExecutorId: projectPreferredExecutorId })
+  }
+  return runPlacement({})
 }
 
 const mergeWorkspaceMessage = (message: string, detail: string) => {
@@ -1559,44 +1616,26 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
 
     const workspaceExecutionDefaults = state.config.workspaceExecutionDefaults
     const explicitExecutorNodeId = payload.executorNodeId?.trim() || ''
-    const explicitRuntimeTarget: RuntimePlacementTarget | null = explicitExecutorNodeId
-      ? (isManagedCloudAutoExecutorId(explicitExecutorNodeId)
-          ? { kind: 'cloud-headless' }
-          : { kind: 'executor', executorId: explicitExecutorNodeId })
+    const taskForPlacement = payload.taskId
+      ? scopedState.tasks.find((item) => item.id === payload.taskId && item.projectId === project.id) ?? null
       : null
-    const runtimeResolution = await workspaceRuntimeTargetService.resolveForDispatch({
-      actorUserId: userId,
-      workspaceId: project.workspaceId,
-      explicitTarget: explicitRuntimeTarget,
-      userDefaultExecutorId: workspaceExecutionDefaults.executorNodeId?.trim() || null,
-      projectPreferredExecutorId: project.preferredExecutorId?.trim() || null,
+    const placement = await resolveWorkspaceCreationExecutorPlacement({
+      state,
+      userId,
+      project,
+      explicitExecutorNodeId,
+      botId: taskForPlacement?.assigneeAgentId?.trim() || null,
     })
-    if (!runtimeResolution.ok) {
+    if (!placement.ok) {
       return c.json({
-        code: runtimeResolution.code,
-        message: runtimeResolution.message,
-      }, runtimeResolution.status as 400)
+        code: placement.code,
+        message: placement.message,
+      }, placement.status as 400)
     }
-    const requestedExecutorNodeId = isManagedCloudAutoExecutorId(runtimeResolution.executorNodeId || '')
-      ? MANAGED_CLOUD_AUTO_EXECUTOR_ID
-      : (runtimeResolution.target.kind === 'cloud-headless'
-          ? MANAGED_CLOUD_AUTO_EXECUTOR_ID
-          : (runtimeResolution.executorNodeId || ''))
+    const resolvedExecutorNodeId = placement.executorId
     const effectiveAgentType = payload.agentType ?? workspaceExecutionDefaults.agentType
     const effectiveExecutionModel = payload.executionModel?.trim()
       || (effectiveAgentType === workspaceExecutionDefaults.agentType ? workspaceExecutionDefaults.executionModel : undefined)
-
-    let resolvedExecutorNodeId = requestedExecutorNodeId
-    try {
-      resolvedExecutorNodeId = await resolveWorkspaceExecutorNodeId({
-        state,
-        userId,
-        projectWorkspaceId: project.workspaceId,
-        executorNodeId: requestedExecutorNodeId,
-      })
-    } catch (error) {
-      return c.json({ message: error instanceof Error ? error.message : '官方云节点暂不可用。' }, getManagedCloudGate().isUsageLimitError(error) ? 402 : 400)
-    }
 
     const executorAccess = canUserUseExecutorForProject({ userId, projectId: project.id, executorId: resolvedExecutorNodeId })
     if (!executorAccess.ok) {

@@ -55,7 +55,7 @@ import {
   markTaskChatRuntimeStopped,
   loadTaskModelOptionsFromExecutor,
   publishTaskChatSessionUpdate,
-  resolveWorkspaceChatDispatchAvailability,
+  resolveWorkspaceChatDispatchAvailabilityAsync,
   resolveScopedRuntimeTask,
   releaseTaskChatExecutionLease,
   scheduleTaskChatQueueDrain,
@@ -74,6 +74,7 @@ import {
   upsertWorkspaceSessionInState,
 } from './task-route-support'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { botPlacementService } from '../services/bot-placement-service'
 
 const taskObservationSchema = z.object({
   workspaceId: z.string().trim().min(1).optional(),
@@ -129,31 +130,29 @@ const normalizeTaskChatSnapshot = <T extends ReturnType<typeof buildTaskChatSess
   }
 }
 
-const resolveTaskAgentExecutorNodeId = async (params: {
+export const resolveTaskAgentExecutorNodeId = async (params: {
   state: AppState
   userId: string
+  botId?: string | null
   workspaceId?: string
   projectWorkspaceId?: string
   executorNodeId?: string
-}) => {
-  const executorNodeId = params.executorNodeId?.trim()
-  if (!isManagedCloudAutoExecutorId(executorNodeId)) {
-    return executorNodeId
-  }
-
-  getManagedCloudGate().ensureDevOnlyAccess()
-  await getManagedCloudGate().ensureUsageAccess({
-    state: params.state,
-    userId: params.userId,
-  })
-
-  const result = await getManagedCloudGate().ensureExecutor({
-    config: params.state.config,
+}, placementService: import('../services/bot-placement-service').BotPlacementService = botPlacementService) => {
+  const placement = await placementService.resolveBotExecutionPlacement({
     ownerUserId: params.userId,
-    workspaceId: params.projectWorkspaceId?.trim() || params.workspaceId?.trim() || undefined,
-    projects: params.state.projects,
+    botId: params.botId?.trim() || null,
+    workItemKind: 'project-task',
+    sessionExecutorId: params.executorNodeId?.trim() || null,
+    workspaceId: params.projectWorkspaceId?.trim() || params.workspaceId?.trim() || null,
+    state: params.state,
   })
-  return result.executor.executorId
+  if (!placement.ok) {
+    const error = new Error(placement.message) as Error & { code?: string; status?: number }
+    error.code = placement.code
+    error.status = placement.status
+    throw error
+  }
+  return placement.executorId
 }
 
 const queueTaskChatMessage = async (params: {
@@ -643,6 +642,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
       preferredExecutorId = await resolveTaskAgentExecutorNodeId({
         state,
         userId,
+        botId: currentSession?.customAgentId?.trim() || taskResult.task.assigneeAgentId?.trim() || null,
         workspaceId: scopedWorkspaceId,
         projectWorkspaceId: taskResult.project.workspaceId,
         executorNodeId: preferredExecutorId,
@@ -657,7 +657,13 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
         initialPreferredExecutorId: preferredExecutorId ?? '',
         error: error instanceof Error ? error.message : String(error),
       }))
-      return c.json({ message: error instanceof Error ? error.message : '官方云节点暂不可用。' }, getManagedCloudGate().isUsageLimitError(error) ? 402 : 400)
+      const status = typeof (error as { status?: unknown })?.status === 'number'
+        ? (error as { status: number }).status
+        : getManagedCloudGate().isUsageLimitError(error) ? 402 : 400
+      return c.json({
+        ...(typeof (error as { code?: unknown })?.code === 'string' ? { code: (error as { code: string }).code } : {}),
+        message: error instanceof Error ? error.message : '官方云节点暂不可用。',
+      }, status as 400)
     }
     console.info('[task-agent-route][executor-switch][resolved]', JSON.stringify({
       userId,
@@ -1879,7 +1885,7 @@ export const registerTaskInteractionRoutes = (app: Hono, requireAuth: Middleware
       || deferredWorkspaceSession?.workingDirectoryMode === 'original-dir'
       || deferredWorkspaceSession?.worktreeStatus === 'created'
 
-    const dispatchAvailability = resolveWorkspaceChatDispatchAvailability({
+    const dispatchAvailability = await resolveWorkspaceChatDispatchAvailabilityAsync({
       state,
       userId,
       task: task,

@@ -7,6 +7,7 @@ import {
   canAutoRenameWorkspaceSessionTitle,
   ensureWorkspaceExecutorSwitchPreparationTarget,
   resolveDefaultWorkspaceExecutorId,
+  resolveWorkspaceCreationExecutorPlacement,
   resolveInitialWorkspaceSessionTitleOrigin,
   resolveWorkspaceBusyMessage,
   resolveWorkspaceEnvironmentTemplateImportTarget,
@@ -441,16 +442,16 @@ const createExecutor = (overrides: Partial<DefaultExecutorCandidate> = {}): Defa
   ...overrides,
 })
 
-test('resolveDefaultWorkspaceExecutorId prefers the first online local executor', () => {
+test('resolveDefaultWorkspaceExecutorId does not pick an unrelated online local executor by default (A2 cloud-headless)', () => {
   assert.equal(resolveDefaultWorkspaceExecutorId({
     visibleExecutors: [
       createExecutor({ executorId: 'local-a' }),
       createExecutor({ executorId: 'local-b', status: 'offline' }),
     ],
-  }), 'local-a')
+  }), null)
 })
 
-test('resolveDefaultWorkspaceExecutorId matches preferredExecutorId first regardless of order', () => {
+test('resolveDefaultWorkspaceExecutorId honors an explicit online preferred executor', () => {
   assert.equal(resolveDefaultWorkspaceExecutorId({
     visibleExecutors: [
       createExecutor({ executorId: 'local-a' }),
@@ -471,14 +472,14 @@ test('resolveDefaultWorkspaceExecutorId skips offline, managed-cloud and missing
   }), null)
 })
 
-test('resolveDefaultWorkspaceExecutorId falls back to the first online local when preferred is not online', () => {
+test('resolveDefaultWorkspaceExecutorId returns null when preferred is offline and only other local is online', () => {
   assert.equal(resolveDefaultWorkspaceExecutorId({
     visibleExecutors: [
       createExecutor({ executorId: 'preferred-offline', status: 'offline' }),
       createExecutor({ executorId: 'local-a' }),
     ],
     preferredExecutorId: 'preferred-offline',
-  }), 'local-a')
+  }), null)
 })
 
 test('resolveDefaultWorkspaceExecutorId returns null when only cloud executors are visible', () => {
@@ -487,4 +488,58 @@ test('resolveDefaultWorkspaceExecutorId returns null when only cloud executors a
       createExecutor({ executorId: 'cloud', executorSource: 'managed-cloud', managedBy: 'vibemux', status: 'online' }),
     ],
   }), null)
+})
+
+test('resolveWorkspaceCreationExecutorPlacement defaults to cloud-headless when no policy/org/user/project target exists', async () => {
+  const calls: Array<{ ownerUserId: string; botId?: string | null; explicitRequest?: unknown; explicitExecutorId?: string | null }> = []
+  const placementService = {
+    resolveBotPlacementForWorkItem: async () => ({
+      ok: true as const,
+      decision: {
+        resolved: { nodeId: 'managed-cloud:auto', kind: 'cloud-headless' as const, displayName: 'Backend Headless Worker' },
+        target: { kind: 'cloud-headless' as const },
+        source: 'system-default' as const,
+        fallback: false as const,
+        why: 'default',
+      },
+    }),
+    resolveBotExecutionPlacement: async (params: {
+      ownerUserId: string
+      botId?: string | null
+      explicitRequest?: unknown
+      explicitExecutorId?: string | null
+    }) => {
+      calls.push(params)
+      return {
+        ok: true as const,
+        decision: {
+          resolved: { nodeId: 'cloud-exec-1', kind: 'cloud-headless' as const, displayName: 'BoxLite' },
+          target: { kind: 'cloud-headless' as const },
+          source: 'system-default' as const,
+          fallback: false as const,
+          why: 'default',
+        },
+        executorId: 'cloud-exec-1',
+        executor: null,
+        cloudEnsured: true,
+      }
+    },
+  } as unknown as import('../services/bot-placement-service').BotPlacementService
+
+  const result = await resolveWorkspaceCreationExecutorPlacement({
+    state: {
+      config: { workspaceExecutionDefaults: {} },
+      tasks: [],
+    } as unknown as AppState,
+    userId: 'user-a',
+    project: createProject(),
+    botId: null,
+  }, placementService, {
+    readWorkspaceDefaultTarget: async () => null,
+  })
+  assert.equal(result.ok, true)
+  if (result.ok) assert.equal(result.executorId, 'cloud-exec-1')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.explicitExecutorId ?? null, null)
+  assert.equal(calls[0]?.explicitRequest ?? null, null)
 })

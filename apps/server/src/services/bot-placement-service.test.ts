@@ -395,3 +395,17 @@ test('bot placement cannot access another account BOT and BotDto projects bound 
   assert.equal(dto.defaultTargetSummary.kind, 'computer')
   assert.equal(dto.defaultTargetSummary.source, 'binding-compat')
 })
+
+test('resolveBotExecutionPlacement fails closed with cloud_provider_disabled when managed cloud gate is unavailable', async () => {
+  const { service } = await createHarness({ executors: [createExecutor()] })
+  const result = await service.resolveBotExecutionPlacement({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    state: { config: {}, projects: [] } as unknown as import('@shared/types').AppState,
+  })
+  assert.equal(result.ok, false)
+  if (!result.ok) {
+    assert.equal(result.code, 'cloud_provider_disabled')
+    assert.equal(result.status, 503)
+  }
+})

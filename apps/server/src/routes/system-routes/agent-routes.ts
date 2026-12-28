@@ -48,6 +48,8 @@ import {
 import { createInboxStream } from '../../services/inbox-stream'
 import { INBOX_QUERY_SCOPES, type InboxQueryScope } from '@shared/inbox'
 import { getCommercialGate } from '../../services/gate/commercial-gate'
+import { getManagedCloudGate } from '../../services/gate/managed-cloud-gate'
+import { botPlacementService } from '../../services/bot-placement-service'
 
 /** 未识别的 section 回落到 action，保持「打开就看待办」的默认。 */
 const readAgentInboxScope = (value?: string): InboxQueryScope => (
@@ -852,10 +854,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       preferLocalExecution: payload.preferLocalExecution,
       preferredLocalExecutorId: payload.executorId,
     })
-    const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
-      ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
-      : ''
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || (payload.preferLocalExecution ? '' : agentDefaultExecutorId)
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
     if (requestedExecutorId && payload.executorId?.trim()) {
       const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
       if (!visibleExecutorIds.has(requestedExecutorId)) {
@@ -907,10 +906,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       preferLocalExecution: payload.preferLocalExecution,
       preferredLocalExecutorId: payload.executorId,
     })
-    const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
-      ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
-      : ''
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || (payload.preferLocalExecution ? '' : agentDefaultExecutorId)
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
     if (requestedExecutorId && payload.executorId?.trim()) {
       const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
       if (!visibleExecutorIds.has(requestedExecutorId)) {
@@ -984,9 +980,26 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     }
 
     if (executorId) {
-      const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
-      if (!visibleExecutorIds.has(executorId)) {
+      const visibleExecutors = listVisibleExecutorsForUser(userId)
+      const visibleExecutorIds = new Set(visibleExecutors.map((executor) => executor.executorId))
+      if (!visibleExecutorIds.has(executorId) && !executorId.trim().startsWith('managed-cloud:')) {
         return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
+      }
+      const matchedExecutor = visibleExecutors.find((executor) => executor.executorId === executorId)
+      if (matchedExecutor && !getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
+        return c.json({ message: getManagedCloudGate().devOnlyMessage }, 403)
+      }
+      const placement = await botPlacementService.resolveBotExecutionPlacement({
+        ownerUserId: userId,
+        botId: id,
+        workItemKind: 'chat-turn',
+        explicitExecutorId: executorId,
+        workspaceId: session.workspaceId?.trim() || null,
+        state,
+        ensureCloud: false,
+      })
+      if (!placement.ok) {
+        return c.json({ code: placement.code, message: placement.message }, placement.status as 400)
       }
     }
 

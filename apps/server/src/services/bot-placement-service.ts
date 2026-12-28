@@ -1,6 +1,6 @@
 // [INPUT]: Owner-scoped BOT ids, placement policy payloads, agent/computer/executor adapters, and clocks.
 // [OUTPUT]: bot_runtime_policies read/write APIs, effective policy resolution, BotDto projection, and unified work-item placement resolution.
-// [POS]: A1 control-plane placement/policy service; delegates pure decisions to @shared/bot-placement.
+// [POS]: A2 control-plane placement/policy service; unified dispatch resolution across chat/channel/workspace/event entries.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { readCustomAgentConfig } from '@shared/custom-agent'
@@ -20,12 +20,24 @@ import {
   type BotPlacementPolicyUpdateRequest,
   type BotPlacementResult,
   type BotTarget,
+  type PlacementDecision,
   type PlacementErrorCode,
 } from '@shared/bot-placement'
-import type { AgentRecord, ExecutorDescriptor } from '@shared/types'
+import type { BotWorkItemKind } from '@shared/bot'
+import { buildBotComputerWorkspaceRoot } from '@shared/workspace-paths'
+import type { AgentRecord, AppState, ExecutorComputerContext, ExecutorDescriptor } from '@shared/types'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { executorRegistry } from '../control-plane/executor-registry'
 import { getAgent as getCachedAgent } from '../repositories/agent'
+import { loadState as loadAppState } from '../storage/app-state-store'
+import { getManagedCloudGate } from './gate/managed-cloud-gate'
+import {
+  BOT_PLACEMENT_SERVICE_ERROR_MESSAGES,
+  botPlacementFailureStatus,
+  createDefaultBotPlacementCloudAdapter,
+  type BotPlacementCloudAdapter,
+  type BotPlacementFailureStatus,
+} from './bot-placement-cloud'
 import { buildBotPlacementNodes, loadPlacementCandidateSet } from './placement-candidate-service'
 import {
   postgresBotRuntimePolicyStore,
@@ -38,26 +50,16 @@ import {
   type ComputerStore,
 } from '../storage/postgres/computer-store'
 
-export const BOT_PLACEMENT_SERVICE_ERROR_MESSAGES = {
-  bot_not_found: 'BOT 不存在或不属于当前账号。',
-  invalid_request: '请求参数无效。',
-  node_not_found: '目标节点不存在。',
-  node_offline: '目标节点当前离线。',
-  node_not_allowed: '目标节点不可见或不属于当前账号。',
-  node_not_approved: '目标电脑尚未通过所有者批准。',
-  node_revoked: '目标电脑已被撤销。',
-  computer_offline: '目标电脑当前离线，无法执行任务。',
-  bot_computer_mismatch: '目标节点与该 BOT 已绑定的电脑不一致。',
-  capability_mismatch: '目标节点能力不满足工作项需求。',
-  quota_exceeded: '目标节点配额不足。',
-  cloud_provider_disabled: '托管云节点当前不可用。',
-  cloud_start_failed: '托管云节点启动失败。',
-  no_eligible_node: '没有可用的执行节点。',
-  agent_choice_disabled: 'BOT 策略未允许 Agent 自主选择节点。',
-  session_node_locked: '当前会话节点已锁定，不能在运行中切换节点。',
-} as const
-
 export type BotPlacementFailureCode = keyof typeof BOT_PLACEMENT_SERVICE_ERROR_MESSAGES
+
+export {
+  BOT_PLACEMENT_SERVICE_ERROR_MESSAGES,
+  botPlacementFailureStatus,
+  type BotPlacementCloudAdapter,
+  type BotPlacementCloudResult,
+  type BotPlacementCloudResultSuccess,
+  type BotPlacementFailureStatus,
+} from './bot-placement-cloud'
 
 export type BotPlacementServiceResult<T> =
   | { ok: true; value: T }
@@ -77,13 +79,16 @@ export interface BotPlacementServiceDependencies {
   agents?: BotPlacementAgentAdapter
   computerStore?: ComputerStore
   executors?: BotPlacementExecutorAdapter
+  cloud?: BotPlacementCloudAdapter
+  loadAppState?: () => AppState
+  isManagedExecutor?: (executor: ExecutorDescriptor) => boolean
   now?: () => string
 }
 
 export interface ResolveBotPlacementForWorkItemParams {
   ownerUserId: string
   botId: string
-  workItemKind?: import('@shared/bot').BotWorkItemKind
+  workItemKind?: BotWorkItemKind
   explicitRequest?: BotTarget | null
   agentRequest?: BotTarget | null
   sessionTarget?: BotTarget | null
@@ -92,9 +97,49 @@ export interface ResolveBotPlacementForWorkItemParams {
   cloud?: BotPlacementCloudState | null
 }
 
+export interface ResolveBotExecutionPlacementParams {
+  ownerUserId: string
+  /** Bot owner work item; omit only for non-Bot workspace defaults (still uses the same resolver). */
+  botId?: string | null
+  workItemKind?: BotWorkItemKind
+  explicitRequest?: BotTarget | null
+  explicitExecutorId?: string | null
+  agentRequest?: BotTarget | null
+  sessionTarget?: BotTarget | null
+  sessionExecutorId?: string | null
+  sessionLocked?: boolean
+  requirements?: BotPlacementCapabilityRequirements
+  workspaceId?: string | null
+  workspaceSessionId?: string | null
+  promptRequestId?: string | null
+  state?: AppState | null
+  /** Default true: cloud-headless targets are ensured through the managed-cloud gate before dispatch. */
+  ensureCloud?: boolean
+  /** Default true: an offline managed-cloud executor is started rather than treated as a generic offline node. */
+  allowManagedCloudStart?: boolean
+}
+
 export type BotWorkItemPlacementResult =
   | BotPlacementResult
   | { ok: false; code: 'bot_not_found'; message: string }
+
+export type BotExecutionPlacementResult =
+  | {
+      ok: true
+      decision: PlacementDecision
+      executorId: string
+      executor: ExecutorDescriptor | null
+      cloudEnsured: boolean
+      computerContext?: ExecutorComputerContext
+      botWorkspaceRoot?: string
+    }
+  | {
+      ok: false
+      code: PlacementErrorCode | 'bot_not_found'
+      status: BotPlacementFailureStatus
+      message: string
+      alternatives?: import('@shared/bot-placement').PlacementAlternative[]
+    }
 
 const defaultAgentAdapter: BotPlacementAgentAdapter = {
   getAgent: (agentId) => getCachedAgent(agentId),
@@ -170,6 +215,15 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
   const agents = deps.agents ?? defaultAgentAdapter
   const computerStore = deps.computerStore ?? postgresComputerStore
   const executors = deps.executors ?? defaultExecutorAdapter
+  const cloud = deps.cloud ?? createDefaultBotPlacementCloudAdapter()
+  const loadState = deps.loadAppState ?? loadAppState
+  const isManagedExecutor = deps.isManagedExecutor ?? ((executor: ExecutorDescriptor) => {
+    try {
+      return getManagedCloudGate().isManagedExecutor(executor)
+    } catch {
+      return false
+    }
+  })
   const now = deps.now ?? (() => new Date().toISOString())
 
   const getOwnedAgent = (ownerUserId: string, botId: string) => {
@@ -287,16 +341,6 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       activeComputerBinding: binding && binding.ownerUserId === ownerUserId ? toBindingInput(binding) : null,
       candidates,
     })
-    // 诚实标注契约与实际派发的一致性：显式 bot_runtime_policies 尚未接入真实聊天/任务派发
-    //（运行时仍由 session/legacy defaultExecutorId/电脑绑定/托管云决定）；system-default 只是契约占位。
-    const runtimeEnforced = policyRecord
-      ? false
-      : selection.source === 'binding-compat' || selection.source === 'bot-default'
-    const note = policyRecord
-      ? 'placement policy 目前仅作为契约返回，尚未接入实际派发（T-47）'
-      : selection.source === 'system-default'
-        ? '未配置策略时的契约默认目标；运行时按托管云/在线执行节点回退'
-        : undefined
     return {
       policy: policyRecord ? toPolicyDto(policyRecord) : null,
       effectivePolicy: {
@@ -305,10 +349,136 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         allowAgentChoice: policyRecord?.allowAgentChoice === true,
         why: selection.why,
         ...(selection.boundComputerId ? { boundComputerId: selection.boundComputerId } : {}),
-        runtimeEnforced,
-        ...(note ? { note } : {}),
+        runtimeEnforced: true,
       },
     }
+  }
+
+  const loadWorkItemContext = async (ownerUserId: string, botId?: string | null) => {
+    const normalizedBotId = trim(botId)
+    if (!normalizedBotId) {
+      return {
+        ok: true as const,
+        botId: '',
+        agent: null,
+        policyRecord: null,
+        binding: null,
+        candidates: await buildCandidates(ownerUserId),
+      }
+    }
+    const agent = getOwnedAgent(ownerUserId, normalizedBotId)
+    if (!agent) {
+      return { ok: false as const, code: 'bot_not_found' as const, message: BOT_PLACEMENT_SERVICE_ERROR_MESSAGES.bot_not_found }
+    }
+    const policyRecordRaw = await policyStore.getPolicy(normalizedBotId)
+    const policyRecord = policyRecordRaw && policyRecordRaw.ownerUserId === ownerUserId ? policyRecordRaw : policyRecordRaw
+    const binding = await loadBindingForBot(normalizedBotId)
+    const candidates = await buildCandidates(ownerUserId)
+    return { ok: true as const, botId: normalizedBotId, agent, policyRecord, binding, candidates }
+  }
+
+  const targetFromExecutorNodeId = (
+    nodeId: string | null | undefined,
+    candidates: BotPlacementNode[],
+  ): BotTarget | null => {
+    const normalized = trim(nodeId)
+    if (!normalized) return null
+    const normalizedTarget = normalizeBotTarget({ kind: 'executor', executorId: normalized })
+    if (normalizedTarget.kind === 'cloud-headless') return normalizedTarget
+    const candidate = candidates.find((node) => node.nodeId === normalized)
+    if (candidate?.kind === 'computer') {
+      return { kind: 'computer', computerId: normalized }
+    }
+    return { kind: 'executor', executorId: normalized }
+  }
+
+  const resolvePlacementFromContext = (
+    input: {
+      ownerUserId: string
+      botId: string
+      workItemKind?: BotWorkItemKind
+      explicitRequest?: BotTarget | null
+      agentRequest?: BotTarget | null
+      sessionTarget?: BotTarget | null
+      sessionLocked?: boolean
+      requirements?: BotPlacementCapabilityRequirements
+    },
+    context: {
+      agent: AgentRecord | null
+      policyRecord: BotRuntimePolicyRecord | null
+      binding: ComputerBotBindingRecord | null
+      candidates: BotPlacementNode[]
+    },
+    cloudState: BotPlacementCloudState | null,
+  ): BotPlacementResult => resolveBotPlacement({
+    ownerUserId: input.ownerUserId,
+    botId: input.botId,
+    workItemKind: input.workItemKind,
+    policy: toPolicyInput(context.policyRecord),
+    legacyDefaultExecutorId: context.agent ? readLegacyDefaultExecutorId(context.agent) : '',
+    activeComputerBinding: toBindingInput(context.binding),
+    explicitRequest: input.explicitRequest ?? null,
+    agentRequest: input.agentRequest ?? null,
+    sessionTarget: input.sessionTarget ?? null,
+    sessionLocked: input.sessionLocked,
+    candidates: context.candidates,
+    cloud: cloudState,
+    requirements: input.requirements,
+  })
+
+  const buildBoundComputerContext = async (params: {
+    ownerUserId: string
+    botId: string
+    binding: ComputerBotBindingRecord | null
+    decisionTarget: BotTarget
+    executor: ExecutorDescriptor | null
+    workspaceId?: string | null
+    workspaceSessionId?: string | null
+    promptRequestId?: string | null
+  }): Promise<
+    | { ok: true; computerContext?: ExecutorComputerContext; botWorkspaceRoot?: string }
+    | { ok: false; code: PlacementErrorCode; message: string }
+  > => {
+    const binding = params.binding
+    if (!binding || binding.revokedAt || binding.status === 'revoked') {
+      return { ok: true }
+    }
+    if (binding.status === 'suspended' || binding.permissions?.enabled === false) {
+      return { ok: false, code: 'node_not_allowed', message: 'BOT 的电脑绑定当前已停用。' }
+    }
+    if (params.decisionTarget.kind !== 'computer' || params.decisionTarget.computerId.trim() !== trim(binding.computerId)) {
+      return { ok: true }
+    }
+    if (!params.botId) {
+      return { ok: true }
+    }
+    if (trim(binding.ownerUserId) !== params.ownerUserId) {
+      return { ok: false, code: 'node_not_allowed', message: 'BOT 绑定的电脑归属账号与当前账号不一致。' }
+    }
+    const computer = await computerStore.getComputer(binding.computerId)
+    if (!computer || computer.ownerUserId !== params.ownerUserId) {
+      return { ok: false, code: 'node_not_found', message: '目标电脑不存在或不属于当前账号。' }
+    }
+    if (computer.approvalStatus !== 'approved') {
+      return { ok: false, code: computer.approvalStatus === 'revoked' ? 'node_revoked' : 'node_not_approved', message: '目标电脑尚未通过所有者批准。' }
+    }
+    if (computer.accessPolicy.allowAgentControl !== true) {
+      return { ok: false, code: 'node_not_allowed', message: '目标电脑未开启「允许 BOT 操作此电脑」。' }
+    }
+    const executor = params.executor ?? executors.getExecutor(computer.id)
+    const workspaceRoot = executor?.workspaceRoot?.trim() || '~/.wemux'
+    const botWorkspaceRoot = buildBotComputerWorkspaceRoot(workspaceRoot, computer.id, params.botId)
+    const computerContext: ExecutorComputerContext = {
+      computerId: computer.id,
+      botId: params.botId,
+      ownerUserId: params.ownerUserId,
+      botWorkspaceRoot,
+      permissions: binding.permissions,
+      ...(params.workspaceId?.trim() ? { workspaceId: params.workspaceId.trim() } : {}),
+      ...(params.workspaceSessionId?.trim() ? { workspaceSessionId: params.workspaceSessionId.trim() } : {}),
+      ...(params.promptRequestId?.trim() ? { promptRequestId: params.promptRequestId.trim() } : {}),
+    }
+    return { ok: true, computerContext, botWorkspaceRoot }
   }
 
   const service = {
@@ -412,35 +582,197 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       params: ResolveBotPlacementForWorkItemParams,
     ): Promise<BotWorkItemPlacementResult> {
       const ownerUserId = params.ownerUserId.trim()
-      const agent = getOwnedAgent(ownerUserId, params.botId)
-      if (!agent) {
-        return {
-          ok: false,
-          code: 'bot_not_found',
-          message: BOT_PLACEMENT_SERVICE_ERROR_MESSAGES.bot_not_found,
-        }
+      if (!ownerUserId) {
+        return { ok: false, code: 'node_not_allowed', message: '缺少有效的 ownerUserId。' }
       }
-      const policyRecord = await policyStore.getPolicy(params.botId)
-      if (policyRecord && policyRecord.ownerUserId !== ownerUserId) {
+      const context = await loadWorkItemContext(ownerUserId, params.botId)
+      if (!context.ok) {
+        return { ok: false, code: context.code, message: context.message }
+      }
+      if (context.policyRecord && context.policyRecord.ownerUserId !== ownerUserId) {
         return { ok: false, code: 'node_not_allowed', message: 'BOT 策略归属账号与当前账号不一致。' }
       }
-      const binding = await loadBindingForBot(params.botId)
-      const candidates = await buildCandidates(ownerUserId)
-      return resolveBotPlacement({
+      return resolvePlacementFromContext({
         ownerUserId,
         botId: params.botId,
         workItemKind: params.workItemKind,
-        policy: toPolicyInput(policyRecord),
-        legacyDefaultExecutorId: readLegacyDefaultExecutorId(agent),
-        activeComputerBinding: toBindingInput(binding),
         explicitRequest: params.explicitRequest ?? null,
         agentRequest: params.agentRequest ?? null,
         sessionTarget: params.sessionTarget ?? null,
         sessionLocked: params.sessionLocked,
-        candidates,
-        cloud: params.cloud ?? null,
         requirements: params.requirements,
+      }, context, params.cloud ?? null)
+    },
+
+    async resolveBotExecutionPlacement(
+      params: ResolveBotExecutionPlacementParams,
+    ): Promise<BotExecutionPlacementResult> {
+      const ownerUserId = params.ownerUserId.trim()
+      if (!ownerUserId) {
+        return {
+          ok: false,
+          code: 'node_not_allowed',
+          status: 403,
+          message: '缺少有效的 ownerUserId。',
+        }
+      }
+      const botId = trim(params.botId)
+      let context = await loadWorkItemContext(ownerUserId, botId || null)
+      if (!context.ok) {
+        return {
+          ok: false,
+          code: context.code,
+          status: botPlacementFailureStatus(context.code),
+          message: context.message,
+        }
+      }
+      if (context.policyRecord && context.policyRecord.ownerUserId !== ownerUserId) {
+        return {
+          ok: false,
+          code: 'node_not_allowed',
+          status: 403,
+          message: 'BOT 策略归属账号与当前账号不一致。',
+        }
+      }
+
+      const explicitRequest = params.explicitRequest
+        ?? targetFromExecutorNodeId(params.explicitExecutorId, context.candidates)
+      const sessionTarget = params.sessionTarget
+        ?? targetFromExecutorNodeId(params.sessionExecutorId, context.candidates)
+      const placementInput = {
+        ownerUserId,
+        botId: botId || 'owner-default',
+        workItemKind: params.workItemKind,
+        explicitRequest,
+        agentRequest: params.agentRequest ?? null,
+        sessionTarget,
+        sessionLocked: params.sessionLocked,
+        requirements: params.requirements,
+      }
+
+      let resolution = resolvePlacementFromContext(placementInput, context, null)
+
+      if (!resolution.ok && resolution.code === 'node_offline' && params.allowManagedCloudStart !== false) {
+        const defaultSelection = resolveBotDefaultTarget({
+          policy: toPolicyInput(context.policyRecord),
+          legacyDefaultExecutorId: context.agent ? readLegacyDefaultExecutorId(context.agent) : '',
+          activeComputerBinding: toBindingInput(context.binding),
+          candidates: context.candidates,
+        })
+        const attemptedTarget = explicitRequest ?? sessionTarget ?? defaultSelection.target
+        if (attemptedTarget.kind !== 'cloud-headless') {
+          const nodeId = attemptedTarget.kind === 'computer' ? attemptedTarget.computerId : attemptedTarget.executorId
+          const candidateExecutor = executors.getExecutor(nodeId)
+          if (candidateExecutor && isManagedExecutor(candidateExecutor)) {
+            const state = params.state ?? loadState()
+            const started = await cloud.startManagedExecutor({
+              ownerUserId,
+              executorId: nodeId,
+              workspaceId: params.workspaceId?.trim() || undefined,
+              state,
+            })
+            if (!started.ok) {
+              return {
+                ok: false,
+                code: started.code,
+                status: botPlacementFailureStatus(started.code),
+                message: started.message,
+              }
+            }
+            const refreshed = await loadWorkItemContext(ownerUserId, botId || null)
+            if (refreshed.ok) {
+              context = refreshed
+              resolution = resolvePlacementFromContext({
+                ...placementInput,
+                explicitRequest: explicitRequest ?? targetFromExecutorNodeId(params.explicitExecutorId, context.candidates),
+                sessionTarget: sessionTarget ?? targetFromExecutorNodeId(params.sessionExecutorId, context.candidates),
+              }, context, null)
+            }
+          }
+        }
+      }
+
+      if (!resolution.ok) {
+        return {
+          ok: false,
+          code: resolution.code,
+          status: botPlacementFailureStatus(resolution.code),
+          message: resolution.message,
+          ...(resolution.alternatives ? { alternatives: resolution.alternatives } : {}),
+        }
+      }
+
+      if (resolution.decision.target.kind === 'cloud-headless') {
+        if (params.ensureCloud === false) {
+          return {
+            ok: true,
+            decision: resolution.decision,
+            executorId: resolution.decision.resolved.nodeId,
+            executor: null,
+            cloudEnsured: false,
+          }
+        }
+        const state = params.state ?? loadState()
+        const ensured = await cloud.ensureHeadless({
+          ownerUserId,
+          workspaceId: params.workspaceId?.trim() || undefined,
+          state,
+        })
+        if (!ensured.ok) {
+          return {
+            ok: false,
+            code: ensured.code,
+            status: botPlacementFailureStatus(ensured.code),
+            message: ensured.message,
+          }
+        }
+        const decision = {
+          ...resolution.decision,
+          resolved: {
+            nodeId: ensured.executorId,
+            kind: 'cloud-headless' as const,
+            displayName: ensured.displayName?.trim() || resolution.decision.resolved.displayName,
+          },
+        }
+        const executor = ensured.executor ?? executors.getExecutor(ensured.executorId) ?? null
+        return {
+          ok: true,
+          decision,
+          executorId: ensured.executorId,
+          executor,
+          cloudEnsured: true,
+        }
+      }
+
+      const executorId = resolution.decision.resolved.nodeId
+      const executor = executors.getExecutor(executorId) ?? null
+      const bound = await buildBoundComputerContext({
+        ownerUserId,
+        botId,
+        binding: context.binding,
+        decisionTarget: resolution.decision.target,
+        executor,
+        workspaceId: params.workspaceId,
+        workspaceSessionId: params.workspaceSessionId,
+        promptRequestId: params.promptRequestId,
       })
+      if (!bound.ok) {
+        return {
+          ok: false,
+          code: bound.code,
+          status: botPlacementFailureStatus(bound.code),
+          message: bound.message,
+        }
+      }
+      return {
+        ok: true,
+        decision: resolution.decision,
+        executorId,
+        executor,
+        cloudEnsured: false,
+        ...(bound.computerContext ? { computerContext: bound.computerContext } : {}),
+        ...(bound.botWorkspaceRoot ? { botWorkspaceRoot: bound.botWorkspaceRoot } : {}),
+      }
     },
 
     async buildBotDtos(ownerUserId: string, agentRecords: AgentRecord[]): Promise<BotDto[]> {
@@ -523,15 +855,13 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
         activeComputerBinding: toBindingInput(binding),
         candidates,
       })
-      if (selection.source === 'system-default') {
-        // Bot 未配置默认节点：运行期跟随空间默认电脑，不从 cloud-headless 系统默认起算。
-        return null
-      }
       const source = selection.source === 'binding-compat'
         ? 'bot-binding' as const
-        : policyRecord
-          ? 'bot-policy' as const
-          : 'bot-legacy-default' as const
+        : selection.source === 'system-default'
+          ? 'system-default' as const
+          : policyRecord
+            ? 'bot-policy' as const
+            : 'bot-legacy-default' as const
       return {
         target: selection.target,
         source,
