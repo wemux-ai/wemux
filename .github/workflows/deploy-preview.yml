@@ -38,9 +38,15 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            apps/mobile/pnpm-lock.yaml
 
       - name: Install Dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Install Mobile Dependencies
+        run: pnpm --dir apps/mobile install --frozen-lockfile --prefer-offline
 
       - name: Typecheck
         env:
