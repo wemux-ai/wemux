@@ -1,5 +1,5 @@
 // [INPUT]: Desktop packaging environment, local worker console ports, installed worker CLI/service state, and pairing config.
-// [OUTPUT]: Port candidates, TCP probe results, ensure decisions, local worker start strategies, and a status snapshot with a reason.
+// [OUTPUT]: Port candidates, TCP probe results, ensure decisions, local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
 // [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
@@ -419,6 +419,21 @@ export const buildWindowsServiceInstallCandidates = ({
   return candidates
 }
 
+export const buildMacosServiceInstallCandidates = ({
+  platform = process.platform,
+  homedir = os.homedir(),
+} = {}) => {
+  if (platform !== 'darwin') {
+    return []
+  }
+  return WINDOWS_SERVICE_NAMES.map((serviceName) => ({
+    serviceName,
+    format: 'plist',
+    label: `com.wemux.${serviceName}`,
+    envPath: path.join(homedir, 'Library', 'LaunchAgents', `com.wemux.${serviceName}.plist`),
+  }))
+}
+
 const readServiceEnv = (envPath, readText) => {
   try {
     const parsed = JSON.parse(readText(envPath))
@@ -432,6 +447,19 @@ const readServiceEnv = (envPath, readText) => {
   }
 }
 
+export const parseMacosServicePlistEnv = (text) => {
+  const env = {}
+  const keyValues = String(text || '').matchAll(/<key>\s*([^<]+?)\s*<\/key>\s*<string>([^<]*)<\/string>/g)
+  for (const match of keyValues) {
+    const key = match[1]?.trim()
+    if (!key || !/^(WEMUX_|VIBEMUX_|PROFILE$)/.test(key)) {
+      continue
+    }
+    env[key] = match[2] ?? ''
+  }
+  return env
+}
+
 export const resolveDevWorkerLauncher = ({
   repoRoot = defaultRepoRoot,
   env = process.env,
@@ -442,10 +470,11 @@ export const resolveDevWorkerLauncher = ({
   if (!normalizedRoot) {
     return null
   }
-  const resolvedRoot = path.resolve(normalizedRoot)
-  const tsxCli = path.join(resolvedRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
-  const workerEntry = path.join(resolvedRoot, 'apps', 'worker', 'src', 'index.ts')
-  if (!exists(path.join(resolvedRoot, 'package.json')) || !exists(tsxCli) || !exists(workerEntry)) {
+  const pathApi = platform === 'win32' ? path.win32 : path.posix
+  const resolvedRoot = pathApi.resolve(normalizedRoot)
+  const tsxCli = pathApi.join(resolvedRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+  const workerEntry = pathApi.join(resolvedRoot, 'apps', 'worker', 'src', 'index.ts')
+  if (!exists(pathApi.join(resolvedRoot, 'package.json')) || !exists(tsxCli) || !exists(workerEntry)) {
     return null
   }
   const nodeBinary = env.WEMUX_DEV_NODE_PATH?.trim()
@@ -459,7 +488,7 @@ export const resolveDevWorkerLauncher = ({
   const workerPort = normalizePort(env.WEMUX_WORKER_PORT)
     || (portProfile === 'development' ? DEFAULT_DEV_WORKER_PORT : WORKER_CONSOLE_PORT_BASES[portProfile])
   const cloudUrl = env.WEMUX_CLOUD_URL?.trim() || DEFAULT_DEV_SERVER_URL
-  const dotenvPath = path.join(resolvedRoot, '.env.development.local')
+  const dotenvPath = pathApi.join(resolvedRoot, '.env.development.local')
   const devEnv = {
     NODE_ENV: 'development',
     WEMUX_WORKER_PORT_PROFILE: portProfile,
@@ -547,7 +576,9 @@ export const inspectLocalWorkerInstallation = ({
   exists = existsSync,
   readText = (filePath) => readFileSync(filePath, 'utf8'),
   cliCandidates = buildWorkerCliCandidates({ platform, env, homedir }),
-  serviceCandidates = buildWindowsServiceInstallCandidates({ platform, env, homedir }),
+  serviceCandidates = platform === 'darwin'
+    ? buildMacosServiceInstallCandidates({ platform, homedir })
+    : buildWindowsServiceInstallCandidates({ platform, env, homedir }),
   configPaths = buildWorkerConfigCandidates({ explicitHome: env.WEMUX_WORKER_HOME, homedir }),
   repoRoot = defaultRepoRoot,
   allowDevWorker = true,
@@ -558,9 +589,12 @@ export const inspectLocalWorkerInstallation = ({
     if (!exists(candidate.envPath)) {
       continue
     }
+    const parsed = candidate.format === 'plist'
+      ? { workerPath: '', args: [], env: parseMacosServicePlistEnv(readText(candidate.envPath)) }
+      : readServiceEnv(candidate.envPath, readText)
     serviceInstalls.push({
       ...candidate,
-      ...readServiceEnv(candidate.envPath, readText),
+      ...parsed,
     })
   }
   const pairingConfigPaths = [...configPaths]
@@ -618,7 +652,15 @@ const spawnDetached = ({ command, args, env, spawnImpl = spawn }) => {
   return child
 }
 
-const runCommand = ({ command, args, spawnImpl = spawn, env = process.env }) => new Promise((resolve) => {
+const runCommand = ({ command, args, spawnImpl = spawn, env = process.env, timeoutMs = 0 }) => new Promise((resolve) => {
+  let settled = false
+  let timer = null
+  const finish = (result) => {
+    if (settled) return
+    settled = true
+    if (timer) clearTimeout(timer)
+    resolve(result)
+  }
   let child
   try {
     child = spawnImpl(command, args, {
@@ -627,11 +669,22 @@ const runCommand = ({ command, args, spawnImpl = spawn, env = process.env }) => 
       env,
     })
   } catch (error) {
-    resolve({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    finish({ ok: false, error: error instanceof Error ? error.message : String(error) })
     return
   }
-  child.once('error', (error) => resolve({ ok: false, error: error.message }))
-  child.once('exit', (code) => resolve({ ok: code === 0, code }))
+  child.once?.('error', (error) => finish({ ok: false, error: error.message }))
+  child.once?.('exit', (code) => finish({ ok: code === 0, code }))
+  if (timeoutMs > 0) {
+    timer = setTimeout(() => {
+      try {
+        child.kill?.()
+      } catch {
+        // Best-effort termination; result is a timeout either way.
+      }
+      finish({ ok: false, error: 'command_timeout' })
+    }, timeoutMs)
+    timer.unref?.()
+  }
 })
 
 const readServiceSupervisorCommand = (install, env = process.env) => {
@@ -726,7 +779,11 @@ const syncServiceEnvForCli = ({ install, env = process.env, homedir = os.homedir
 
 const serviceInstallMatchesEnvironment = (install, environment) => {
   const serviceName = String(install?.serviceName || '').toLowerCase()
-  const profile = normalizeWorkerConsolePortEnvironment(install?.env?.profile ?? install?.env?.PROFILE)
+  const profile = normalizeWorkerConsolePortEnvironment(
+    install?.env?.profile
+      ?? install?.env?.PROFILE
+      ?? install?.env?.WEMUX_WORKER_PORT_PROFILE,
+  )
   const isPreview = serviceName.includes('preview') || profile === 'preview'
   const isDevelopment = serviceName.includes('-dev') || profile === 'development'
   if (environment === 'preview') {
@@ -740,6 +797,48 @@ const serviceInstallMatchesEnvironment = (install, environment) => {
   }
   return false
 }
+
+const comparableFsPath = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  return path.resolve(value.trim()).replace(/[\\/]+$/, '').toLowerCase()
+}
+
+const serviceInstallHome = (install) => (
+  install?.env?.WEMUX_WORKER_HOME || install?.env?.VIBEMUX_WORKER_HOME || ''
+)
+
+/**
+ * Resolve exactly one app-managed installed worker service for the current
+ * desktop profile. Only an environment-matching manifest (and explicit
+ * WEMUX_WORKER_HOME match when configured) can be targeted by stop/restart;
+ * ambiguous or unrelated installs return null so callers stay conservative.
+ */
+export const resolveManagedServiceInstall = ({
+  installation,
+  environment,
+  env = process.env,
+  homedir = os.homedir(),
+} = {}) => {
+  const installs = Array.isArray(installation?.serviceInstalls) ? installation.serviceInstalls : []
+  const explicitHome = env?.WEMUX_WORKER_HOME?.trim()
+  const normalizedExplicitHome = explicitHome
+    ? comparableFsPath(normalizeUserPath(explicitHome, homedir))
+    : ''
+  const matches = installs.filter((install) => {
+    if (!serviceInstallMatchesEnvironment(install, environment)) {
+      return false
+    }
+    if (!normalizedExplicitHome) {
+      return true
+    }
+    return comparableFsPath(serviceInstallHome(install)) === normalizedExplicitHome
+  })
+  return matches[0] ?? null
+}
+
+const normalizeUserPath = (value, homedir = os.homedir()) => (
+  String(value).trim().replace(/^~(?=$|[\\/])/, homedir)
+)
 
 const orderServiceInstallsForEnvironment = (serviceInstalls, environment) => {
   const targetEnvironment = normalizeWorkerConsolePortEnvironment(environment)
@@ -758,6 +857,15 @@ const orderServiceInstallsForEnvironment = (serviceInstalls, environment) => {
   return matching.length > 0 ? [...matching, ...fallback] : serviceInstalls
 }
 
+const buildWorkerCliServiceActionArgs = (cliPath, action, serviceName) => {
+  const baseName = path.basename(cliPath).replace(/\.(cmd|bat|exe)$/i, '').toLowerCase()
+  const args = baseName === 'wemux' ? ['worker', 'service', action] : ['service', action]
+  if (serviceName) {
+    args.push('--name', serviceName)
+  }
+  return args
+}
+
 const startViaCli = ({ cliPath, platform, env, spawnImpl }) => {
   const serviceArgs = buildWorkerCliServiceStartArgs(cliPath)
   const isWindowsScript = platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)
@@ -766,6 +874,76 @@ const startViaCli = ({ cliPath, platform, env, spawnImpl }) => {
     ? ['/d', '/s', '/c', cliPath, ...serviceArgs]
     : serviceArgs
   return runCommand({ command, args, spawnImpl, env })
+}
+
+export const resolveServiceStopCommand = ({
+  installation,
+  install,
+  platform = process.platform,
+  env = process.env,
+  fileExists = existsSync,
+} = {}) => {
+  const serviceName = install?.serviceName?.trim()
+  if (!serviceName) {
+    return null
+  }
+  const cliCandidates = [
+    installation?.cliPath,
+    install?.workerPath && /\.(cmd|bat|exe)$/i.test(install.workerPath) ? install.workerPath : null,
+  ].filter((value) => typeof value === 'string' && value.trim())
+  for (const cliPath of cliCandidates) {
+    const args = buildWorkerCliServiceActionArgs(cliPath, 'stop', serviceName)
+    const isWindowsScript = platform === 'win32' && /\.(cmd|bat)$/i.test(cliPath)
+    return {
+      command: isWindowsScript ? env.ComSpec || 'cmd.exe' : cliPath,
+      args: isWindowsScript ? ['/d', '/s', '/c', cliPath, ...args] : args,
+    }
+  }
+  const workerPath = install?.workerPath?.trim()
+  const workerArgs = Array.isArray(install?.args) ? install.args : []
+  const cliScript = workerArgs.find((value) => typeof value === 'string' && /\.(mjs|cjs|js)$/i.test(value) && fileExists(value))
+  if (workerPath && cliScript && fileExists(workerPath)) {
+    return {
+      command: workerPath,
+      args: [cliScript, ...buildWorkerCliServiceActionArgs(cliScript, 'stop', serviceName)],
+    }
+  }
+  if (platform === 'darwin' && install?.format === 'plist') {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 0
+    return {
+      command: 'launchctl',
+      args: ['bootout', `gui/${uid}/${install.label || `com.wemux.${serviceName}`}`],
+    }
+  }
+  return null
+}
+
+export const stopLocalWorkerService = async ({
+  installation,
+  install,
+  platform = process.platform,
+  env = process.env,
+  spawnImpl = spawn,
+  timeoutMs = 30_000,
+} = {}) => {
+  const command = resolveServiceStopCommand({ installation, install, platform, env })
+  if (!command) {
+    return { ok: false, error: 'no app-managed service stop command available' }
+  }
+  const result = await runCommand({
+    command: command.command,
+    args: command.args,
+    spawnImpl,
+    env,
+    timeoutMs,
+  })
+  return {
+    ok: result.ok,
+    code: result.code,
+    error: result.error,
+    command: command.command,
+    serviceName: install?.serviceName ?? null,
+  }
 }
 
 /**
@@ -784,13 +962,14 @@ export const startLocalWorkerService = async ({
   const devWorker = installation?.devWorker
   if (devWorker?.command && Array.isArray(devWorker.args) && devWorker.args.length > 0) {
     try {
-      spawnDetached({
+      const child = spawnDetached({
         command: devWorker.command,
         args: devWorker.args,
         env: { ...process.env, ...env, ...devWorker.env },
         spawnImpl,
       })
-      return { started: true, method: 'dev' }
+      const pid = Number.isInteger(child?.pid) && child.pid > 0 ? child.pid : null
+      return { started: true, method: 'dev', ...(pid ? { pid } : {}) }
     } catch (error) {
       errors.push(`dev worker: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -866,6 +1045,7 @@ const buildWorkerStatus = ({
   installation,
   reason,
   startedBy = null,
+  startedPid = null,
   error = null,
 }) => ({
   running: Boolean(probe?.running),
@@ -881,6 +1061,7 @@ const buildWorkerStatus = ({
   pairedConfigPath: installation?.pairedConfigPath ?? null,
   executorId: installation?.executorId ?? null,
   startedBy,
+  startedPid: Number.isInteger(startedPid) && startedPid > 0 ? startedPid : null,
   error,
   checkedAtMs: Date.now(),
 })
@@ -969,6 +1150,7 @@ export const ensureLocalWorker = async ({
         installation,
         reason: 'started',
         startedBy: startResult.method ?? null,
+        startedPid: startResult.pid ?? null,
       })
     }
   }

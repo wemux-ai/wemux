@@ -21,7 +21,9 @@ import {
   readWorkerPairingState,
   resolveDesktopWorkerEnvironment,
   resolveDevWorkerLauncher,
+  resolveManagedServiceInstall,
   startLocalWorkerService,
+  stopLocalWorkerService,
 } from './local-worker.mjs'
 
 test('buildWorkerConfigCandidates honors an explicit worker home', () => {
@@ -679,4 +681,122 @@ test('pairLocalWorkerWithCode surfaces worker pairing errors', async () => {
   assert.deepEqual(result, { ok: false, statusCode: 400, error: '配对码已过期。' })
   assert.equal((await pairLocalWorkerWithCode({ port: 0, pairingCode: 'X' })).ok, false)
   assert.equal((await pairLocalWorkerWithCode({ port: 48121, pairingCode: '' })).ok, false)
+})
+
+test('resolveManagedServiceInstall matches only the current environment (and explicit worker home) for stop ownership', () => {
+  const installs = [
+    createWindowsServiceInstall('vibemux-worker', { profile: 'production' }),
+    createWindowsServiceInstall('vibemux-worker-preview', { profile: 'preview' }),
+    createWindowsServiceInstall('wemux-worker-dev', { profile: 'development', WEMUX_WORKER_HOME: 'C:\\worker\\dev' }),
+  ]
+  assert.equal(resolveManagedServiceInstall({
+    installation: { serviceInstalls: installs },
+    environment: 'production',
+  }).serviceName, 'vibemux-worker')
+  assert.equal(resolveManagedServiceInstall({
+    installation: { serviceInstalls: installs },
+    environment: 'preview',
+  }).serviceName, 'vibemux-worker-preview')
+  assert.equal(resolveManagedServiceInstall({
+    installation: { serviceInstalls: installs },
+    environment: 'development',
+    env: { WEMUX_WORKER_HOME: 'C:\\worker\\dev' },
+  }).serviceName, 'wemux-worker-dev')
+  assert.equal(resolveManagedServiceInstall({
+    installation: { serviceInstalls: installs },
+    environment: 'development',
+    env: { WEMUX_WORKER_HOME: 'C:\\worker\\other' },
+  }), null)
+  assert.equal(resolveManagedServiceInstall({
+    installation: { serviceInstalls: [installs[0]] },
+    environment: 'preview',
+  }), null)
+})
+
+test('stopLocalWorkerService runs the app-managed CLI service stop with the exact service name and never bare taskkill', async () => {
+  const commands = []
+  const result = await stopLocalWorkerService({
+    platform: 'win32',
+    env: {},
+    installation: { cliPath: 'C:\\tools\\wemux.cmd', serviceInstalls: [] },
+    install: createWindowsServiceInstall('vibemux-worker-preview', { profile: 'preview' }),
+    spawnImpl: (command, args) => {
+      commands.push([command, ...args])
+      return createExitChild(0)
+    },
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.serviceName, 'vibemux-worker-preview')
+  assert.deepEqual(commands, [[
+    'cmd.exe',
+    '/d',
+    '/s',
+    '/c',
+    'C:\\tools\\wemux.cmd',
+    'worker',
+    'service',
+    'stop',
+    '--name',
+    'vibemux-worker-preview',
+  ]])
+
+  const launchctlCommands = []
+  const viaPlist = await stopLocalWorkerService({
+    platform: 'darwin',
+    env: {},
+    installation: { cliPath: null, serviceInstalls: [] },
+    install: {
+      serviceName: 'wemux-worker-preview',
+      envPath: '/Users/demo/Library/LaunchAgents/com.wemux.wemux-worker-preview.plist',
+      format: 'plist',
+      label: 'com.wemux.wemux-worker-preview',
+      workerPath: '/Applications/node',
+      args: ['/install/lib/cli.mjs', 'worker', 'daemon'],
+      env: { WEMUX_WORKER_PORT_PROFILE: 'preview' },
+    },
+    spawnImpl: (command, args) => {
+      launchctlCommands.push([command, ...args])
+      return createExitChild(0)
+    },
+  })
+  assert.equal(viaPlist.ok, true)
+  assert.equal(launchctlCommands.length, 1)
+  assert.equal(launchctlCommands[0][0], 'launchctl')
+  assert.equal(launchctlCommands[0][1], 'bootout')
+  assert.match(launchctlCommands[0][2], /^gui\/\d+\/com\.wemux\.wemux-worker-preview$/)
+})
+
+test('stopLocalWorkerService surfaces a failing stop command instead of claiming success', async () => {
+  const result = await stopLocalWorkerService({
+    platform: 'win32',
+    env: {},
+    installation: { cliPath: 'C:\\tools\\wemux.cmd', serviceInstalls: [] },
+    install: createWindowsServiceInstall('vibemux-worker'),
+    spawnImpl: () => createExitChild(1),
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 1)
+})
+
+test('inspectLocalWorkerInstallation discovers macOS launchd worker plists as service installs', () => {
+  const homedir = '/Users/demo'
+  const plistPath = path.join(homedir, 'Library', 'LaunchAgents', 'com.wemux.wemux-worker-preview.plist')
+  const files = new Map([[
+    plistPath,
+    '<plist><dict><key>WEMUX_WORKER_PORT_PROFILE</key><string>preview</string><key>WEMUX_WORKER_HOME</key><string>/Users/demo/.wemux-preview</string></dict></plist>',
+  ]])
+  const installation = inspectLocalWorkerInstallation({
+    platform: 'darwin',
+    env: {},
+    homedir,
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+    cliCandidates: [],
+    configPaths: ['/missing/config.json'],
+    allowDevWorker: false,
+  })
+  assert.equal(installation.serviceInstalls.length, 1)
+  assert.equal(installation.serviceInstalls[0].serviceName, 'wemux-worker-preview')
+  assert.equal(installation.serviceInstalls[0].env.WEMUX_WORKER_HOME, '/Users/demo/.wemux-preview')
+  assert.equal(installation.serviceInstalls[0].env.WEMUX_WORKER_PORT_PROFILE, 'preview')
 })

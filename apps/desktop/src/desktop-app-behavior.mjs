@@ -1,10 +1,12 @@
-// [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, and renderer IPC authorization metadata.
-// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, sticky local-node start/stop policy, session-scope isolation, and trusted-local-main-frame settings authorization.
+// [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, local-node stop/start verification results, and renderer IPC authorization metadata.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, and trusted-local-main-frame settings authorization.
 // [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
 
-export const APP_BEHAVIOR_STATE_VERSION = 1
+export const APP_BEHAVIOR_STATE_VERSION = 2
 export const EXIT_PROTECTION_MODES = Object.freeze(['busy', 'always', 'never'])
+export const LOCAL_NODE_RUNTIME_STATES = Object.freeze(['running', 'stopped', 'unknown'])
+export const CONTROL_PLANE_CONNECTION_STATES = Object.freeze(['connected', 'disconnected', 'unpaired', 'unknown'])
 export const EXIT_PROMPT_DOUBLE_PRESS_MS = 2_000
 export const APP_BEHAVIOR_COMMANDS = Object.freeze([
   'app_behavior_get',
@@ -204,15 +206,27 @@ export const parseAppBehaviorState = (raw) => {
     }
   }
   const settings = normalizeAppBehaviorSettings(value?.settings)
-  const localNodeDesiredState = value?.localNodeDesiredState === 'stopped' ? 'stopped' : 'running'
+  // Older builds persisted `stopped` after a control-plane-only disconnect.
+  // Only accept a persisted stop when it carries explicit stop verification.
+  const localNodeDesiredState = value?.localNodeDesiredState === 'stopped' && value?.localNodeStopVerified === true
+    ? 'stopped'
+    : 'running'
   return { settings, localNodeDesiredState }
 }
 
-export const serializeAppBehaviorState = ({ settings, localNodeDesiredState } = {}) => JSON.stringify({
-  version: APP_BEHAVIOR_STATE_VERSION,
-  settings: normalizeAppBehaviorSettings(settings),
-  localNodeDesiredState: localNodeDesiredState === 'stopped' ? 'stopped' : 'running',
-}, null, 2)
+export const serializeAppBehaviorState = ({ settings, localNodeDesiredState, localNodeStopVerified } = {}) => {
+  const stopped = localNodeDesiredState === 'stopped' && localNodeStopVerified === true
+  return JSON.stringify({
+    version: APP_BEHAVIOR_STATE_VERSION,
+    settings: normalizeAppBehaviorSettings(settings),
+    localNodeDesiredState: stopped ? 'stopped' : 'running',
+    localNodeStopVerified: stopped,
+  }, null, 2)
+}
+
+export const normalizeControlPlaneConnection = (value) => (
+  CONTROL_PLANE_CONNECTION_STATES.includes(value) ? value : 'unknown'
+)
 
 export const authorizeAppBehaviorCommand = ({
   command,
@@ -250,6 +264,7 @@ export const createAppBehaviorController = (initial = {}) => {
   const restored = parseAppBehaviorState(initial.state ?? initial)
   let settings = restored.settings
   let localNodeDesiredState = restored.localNodeDesiredState
+  let localNodeStopVerified = restored.localNodeDesiredState === 'stopped'
   let scope = {
     key: typeof initial.scopeKey === 'string' && initial.scopeKey ? initial.scopeKey : 'local',
     epoch: Number.isInteger(initial.epoch) ? initial.epoch : 0,
@@ -257,16 +272,35 @@ export const createAppBehaviorController = (initial = {}) => {
   let draining = false
   let lastProtectedQuitAtMs = null
   let lastActivity = classifyLocalTaskActivity(null)
+  let localNodeObservation = {
+    runtimeState: localNodeStopVerified ? 'stopped' : 'unknown',
+    controlPlaneConnection: localNodeStopVerified ? 'disconnected' : 'unknown',
+    reason: localNodeStopVerified ? 'stopped_verified' : null,
+    checkedAtMs: null,
+  }
+  let lastStopOutcome = null
 
   const persistSnapshot = () => ({
     settings: { ...settings },
-    localNodeDesiredState,
+    localNodeDesiredState: localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'running',
+    localNodeStopVerified: localNodeDesiredState === 'stopped' && localNodeStopVerified,
   })
+
+  const stoppedByUser = () => (
+    localNodeDesiredState === 'stopped'
+    && localNodeStopVerified
+    && localNodeObservation.runtimeState === 'stopped'
+  )
 
   const getSnapshot = () => ({
     settings: { ...settings },
-    localNodeDesiredState,
-    stoppedByUser: localNodeDesiredState === 'stopped',
+    localNodeDesiredState: localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'running',
+    stoppedByUser: stoppedByUser(),
+    localNodeRuntimeState: localNodeObservation.runtimeState,
+    controlPlaneConnection: localNodeObservation.controlPlaneConnection,
+    localNodeReason: localNodeObservation.reason,
+    localNodeCheckedAtMs: localNodeObservation.checkedAtMs,
+    lastStopOutcome: lastStopOutcome ? { ...lastStopOutcome } : null,
     draining,
     scopeKey: scope.key,
     epoch: scope.epoch,
@@ -307,6 +341,45 @@ export const createAppBehaviorController = (initial = {}) => {
   }
 
   const resolveActivity = (activity) => classifyLocalTaskActivity(activity ?? lastActivity)
+
+  const observeLocalNode = ({
+    workerRunning,
+    controlPlaneConnection,
+    reason,
+    nowMs = Date.now(),
+    epoch,
+  } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { applied: false, reason: 'stale_session', epoch: scope.epoch }
+    }
+    const connection = normalizeControlPlaneConnection(controlPlaneConnection)
+    if (workerRunning === true) {
+      // An actually running worker invalidates a persisted "stopped" claim.
+      localNodeDesiredState = 'running'
+      localNodeStopVerified = false
+      localNodeObservation = {
+        runtimeState: 'running',
+        controlPlaneConnection: connection,
+        reason: reason || 'worker_running',
+        checkedAtMs: nowMs,
+      }
+    } else if (localNodeDesiredState === 'stopped' && localNodeStopVerified) {
+      localNodeObservation = {
+        runtimeState: 'stopped',
+        controlPlaneConnection: connection === 'unknown' ? 'disconnected' : connection,
+        reason: reason || 'stopped_verified',
+        checkedAtMs: nowMs,
+      }
+    } else {
+      localNodeObservation = {
+        runtimeState: 'unknown',
+        controlPlaneConnection: connection,
+        reason: reason || 'worker_not_confirmed_stopped',
+        checkedAtMs: nowMs,
+      }
+    }
+    return { applied: true, ...localNodeObservation, stoppedByUser: stoppedByUser() }
+  }
 
   const evaluateQuit = ({
     activity,
@@ -413,7 +486,13 @@ export const createAppBehaviorController = (initial = {}) => {
     return { draining }
   }
 
-  const stopLocalNode = ({ activity } = {}) => {
+  // Preflight only: busy/unknown activity refuses stop and never mutates the
+  // persisted desired state. Call confirmLocalNodeStop after real stop
+  // verification succeeds.
+  const stopLocalNode = ({ activity, epoch } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { ok: false, reason: 'stale_session', staleSession: true }
+    }
     const classified = resolveActivity(activity)
     lastActivity = classified
     const tasks = affectedTasksOf(classified)
@@ -429,14 +508,169 @@ export const createAppBehaviorController = (initial = {}) => {
     if (classified.state === 'unknown') {
       return { ok: false, reason: 'activity_unknown', state: 'unknown', taskCount: 0, tasks: [] }
     }
-    localNodeDesiredState = 'stopped'
-    return { ok: true, action: 'disconnect', desiredState: 'stopped', state: 'idle' }
+    return { ok: true, action: 'stop_local_node', desiredState: 'stopped', state: 'idle' }
   }
 
-  const startLocalNode = () => {
-    localNodeDesiredState = 'running'
-    return { ok: true, action: 'ensure', desiredState: 'running' }
+  const confirmLocalNodeStop = ({
+    verified,
+    workerRunning,
+    processRunning,
+    autoReviveSuppressed,
+    controlPlaneDisconnected = false,
+    strategy = null,
+    serviceName = null,
+    reason,
+    epoch,
+    nowMs = Date.now(),
+  } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { ok: false, stopped: false, reason: 'stale_session', staleSession: true }
+    }
+    const verifiedStop = verified === true
+      && workerRunning === false
+      && processRunning === false
+      && autoReviveSuppressed === true
+    if (verifiedStop) {
+      localNodeDesiredState = 'stopped'
+      localNodeStopVerified = true
+      localNodeObservation = {
+        runtimeState: 'stopped',
+        controlPlaneConnection: 'disconnected',
+        reason: 'stopped_verified',
+        checkedAtMs: nowMs,
+      }
+      lastStopOutcome = {
+        stopped: true,
+        verified: true,
+        strategy,
+        serviceName,
+        controlPlaneDisconnected: Boolean(controlPlaneDisconnected),
+        reason: 'stopped_verified',
+        attemptedAtMs: nowMs,
+      }
+      return {
+        ok: true,
+        stopped: true,
+        verified: true,
+        action: 'stop_verified',
+        desiredState: 'stopped',
+        reason: 'stopped_verified',
+        localNodeRuntimeState: 'stopped',
+        controlPlaneConnection: 'disconnected',
+      }
+    }
+
+    const failureReason = reason || 'stop_unverified'
+    if (workerRunning === true) {
+      localNodeDesiredState = 'running'
+      localNodeStopVerified = false
+    }
+    const runtimeState = workerRunning === true
+      ? 'running'
+      : (localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'unknown')
+    const connection = controlPlaneDisconnected ? 'disconnected' : 'unknown'
+    localNodeObservation = {
+      runtimeState,
+      controlPlaneConnection: connection,
+      reason: failureReason,
+      checkedAtMs: nowMs,
+    }
+    lastStopOutcome = {
+      stopped: false,
+      verified: false,
+      strategy,
+      serviceName,
+      controlPlaneDisconnected: Boolean(controlPlaneDisconnected),
+      reason: failureReason,
+      attemptedAtMs: nowMs,
+    }
+    return {
+      ok: false,
+      stopped: false,
+      verified: false,
+      action: 'stop_unverified',
+      desiredState: localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'running',
+      reason: failureReason,
+      localNodeRuntimeState: runtimeState,
+      controlPlaneConnection: connection,
+    }
   }
+
+  // Preflight only: explicit start does not clear a confirmed manual stop until
+  // main verifies the worker is running and (when paired) connected.
+  const startLocalNode = () => ({
+    ok: true,
+    action: 'start_local_node',
+    desiredState: 'running',
+  })
+
+  const confirmLocalNodeStart = ({
+    verified,
+    workerRunning,
+    controlPlaneConnection,
+    paired = false,
+    connectOk = false,
+    strategy = null,
+    reason,
+    epoch,
+    nowMs = Date.now(),
+  } = {}) => {
+    if (epoch !== undefined && !isCurrentEpoch(epoch)) {
+      return { ok: false, started: false, reason: 'stale_session', staleSession: true }
+    }
+    const connection = normalizeControlPlaneConnection(controlPlaneConnection)
+    const started = verified === true
+      && workerRunning === true
+      && (paired !== true || (connectOk === true && connection !== 'disconnected'))
+    if (started) {
+      localNodeDesiredState = 'running'
+      localNodeStopVerified = false
+      lastStopOutcome = null
+      localNodeObservation = {
+        runtimeState: 'running',
+        controlPlaneConnection: connection,
+        reason: connection === 'connected' || connection === 'unpaired' ? 'started_verified' : 'worker_running',
+        checkedAtMs: nowMs,
+      }
+      return {
+        ok: true,
+        started: true,
+        action: 'start_verified',
+        desiredState: 'running',
+        reason: 'started_verified',
+        localNodeRuntimeState: 'running',
+        controlPlaneConnection: connection,
+      }
+    }
+
+    const failureReason = reason || 'start_unverified'
+    const remainsVerifiedStopped = workerRunning === false
+      && localNodeDesiredState === 'stopped'
+      && localNodeStopVerified
+    if (workerRunning === true) {
+      localNodeDesiredState = 'running'
+      localNodeStopVerified = false
+    }
+    localNodeObservation = {
+      runtimeState: workerRunning === true
+        ? 'running'
+        : (remainsVerifiedStopped ? 'stopped' : 'unknown'),
+      controlPlaneConnection: connection,
+      reason: failureReason,
+      checkedAtMs: nowMs,
+    }
+    return {
+      ok: false,
+      started: false,
+      action: 'start_unverified',
+      desiredState: localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'running',
+      reason: failureReason,
+      localNodeRuntimeState: localNodeObservation.runtimeState,
+      controlPlaneConnection: connection,
+    }
+  }
+
+  const recordLocalNodeStartFailure = (options = {}) => confirmLocalNodeStart({ ...options, verified: false })
 
   const planLocalNodeStart = ({
     isQuitting = false,
@@ -447,7 +681,7 @@ export const createAppBehaviorController = (initial = {}) => {
     if (epoch !== undefined && !isCurrentEpoch(epoch)) {
       return { action: 'skip', reason: 'stale_session' }
     }
-    if (localNodeDesiredState === 'stopped') {
+    if (localNodeDesiredState === 'stopped' && localNodeStopVerified) {
       return { action: 'skip', reason: 'stopped_by_user' }
     }
     if (isQuitting && !settings.keepLocalNodeRunningAfterExit) {
@@ -466,7 +700,8 @@ export const createAppBehaviorController = (initial = {}) => {
   }
 
   const shouldDisconnectLocalNodeOnExit = () => (
-    settings.keepLocalNodeRunningAfterExit !== true && localNodeDesiredState !== 'stopped'
+    settings.keepLocalNodeRunningAfterExit !== true
+    && !(localNodeDesiredState === 'stopped' && localNodeStopVerified)
   )
 
   return {
@@ -476,12 +711,16 @@ export const createAppBehaviorController = (initial = {}) => {
     setScope,
     isCurrentEpoch,
     observeActivity,
+    observeLocalNode,
     evaluateQuit,
     chooseExitOption,
     tickDrain,
     clearDrain,
     stopLocalNode,
+    confirmLocalNodeStop,
     startLocalNode,
+    confirmLocalNodeStart,
+    recordLocalNodeStartFailure,
     planLocalNodeStart,
     shouldDisconnectLocalNodeOnExit,
   }

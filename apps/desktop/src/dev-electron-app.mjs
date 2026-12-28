@@ -40,14 +40,19 @@ export const resolveMacElectronAppBundle = (electronExecutablePath) => {
   if (typeof electronExecutablePath !== 'string') {
     return null
   }
-  const normalized = path.resolve(electronExecutablePath)
-  const match = normalized.match(/^(.*\.app)\/Contents\/MacOS\//)
-  if (!match?.[1]) {
+  const raw = electronExecutablePath.replace(/\\/g, '/')
+  const normalized = /^[A-Za-z]:\//.test(raw)
+    ? raw
+    : raw.startsWith('/')
+      ? path.posix.normalize(raw)
+      : path.resolve(electronExecutablePath).replace(/\\/g, '/')
+  const match = normalized.match(/^(.*\.app)\/Contents\/MacOS\/([^/]+)$/)
+  if (!match?.[1] || !match[2]) {
     return null
   }
   return {
     appBundlePath: match[1],
-    executableName: path.basename(normalized),
+    executableName: match[2],
   }
 }
 

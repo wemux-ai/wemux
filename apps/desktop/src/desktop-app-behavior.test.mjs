@@ -165,7 +165,16 @@ test('always 模式空闲也需确认，never 模式忙碌也不拦', () => {
   assert.equal(never.evaluateQuit({ activity: busy, nowMs: 1000 }).decision, 'allow')
 })
 
-test('手动停节点：空闲才允许；忙碌/未知拒绝且不改变节点状态；停止后刷新/重登/重启不自动拉起', () => {
+const verifiedStop = {
+  verified: true,
+  workerRunning: false,
+  processRunning: false,
+  autoReviveSuppressed: true,
+  strategy: 'service',
+  serviceName: 'wemux-worker',
+}
+
+test('手动停节点：空闲才允许预检；忙碌/未知拒绝且不改变节点状态；仅验证停稳后才标记已停止', () => {
   const controller = createAppBehaviorController()
   const busyStop = controller.stopLocalNode({ activity: busy })
   assert.equal(busyStop.ok, false)
@@ -174,12 +183,37 @@ test('手动停节点：空闲才允许；忙碌/未知拒绝且不改变节点�
   const unknownStop = controller.stopLocalNode({ activity: unknown })
   assert.equal(unknownStop.ok, false)
   assert.equal(unknownStop.reason, 'activity_unknown')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
 
-  const stopped = controller.stopLocalNode({ activity: idle })
+  const preflight = controller.stopLocalNode({ activity: idle })
+  assert.equal(preflight.ok, true)
+  assert.equal(preflight.action, 'stop_local_node')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+
+  const unverifiedCases = [
+    { verified: false, workerRunning: false, processRunning: false, autoReviveSuppressed: true },
+    { verified: true, workerRunning: true, processRunning: false, autoReviveSuppressed: true },
+    { verified: true, workerRunning: false, processRunning: true, autoReviveSuppressed: true },
+    { verified: true, workerRunning: false, processRunning: false, autoReviveSuppressed: false },
+    { verified: true, workerRunning: false, processRunning: null, autoReviveSuppressed: true },
+  ]
+  for (const outcome of unverifiedCases) {
+    const result = controller.confirmLocalNodeStop({ ...outcome, reason: 'stop_unverified' })
+    assert.equal(result.ok, false, JSON.stringify(outcome))
+    assert.equal(result.stopped, false)
+    assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+    assert.equal(controller.getSnapshot().stoppedByUser, false)
+    assert.notEqual(controller.getSnapshot().localNodeRuntimeState, 'stopped')
+  }
+
+  const stopped = controller.confirmLocalNodeStop(verifiedStop)
   assert.equal(stopped.ok, true)
-  assert.equal(stopped.action, 'disconnect')
+  assert.equal(stopped.stopped, true)
+  assert.equal(stopped.action, 'stop_verified')
   assert.equal(controller.getSnapshot().localNodeDesiredState, 'stopped')
   assert.equal(controller.getSnapshot().stoppedByUser, true)
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'stopped')
 
   for (const context of [
     { isQuitting: false, appMode: 'local' },
@@ -192,8 +226,94 @@ test('手动停节点：空闲才允许；忙碌/未知拒绝且不改变节点�
   }
 
   const started = controller.startLocalNode()
-  assert.equal(started.action, 'ensure')
+  assert.equal(started.action, 'start_local_node')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'stopped')
+  assert.equal(controller.getSnapshot().stoppedByUser, true)
+  assert.equal(controller.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).reason, 'stopped_by_user')
+
+  const failedStart = controller.recordLocalNodeStartFailure({ workerRunning: false, reason: 'worker_not_running' })
+  assert.equal(failedStart.ok, false)
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'stopped')
+  assert.equal(controller.getSnapshot().stoppedByUser, true)
+
+  const startedVerified = controller.confirmLocalNodeStart({
+    verified: true,
+    workerRunning: true,
+    paired: true,
+    connectOk: true,
+    controlPlaneConnection: 'connected',
+  })
+  assert.equal(startedVerified.ok, true)
+  assert.equal(startedVerified.action, 'start_verified')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'running')
+  assert.equal(controller.getSnapshot().controlPlaneConnection, 'connected')
   assert.equal(controller.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).action, 'start')
+})
+
+test('断开控制面不等于停止：未验证停止保留运行意图，观测到真实运行会撤销已停止声明', () => {
+  const controller = createAppBehaviorController()
+  const unverified = controller.confirmLocalNodeStop({
+    verified: false,
+    workerRunning: true,
+    processRunning: true,
+    autoReviveSuppressed: false,
+    controlPlaneDisconnected: true,
+    reason: 'ownership_unverified',
+  })
+  assert.equal(unverified.ok, false)
+  assert.equal(unverified.stopped, false)
+  assert.equal(unverified.controlPlaneConnection, 'disconnected')
+  assert.equal(unverified.localNodeRuntimeState, 'running')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+  assert.equal(controller.getSnapshot().controlPlaneConnection, 'disconnected')
+  assert.equal(controller.getSnapshot().lastStopOutcome.controlPlaneDisconnected, true)
+
+  const stopped = createAppBehaviorController()
+  stopped.confirmLocalNodeStop(verifiedStop)
+  assert.equal(stopped.getSnapshot().stoppedByUser, true)
+  const observedRunning = stopped.observeLocalNode({ workerRunning: true, controlPlaneConnection: 'connected' })
+  assert.equal(observedRunning.applied, true)
+  assert.equal(observedRunning.runtimeState, 'running')
+  assert.equal(stopped.getSnapshot().stoppedByUser, false)
+  assert.equal(stopped.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(stopped.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).action, 'start')
+
+  const restarted = createAppBehaviorController({ state: serializeAppBehaviorState(stopped.persistSnapshot()) })
+  assert.equal(restarted.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(restarted.getSnapshot().stoppedByUser, false)
+})
+
+test('显式启动：配对时需连接成功，失败保持真实错误/未知；未配对运行也算启动验证', () => {
+  const controller = createAppBehaviorController()
+  controller.confirmLocalNodeStop(verifiedStop)
+
+  const connectFailed = controller.confirmLocalNodeStart({
+    verified: true,
+    workerRunning: true,
+    paired: true,
+    connectOk: false,
+    controlPlaneConnection: 'disconnected',
+  })
+  assert.equal(connectFailed.ok, false)
+  assert.equal(connectFailed.reason, 'start_unverified')
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'running')
+  assert.equal(controller.getSnapshot().controlPlaneConnection, 'disconnected')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+
+  const unpaired = createAppBehaviorController()
+  unpaired.confirmLocalNodeStop(verifiedStop)
+  const startedUnpaired = unpaired.confirmLocalNodeStart({
+    verified: true,
+    workerRunning: true,
+    paired: false,
+    connectOk: false,
+    controlPlaneConnection: 'unpaired',
+  })
+  assert.equal(startedUnpaired.ok, true)
+  assert.equal(startedUnpaired.controlPlaneConnection, 'unpaired')
 })
 
 test('退出后继续运行节点需明确开启；默认退出停节点，手动停止优先', () => {
@@ -208,6 +328,7 @@ test('退出后继续运行节点需明确开启；默认退出停节点，手�
   assert.equal(authorized.shouldDisconnectLocalNodeOnExit(), false)
 
   assert.equal(authorized.stopLocalNode({ activity: idle }).ok, true)
+  assert.equal(authorized.confirmLocalNodeStop(verifiedStop).ok, true)
   const stoppedPlan = authorized.planLocalNodeStart({ isQuitting: true, appMode: 'local', scopeKey: 'local' })
   assert.equal(stoppedPlan.reason, 'stopped_by_user')
   assert.equal(authorized.shouldDisconnectLocalNodeOnExit(), false)
@@ -222,6 +343,7 @@ test('切换服务器/账号 scope 会重置临时退出保护与排队状态，
   assert.equal(controller.getSnapshot().draining, true)
   controller.updateSettings({ exitProtection: 'always' }, trustedAuth)
   assert.equal(controller.stopLocalNode({ activity: idle }).ok, true)
+  assert.equal(controller.confirmLocalNodeStop(verifiedStop).ok, true)
 
   const nextScope = controller.setScope('server-b:user-2')
   assert.equal(nextScope.epoch, oldEpoch + 1)
@@ -230,6 +352,7 @@ test('切换服务器/账号 scope 会重置临时退出保护与排队状态，
   assert.equal(snapshot.draining, false)
   assert.equal(snapshot.settings.exitProtection, 'always')
   assert.equal(snapshot.localNodeDesiredState, 'stopped')
+  assert.equal(snapshot.stoppedByUser, true)
 
   const stale = controller.observeActivity(oldEpoch, idle)
   assert.equal(stale.applied, false)
@@ -240,7 +363,18 @@ test('切换服务器/账号 scope 会重置临时退出保护与排队状态，
   assert.equal(staleQuit.staleSession, true)
   assert.equal(staleQuit.reason, 'stale_session')
   assert.equal(controller.planLocalNodeStart({ epoch: oldEpoch, isQuitting: false, appMode: 'local' }).reason, 'stale_session')
+  assert.equal(controller.stopLocalNode({ activity: idle, epoch: oldEpoch }).reason, 'stale_session')
+  assert.equal(controller.confirmLocalNodeStop({ ...verifiedStop, epoch: oldEpoch }).reason, 'stale_session')
+  assert.equal(controller.observeLocalNode({ workerRunning: false, epoch: oldEpoch }).applied, false)
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'stopped')
   controller.startLocalNode()
+  assert.equal(controller.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).reason, 'stopped_by_user')
+  assert.equal(controller.confirmLocalNodeStart({
+    verified: true,
+    workerRunning: true,
+    paired: false,
+    controlPlaneConnection: 'unpaired',
+  }).ok, true)
   assert.equal(controller.planLocalNodeStart({ epoch: nextScope.epoch, scopeKey: 'wrong-scope', appMode: 'local' }).reason, 'scope_mismatch')
 })
 
@@ -287,11 +421,19 @@ test('设置 patch 校验未知字段与非法类型', () => {
   assert.deepEqual(validateAppBehaviorPatch({ exitProtection: 'never' }).patch, { exitProtection: 'never' })
 })
 
-test('设备本地状态持久化：往返保留设置与手动停节点，坏数据回退默认', () => {
+test('设备本地状态持久化：仅确认停稳后持久化手动停止，往返保留设置，旧版仅断连状态不冒充已停止', () => {
   const controller = createAppBehaviorController()
   controller.stopLocalNode({ activity: idle })
   controller.updateSettings({ exitProtection: 'always', keepLocalNodeRunningAfterExit: true }, trustedAuth)
+  assert.deepEqual(parseAppBehaviorState(serializeAppBehaviorState(controller.persistSnapshot())), {
+    settings: { exitProtection: 'always', keepLocalNodeRunningAfterExit: true },
+    localNodeDesiredState: 'running',
+  })
+  assert.equal(controller.confirmLocalNodeStop(verifiedStop).ok, true)
   const serialized = serializeAppBehaviorState(controller.persistSnapshot())
+  const raw = JSON.parse(serialized)
+  assert.equal(raw.localNodeDesiredState, 'stopped')
+  assert.equal(raw.localNodeStopVerified, true)
   const parsed = parseAppBehaviorState(serialized)
   assert.deepEqual(parsed, {
     settings: { exitProtection: 'always', keepLocalNodeRunningAfterExit: true },
@@ -299,13 +441,25 @@ test('设备本地状态持久化：往返保留设置与手动停节点，坏�
   })
   const restored = createAppBehaviorController({ state: serialized })
   assert.equal(restored.getSnapshot().stoppedByUser, true)
+  assert.equal(restored.getSnapshot().localNodeDesiredState, 'stopped')
   assert.equal(restored.getSnapshot().settings.exitProtection, 'always')
+  assert.equal(restored.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).reason, 'stopped_by_user')
+  assert.equal(restored.observeActivity(restored.getSnapshot().epoch, idle).applied, true)
+  assert.equal(restored.getSnapshot().stoppedByUser, true)
 
   assert.deepEqual(parseAppBehaviorState('{broken'), {
     settings: defaultAppBehaviorSettings(),
     localNodeDesiredState: 'running',
   })
   assert.deepEqual(parseAppBehaviorState('{"settings":{"exitProtection":"evil"},"localNodeDesiredState":"weird"}'), {
+    settings: defaultAppBehaviorSettings(),
+    localNodeDesiredState: 'running',
+  })
+  assert.deepEqual(parseAppBehaviorState(JSON.stringify({
+    version: 1,
+    settings: { exitProtection: 'busy' },
+    localNodeDesiredState: 'stopped',
+  })), {
     settings: defaultAppBehaviorSettings(),
     localNodeDesiredState: 'running',
   })

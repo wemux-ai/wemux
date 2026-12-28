@@ -1,5 +1,5 @@
 // [INPUT]: Desktop native bridge commands (app_behavior_get/set, local_node_status/stop/start) and settings shell props.
-// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, and manual local-node stop/start.
+// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, and truthful manual local-node stop/start states.
 // [POS]: Desktop-only settings surface; device-local preferences are persisted by the Electron main process and only trusted local main frames may change them.
 // [PROTOCOL]: Update this header when the settings contract changes, then check apps/desktop/AGENTS.md.
 
@@ -13,6 +13,9 @@ import { invokeNativeShell, isDesktopNativeClient } from '../../lib/native-clien
 
 type ExitProtectionMode = 'busy' | 'always' | 'never'
 
+type LocalNodeRuntimeState = 'running' | 'stopped' | 'unknown'
+type ControlPlaneConnection = 'connected' | 'disconnected' | 'unpaired' | 'unknown'
+
 type AppBehaviorSnapshot = {
   settings: {
     exitProtection: ExitProtectionMode
@@ -20,10 +23,22 @@ type AppBehaviorSnapshot = {
   }
   localNodeDesiredState: 'running' | 'stopped'
   stoppedByUser: boolean
+  localNodeRuntimeState?: LocalNodeRuntimeState
+  controlPlaneConnection?: ControlPlaneConnection
+  localNodeReason?: string | null
+  lastStopOutcome?: {
+    stopped?: boolean
+    verified?: boolean
+    reason?: string | null
+    controlPlaneDisconnected?: boolean
+  } | null
   draining: boolean
   localNodeStatus: {
     running?: boolean
     online?: boolean
+    stoppedByUser?: boolean
+    localNodeRuntimeState?: LocalNodeRuntimeState
+    controlPlaneConnection?: ControlPlaneConnection
     reason?: string | null
     port?: number | null
   }
@@ -31,8 +46,14 @@ type AppBehaviorSnapshot = {
 
 type LocalNodeActionResult = {
   ok?: boolean
+  stopped?: boolean
+  started?: boolean
+  verified?: boolean
   reason?: string
-  error?: string
+  error?: string | null
+  controlPlaneDisconnected?: boolean
+  strategy?: string | null
+  serviceName?: string | null
 }
 
 export function AppBehaviorPanel({
@@ -76,18 +97,65 @@ export function AppBehaviorPanel({
     }
   }
 
+  const stopFailureText = (result: LocalNodeActionResult | null | undefined) => {
+    const reason = result?.reason || result?.error || 'unknown'
+    if (reason === 'tasks_active') {
+      return zh ? '本机还有任务在运行或排队，暂时不能停止节点。' : 'Local tasks are still running or queued, so the node cannot stop yet.'
+    }
+    if (reason === 'activity_unknown') {
+      return zh ? '暂时无法确认本机任务状态，未停止节点。' : 'Local task state is unknown, so the node was not stopped.'
+    }
+    if (reason === 'ownership_unverified' || reason === 'no_managed_local_node') {
+      return result?.controlPlaneDisconnected
+        ? (zh ? '仅已断开控制面；无法确认该本机节点由本应用管理，未确认已停止，也未终止任何进程。' : 'Only the control plane was disconnected; this app cannot confirm it manages that node, so it was not marked stopped and no process was killed.')
+        : (zh ? '无法确认该本机节点由本应用管理，未停止节点。' : 'This app cannot confirm it manages that local node, so it was not stopped.')
+    }
+    if (reason === 'worker_port_still_open') {
+      return zh ? '停止后本机节点端口仍可连接，未标记为已停止。' : 'The local node port is still reachable after stopping, so it was not marked stopped.'
+    }
+    if (reason === 'process_still_running' || reason === 'process_state_unknown') {
+      return zh ? '无法确认本机节点进程已经退出，未标记为已停止。' : 'The local node process could not be confirmed as exited, so it was not marked stopped.'
+    }
+    if (reason === 'stop_command_failed') {
+      return zh ? '停止命令执行失败，未确认本机节点已停止，因此未标记为已停止。' : 'The stop command failed, so the local node was not confirmed stopped and was not marked stopped.'
+    }
+    if (reason === 'stop_unverified' || reason === 'stop_not_verified' || reason === 'auto_revive_risk') {
+      return result?.controlPlaneDisconnected
+        ? (zh ? '仅已断开控制面，无法确认本机节点已停止且不会自动重启。' : 'Only the control plane was disconnected; the local node could not be confirmed stopped without auto-restart.')
+        : (zh ? '无法确认本机节点已停止，未标记为已停止。' : 'The local node could not be confirmed stopped, so it was not marked stopped.')
+    }
+    if (reason === 'stale_session') {
+      return zh ? '会话已切换，本次停止结果未应用。' : 'The session changed, so this stop result was not applied.'
+    }
+    return zh ? `停止节点失败：${reason}` : `Could not stop the node: ${reason}`
+  }
+
+  const startFailureText = (result: LocalNodeActionResult | null | undefined) => {
+    const reason = result?.reason || result?.error || 'unknown'
+    if (reason === 'not_installed') {
+      return zh ? '未安装可启动的本机节点。' : 'No installed local node is available to start.'
+    }
+    if (reason === 'connect_failed') {
+      return zh ? '本机节点进程已启动，但未能连接控制面，请稍后重试。' : 'The local node process started, but it could not connect to the control plane. Try again shortly.'
+    }
+    if (reason === 'worker_not_running' || reason === 'start_unverified' || reason === 'status_unverified') {
+      return result?.error
+        ? (zh ? `启动本机节点失败：${result.error}` : `Could not start the local node: ${result.error}`)
+        : (zh ? '未能确认本机节点已启动。' : 'The local node could not be confirmed running.')
+    }
+    if (reason === 'stale_session') {
+      return zh ? '会话已切换，本次启动结果未应用。' : 'The session changed, so this start result was not applied.'
+    }
+    return zh ? `启动本机节点失败：${reason}` : `Could not start the local node: ${reason}`
+  }
+
   const stopLocalNode = async () => {
     setBusyAction('stop')
     setNotice(null)
     try {
       const result = await invokeNativeShell<LocalNodeActionResult>('local_node_stop')
       if (!result?.ok) {
-        const reason = result?.reason || result?.error || 'unknown'
-        setNotice(reason === 'tasks_active'
-          ? (zh ? '本机还有任务在运行或排队，暂时不能停止节点。' : 'Local tasks are still running or queued, so the node cannot stop yet.')
-          : reason === 'activity_unknown'
-            ? (zh ? '暂时无法确认本机任务状态，未停止节点。' : 'Local task state is unknown, so the node was not stopped.')
-            : (zh ? `停止节点失败：${reason}` : `Could not stop the node: ${reason}`))
+        setNotice(stopFailureText(result))
       }
       await refresh()
     } finally {
@@ -99,20 +167,50 @@ export function AppBehaviorPanel({
     setBusyAction('start')
     setNotice(null)
     try {
-      await invokeNativeShell<LocalNodeActionResult>('local_node_start')
+      const result = await invokeNativeShell<LocalNodeActionResult>('local_node_start')
+      if (!result?.ok) {
+        setNotice(startFailureText(result))
+      }
       await refresh()
     } finally {
       setBusyAction(null)
     }
   }
 
-  const nodeRunning = Boolean(snapshot?.localNodeStatus?.running)
+  const nodeStatus = snapshot?.localNodeStatus
+  const nodeRunning = Boolean(nodeStatus?.running)
   const stoppedByUser = Boolean(snapshot?.stoppedByUser)
+  const runtimeState: LocalNodeRuntimeState = snapshot?.localNodeRuntimeState
+    ?? nodeStatus?.localNodeRuntimeState
+    ?? (nodeRunning ? 'running' : 'unknown')
+  const controlPlaneConnection: ControlPlaneConnection = snapshot?.controlPlaneConnection
+    ?? nodeStatus?.controlPlaneConnection
+    ?? 'unknown'
+  const runtimeUnknown = runtimeState === 'unknown'
+  const manualStopNotInEffect = snapshot?.localNodeDesiredState === 'stopped' && runtimeState === 'running'
+  const disconnectedOnly = runtimeState === 'running' && controlPlaneConnection === 'disconnected'
   const nodeLabel = stoppedByUser
-    ? (zh ? '已手动停止' : 'Stopped by you')
-    : nodeRunning
-      ? (zh ? '运行中' : 'Running')
-      : (zh ? '未运行' : 'Not running')
+    ? (zh ? '已手动停止（不会自动启动）' : 'Stopped by you (will not auto-start)')
+    : manualStopNotInEffect
+      ? (zh ? '本机进程仍在运行（手动停止未生效）' : 'Local process is still running (manual stop did not take effect)')
+      : disconnectedOnly
+        ? (zh ? '仅已断开控制面（本机进程仍在运行）' : 'Control plane disconnected only (local process still running)')
+        : runtimeState === 'running'
+          ? controlPlaneConnection === 'unpaired'
+            ? (zh ? '运行中（未配对）' : 'Running (unpaired)')
+            : (zh ? '运行中' : 'Running')
+          : runtimeState === 'stopped'
+            ? (zh ? '已停止' : 'Stopped')
+            : (zh ? '无法确认已停止（状态未知）' : 'Cannot confirm stopped (unknown)')
+  const nodeReasonText = !stoppedByUser && runtimeState !== 'running' && runtimeUnknown
+    ? (zh ? '无法确认本机节点是否已停止，因此不会显示为“已停止”。' : 'The local node cannot be confirmed stopped, so it is not shown as stopped.')
+    : runtimeState === 'running' && controlPlaneConnection === 'disconnected'
+      ? (zh ? '控制面已断开，但本机节点进程仍在运行，并未真正停止。' : 'The control plane is disconnected, but the local node process is still running; it is not actually stopped.')
+      : manualStopNotInEffect
+        ? (zh ? '之前已确认停止的节点再次运行，已恢复为未停止状态。' : 'A previously stopped node is running again, so it is no longer shown as stopped.')
+        : null
+  const stopDisabled = busyAction !== null || runtimeUnknown
+  const startDisabled = busyAction !== null
 
   return (
     <div className="wemux-page-outer-frame flex h-full flex-col overflow-hidden">
@@ -203,19 +301,27 @@ export function AppBehaviorPanel({
                   <p className="text-sm font-medium text-zinc-100">{zh ? '本机节点' : 'Local node'}</p>
                   <p className="mt-1 text-xs leading-5 text-zinc-500">
                     {zh
-                      ? `当前状态：${nodeLabel}。手动停止后，刷新页面、重新登录或重启应用都不会自动拉起；有任务运行时不能停止，不会误杀任务或影响远端节点。`
-                      : `Status: ${nodeLabel}. After a manual stop, refreshing, signing in again, or restarting will not auto-start it. It cannot stop while tasks are active, so running work and remote nodes are untouched.`}
+                      ? `当前状态：${nodeLabel}。只有确认本机节点已停止且不会自动重启后才会显示为“已手动停止”；仅断开控制面不等于停止节点。手动停止后，刷新页面、重新登录或重启应用都不会自动拉起；有任务运行时不能停止，不会误杀任务或影响远端节点。`
+                      : `Status: ${nodeLabel}. It is shown as stopped by you only after the app-managed node is verified stopped and cannot auto-restart; disconnecting the control plane alone is not stopping the node. After a manual stop, refreshing, signing in again, or restarting will not auto-start it. It cannot stop while tasks are active, so running work and remote nodes are untouched.`}
                   </p>
+                  {nodeReasonText ? (
+                    <p className="mt-1 text-xs text-amber-300">{nodeReasonText}</p>
+                  ) : null}
+                  {runtimeUnknown ? (
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {zh ? '当前无法确认本机节点状态，已停用“停止本机节点”以免误判；可尝试显式启动并重新验证。' : 'The local node state is unconfirmed, so Stop is disabled to avoid a false stop; you can explicitly start and re-verify.'}
+                    </p>
+                  ) : null}
                   {snapshot.draining ? (
                     <p className="mt-1 text-xs text-amber-300">{zh ? '正在等待本机任务结束，已停止接受新任务。' : 'Waiting for local tasks to finish; new task intake is stopped.'}</p>
                   ) : null}
                 </div>
-                {stoppedByUser ? (
+                {stoppedByUser || runtimeState === 'unknown' ? (
                   <Button
                     type="button"
                     size="sm"
                     onClick={() => { void startLocalNode() }}
-                    disabled={busyAction !== null}
+                    disabled={startDisabled}
                     className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
                   >
                     {busyAction === 'start' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
@@ -227,7 +333,7 @@ export function AppBehaviorPanel({
                     size="sm"
                     variant="outline"
                     onClick={() => { void stopLocalNode() }}
-                    disabled={busyAction !== null}
+                    disabled={stopDisabled}
                     className="border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50"
                   >
                     {busyAction === 'stop' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Square className="mr-1.5 h-3.5 w-3.5" />}
