@@ -36,6 +36,7 @@ const resetWorkerRuntimeForTest = () => {
     lastHeartbeatAt: undefined,
     lastTaskAt: undefined,
     lastDisconnectAt: undefined,
+    intakePaused: false,
     runningTaskIds: [],
     queuedTaskIds: [],
     mesh: undefined,
@@ -303,6 +304,7 @@ test('all local worker and host write endpoint families reject cross-origin and 
       { method: 'POST', path: '/api/reset', textBody: 'ignored' },
       { method: 'POST', path: '/api/connect', textBody: 'ignored' },
       { method: 'POST', path: '/api/disconnect', textBody: 'ignored' },
+      { method: 'POST', path: '/api/intake', body: JSON.stringify({ paused: true }), textBody: JSON.stringify({ paused: true }) },
       { method: 'POST', path: '/api/update', textBody: 'ignored' },
       { method: 'POST', path: '/api/bootstrap-runtime', textBody: 'ignored' },
       { method: 'POST', path: '/api/codex-oauth/device/start', body: JSON.stringify({ userId }), textBody: JSON.stringify({ userId }) },
@@ -486,6 +488,46 @@ test('same-origin Worker Console and trusted no-Origin local callers keep write 
       path: '/api/disconnect',
     })
     assert.equal(disconnectNode.statusCode, 200)
+
+    const intakePauseConsole = await requestLocal({
+      port,
+      method: 'POST',
+      path: '/api/intake',
+      headers: {
+        origin: goodOrigin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ paused: true }),
+    })
+    assert.equal(intakePauseConsole.statusCode, 200)
+    assert.equal(parseJsonBody<{ intakePaused: boolean }>(intakePauseConsole).intakePaused, true)
+
+    const pausedStatus = parseJsonBody<{ runtime: { intakePaused?: boolean } }>(await requestLocal({ port, path: '/api/status' }))
+    assert.equal(pausedStatus.runtime.intakePaused, true)
+
+    const intakeResumeNode = await requestLocal({
+      port,
+      method: 'POST',
+      path: '/api/intake',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ paused: false }),
+    })
+    assert.equal(intakeResumeNode.statusCode, 200)
+    assert.equal(parseJsonBody<{ intakePaused: boolean }>(intakeResumeNode).intakePaused, false)
+    const resumedStatus = parseJsonBody<{ runtime: { intakePaused?: boolean } }>(await requestLocal({ port, path: '/api/status' }))
+    assert.equal(resumedStatus.runtime.intakePaused, false)
+
+    const invalidIntake = await requestLocal({
+      port,
+      method: 'POST',
+      path: '/api/intake',
+      headers: {
+        origin: goodOrigin,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ paused: 'yes' }),
+    })
+    assert.equal(invalidIntake.statusCode, 400)
 
     const resetConsole = await requestLocal({
       port,

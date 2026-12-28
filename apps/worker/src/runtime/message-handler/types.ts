@@ -34,6 +34,7 @@ export type ControlPlaneMessageHandlerParams = {
   getRunningTaskIds: () => string[]
   setRunningTaskIds: (taskIds: string[]) => void
   isDrainingForUpdate?: () => boolean
+  isIntakePaused?: () => boolean
   syncRuntimeState: () => void
   drainExecutionQueue: () => void
   promptQueueState?: PromptQueueState

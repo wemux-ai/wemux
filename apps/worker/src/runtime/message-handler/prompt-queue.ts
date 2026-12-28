@@ -251,6 +251,20 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
         })
         return true
       }
+      if (params.isIntakePaused?.()) {
+        const config = params.getConfig()
+        params.send({
+          type: 'executor.agent.prompt.response',
+          executorId: config.executorId!,
+          requestId: message.requestId,
+          result: {
+            ok: false,
+            output: '本机节点正在等待现有任务结束并退出，暂不接收新任务。',
+          },
+          at: new Date().toISOString(),
+        })
+        return true
+      }
 
       if (!pendingPromptRequests.has(message.requestId)) {
         pendingPromptRequests.set(message.requestId, message)

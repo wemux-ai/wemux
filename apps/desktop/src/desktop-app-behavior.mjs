@@ -699,7 +699,7 @@ export const createAppBehaviorController = (initial = {}) => {
     return { action: 'start', reason: 'allowed' }
   }
 
-  const shouldDisconnectLocalNodeOnExit = () => (
+  const shouldStopLocalNodeOnExit = () => (
     settings.keepLocalNodeRunningAfterExit !== true
     && !(localNodeDesiredState === 'stopped' && localNodeStopVerified)
   )
@@ -722,6 +722,7 @@ export const createAppBehaviorController = (initial = {}) => {
     confirmLocalNodeStart,
     recordLocalNodeStartFailure,
     planLocalNodeStart,
-    shouldDisconnectLocalNodeOnExit,
+    shouldStopLocalNodeOnExit,
+    shouldDisconnectLocalNodeOnExit: shouldStopLocalNodeOnExit,
   }
 }

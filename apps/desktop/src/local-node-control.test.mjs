@@ -359,8 +359,24 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
   const candidates = [{ environment: 'development', port }]
   let child = null
   let stubbornChild = null
+  let liveServicePid = null
+  const launchctlSpawnSyncImpl = (command, args) => {
+    if (command !== 'launchctl') {
+      return { status: 1, stdout: '', stderr: `unexpected command: ${command}` }
+    }
+    const alive = liveServicePid
+      ? probeProcessAlive({ pid: liveServicePid, platform: process.platform })
+      : false
+    if (args[0] === 'print') {
+      return alive
+        ? { status: 0, stdout: `state = running\npid = ${liveServicePid}\n`, stderr: '' }
+        : { status: 113, stdout: '', stderr: 'Could not find service' }
+    }
+    return { status: 0, stdout: '', stderr: '' }
+  }
   try {
     child = await spawnFakeWorker({ scriptPath, port })
+    liveServicePid = child.pid
     writeFileSync(path.join(serviceRoot, 'worker.pid'), String(child.pid))
     const install = {
       serviceName: 'wemux-worker-dev',
@@ -383,7 +399,11 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
     })
     assert.equal(target.kind, 'service')
     assert.equal(target.serviceName, 'wemux-worker-dev')
-    assert.equal((await checkManagedServiceProcesses({ install, platform: process.platform })).processAlive, true)
+    assert.equal((await checkManagedServiceProcesses({
+      install,
+      platform: process.platform,
+      spawnSyncImpl: launchctlSpawnSyncImpl,
+    })).processAlive, true)
 
     const stopped = await stopLocalNodeProcess({
       target,
@@ -392,6 +412,7 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
       candidates,
       env: {},
       platform: process.platform,
+      spawnSyncImpl: launchctlSpawnSyncImpl,
       stopServiceImpl: async ({ install: stoppedInstall }) => {
         const pid = Number((await import('node:fs')).readFileSync(path.join(path.dirname(stoppedInstall.envPath), 'worker.pid'), 'utf8'))
         await stopTrackedDevWorkerProcess({ pid, platform: process.platform })
@@ -411,6 +432,7 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
 
     const port2 = await getEphemeralPort()
     stubbornChild = await spawnFakeWorker({ scriptPath, port: port2 })
+    liveServicePid = stubbornChild.pid
     writeFileSync(path.join(serviceRoot, 'worker.pid'), String(stubbornChild.pid))
     const stubborn = await stopLocalNodeProcess({
       target: { ...target, port: port2 },
@@ -419,6 +441,7 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
       candidates: [{ environment: 'development', port: port2 }],
       env: {},
       platform: process.platform,
+      spawnSyncImpl: launchctlSpawnSyncImpl,
       stopServiceImpl: async () => ({ ok: true, serviceName: 'wemux-worker-dev' }),
       timeoutMs: 300,
       intervalMs: 20,
@@ -434,6 +457,77 @@ test('隔离实测：匹配当前 profile 的服务 manifest 可停止并验证�
   } finally {
     await cleanupChild(child)
     await cleanupChild(stubbornChild)
+    rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('服务进程检查显式覆盖 darwin launchctl 与 pid manifest 两条路径', async () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), 'wemux-local-node-service-probe-'))
+  const serviceRoot = path.join(tempDir, 'services', 'wemux-worker')
+  mkdirSync(serviceRoot, { recursive: true })
+  const envPath = path.join(serviceRoot, 'service-env.json')
+  writeFileSync(envPath, '{}')
+  const install = {
+    serviceName: 'wemux-worker',
+    envPath,
+    workerPath: '',
+    args: [],
+    env: { WEMUX_WORKER_PORT_PROFILE: 'production' },
+  }
+  try {
+    const calls = []
+    const loaded = await checkManagedServiceProcesses({
+      install,
+      platform: 'darwin',
+      spawnSyncImpl: (command, args) => {
+        calls.push([command, ...args])
+        return { status: 0, stdout: 'state = running\npid = 4242\n', stderr: '' }
+      },
+    })
+    assert.equal(loaded.known, true)
+    assert.equal(loaded.processAlive, true)
+    assert.deepEqual(loaded.pids, [4242])
+    assert.equal(calls[0][0], 'launchctl')
+    assert.equal(calls[0][1], 'print')
+    assert.match(calls[0][2], /^gui\/\d+\/com\.wemux\.wemux-worker$/)
+
+    const unloaded = await checkManagedServiceProcesses({
+      install: { ...install, label: 'com.wemux.wemux-worker' },
+      platform: 'darwin',
+      spawnSyncImpl: () => ({ status: 113, stdout: '', stderr: 'Could not find service' }),
+    })
+    assert.equal(unloaded.known, true)
+    assert.equal(unloaded.processAlive, false)
+
+    const unknown = await checkManagedServiceProcesses({
+      install: { ...install, label: 'com.wemux.wemux-worker' },
+      platform: 'darwin',
+      spawnSyncImpl: () => ({ status: 1, stdout: '', stderr: 'launchctl failed' }),
+    })
+    assert.equal(unknown.known, false)
+    assert.equal(unknown.processAlive, null)
+
+    const pidManifest = await checkManagedServiceProcesses({
+      install,
+      platform: 'win32',
+      spawnSyncImpl: () => {
+        throw new Error('pid manifest path must not call platform commands on probe')
+      },
+    })
+    assert.equal(pidManifest.known, true)
+    assert.equal(pidManifest.processAlive, false)
+    writeFileSync(path.join(serviceRoot, 'worker.pid'), String(process.pid))
+    const aliveManifest = await checkManagedServiceProcesses({
+      install,
+      platform: 'win32',
+      spawnSyncImpl: () => {
+        throw new Error('pid manifest path must not call platform commands on alive probe')
+      },
+    })
+    assert.equal(aliveManifest.known, true)
+    assert.equal(aliveManifest.processAlive, true)
+    assert.deepEqual(aliveManifest.pids, [process.pid])
+  } finally {
     rmSync(tempDir, { recursive: true, force: true })
   }
 })

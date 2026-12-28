@@ -257,8 +257,8 @@ export function AppBehaviorPanel({
                   <p className="text-sm text-zinc-100">{zh ? '退出保护' : 'Exit protection'}</p>
                   <p className="mt-1 text-xs leading-5 text-zinc-500">
                     {zh
-                      ? '选择退出 Wemux 时何时先确认：默认仅本机有任务运行或排队时保护；选择“等待任务结束再退出”后会先停止接受新任务。'
-                      : 'Choose when quitting asks first. The default protects only while local tasks are active or unknown; waiting for tasks stops new task intake first.'}
+                      ? '选择退出 Wemux 时何时先确认：默认仅本机有任务运行或排队时保护；选择“等待任务结束再退出”后会先实际暂停本机节点接收新任务，待现有任务完成后再退出。'
+                      : 'Choose when quitting asks first. The default protects only while local tasks are active or unknown; waiting for tasks actually pauses new task intake on the local node before exiting once existing tasks finish.'}
                   </p>
                 </div>
                 <NativeSelect
@@ -280,8 +280,8 @@ export function AppBehaviorPanel({
                   <p className="text-sm text-zinc-100">{zh ? '退出应用后继续运行本机节点' : 'Keep local node running after exit'}</p>
                   <p className="mt-1 text-xs leading-5 text-zinc-500">
                     {zh
-                      ? '默认关闭：退出 Wemux 时不会让本机节点继续接任务。仅在你明确开启时，已独立运行的本机节点才会在应用退出后继续运行；手动停止的节点永远不会自动拉起。'
-                      : 'Off by default: quitting Wemux stops the local node from taking new work. Enable this only to let an independently running local node keep going after exit; a node you stopped manually is never auto-started.'}
+                      ? '默认关闭：退出 Wemux 时会先验证并真正停止由本应用管理的本机节点（无法确认归属或停止结果时不会误杀进程，仅保守断开控制面）。开启后，本机节点会在应用退出后继续运行并接收任务；手动停止的节点永远不会自动拉起。'
+                      : 'Off by default: quitting Wemux verifies and actually stops the app-managed local node (if ownership or stop cannot be verified, no process is killed and the control plane is only disconnected conservatively). Enable this to let the local node keep running and taking work after exit; a node you stopped manually is never auto-started.'}
                   </p>
                 </div>
                 <Switch
@@ -313,7 +313,9 @@ export function AppBehaviorPanel({
                     </p>
                   ) : null}
                   {snapshot.draining ? (
-                    <p className="mt-1 text-xs text-amber-300">{zh ? '正在等待本机任务结束，已停止接受新任务。' : 'Waiting for local tasks to finish; new task intake is stopped.'}</p>
+                    <p className="mt-1 text-xs text-amber-300">
+                      {zh ? '正在等待本机任务结束，本机节点已暂停接收新任务；取消等待或切换会话后会恢复接收任务。' : 'Waiting for local tasks to finish; the local node is paused from taking new tasks and resumes if waiting is cancelled or the session scope changes.'}
+                    </p>
                   ) : null}
                 </div>
                 {stoppedByUser || runtimeState === 'unknown' ? (

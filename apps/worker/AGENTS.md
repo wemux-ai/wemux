@@ -28,7 +28,7 @@
 ## 对外接口
 
 - 对 server：executor WebSocket 协议（注册/heartbeat/task.ack/event/result，响应 `executor.*.request`）。
-- 本地：`local-api`（/api/pair、/api/doctor、/api/status、仅 loopback 的 /api/host/* 等）+ Worker Console（48121）。
+- 本地：`local-api`（/api/pair、/api/doctor、/api/status、全局 write-auth 保护的 /api/intake 暂停/恢复新任务接收、仅 loopback 的 /api/host/* 等）+ Worker Console（48121）。
 - **只出站连接控制面**，不做入站端口开放（本地控制台除外）。
 
 ## 依赖方向

@@ -322,6 +322,7 @@ test('退出后继续运行节点需明确开启；默认退出停节点，手�
   assert.equal(exitPlan.action, 'skip')
   assert.equal(exitPlan.reason, 'exit_stops_local_node')
   assert.equal(defaultController.shouldDisconnectLocalNodeOnExit(), true)
+  assert.equal(defaultController.shouldStopLocalNodeOnExit(), true)
 
   const authorized = createAppBehaviorController({ settings: { keepLocalNodeRunningAfterExit: true } })
   assert.equal(authorized.planLocalNodeStart({ isQuitting: true, appMode: 'local', scopeKey: 'local' }).action, 'start')

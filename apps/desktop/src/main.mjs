@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-worker/computer-host/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-node-control/local-worker/computer-host/updater modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, exit intake pause + verified exit node stop, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -145,7 +145,7 @@ const applyAppBehaviorScopeForTarget = (target) => {
   const nextScopeKey = `${target.mode}:${target.origin}`
   if (appBehaviorController.getSnapshot().scopeKey !== nextScopeKey) {
     appBehaviorController.setScope(nextScopeKey)
-    stopDrainingTimer()
+    void clearExitDrainAndResumeIntake('scope_changed')
   }
 }
 
@@ -173,6 +173,7 @@ let quitFlowInProgress = false
 let quitFinalizing = false
 let relaunchAfterQuit = false
 let drainingTimer = null
+let exitIntakePause = null
 let appBehaviorController = createAppBehaviorController()
 let pendingDeepLinks = []
 let windowMode = 'local'
@@ -890,17 +891,31 @@ const openPermissionSettingsFromTray = async (target) => {
   }
 }
 
-const requestLocalWorkerApi = async (pathname, method = 'GET', timeoutMs = 4_000, portOverride = null) => {
+const requestLocalWorkerApi = async (pathname, method = 'GET', timeoutMs = 4_000, portOverride = null, body = null) => {
   const port = portOverride ?? await resolveLocalWorkerPortForHostApi()
   if (!port) return { ok: false, unavailable: true, error: 'local worker unavailable' }
   try {
     const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
       method,
       headers: { 'content-type': 'application/json' },
-      ...(method === 'GET' ? {} : { body: '{}' }),
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }),
       signal: AbortSignal.timeout(timeoutMs),
     })
-    return { ok: response.ok, statusCode: response.status }
+    const text = await response.text()
+    let data = null
+    if (text) {
+      try {
+        data = JSON.parse(text)
+      } catch {
+        data = null
+      }
+    }
+    return {
+      ok: response.ok,
+      statusCode: response.status,
+      data,
+      ...(response.ok ? {} : { error: typeof data?.message === 'string' ? data.message : `request failed (${response.status})` }),
+    }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
@@ -913,6 +928,147 @@ const getLocalActivityForBehavior = async () => {
   } catch (error) {
     return { state: 'unknown', running: 0, queued: 0, reason: error instanceof Error ? error.message : String(error) }
   }
+}
+
+const pauseLocalWorkerIntakeForExit = async () => {
+  const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+  if (!probe.running || !probe.port) {
+    return { ok: false, reason: 'worker_unavailable', port: null, error: 'local worker unavailable' }
+  }
+  const result = await requestLocalWorkerApi('/api/intake', 'POST', 2_000, probe.port, { paused: true })
+  const paused = result.ok && result.data?.intakePaused === true
+  if (!paused) {
+    return {
+      ok: false,
+      reason: result.statusCode === 404 ? 'worker_unsupported' : 'intake_pause_failed',
+      port: probe.port,
+      error: result.error || result.data?.message || 'local worker did not confirm paused intake',
+    }
+  }
+  exitIntakePause = { port: probe.port }
+  return { ok: true, port: probe.port, intakePaused: true }
+}
+
+const resumeLocalWorkerIntake = async (reason = '') => {
+  if (!exitIntakePause) {
+    return { ok: true, skipped: true, reason }
+  }
+  const paused = exitIntakePause
+  exitIntakePause = null
+  const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+  const ports = []
+  if (probe.running && probe.port) ports.push(probe.port)
+  if (Number.isInteger(paused.port) && paused.port > 0 && !ports.includes(paused.port)) ports.push(paused.port)
+  let lastResult = { ok: false, reason, error: 'local worker unavailable' }
+  for (const port of ports) {
+    const result = await requestLocalWorkerApi('/api/intake', 'POST', 1_500, port, { paused: false })
+    if (result.ok && result.data?.intakePaused === false) {
+      return { ok: true, port, reason }
+    }
+    lastResult = {
+      ok: false,
+      port,
+      reason,
+      error: result.error || result.data?.message || 'local worker did not confirm resumed intake',
+    }
+  }
+  console.warn(`[desktop] failed to restore local worker task intake (${reason})`, lastResult.error)
+  return lastResult
+}
+
+const clearExitDrainAndResumeIntake = async (reason) => {
+  if (drainingTimer) stopDrainingTimer()
+  if (appBehaviorController.getSnapshot().draining) {
+    appBehaviorController.clearDrain()
+  }
+  return resumeLocalWorkerIntake(reason)
+}
+
+const stopAppManagedLocalNodeOnExit = async () => {
+  const environment = resolveWorkerProbeEnvironment()
+  const candidates = getWorkerProbeCandidates()
+  let initialProbe = { running: false, port: null, environment }
+  try {
+    initialProbe = await probeWorker({ candidates })
+  } catch (error) {
+    return {
+      ok: false,
+      stopped: false,
+      verified: false,
+      reason: 'probe_failed',
+      strategy: null,
+      serviceName: null,
+      workerRunning: null,
+      controlPlaneDisconnected: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+  let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
+  try {
+    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+  } catch (error) {
+    console.warn('[desktop] failed to inspect local worker installation for exit stop', error)
+  }
+  let target = null
+  try {
+    target = await resolveManagedLocalNodeTarget({
+      installation,
+      environment,
+      env: process.env,
+      platform: process.platform,
+      probe: initialProbe,
+      trackedDevWorker,
+    })
+  } catch (error) {
+    console.warn('[desktop] failed to resolve managed local node target for exit stop', error)
+  }
+  if (!target && !initialProbe.running) {
+    return {
+      ok: true,
+      stopped: true,
+      verified: true,
+      action: 'stop_verified',
+      reason: 'no_local_node_running',
+      strategy: null,
+      serviceName: null,
+      workerRunning: false,
+      processRunning: false,
+      autoReviveSuppressed: true,
+      controlPlaneDisconnected: false,
+    }
+  }
+  let outcome
+  try {
+    outcome = await stopLocalNodeProcess({
+      target,
+      installation,
+      environment,
+      candidates,
+      env: process.env,
+      platform: process.platform,
+      probeWorkerImpl: ({ candidates: probeCandidates }) => probeWorker({ candidates: probeCandidates }),
+      disconnectControlPlane: (port) => requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, port),
+    })
+  } catch (error) {
+    outcome = {
+      ok: false,
+      stopped: false,
+      verified: false,
+      action: 'stop_unverified',
+      reason: 'stop_not_verified',
+      strategy: target?.kind === 'service' ? 'service' : target?.kind === 'dev_process' ? 'dev_process' : null,
+      serviceName: target?.serviceName ?? null,
+      workerRunning: initialProbe.running === true,
+      processRunning: null,
+      autoReviveSuppressed: false,
+      controlPlaneDisconnected: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+  if (outcome.ok && target?.kind === 'dev_process') {
+    trackedDevWorker = null
+  }
+  return outcome
 }
 
 const localNodeStartPlan = () => appBehaviorController.planLocalNodeStart({
@@ -1067,6 +1223,9 @@ const stopLocalNodeFromIpc = async () => {
 const startLocalNodeFromIpc = async () => {
   const epoch = appBehaviorController.getSnapshot().epoch
   appBehaviorController.startLocalNode()
+  if (exitIntakePause) {
+    await resumeLocalWorkerIntake('explicit_start')
+  }
   const environment = resolveWorkerProbeEnvironment()
   const candidates = getWorkerProbeCandidates()
   const workerEnv = buildHostNativeWorkerEnv({
@@ -1155,7 +1314,8 @@ const startLocalNodeFromIpc = async () => {
       ...outcome,
       ...confirmation,
       ok: true,
-      action: ensureResult ? 'ensure' : 'connect',
+      action: confirmation.action || 'start_verified',
+      startMethod: ensureResult ? 'ensure' : 'connect',
       workerRunning: true,
       workerDisconnected: false,
     }
@@ -1999,16 +2159,40 @@ const finalizeQuit = async () => {
   quitFinalizing = true
   stopDrainingTimer()
   isQuitting = true
-  if (appBehaviorController.shouldDisconnectLocalNodeOnExit()) {
-    const activity = await getLocalActivityForBehavior()
-    if (activity.state === 'idle') {
-      const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false }))
-      if (probe.running) {
-        await requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, probe.port)
+  try {
+    const snapshot = appBehaviorController.getSnapshot()
+    const keepRunningOnExit = snapshot.settings.keepLocalNodeRunningAfterExit === true
+    const manualStopped = snapshot.stoppedByUser || snapshot.localNodeDesiredState === 'stopped'
+    if (manualStopped) {
+      await resumeLocalWorkerIntake('manual_stop_exit')
+    } else if (keepRunningOnExit) {
+      await resumeLocalWorkerIntake('keep_running_exit')
+    } else if (appBehaviorController.shouldStopLocalNodeOnExit()) {
+      const activity = await getLocalActivityForBehavior()
+      if (activity.state === 'idle') {
+        const outcome = await stopAppManagedLocalNodeOnExit()
+        if (outcome.ok) {
+          exitIntakePause = null
+          console.log(`[desktop] stopped app-managed local node on exit (${outcome.strategy || outcome.reason}${outcome.serviceName ? `:${outcome.serviceName}` : ''})`)
+        } else {
+          console.warn(`[desktop] local node exit stop was not verified (${outcome.reason || 'unknown'}); leaving process untouched`)
+          await resumeLocalWorkerIntake('exit_stop_unverified')
+          if (!outcome.controlPlaneDisconnected && outcome.workerRunning === true) {
+            const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+            if (probe.running && probe.port) {
+              await requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, probe.port)
+            }
+          }
+        }
+      } else {
+        console.warn(`[desktop] leaving local worker running on exit because activity is ${activity.state}`)
+        await resumeLocalWorkerIntake('activity_not_idle_exit')
       }
     } else {
-      console.warn(`[desktop] leaving local worker running on exit because activity is ${activity.state}`)
+      await resumeLocalWorkerIntake('exit_no_stop')
     }
+  } catch (error) {
+    console.warn('[desktop] failed to finalize local node on exit', error)
   }
   desktopUpdateController.stop()
   stopMeetingRuntime()
@@ -2066,7 +2250,27 @@ const showExitProtectionPrompt = async (prompt, activity) => {
     return
   }
   if (resolution.action === 'drain') {
-    console.log(`[desktop] exit waiting for ${resolution.taskCount} local task(s); new task intake is stopped`)
+    const pause = await pauseLocalWorkerIntakeForExit()
+    if (!pause.ok) {
+      appBehaviorController.clearDrain()
+      console.warn(`[desktop] cannot start wait-for-tasks exit: ${pause.reason}: ${pause.error || ''}`)
+      try {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'error',
+          buttons: ['确定'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          title: '无法等待任务结束',
+          message: '未能暂停本机节点接收新任务',
+          detail: '未确认本机节点已停止接收新任务，已取消等待退出，应用保持打开。',
+        })
+      } catch (error) {
+        console.warn('[desktop] failed to show intake pause error dialog', error)
+      }
+      return
+    }
+    console.log(`[desktop] exit waiting for ${resolution.taskCount} local task(s); app-managed local task intake paused on port ${pause.port}`)
     startDrainPolling()
   }
 }
