@@ -75,7 +75,7 @@ const mapRow = (row: typeof inboxItems.$inferSelect): InboxItem => ({
 })
 
 const resolveActorName = (actor: InboxPublishInput['actor']) => (
-  actor.name?.trim() || (actor.type === 'agent' ? 'Agent' : actor.type === 'system' ? '系统' : '团队成员')
+  actor.name?.trim() || (actor.type === 'agent' ? 'Bot' : actor.type === 'system' ? '系统' : '团队成员')
 )
 
 /** 自己的动作不进自己的收件箱。 */

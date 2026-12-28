@@ -276,10 +276,10 @@ function AgentTargetSessions({
           <p className="text-xs text-zinc-500">{text(language, '还没有会话', 'No sessions yet')}</p>
           <p className="mt-1 text-[11px] text-zinc-600">
             {controller.selectedChatAgent?.kind === 'loading'
-              ? text(language, 'Agent 列表加载中，请稍候。', 'Agent list is still loading.')
+              ? text(language, 'Bot 列表加载中，请稍候。', 'Bot list is still loading.')
               : controller.selectedChatAgent?.canCreateSession
                 ? text(language, '点击右上角 + 新建。', 'Click + in the top right to create one.')
-                : text(language, '这个 Agent 当前不可用。', 'This agent is unavailable.')}
+                : text(language, '这个 Bot 当前不可用。', 'This bot is unavailable.')}
           </p>
         </div>
       )}

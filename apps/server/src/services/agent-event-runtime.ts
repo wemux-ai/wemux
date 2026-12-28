@@ -698,17 +698,17 @@ export const resolveAgentDispatchReadiness = async (
 ) => {
   const agent = (deps?.getAgent ?? getAgent)(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false as const, message: '目标自定义 Agent 不存在。' }
+    return { ok: false as const, message: '目标自定义 Bot 不存在。' }
   }
 
   const profile = readCustomAgentConfig(agent.config)
   if (!profile.enabled || profile.archived) {
-    return { ok: false as const, message: '目标 Agent 当前不可用。' }
+    return { ok: false as const, message: '目标 Bot 当前不可用。' }
   }
 
   const userId = actingUserId?.trim() || (deps?.resolveOwnerUserId ?? resolveAgentOwnerUserId)(agent)
   if (!userId) {
-    return { ok: false as const, message: '目标 Agent 没有可用的 acting user。' }
+    return { ok: false as const, message: '目标 Bot 没有可用的 acting user。' }
   }
 
   const resolution = await resolveAgentEventExecutor({ userId, agentId, workspaceId }, {
@@ -728,7 +728,7 @@ export const resolveAgentDispatchReadiness = async (
     return {
       ok: false as const,
       code: 'no_eligible_node' as const,
-      message: '当前 Agent 所属用户没有可用的运行电脑。',
+      message: '当前 Bot 所属用户没有可用的运行电脑。',
       retryableInfrastructure: true as const,
     }
   }
@@ -981,7 +981,7 @@ export const findRunningAgentEventId = (agentId: string, taskId: string) => (
   findRunningAgentEventContext(agentId, taskId)?.eventId
 )
 
-const AGENT_CLAIM_STEP = 'Agent 已领取任务，正在分析上下文。'
+const AGENT_CLAIM_STEP = 'Bot 已领取任务，正在分析上下文。'
 
 const claimAssignedTask = (event: PersistedAgentEvent, agentId: string) => {
   const taskId = event.scope.taskId
@@ -1121,7 +1121,7 @@ const runPendingAgentEvent = async (task: AgentTask) => {
         forceFresh: event.retrySessionMode === 'fresh',
       })
       if (!runtime.resolution.ok) throw new Error(runtime.resolution.message)
-      if (!runtime.session.executorId) throw new Error('当前 Agent 所属用户没有可用的运行电脑。')
+      if (!runtime.session.executorId) throw new Error('当前 Bot 所属用户没有可用的运行电脑。')
       runtimeSessionId = runtime.session.id
       saveStateMeta(runtime.state)
       executionBinding = bindMainChatExecutionAbortSignal({ userId, sessionId: runtime.session.id })
@@ -1199,14 +1199,14 @@ const runPendingAgentEvent = async (task: AgentTask) => {
       }
       if (response.status !== 200) {
         retryableInfrastructureFailure = isRetryableAgentInfrastructureResponse(response)
-        throw new Error(response.message || 'Agent 事件处理失败。')
+        throw new Error(response.message || 'Bot 事件处理失败。')
       }
       const quickCreateRequest = readTaskQuickCreateRequest(task)
       const quickCreatedTask = quickCreateRequest
         ? findQuickCreatedTask(loadState().tasks, resolveTaskQuickCreateOriginId(task))
         : null
       if (quickCreateRequest && !quickCreatedTask) {
-        throw new Error('Agent 未通过 task.create 创建 quick-create 任务。')
+        throw new Error('Bot 未通过 task.create 创建 quick-create 任务。')
       }
       if (event.scope.taskId && !hasTaskDeliveryReport(response.toolCalls)) {
         const deliveryPrompt = buildMissingDeliveryPrompt(task, event)
@@ -1231,10 +1231,10 @@ const runPendingAgentEvent = async (task: AgentTask) => {
         }
         if (response.status !== 200) {
           retryableInfrastructureFailure = isRetryableAgentInfrastructureResponse(response)
-          throw new Error(response.message || 'Agent 事件处理失败。')
+          throw new Error(response.message || 'Bot 事件处理失败。')
         }
         if (!hasTaskDeliveryReport(response.toolCalls)) {
-          throw new Error('Agent 未通过 task.delivery.report 写入任务状态和交付评论。')
+          throw new Error('Bot 未通过 task.delivery.report 写入任务状态和交付评论。')
         }
       }
       completeAgentTask(task.id, { message: response.message ?? '', sessionId: runtime.session.id })

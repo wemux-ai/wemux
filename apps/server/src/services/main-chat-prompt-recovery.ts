@@ -189,7 +189,7 @@ export const recoverPendingMainChatPromptResponse = async (params: {
       content: output,
       createdAt: params.at,
       agentRunningStatus: params.result.ok ? 'complete' as const : 'error' as const,
-      currentStep: params.result.ok ? 'Agent 系统对话已完成' : 'Agent 系统对话失败',
+      currentStep: params.result.ok ? 'Bot 系统对话已完成' : 'Bot 系统对话失败',
     },
   ]
   const nextSession = applyRuntimeContinuation({

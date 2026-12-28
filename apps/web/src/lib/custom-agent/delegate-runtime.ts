@@ -152,11 +152,11 @@ export const buildAgentPromptEnvelope = (params: {
   ]
 
   return [
-    '你现在以自定义 Agent 身份工作。',
+    '你现在以自定义 Bot 身份工作。',
     '',
-    '[Agent 身份]',
+    '[Bot 身份]',
     `名称: ${params.agent.name}`,
-    `角色: ${params.profile.role || params.agent.type || '协作 Agent'}`,
+    `角色: ${params.profile.role || params.agent.type || '协作 Bot'}`,
     `定位: ${params.profile.summary || '在当前工作区上下文中协助完成任务。'}`,
     '',
     '[长期指令]',

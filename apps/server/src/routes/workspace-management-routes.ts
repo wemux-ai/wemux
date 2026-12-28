@@ -3236,7 +3236,7 @@ export const registerWorkspaceManagementRoutes = (app: Hono, requireAuth: Middle
     }
 
     if (project.versionControl !== 'none') {
-      messages.push('Git 项目工作区会在预览、终端或 Agent 执行前校验并准备当前节点目录。')
+      messages.push('Git 项目工作区会在预览、终端或 Bot 执行前校验并准备当前节点目录。')
     } else {
       messages.push('非 Git 工作区已跳过跨节点仓库同步。')
     }

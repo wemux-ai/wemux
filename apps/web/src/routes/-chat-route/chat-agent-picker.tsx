@@ -15,7 +15,7 @@ export function ChatAgentPicker({ controller, language }: ChatAgentPickerProps) 
     <div className="border-b border-zinc-800/50 px-3 py-3 md:px-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">{text(language, 'Agent 对话', 'Agent Chat')}</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-zinc-500">{text(language, 'Bot 对话', 'Bot Chat')}</p>
         </div>
         <span className="rounded-full border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] text-zinc-500">
           {text(language, `${controller.chatAgents.length} 个`, `${controller.chatAgents.length}`)}

@@ -198,7 +198,7 @@ export function GitHubAppInstallationsSettings({ onSummaryChange }: GitHubAppIns
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-zinc-100">Connect GitHub{appSlug ? ` · ${appSlug}` : ''}</p>
-              <p className="mt-1 text-xs text-zinc-500">连接前先确认 agent 提交时写入 commit 的用户名和邮箱；GitHub App 只负责仓库授权。</p>
+              <p className="mt-1 text-xs text-zinc-500">连接前先确认 Bot 提交时写入 commit 的用户名和邮箱；GitHub App 只负责仓库授权。</p>
             </div>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">

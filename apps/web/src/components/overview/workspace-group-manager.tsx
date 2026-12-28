@@ -94,7 +94,7 @@ export function WorkspaceGroupManager({ workspaceId, members, agents, groups, la
         <div>
           <h3 className="text-sm font-semibold text-zinc-100">{tr('成员分组', 'Member groups')}</h3>
           <p className="mt-0.5 text-[11px] text-zinc-500">
-            {tr('把人与 Agent 分到「市场营销组」「开发研发组」等协作子集，一个成员可属于多个分组。', 'Group people and agents into collaboration subsets; one member can belong to multiple groups.')}
+            {tr('把人与 Bot 分到「市场营销组」「开发研发组」等协作子集，一个成员可属于多个分组。', 'Group people and bots into collaboration subsets; one member can belong to multiple groups.')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -242,7 +242,7 @@ export function WorkspaceGroupManager({ workspaceId, members, agents, groups, la
                     className="h-7 w-24 text-xs"
                   >
                     <option value="user">{tr('成员', 'Members')}</option>
-                    <option value="agent">{tr('Agent', 'Agents')}</option>
+                    <option value="agent">{tr('Bot', 'Bots')}</option>
                   </NativeSelect>
                   <NativeSelect
                     value={addMemberId}

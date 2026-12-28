@@ -596,7 +596,7 @@ export function AssigneeSelect({
                   </Avatar>
                   <span className="min-w-0 truncate text-[13px] font-medium">{item.name}</span>
                   {item.kind === 'agent' ? (
-                    <span className="shrink-0 text-[10px] text-sky-400">Agent</span>
+                    <span className="shrink-0 text-[10px] text-sky-400">Bot</span>
                   ) : null}
                 </span>
                 {active ? <Check className="h-3.5 w-3.5 shrink-0 text-zinc-100" /> : null}

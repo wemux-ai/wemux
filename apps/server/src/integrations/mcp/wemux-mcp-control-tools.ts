@@ -529,12 +529,12 @@ export const registerWemuxMcpControlTools = (server: McpServer, ctx: WemuxMcpCon
 
   server.registerTool('workspace.create', {
     title: 'Create Workspace',
-    description: '创建受管工作区。name 是人可见的工作目标名称；由调用 Agent 根据任务与自身上下文自行命名。',
+    description: '创建受管工作区。name 是人可见的工作目标名称；由调用 Bot 根据任务与自身上下文自行命名。',
     inputSchema: {
       projectId: z.string().min(1).describe('项目 ID'),
       executorNodeId: z.string().min(1).optional().describe('可选，执行节点 ID；未提供时使用模型设置中的默认节点'),
-      agentType: z.enum(['Pi', 'OpenCode', 'Codex', 'ClaudeCode']).optional().describe('可选，Coding Agent；未提供时使用模型设置中的默认 Agent'),
-      name: z.string().min(1).describe('工作区对人可见的业务名称。请简洁描述工作目标；不要添加 Agent 身份前缀、任务 ID 或本地路径。'),
+      agentType: z.enum(['Pi', 'OpenCode', 'Codex', 'ClaudeCode']).optional().describe('可选，Coding Bot；未提供时使用模型设置中的默认 Bot'),
+      name: z.string().min(1).describe('工作区对人可见的业务名称。请简洁描述工作目标；不要添加 Bot 身份前缀、任务 ID 或本地路径。'),
     },
   }, async ({ projectId, executorNodeId, agentType, name }) => {
     const state = ctx.getState()
@@ -755,22 +755,22 @@ export const registerWemuxMcpControlTools = (server: McpServer, ctx: WemuxMcpCon
   })
 
   server.registerTool('channel.list', {
-    title: 'Agent Channel List',
-    description: '读取某个 Agent 当前可用的外部渠道配置摘要',
+    title: 'Bot Channel List',
+    description: '读取某个 Bot 当前可用的外部渠道配置摘要',
     annotations: VIBEMUX_READ_ONLY_MCP_TOOL_ANNOTATIONS,
     inputSchema: channelSchema,
   }, async ({ agentId, agentName }) => {
     const summary = listAgentChannelSummaries({ userId: ctx.userId, agentId, agentName })
     if (!summary) {
-      throw new McpError(ErrorCode.InvalidParams, 'Agent 不存在。')
+      throw new McpError(ErrorCode.InvalidParams, 'Bot 不存在。')
     }
 
     return toToolResult(summary)
   })
 
   server.registerTool('channel.send', {
-    title: 'Send Agent Channel Message',
-    description: '通过指定 Agent 的 Telegram、飞书或微信渠道发送消息；微信支持携带附件（图片自动走 CDN 上传，其他按文件发送）',
+    title: 'Send Bot Channel Message',
+    description: '通过指定 Bot 的 Telegram、飞书或微信渠道发送消息；微信支持携带附件（图片自动走 CDN 上传，其他按文件发送）',
     inputSchema: channelSendSchema,
   }, async ({ agentId, agentName, channel, message, attachments }) => {
     const result = await sendAgentChannelMessage({

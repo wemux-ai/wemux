@@ -204,7 +204,7 @@ export function CustomAgentChatPanel({
   const hasOnlineExecutor = executors.some((executor) => isExecutorEffectivelyOnline(executor))
   const showExecutorGuidance = !isStreaming && !activeSession?.executorId && !hasOnlineExecutor
   const streamErrorNeedsExecutor = /执行节点|托管云|电脑|Worker/i.test(streamError)
-  const assistantLabel = agent?.name?.trim() || 'Agent'
+  const assistantLabel = agent?.name?.trim() || 'Bot'
   const assistantAvatarUrl = useMemo(() => {
     if (!agent) {
       return undefined
@@ -218,7 +218,7 @@ export function CustomAgentChatPanel({
   const workdirFileCount = workdirSummary?.totalFiles ?? workdirFiles.filter((file) => file.type === 'file').length
   const emptyChatTitle = language === 'zh' ? '发起一段新对话' : 'Start a new conversation'
   const emptyChatDescription = language === 'zh'
-    ? '发送一条消息，在当前 Agent 的任务上下文中继续协作。'
+    ? '发送一条消息，在当前 Bot 的任务上下文中继续协作。'
     : 'Send a message to continue working with this agent in context.'
 
   const [liveStreamText, setLiveStreamText] = useState('')

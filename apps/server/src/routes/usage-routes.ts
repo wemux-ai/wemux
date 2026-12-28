@@ -149,7 +149,7 @@ export const registerUsageRoutes = (app: Hono, requireAuth: MiddlewareHandler) =
       return c.json({ ok: false, message: 'teamId 必填。' }, 400)
     }
     if (!isTeamAdmin(getTeamMemberRole(teamId, userId))) {
-      return c.json({ ok: false, message: '仅协作区 owner/admin 可管理团队 Agent。' }, 403)
+      return c.json({ ok: false, message: '仅协作区 owner/admin 可管理团队 Bot。' }, 403)
     }
     const period = resolveUsagePeriod(c.req.query('period'))
     const members = getTeamMembers(teamId)
@@ -200,16 +200,16 @@ export const registerUsageRoutes = (app: Hono, requireAuth: MiddlewareHandler) =
       return c.json({ ok: false, message: 'teamId 与 agentId 必填。' }, 400)
     }
     if (!isTeamAdmin(getTeamMemberRole(teamId, actorId))) {
-      return c.json({ ok: false, message: '仅协作区 owner/admin 可管理团队 Agent。' }, 403)
+      return c.json({ ok: false, message: '仅协作区 owner/admin 可管理团队 Bot。' }, 403)
     }
     const body = await c.req.json().catch(() => null) as { enabled?: unknown } | null
     const enabled = body?.enabled === true
     const agent = getAgent(agentId)
     if (!agent) {
-      return c.json({ ok: false, message: 'Agent 不存在。' }, 404)
+      return c.json({ ok: false, message: 'Bot 不存在。' }, 404)
     }
     if (!agent.ownerUserId || !getTeamMembers(teamId).some((member) => member.id === agent.ownerUserId)) {
-      return c.json({ ok: false, message: '该 Agent 不属于本协作区成员。' }, 400)
+      return c.json({ ok: false, message: '该 Bot 不属于本协作区成员。' }, 400)
     }
     const config = { ...(agent.config ?? {}) }
     config.enabled = enabled

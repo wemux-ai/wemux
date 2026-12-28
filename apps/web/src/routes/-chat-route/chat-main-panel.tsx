@@ -170,7 +170,7 @@ export function ChatMainPanel({
   const assistantLabel = controller.selectedChatAgent?.name
     || controller.activeCustomAgent?.name
     || controller.primaryAgentSummary?.name
-    || text(language, 'Agent', 'Agent')
+    || text(language, 'Bot', 'Bot')
   const assistantAvatarUrl = controller.selectedChatAgent?.avatarUrl || ''
   const assistantAvatarFallback = getAgentInitials(assistantLabel)
   const userAvatarUrl = user?.avatarUrl?.trim() || undefined
@@ -593,8 +593,8 @@ export function ChatMainPanel({
                     {controller.selectedChatAgent?.kind === 'loading'
                       ? text(
                         language,
-                        '正在同步这个 Agent 的配置，稍后就会显示出来。',
-                        'This agent configuration is still syncing and will appear shortly.',
+                        '正在同步这个 Bot 的配置，稍后就会显示出来。',
+                        'This bot configuration is still syncing and will appear shortly.',
                       )
                       : controller.busy || controller.selectedChatAgent?.canCreateSession
                         ? text(
@@ -602,7 +602,7 @@ export function ChatMainPanel({
                           '正在打开与这个 Bot 的默认对话…',
                           'Opening the default conversation with this bot...',
                         )
-                        : text(language, '这个 Agent 已不可用，只能查看已有会话。', 'This agent is unavailable, so only existing sessions can be viewed.')}
+                        : text(language, '这个 Bot 已不可用，只能查看已有会话。', 'This bot is unavailable, so only existing sessions can be viewed.')}
                   </p>
                 </div>
               )
@@ -730,7 +730,7 @@ export function ChatMainPanel({
             onMentionQueryChange={setMentionQuery}
             mentionOptions={[...memberMentionOptions, ...mainChatConversationOptions, ...scopeConversationOptions, ...workspaceMentionOptions, ...driveMentionOptions]}
             mentionTitle={text(language, '提及', 'Mentions')}
-            mentionHintText={text(language, '输入 @ 选择成员、Agent、会话、工作区或文档', 'Type @ to mention a member, agent, session, workspace, or document.')}
+            mentionHintText={text(language, '输入 @ 选择成员、Bot、会话、工作区或文档', 'Type @ to mention a member, bot, session, workspace, or document.')}
             mentionEmptyText={text(language, '没有匹配的成员、会话或文档。', 'No matching members, sessions, or documents.')}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.items)

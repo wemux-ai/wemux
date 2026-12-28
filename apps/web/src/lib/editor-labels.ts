@@ -16,7 +16,7 @@ export const shortActorId = (id?: string | null): string => {
 }
 
 export const actorLabel = (actorType: string, actorId: string): string => {
-  const kind = actorType === 'agent' ? 'Agent' : '成员'
+  const kind = actorType === 'agent' ? 'Bot' : '成员'
   return `${kind} ${shortActorId(actorId)}`
 }
 

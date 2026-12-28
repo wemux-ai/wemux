@@ -35,7 +35,7 @@ export function useChatRouteSessionActions({
     }
 
     if (!routeState.selectedChatAgent?.canCreateSession) {
-      toast.error(text(language, '这个 Agent 当前不可创建新会话。', 'This agent cannot create new sessions right now.'))
+      toast.error(text(language, '这个 Bot 当前不可创建新会话。', 'This bot cannot create new sessions right now.'))
       return
     }
 
@@ -294,9 +294,9 @@ export function useChatRouteSessionActions({
       applyStateSelection(response.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
       routeState.setSelectedChatAgentId(nextCustomAgentId?.trim() || routeState.chatAgents[0]?.id || '')
       routeState.setAgentMenuOpen(false)
-      toast.success(response.message || text(language, '会话 Agent 已更新', 'Session agent updated'))
+      toast.success(response.message || text(language, '会话 Bot 已更新', 'Session bot updated'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : text(language, '切换会话 Agent 失败', 'Failed to switch session agent'))
+      toast.error(error instanceof Error ? error.message : text(language, '切换会话 Bot 失败', 'Failed to switch session bot'))
     } finally {
       routeState.setConfigLoading(false)
     }

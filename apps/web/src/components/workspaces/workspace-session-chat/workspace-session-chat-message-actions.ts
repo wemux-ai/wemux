@@ -700,7 +700,7 @@ export function useTaskChatMessageActions({
     const preferredRuntime = runtimeOverrides?.runtime ?? profile.preferredRuntime
     const desiredRuntime = resolveAgentTypeForRuntimeId(preferredRuntime)
     if (!desiredRuntime) {
-      toast.error(`${getRuntimeDescriptor(preferredRuntime).label} 还没有接入当前 Wemux worker，暂时不能调用这个 Agent。`)
+      toast.error(`${getRuntimeDescriptor(preferredRuntime).label} 还没有接入当前 Wemux worker，暂时不能调用这个 Bot。`)
       return false
     }
     const preferredModel = profile.preferredModel.trim()
@@ -937,7 +937,7 @@ export function useTaskChatMessageActions({
           clearComposerAfterSend(text)
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Agent 调用失败'
+        const message = error instanceof Error ? error.message : 'Bot 调用失败'
         reportTaskChatSendError(message)
       } finally {
         state.setIsSendingMessage(false)

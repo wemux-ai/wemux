@@ -239,7 +239,7 @@ export function useWorkspaceSessionShare({
         id: agent.id,
         label: agent.name,
         avatarUrl: agent.avatarUrl,
-        subtitle: agent.role || text(language, 'Agent', 'Agent'),
+        subtitle: agent.role || text(language, 'Bot', 'Bot'),
       }))
     }
     return members
@@ -249,7 +249,7 @@ export function useWorkspaceSessionShare({
         id: stripAgentIdPrefix(assignee.id),
         label: assignee.name,
         avatarUrl: assignee.avatarUrl,
-        subtitle: text(language, 'Agent', 'Agent'),
+        subtitle: text(language, 'Bot', 'Bot'),
       }))
   }, [agents, members, language])
 
@@ -287,7 +287,7 @@ export function useWorkspaceSessionShare({
           id: session.id,
           kind: 'main_chat' as const,
           label: session.title || target.label,
-          subtitle: text(language, '主聊天', 'Agent chat'),
+          subtitle: text(language, '主聊天', 'Bot chat'),
         })))
       }
       setSelectedChannelId('')
@@ -650,7 +650,7 @@ export function useWorkspaceSessionShare({
 
       {filteredTargets.agents.length > 0 ? (
         <div className="space-y-1">
-          {sectionLabel(text(language, 'Agent', 'Agents'))}
+          {sectionLabel(text(language, 'Bot', 'Bots'))}
           {filteredTargets.agents.map((target) => renderTargetRow(
             target,
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-300 via-sky-300 to-indigo-400 text-[10px] font-black text-zinc-950">

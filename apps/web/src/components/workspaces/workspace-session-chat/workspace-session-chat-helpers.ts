@@ -171,7 +171,7 @@ type TaskWithScopedMcpSettings = Task & {
 
 const hiddenSystemLogPatterns = [
   '已关联工作区',
-  'Agent 系统已接收需求，正在做需求理解与技术栈分析。',
+  'Bot 系统已接收需求，正在做需求理解与技术栈分析。',
   '已收到裁剪需求，正在创建分支',
   '[分布式 preparing]',
   '[分布式 executing]',

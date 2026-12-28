@@ -512,7 +512,7 @@ const customAgentConfigSchema = z.object({
 })
 
 const customAgentTransferAgentSchema = z.object({
-  name: z.string().trim().max(80).default('Imported Agent'),
+  name: z.string().trim().max(80).default('Imported Bot'),
   type: z.literal('custom').default('custom'),
   endpoint: z.string().trim().max(4000).nullable().optional().transform((value) => value?.trim() || null),
   config: z.unknown().transform((value) => normalizeCustomAgentConfig(value)),
@@ -539,14 +539,14 @@ const customAgentTemplatePackageSchema = z.object({
     app: z.string().trim().min(1).default('wemux'),
   }).default({ app: 'wemux' }),
   template: z.object({
-    name: z.string().trim().max(80).default('Agent Template'),
+    name: z.string().trim().max(80).default('Bot Template'),
     summary: z.string().trim().max(240).default(''),
     description: z.string().trim().max(4000).default(''),
     category: z.enum(CUSTOM_AGENT_CATEGORIES).default('general'),
     tags: z.array(z.string()).default([]).transform((value) => normalizeStringList(value, 24, 32)),
   }),
   draft: z.object({
-    name: z.string().trim().max(80).default('Agent Copy'),
+    name: z.string().trim().max(80).default('Bot Copy'),
     endpoint: z.string().trim().max(4000).nullable().optional().transform((value) => value?.trim() || null),
     config: z.unknown().transform((value) => normalizeCustomAgentConfig(value)),
   }),
@@ -666,8 +666,8 @@ export const createCustomAgentTemplatePackage = (
   },
 ): CustomAgentTemplatePackage => {
   const config = readCustomAgentConfig(agent.config)
-  const templateName = options?.templateName?.trim() || `${agent.name.trim() || 'Agent'} Template`
-  const draftName = options?.draftName?.trim() || `${agent.name.trim() || 'Agent'} Copy`
+  const templateName = options?.templateName?.trim() || `${agent.name.trim() || 'Bot'} Template`
+  const draftName = options?.draftName?.trim() || `${agent.name.trim() || 'Bot'} Copy`
 
   return customAgentTemplatePackageSchema.parse({
     kind: 'vibemux-custom-agent-template',

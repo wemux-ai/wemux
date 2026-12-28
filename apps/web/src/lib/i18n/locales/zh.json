@@ -49,16 +49,16 @@
     "teams": "组织管理",
     "settings": "设置",
     "inbox": "收件箱",
-    "agents": "Agents",
+    "agents": "Bots",
     "execution": "节点管理",
-    "projectManagerAgent": "聊天",
+    "projectManagerAgent": "Bot 聊天",
     "workstationManagement": "节点管理",
     "kanban": "看板",
     "drive": "云盘",
     "meetingRecords": "会议记录",
-    "brain": "Agent Brain",
+    "brain": "Bot Brain",
     "overview": "组织概览",
-    "universe": "Agent 宇宙",
+    "universe": "Bot 宇宙",
     "usage": "用量统计",
     "integrations": "集成",
     "feedback": "用户反馈",
@@ -343,8 +343,8 @@
         "controlling": "{{holder}} 正在操作此电脑",
         "waitingApproval": "{{holder}} 正在等待你的确认",
         "humanControlled": "正在人工控制",
-        "running": "本地 Agent 正在此会话中运行",
-        "idle": "本地 Agent 空闲"
+        "running": "本地 Bot 正在此会话中运行",
+        "idle": "本地 Bot 空闲"
       },
       "overlay": {
         "typing": "正在输入…",
@@ -364,7 +364,7 @@
   },
   "app": {
     "title": "Wemux",
-    "tagline": "Wemux 把需求交给 Agent 系统，自动拆解任务并派发到真实节点执行。",
+    "tagline": "Wemux 把需求交给 Bot 系统，自动拆解任务并派发到真实节点执行。",
     "guest": "访客",
     "consoleVersion": "Wemux 控制台 v{{version}}",
     "engineeringConsole": "工程控制台",
@@ -379,11 +379,11 @@
     "nativeUpdateAvailableDescription": "下载并安装后重启应用即可完成更新。",
     "nativeUpdateNow": "立即更新",
     "nativeUpdating": "正在下载更新…",
-    "nativeUpdatingDescription": "下载完成后，等本机 Agent 空闲时自动安装。",
+    "nativeUpdatingDescription": "下载完成后，等本机 Bot 空闲时自动安装。",
     "nativeUpdateInstalled": "更新已完成",
     "nativeUpdateInstalledDescription": "重启应用后生效。",
-    "nativeUpdateWaitingForTasks": "本机 Agent 任务运行中，完成后将自动重启并完成更新。",
-    "nativeUpdateWaitingForTaskStatus": "暂时无法确认本机 Agent 任务状态，确认空闲后将自动重启。",
+    "nativeUpdateWaitingForTasks": "本机 Bot 任务运行中，完成后将自动重启并完成更新。",
+    "nativeUpdateWaitingForTaskStatus": "暂时无法确认本机 Bot 任务状态，确认空闲后将自动重启。",
     "nativeUpdateRetrying": "将自动重试。",
     "nativeRestart": "立即重启",
     "nativeUpdateFailed": "更新失败",
@@ -413,9 +413,9 @@
       "skillsMeta": "全局 Skill 目录",
       "mcpMeta": "全局 MCP registry",
       "integrationsMeta": "GitHub 深度集成 · 官方连接器",
-      "universeMeta": "全部 Agent · 工作状态 / 模型 / 机器"
+      "universeMeta": "全部 Bot · 工作状态 / 模型 / 机器"
     },
-    "noAgents": "还没有可用 Agent，点右上角创建。",
+    "noAgents": "还没有可用 Bot，点右上角创建。",
     "newProject": "新建项目",
     "dragPreview": {
       "project": "项目将放到这里"
@@ -594,7 +594,7 @@
       "heroTitle": "先说你想让 AI 做什么",
       "heroDescription": "像开一段对话一样创建工作区。Wemux 会用第一句话自动命名，并在准备完成后把它放进新会话输入框。",
       "agentModelHint": "这里的选择会作为新工作区首个会话的默认执行配置。",
-      "runtimeChoiceLabel": "执行 Agent",
+      "runtimeChoiceLabel": "执行 Bot",
       "setupLabel": "环境配置",
       "setupHint": "只保留创建前必须确认的环境信息。",
       "runtimeTitle": "运行环境",
@@ -807,7 +807,7 @@
       "currentFocusTitle": "当前焦点",
       "taskStatus": "状态 {{status}}",
       "taskModel": "模型 {{model}}",
-      "taskAgent": "Agent {{agent}}",
+      "taskAgent": "Bot {{agent}}",
       "noTaskDescription": "这个任务还没有补充描述。",
       "taskSnapshot": "任务快照",
       "noBoundTaskTitle": "当前没有绑定任务",
@@ -1270,7 +1270,7 @@
       "name": "名称 / 分支",
       "project": "项目",
       "node": "节点",
-      "agent": "Agent",
+      "agent": "Bot",
       "status": "状态",
       "preview": "预览",
       "sessions": "会话",
@@ -1325,7 +1325,7 @@
       "flags": {
         "browserUse": {
           "title": "常驻浏览器会话（Browser Use）",
-          "desc": "Agent 通过快照/点击/输入逐步操作网页，登录态跨调用保持。"
+          "desc": "Bot 通过快照/点击/输入逐步操作网页，登录态跨调用保持。"
         },
         "computerUse": {
           "title": "桌面控制（Computer Use）",
@@ -1333,19 +1333,19 @@
         },
         "openConnector": {
           "title": "官方连接器（OpenConnector）",
-          "desc": "GitHub/Codex 等官方连接器集成，连接后 Agent 可用。"
+          "desc": "GitHub/Codex 等官方连接器集成，连接后 Bot 可用。"
         },
         "railway": {
           "title": "Railway 部署集成",
           "desc": "连接 Railway 账号，工作区卡片展示部署状态与 PR 预览链接。"
         },
         "brain": {
-          "title": "Agent Brain（团队协作大脑）",
-          "desc": "侧边栏显示 Agent Brain 入口：事件流 + 摘要 + 分发记录 + 已纳入文件的可视化页面。"
+          "title": "Bot Brain（团队协作大脑）",
+          "desc": "侧边栏显示 Bot Brain 入口：事件流 + 摘要 + 分发记录 + 已纳入文件的可视化页面。"
         },
         "meetingListening": {
           "title": "背后听写与端侧会议模型",
-          "desc": "在设备本地运行 MOSS 与 MiniCPM5，将有价值的会议文本同步到 Agent Brain。原始音频不会上传。"
+          "desc": "在设备本地运行 MOSS 与 MiniCPM5，将有价值的会议文本同步到 Bot Brain。原始音频不会上传。"
         },
         "hostComputer": {
           "title": "电脑主机注册表",
@@ -1372,7 +1372,7 @@
         "profile": "个人资料",
         "gitIdentity": "Git 身份",
         "workspaceAdmin": "组织成员与共享",
-        "agentRuntime": "Agent 工作区与运行时",
+        "agentRuntime": "Bot 工作区与运行时",
         "telegram": "Telegram",
         "feishu": "飞书",
         "experimental": "实验性功能"
@@ -1435,7 +1435,7 @@
         "openCode": "该节点当前没有保存 OpenCode providers 配置。",
         "codex": "该节点当前没有保存 Codex config.toml。",
         "claudeCode": "该节点当前没有保存 Claude Code settings.json。",
-        "piIntro": "Pi 不依赖独立本地配置文件；主要通过默认模型、Agent Dir 和模型 Profile 生效。"
+        "piIntro": "Pi 不依赖独立本地配置文件；主要通过默认模型、Bot Dir 和模型 Profile 生效。"
       }
     },
     "runtimeTabs": {
@@ -1553,11 +1553,11 @@
     "noAccount": "没有账户？",
     "contact": "联系我们",
     "heroTitle": "登录后继续你的项目调度与任务执行。",
-    "heroDescription": "统一管理项目、看板、Agents 与节点管理。整个认证入口也切到和主界面一致的深色控制台风格。",
+    "heroDescription": "统一管理项目、看板、Bots 与节点管理。整个认证入口也切到和主界面一致的深色控制台风格。",
     "loginTitle": "登录控制台",
     "loginSubtitle": "输入邮箱和密码，继续进入组织。",
     "registerTitle": "创建账号",
-    "registerSubtitle": "注册后会创建一个可自由修改或删除的 CEO 示例 Agent，即可开始管理项目与任务。",
+    "registerSubtitle": "注册后会创建一个可自由修改或删除的 CEO 示例 Bot，即可开始管理项目与任务。",
     "register": "注册",
     "namePlaceholder": "你的名字",
     "passwordPlaceholder": "至少 6 位",
@@ -1573,7 +1573,7 @@
     "featureProjectsDesc": "集中维护仓库与节点绑定。",
     "featureBoardTitle": "Board",
     "featureBoardDesc": "追踪任务状态与处理节奏。",
-    "featureAgentsTitle": "Agents",
+    "featureAgentsTitle": "Bots",
     "featureAgentsDesc": "统一查看模型、适配器和运行状态。"
   },
   "dashboard": {
@@ -1597,10 +1597,10 @@
       "nodeVersionAlertAction": "去节点管理"
     },
     "sections": {
-      "agentsTitle": "Agents",
+      "agentsTitle": "Bots",
       "agentsDescriptionActive": "运行中和待确认的任务会优先显示在这里。",
-      "agentsDescriptionEmpty": "当前没有活跃 Agent 卡片。",
-      "noActiveTasks": "当前没有活跃任务。创建任务后，这里会展示所有项目里最近的 Agent 执行卡片。",
+      "agentsDescriptionEmpty": "当前没有活跃 Bot 卡片。",
+      "noActiveTasks": "当前没有活跃任务。创建任务后，这里会展示所有项目里最近的 Bot 执行卡片。",
       "recentActivityTitle": "Recent Activity",
       "recentActivityDescription": "任务日志和状态变化会汇总到这里。",
       "noActivity": "还没有可展示的活动记录。",
@@ -1609,8 +1609,8 @@
       "noTasks": "当前还没有任务。"
     },
     "metrics": {
-      "activeAgents": "活跃 Agent",
-      "activeAgentsDescription": "{{count}} 个运行中 Agent",
+      "activeAgents": "活跃 Bot",
+      "activeAgentsDescription": "{{count}} 个运行中 Bot",
       "inProgress": "进行中任务",
       "inProgressDescription": "{{total}} 个任务中处于进行中的数量",
       "completionRate": "完成率",
@@ -1678,9 +1678,9 @@
       "statusTitle": "状态分布",
       "byRecentUpdate": "按最近更新时间",
       "noStatusChanges": "最近还没有状态变化",
-      "agentTitle": "Agent 分布",
+      "agentTitle": "Bot 分布",
       "currentProject": "所有项目",
-      "noAgentDistribution": "当前还没有 Agent 任务分布",
+      "noAgentDistribution": "当前还没有 Bot 任务分布",
       "healthTitle": "交付健康度",
       "keyRatios": "关键比率",
       "completionRate": "完成率",
@@ -1695,8 +1695,8 @@
       "teamInvitations": "{{count}} 条组织邀请"
     },
     "agentTeam": {
-      "sectionTitle": "Agent 团队",
-      "noAgents": "还没有 Agent，去创建一个吧",
+      "sectionTitle": "Bot 团队",
+      "noAgents": "还没有 Bot，去创建一个吧",
       "working": "工作中",
       "workingCount": "{{count}} 个任务",
       "idle": "空闲",
@@ -1715,7 +1715,7 @@
   "landing": {
     "hero": {
       "title": "Wemux",
-      "subtitle": "Wemux 把需求交给 Agent 系统，自动拆解任务并派发到真实节点执行。"
+      "subtitle": "Wemux 把需求交给 Bot 系统，自动拆解任务并派发到真实节点执行。"
     },
     "features": {
       "title": "功能特性"
@@ -1954,8 +1954,8 @@
         "description": "最近组织事件与变更记录。"
       },
       "brain": {
-        "title": "Agent 协作",
-        "description": "协作空间级智能协作：无主事件自动识别意图并分发给最相关 Agent；有主事件不干预。"
+        "title": "Bot 协作",
+        "description": "协作空间级智能协作：无主事件自动识别意图并分发给最相关 Bot；有主事件不干预。"
       }
     },
     "projectSelect": {
@@ -2006,26 +2006,26 @@
     },
     "brain": {
       "proRequired": "Pro 能力",
-      "lockedHint": "Agent 协作是 Pro 套餐能力，升级后即可开启。",
-      "enableLabel": "启用 Agent 协作",
-      "enableHint": "开启后：未 @Agent 的群聊消息按意图自动分发；无负责人的任务/评论/新会话由协作 Agent 审查处理。有负责人的事件一律不碰。",
-      "agentLabel": "协作 Agent",
+      "lockedHint": "Bot 协作是 Pro 套餐能力，升级后即可开启。",
+      "enableLabel": "启用 Bot 协作",
+      "enableHint": "开启后：未 @Bot 的群聊消息按意图自动分发；无负责人的任务/评论/新会话由协作 Bot 审查处理。有负责人的事件一律不碰。",
+      "agentLabel": "协作 Bot",
       "agentAuto": "自动（工作区群负责人）",
-      "agentHint": "不指定时自动使用工作区群负责人；指定后固定由该 Agent 承担协作职责。",
+      "agentHint": "不指定时自动使用工作区群负责人；指定后固定由该 Bot 承担协作职责。",
       "instructionsLabel": "行为提示词与注意事项",
-      "instructionsHint": "预填默认模板，可修改。修改后协作 Agent 每轮都会遵循；含红线（不建 Task、不碰有主事件、只派工作区内 Agent）。"
+      "instructionsHint": "预填默认模板，可修改。修改后协作 Bot 每轮都会遵循；含红线（不建 Task、不碰有主事件、只派工作区内 Bot）。"
     }
   },
   "agents": {
     "custom": {
       "page": {
-        "badge": "Agent Registry",
-        "title": "自定义 Agent 管理",
+        "badge": "Bot Registry",
+        "title": "自定义 Bot 管理",
         "context": {
           "newDraft": "新建草稿",
           "reviewHireProposals": "集中审批招聘提案",
-          "creatingAgent": "正在创建 Agent",
-          "editingAgentConfig": "正在编辑 Agent 配置"
+          "creatingAgent": "正在创建 Bot",
+          "editingAgentConfig": "正在编辑 Bot 配置"
         },
         "actions": {
           "export": "导出",
@@ -2036,7 +2036,7 @@
           "archive": "归档",
           "deleting": "删除中...",
           "importPackage": "导入包",
-          "createAgent": "新建 Agent",
+          "createAgent": "新建 Bot",
           "saving": "保存中..."
         }
       },
@@ -2058,8 +2058,8 @@
         "unavailableSuffix": "（不可用）"
       },
       "registry": {
-        "title": "Agent 名册",
-        "searchAgent": "搜索 Agent",
+        "title": "Bot 名册",
+        "searchAgent": "搜索 Bot",
         "searchTemplate": "搜索模板",
         "templateLibrary": "模板库",
         "templatePreview": "模板预览",
@@ -2080,15 +2080,15 @@
           "allTemplateCategory": "全部模板分类"
         },
         "empty": {
-          "noAgents": "还没有自定义 Agent。",
-          "noMatchedAgents": "没有匹配当前筛选条件的 Agent。",
+          "noAgents": "还没有自定义 Bot。",
+          "noMatchedAgents": "没有匹配当前筛选条件的 Bot。",
           "noTemplates": "还没有保存到本地模板库的模板。",
           "noMatchedTemplates": "没有匹配当前筛选条件的模板。"
         },
         "working": "运行中"
       },
       "wizard": {
-        "title": "创建 Agent",
+        "title": "创建 Bot",
         "description": "从空白开始定义：填好名称与调用方式即可创建，其余配置之后随时可改。",
         "steps": {
           "template": "选择模板",
@@ -2109,7 +2109,7 @@
         "pending": "待完成"
       },
       "skillScope": {
-        "agent": "仅 Agent",
+        "agent": "仅 Bot",
         "project": "项目范围",
         "workspace": "工作区范围"
       },
@@ -2131,17 +2131,17 @@
         },
         "sections": {
           "identityTitle": "基础身份",
-          "identityDescription": "定义这个 Agent 是谁、负责什么、长期行为边界是什么。",
+          "identityDescription": "定义这个 Bot 是谁、负责什么、长期行为边界是什么。",
           "runtimeTitle": "执行端策略",
-          "runtimeDescription": "这里不是创建新的执行体系，而是告诉现有 worker coding agent 应该以什么姿态去执行。",
+          "runtimeDescription": "这里不是创建新的执行体系，而是告诉现有 worker coding bot 应该以什么姿态去执行。",
           "skillsSourceTitle": "技能目录",
           "skillsSourceDescription": "先挂载能力，再决定是否启用、作用域和审批方式。",
           "skillsPolicyTitle": "技能策略",
           "skillsPolicyDescription": "每个挂载的 skill 都可以单独控制启用、作用域和审批要求。",
           "mcpSourceTitle": "MCP 来源",
-          "mcpSourceDescription": "先从系统全局 MCP registry 复制，再做 Agent 级别的裁剪和启停。",
+          "mcpSourceDescription": "先从系统全局 MCP registry 复制，再做 Bot 级别的裁剪和启停。",
           "mcpPolicyTitle": "MCP 策略",
-          "mcpPolicyDescription": "这里只管这个 Agent 想暴露什么 MCP，不改系统全局 registry。"
+          "mcpPolicyDescription": "这里只管这个 Bot 想暴露什么 MCP，不改系统全局 registry。"
         },
         "fields": {
           "builtInAvatars": "内置头像",
@@ -2189,11 +2189,11 @@
           "canWriteFilesTitle": "允许写文件",
           "canWriteFilesDescription": "只影响注入给底层执行端的权限提示，不会绕过系统本身的安全边界。",
           "canRunCommandsTitle": "允许跑命令",
-          "canRunCommandsDescription": "关闭后，这个 Agent 更适合做分析、评审、整理，而不是直接落地修改。",
+          "canRunCommandsDescription": "关闭后，这个 Bot 更适合做分析、评审、整理，而不是直接落地修改。",
           "governanceTitle": "治理能力",
-          "governanceDescription": "控制这个 Agent 是否可以发起需要人工审批的组织动作。",
+          "governanceDescription": "控制这个 Bot 是否可以发起需要人工审批的组织动作。",
           "allowHireProposalsTitle": "允许提交招聘提案",
-          "allowHireProposalsDescription": "开启后，这个 Agent 可以在聊天里提交招聘提案，由项目成员审批后自动创建新 Agent。",
+          "allowHireProposalsDescription": "开启后，这个 Bot 可以在聊天里提交招聘提案，由项目成员审批后自动创建新 Bot。",
           "defaultExecutor": "默认执行节点",
           "noDefaultExecutor": "不指定（会话创建时手动选择）",
           "noExecutors": "暂无可用执行节点",
@@ -2208,13 +2208,13 @@
         },
         "channels": {
           "telegramTitle": "Telegram 渠道",
-          "telegramDescription": "按 Clawith 的思路，为这个 Agent 独立配置 bot 与 webhook。",
+          "telegramDescription": "按 Clawith 的思路，为这个 Bot 独立配置 bot 与 webhook。",
           "enableTelegramTitle": "启用 Telegram",
-          "enableTelegramDescription": "启用后，这个 Agent 可独立接收 Telegram webhook，并继续使用 `channel.send` 主动推送。",
+          "enableTelegramDescription": "启用后，这个 Bot 可独立接收 Telegram webhook，并继续使用 `channel.send` 主动推送。",
           "feishuTitle": "飞书渠道",
-          "feishuDescription": "按 Clawith 的方式，为每个 Agent 单独配置飞书应用凭据。",
+          "feishuDescription": "按 Clawith 的方式，为每个 Bot 单独配置飞书应用凭据。",
           "enableFeishuTitle": "启用飞书",
-          "enableFeishuDescription": "启用后，这个 Agent 可以接收飞书事件回调；在群聊中仅被 @ 时才会回复。",
+          "enableFeishuDescription": "启用后，这个 Bot 可以接收飞书事件回调；在群聊中仅被 @ 时才会回复。",
           "webhookStatus": "Webhook 状态",
           "noTelegramWebhook": "当前 Telegram 未挂接 webhook",
           "pendingUpdates": "待处理更新：{{count}}",
@@ -2234,20 +2234,20 @@
         },
         "workspace": {
           "title": "工作区策略",
-          "description": "Workspace coding 对话继续沉淀为 workspace session turn；任务 Agent 运行则按 event / attempt 单独留痕，当前 transcript 从对应 Agent Chat 会话投影。",
+          "description": "Workspace coding 对话继续沉淀为 workspace session turn；任务 Bot 运行则按 event / attempt 单独留痕，当前 transcript 从对应 Bot Chat 会话投影。",
           "allowMentionTitle": "允许 @ 调用",
           "allowMentionDescription": "启用后会出现在工作区输入框的 @ 自动补全里，在当前 workspace session 中执行。",
           "allowDelegateTitle": "允许正式委派",
-          "allowDelegateDescription": "启用后可从任务面板指派或在工作区正式委派；任务运行按独立 Agent event 留痕。",
+          "allowDelegateDescription": "启用后可从任务面板指派或在工作区正式委派；任务运行按独立 Bot event 留痕。",
           "quickProjectTitle": "快速绑定项目",
-          "quickProjectDescription": "选择 Agent 可以被指派或 @ 的具体项目，再点一次即可移除。",
+          "quickProjectDescription": "选择 Bot 可以被指派或 @ 的具体项目，再点一次即可移除。",
           "quickWorkspaceTitle": "共享到协作组织",
-          "quickWorkspaceDescription": "选中后，该协作组织内有项目权限的成员都可以指派或 @ 这个 Agent。",
+          "quickWorkspaceDescription": "选中后，该协作组织内有项目权限的成员都可以指派或 @ 这个 Bot。",
           "noKnownWorkspaceIds": "当前账号还没有可共享的协作组织。"
         },
         "workdir": {
-          "title": "Agent 工作目录",
-          "description": "这是这个 Agent 的长期本地工作台。同一个 Agent 的所有会话默认都在这里工作。",
+          "title": "Bot 工作目录",
+          "description": "这是这个 Bot 的长期本地工作台。同一个 Bot 的所有会话默认都在这里工作。",
           "status": {
             "ready": "已就绪",
             "error": "异常",
@@ -2265,17 +2265,17 @@
             "path": "相对路径"
           },
           "loading": "正在扫描本地工作目录...",
-          "empty": "这个 Agent 的工作目录里还没有索引到文件。",
+          "empty": "这个 Bot 的工作目录里还没有索引到文件。",
           "boundaryTitle": "边界说明",
-          "boundaryDescription": "把 Agent 可见的 workdir 和 Wemux 自己的系统元数据分开，下一版多节点同步时就只需要同步真正的工作文件。",
+          "boundaryDescription": "把 Bot 可见的 workdir 和 Wemux 自己的系统元数据分开，下一版多节点同步时就只需要同步真正的工作文件。",
           "boundaryLabels": {
-            "workdir": "Agent 可见目录",
+            "workdir": "Bot 可见目录",
             "system": "系统保留区",
             "compatibility": "同步兼容层"
           },
           "boundaryItems": {
-            "workdir": "只有 ~/.wemux/agents/{agentId}/workdir 才是默认开放给 Agent 的可写目录。",
-            "system": "隐藏的 .system 区域不默认暴露给 Agent，由 Wemux 自己维护。",
+            "workdir": "只有 ~/.wemux/agents/{agentId}/workdir 才是默认开放给 Bot 的可写目录。",
+            "system": "隐藏的 .system 区域不默认暴露给 Bot，由 Wemux 自己维护。",
             "compatibility": "快照索引只存相对路径，后续做多节点同步时可以直接复用。"
           },
           "summary": {
@@ -2300,12 +2300,12 @@
           "piSkillSnapshot": "Pi 会通过 `WEMUX_PI_SKILL_PATHS` 注入这些已挂载 Skill；修改会在下一次执行按快照生效。",
           "unresolvedSkillWarning": "这个挂载项在当前 Skill Registry 里没有解析到匹配记录，迁移或执行前需要人工确认。",
           "piMountSnapshot": "Pi 下一次执行会按当前挂载快照注入。",
-          "mountPolicySaved": "当前挂载策略会随 Agent 配置一起保存。",
+          "mountPolicySaved": "当前挂载策略会随 Bot 配置一起保存。",
           "piMcpModeWarning": "Pi 不会把这个模式暴露为可调用工具。",
           "unresolvedMcpWarning": "这个 MCP 不在当前全局 Registry 里，迁移前需要确认目标环境也提供它。",
           "piResourcesOnlyMcp": "Pi 只会把 `resources + tools` MCP 暴露为可调用工具；当前模式只会作为资源配置保留。",
           "piToolReady": "这个挂载项在 Pi 下已经满足可调用工具桥接条件。",
-          "mcpCapabilitySaved": "当前配置会随 Agent 保存，并在运行时按 capability mode 决定暴露方式。"
+          "mcpCapabilitySaved": "当前配置会随 Bot 保存，并在运行时按 capability mode 决定暴露方式。"
         },
         "avatar": {
           "current": "当前头像",
@@ -2313,7 +2313,7 @@
           "usingCustom": "正在使用自定义图片来源",
           "noAvatar": "当前还没有显式头像",
           "emptyState": "未选择头像时会回退为首字母预览",
-          "builtInDescription": "先选一个内置头像，作为这个 Agent 的默认形象。",
+          "builtInDescription": "先选一个内置头像，作为这个 Bot 的默认形象。",
           "customDescription": "需要换成自己的图片时，直接上传即可覆盖当前头像。"
         },
         "builtInAvatars": {
@@ -2346,13 +2346,13 @@
           "searchSystemMcp": "搜索系统 MCP",
           "manualMcpName": "手动新增 MCP 名称",
           "manualMcpTarget": "Target，例如 http://127.0.0.1:7001/mcp",
-          "avatarUrl": "https://... 或上传后生成的 /api/agents/... 地址",
-          "name": "例如：FrontendAgent",
+          "avatarUrl": "https://... 或上传后生成的 __API_BOTS__/... 地址",
+          "name": "例如：FrontendBot",
           "endpoint": "可选；保留给未来自定义适配器",
           "role": "例如：前端负责人 / Reviewer / PM",
           "owner": "例如：产品团队 / @x / Infra",
           "tags": "每行一个标签，例如 frontend、review、delivery",
-          "summary": "一句话说明这个 Agent 的职责、输出风格和使用场景。",
+          "summary": "一句话说明这个 Bot 的职责、输出风格和使用场景。",
           "instructions": "写清楚它的长期行为边界、优先级、输出格式和不该做什么。",
           "notes": "这里记录运维备注、调优建议、使用约定，不会直接进入用户输入。",
           "skillTags": "逗号分隔",
@@ -2485,7 +2485,7 @@
         },
         "sessionKind": {
           "primary": "主会话",
-          "subagent": "子会话"
+          "subagent": "子 Bot 会话"
         },
         "sessionRole": {
           "general": "通用协作",
@@ -2511,7 +2511,7 @@
         "roleRunCount": "{{count}} 次运行使用这个角色",
         "modelRunCount": "{{count}} 次运行使用这个模型",
         "empty": {
-          "selectAgent": "先选择一个 Agent 再查看运行控制台。",
+          "selectAgent": "先选择一个 Bot 再查看运行控制台。",
           "noRuns": "暂无运行记录。",
           "noProjectDistribution": "还没有足够的项目分布数据。",
           "noWorkspaceDistribution": "还没有足够的工作区分布数据。",
@@ -2539,11 +2539,11 @@
         "defaultModelWithValue": "默认模型 · {{model}}",
         "useExecutorDefaultModel": "使用执行节点默认模型",
         "unboundExecutor": "未绑定执行节点",
-        "startAsking": "直接开始对这个 Agent 提问即可。",
-        "responding": "Agent 正在回复...",
+        "startAsking": "直接开始对这个 Bot 提问即可。",
+        "responding": "Bot 正在回复...",
         "inputPlaceholder": "输入消息...",
         "switching": "切换中",
-        "agentSession": "Agent 会话",
+        "agentSession": "Bot 会话",
         "noExecutorBinding": "不绑定执行节点",
         "noExecutorHint": "未绑定时不能发送消息",
         "current": "当前",
@@ -2556,8 +2556,8 @@
           "multiple": "请分析这些图片。"
         },
         "empty": {
-          "selectAgent": "先选择一个 Agent，再开始聊天。",
-          "noSessions": "这个 Agent 还没有聊天会话。"
+          "selectAgent": "先选择一个 Bot，再开始聊天。",
+          "noSessions": "这个 Bot 还没有聊天会话。"
         },
         "errors": {
           "loadExecutors": "执行节点加载失败",
@@ -2576,13 +2576,13 @@
         "mentionEmpty": "没有匹配的文档或技能。",
         "mentionDocKind": "文档",
         "mentionSkillKind": "技能",
-        "headerTitle": "Agent",
+        "headerTitle": "Bot",
         "noMatchingExecutors": "没有匹配的执行节点",
         "searchExecutor": "搜索执行节点"
       },
       "floating": {
         "title": "悬浮聊天",
-        "subtitle": "完整 /chat 的悬浮形态，随时与 Agent 或群聊对话",
+        "subtitle": "完整 /chat 的悬浮形态，随时与 Bot 或群聊对话",
         "fabLabel": "打开悬浮聊天",
         "chatTab": "聊天",
         "notesTab": "笔记",
@@ -2625,7 +2625,7 @@
           "noBlockingIssues": "当前没有阻塞导入的问题。",
           "applyAsDraft": "套用为草稿",
           "createDraftFromTemplate": "从模板创建草稿",
-          "importAsNewAgent": "导入为新 Agent",
+          "importAsNewAgent": "导入为新 Bot",
           "importing": "导入中...",
           "status": {
             "ready": "可直接复用",
@@ -2649,7 +2649,7 @@
         "templateExport": {
           "exportTitle": "导出模板",
           "updateTitle": "更新模板",
-          "exportDescription": "把当前 Agent 的身份、能力和策略整理成一个可复用模板。",
+          "exportDescription": "把当前 Bot 的身份、能力和策略整理成一个可复用模板。",
           "updateDescription": "覆盖更新模板「{{name}}」并生成新版本。",
           "unnamedTemplate": "未命名模板",
           "saveToLibrary": "保存到模板库",
@@ -2691,7 +2691,7 @@
         "noDescription": "这个 skill 还没有补充简介。"
       },
       "actions": {
-        "attach": "挂到 Agent",
+        "attach": "挂到 Bot",
         "detach": "取消挂载",
         "preview": "预览",
         "code": "源码",
@@ -2742,7 +2742,7 @@
         "save": "保存目录信息",
         "saving": "保存中...",
         "readOnlyNotice": "这个 Skill 由其他成员维护，你当前只能查看，不能修改或删除。",
-        "libraryNotice": "现在这层对应的是系统级 skill library。Agent 页面只保留挂载，不再承担技能包内容管理。"
+        "libraryNotice": "现在这层对应的是系统级 skill library。Bot 页面只保留挂载，不再承担技能包内容管理。"
       },
       "fileStatus": {
         "withKind": "{{kind}} · {{mode}}",
@@ -2756,7 +2756,7 @@
       },
       "empty": {
         "title": "还没有全局 Skill",
-        "description": "先从左侧扫描项目目录，或者新建一个手工 skill。这里会逐步演进成系统级的 skill library，agent 页面只负责挂载。",
+        "description": "先从左侧扫描项目目录，或者新建一个手工 skill。这里会逐步演进成系统级的 skill library，bot 页面只负责挂载。",
         "selectFileTitle": "选择一个文件",
         "selectFileDescription": "左侧文件树会优先展开 SKILL.md，你也可以切到 references/、scripts/ 或其它资源文件。"
       },
@@ -2779,7 +2779,7 @@
       },
       "scanSource": {
         "title": "扫描来源",
-        "description": "当前支持 worker 侧扫描 `skills/`、`.agents/skills/`、`.codex/skills/`、`.opencode/skills/`、`.pi/skills/` 等目录，以及手工创建系统级 skill。"
+        "description": "当前支持 worker 侧扫描 `skills/`、`__DOT_BOTS__skills/`、`.codex/skills/`、`.opencode/skills/`、`.pi/skills/` 等目录，以及手工创建系统级 skill。"
       },
       "scanSummary": {
         "scannedProjects": "扫描 {{count}} 个项目",
@@ -2790,7 +2790,7 @@
       },
       "deleteDialog": {
         "title": "确认删除 Skill「{{name}}」？",
-        "attachedDescription": "删除后会同时从当前 Agent 配置中移除该 skill。",
+        "attachedDescription": "删除后会同时从当前 Bot 配置中移除该 skill。",
         "description": "删除后将从当前技能目录移除对应文件。",
         "confirm": "删除 Skill"
       },
@@ -2812,21 +2812,21 @@
       }
     },
     "primary": {
-      "title": "Agent 设置",
-      "description": "集中配置 Agent 的技能、MCP、渠道和高级兼容配置。",
+      "title": "Bot 设置",
+      "description": "集中配置 Bot 的技能、MCP、渠道和高级兼容配置。",
       "errors": {
         "parseJsonFailed": "解析 JSON 失败"
       },
       "actions": {
-        "savePrimary": "保存 Agent",
+        "savePrimary": "保存 Bot",
         "removeSkillTitle": "移除这个 skill",
         "removeMcpTitle": "移除这个 MCP",
         "addServer": "添加 Server",
         "applyJson": "应用 JSON"
       },
       "overview": {
-        "primaryAgent": "Agent",
-        "defaultPrimaryAgent": "未命名 Agent",
+        "primaryAgent": "Bot",
+        "defaultPrimaryAgent": "未命名 Bot",
         "enabledSkills": "启用 Skills",
         "enabledMcp": "启用 MCP",
         "channels": "渠道数"
@@ -2839,8 +2839,8 @@
         "advanced": "高级"
       },
       "sections": {
-        "agentProfile": "Agent 档案",
-        "agentSkills": "Agent Skills",
+        "agentProfile": "Bot 档案",
+        "agentSkills": "Bot Skills",
         "mcpAccess": "MCP 接入",
         "channelRouting": "渠道路由",
         "capabilitySummary": "能力摘要",
@@ -2860,7 +2860,7 @@
         "capabilityMode": "能力模式"
       },
       "placeholders": {
-        "primaryAgentName": "Agent 名称",
+        "primaryAgentName": "Bot 名称",
         "endpointOptional": "Endpoint（可选）",
         "searchSkill": "搜索 skill",
         "addCustomSkill": "添加自定义 skill",
@@ -2878,26 +2878,26 @@
         "items_other": "{{count}} 项"
       },
       "helpers": {
-        "agentSkills": "按需控制 Agent 可默认携带的技能集。",
+        "agentSkills": "按需控制 Bot 可默认携带的技能集。",
         "channelRouting": "为不同渠道预留独立凭据与入口。",
         "systemMcpManaged": "系统级 MCP 统一在 Settings / 全局 MCP 中维护。",
-        "skillPolicy": "决定 Agent 在什么上下文里默认带上这个 skill。",
-        "removeSkill": "只影响 Agent 的允许列表，不会删除底层 skill 能力。",
-        "capabilityPolicy": "决定 Agent 默认挂载哪个 MCP，以及暴露到什么能力面。",
-        "systemMcpToggle": "系统内置 MCP，可单独控制是否给 Agent 挂载。",
+        "skillPolicy": "决定 Bot 在什么上下文里默认带上这个 skill。",
+        "removeSkill": "只影响 Bot 的允许列表，不会删除底层 skill 能力。",
+        "capabilityPolicy": "决定 Bot 默认挂载哪个 MCP，以及暴露到什么能力面。",
+        "systemMcpToggle": "系统内置 MCP，可单独控制是否给 Bot 挂载。",
         "systemInjectedMcp": "系统自动注入 /mcp",
         "transport": "与 OpenCode session 保持一致。",
         "exposure": "建议先从只读 resources 开始。",
         "systemMcp": "系统内置 MCP",
         "healthCheckLater": "后续可接入健康检查。",
-        "removeMcp": "只影响 Agent 的挂载列表，不会删除外部 MCP 服务。",
+        "removeMcp": "只影响 Bot 的挂载列表，不会删除外部 MCP 服务。",
         "systemMcpRemoveDisabled": "系统内置 Wemux MCP 不能移除，但可以关闭。",
         "advancedRawConfig": "保留原始 JSON 入口用于兼容，正常维护请优先使用 Skills 与 MCP 面板。",
         "mcpAccess": "系统级 MCP 统一在 Settings / 全局 MCP 中维护。"
       },
       "vibemuxMcp": {
         "title": "Wemux MCP",
-        "description": "用于把 Wemux 控制面资源暴露给 Agent。"
+        "description": "用于把 Wemux 控制面资源暴露给 Bot。"
       },
       "status": {
         "enabled": "已启用",
@@ -2920,7 +2920,7 @@
         "autoAvailable": "自动可用"
       },
       "scope": {
-        "agent": "Agent",
+        "agent": "Bot",
         "project": "项目",
         "workspace": "工作区"
       },
@@ -2932,10 +2932,10 @@
       "channels": {
         "telegram": "Telegram",
         "telegramTitle": "独立 bot 与主群",
-        "telegramDescription": "保存 Agent 专属 Telegram 出站配置，agent 可通过 channel.send 使用。",
+        "telegramDescription": "保存 Bot 专属 Telegram 出站配置，bot 可通过 channel.send 使用。",
         "feishu": "飞书",
         "feishuTitle": "独立 webhook",
-        "feishuDescription": "保存 Agent 专属飞书 webhook，agent 可通过 channel.send 使用。",
+        "feishuDescription": "保存 Bot 专属飞书 webhook，bot 可通过 channel.send 使用。",
         "notConfigured": "未配置",
         "connected": "已连接",
         "disabled": "未启用"
@@ -2965,7 +2965,7 @@
     },
     "page": {
       "title": "模型库",
-      "subtitle": "统一管理个人与组织模型，执行时再按不同 coding agent 的方式物化到运行环境。",
+      "subtitle": "统一管理个人与组织模型，执行时再按不同 coding bot 的方式物化到运行环境。",
       "loading": "正在加载模型库...",
       "tokenConfigured": "已配置",
       "tokenNotConfigured": "未配置",
@@ -3018,7 +3018,7 @@
     },
     "importDialog": {
       "title": "从 Worker 导入模型",
-      "description": "选择一个执行节点，再指定要读取哪种 coding agent 的配置。",
+      "description": "选择一个执行节点，再指定要读取哪种 coding bot 的配置。",
       "selectWorker": "选择 Worker",
       "importToPrivate": "导入到个人模型",
       "importToTeam": "导入并共享给组织",
@@ -3082,8 +3082,8 @@
         "cancel": "取消",
         "testAvailability": "测试可用性",
         "testingAvailability": "检测中...",
-        "testAgents": "检测 Coding Agent 可用性",
-        "testingAgents": "检测 Coding Agent 中...",
+        "testAgents": "检测 Coding Bot 可用性",
+        "testingAgents": "检测 Coding Bot 中...",
         "save": "保存配置",
         "saveChanges": "保存修改",
         "saving": "保存中...",
@@ -3095,7 +3095,7 @@
       },
       "agentTest": {
         "title": "可用性检测",
-        "description": "先测接口是否通，再用 Codex、Claude Code、OpenCode、Pi 真正发起一次短请求。只有检测通过的 Agent 会保存模型绑定。",
+        "description": "先测接口是否通，再用 Codex、Claude Code、OpenCode、Pi 真正发起一次短请求。只有检测通过的 Bot 会保存模型绑定。",
         "status": {
           "idle": "未检测",
           "testing": "检测中",
@@ -3106,11 +3106,11 @@
           "testing": "正在发送测试请求...",
           "success": "检测通过",
           "successWithLatency": "检测通过 · {{latency}}ms",
-          "completed": "Coding Agent 检测完成：{{successCount}}/{{totalCount}} 可用",
-          "allFailed": "Coding Agent 全部检测失败，请检查模型、Key、Base URL 或 worker 状态。"
+          "completed": "Coding Bot 检测完成：{{successCount}}/{{totalCount}} 可用",
+          "allFailed": "Coding Bot 全部检测失败，请检查模型、Key、Base URL 或 worker 状态。"
         },
         "logs": {
-          "title": "Coding Agent 检测日志",
+          "title": "Coding Bot 检测日志",
           "testing": "testing",
           "success": "success",
           "error": "error"
@@ -3123,7 +3123,7 @@
         "teamRequired": "请选择组织",
         "workspaceRequired": "请选择组织",
         "formInvalid": "请检查表单中的错误",
-        "agentRequired": "请至少检测通过一个 Coding Agent。",
+        "agentRequired": "请至少检测通过一个 Coding Bot。",
         "invalidConfig": "模型配置格式不正确"
       }
     }
@@ -3229,7 +3229,7 @@
     "progress": {
       "workspace": "新建组织",
       "executor": "接入节点",
-      "runtime": "接入 Agent",
+      "runtime": "接入 Bot",
       "project": "新建项目",
       "firstTask": "开始对话"
     },
@@ -3252,8 +3252,8 @@
           "description": "只有连上真实节点，Wemux 才能真正帮你在仓库里执行任务。这里先完成最关键的一步。"
         },
         "runtime": {
-          "title": "先确认 coding agent",
-          "description": "节点已经连上。先确认默认使用哪个 coding agent 和模型，再继续接项目。"
+          "title": "先确认 coding bot",
+          "description": "节点已经连上。先确认默认使用哪个 coding bot 和模型，再继续接项目。"
         },
         "project": {
           "title": "你的第一个项目",
@@ -3351,7 +3351,7 @@
   },
   "integrations": {
     "title": "集成",
-    "subtitle": "连接你的工作应用，为 Agent 提供工具与数据能力",
+    "subtitle": "连接你的工作应用，为 Bot 提供工具与数据能力",
     "installed": "已安装",
     "comingSoon": "即将推出",
     "comingSoonTag": "即将推出",
@@ -3367,7 +3367,7 @@
     },
     "connector": {
       "name": "官方连接器",
-      "desc": "1000+ provider 的 Agent 工具连接器（open-connector / MCP）",
+      "desc": "1000+ provider 的 Bot 工具连接器（open-connector / MCP）",
       "enabled": "已启用",
       "notConfigured": "未配置",
       "manage": "管理",
@@ -3655,7 +3655,7 @@
       "allTypes": "全部类型",
       "typeAdmin": "管理员",
       "typeTask": "任务",
-      "typeAgent": "Agent",
+      "typeAgent": "Bot",
       "typeApproval": "审批",
       "typeChannel": "渠道",
       "typeExecutor": "执行器",
@@ -4093,7 +4093,7 @@
       "quotaConsumption": "配额消耗",
       "since": "自 {{date}}",
       "topModels": "Top 模型",
-      "topAgents": "Top Agent",
+      "topAgents": "Top Bot",
       "noQuotaPolicy": "未配置配额策略",
       "tokenQuota": "Token 配额",
       "tokenQuotaDesc": "限制 Token 用量",
@@ -4112,7 +4112,7 @@
       "tasksInfo": "任务",
       "workspacesInfo": "工作区",
       "executorsInfo": "执行器",
-      "agentsInfo": "Agent",
+      "agentsInfo": "Bot",
       "tasksCount": "共 {{total}}",
       "workspacesCount": "成员 {{member}} · 拥有 {{owned}}",
       "executorsCount": "在线 {{online}} / 共 {{total}}",
@@ -4124,7 +4124,7 @@
       "tasksCardDesc": "该用户参与的任务",
       "workspacesCardDesc": "该用户所属工作区",
       "executorsCardDesc": "该用户拥有的执行器",
-      "agentsCardDesc": "该用户拥有的 Agent",
+      "agentsCardDesc": "该用户拥有的 Bot",
       "onlineShort": "在线",
       "paired": "已配对",
       "totalShort": "总数",
@@ -4332,7 +4332,7 @@
     "teamsTotal": "组织数",
     "tasksTotal": "任务数",
     "conversationsTotal": "会话数",
-    "agentRunsTotal": "Agent 启动数",
+    "agentRunsTotal": "Bot 启动数",
     "versionsTitle": "版本分布",
     "dailyTitle": "每日上报趋势",
     "dailyDesc": "最近 30 天",

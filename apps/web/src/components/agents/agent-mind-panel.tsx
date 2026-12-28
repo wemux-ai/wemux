@@ -117,8 +117,8 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
           icon={<Sparkles className="h-4 w-4" />}
           title={language === 'zh' ? '灵魂与记忆' : 'Soul & Memory'}
           description={language === 'zh'
-            ? '这些 markdown 文件存在你的云盘个人域（agents/<id>/mind/），每次执行都会注入 Agent 上下文。左侧选择文件，右侧编辑并保存。'
-            : 'These markdown files live in your personal Drive (agents/<id>/mind/) and are injected into the Agent context on every run. Pick a file on the left, edit and save on the right.'}
+            ? '这些 markdown 文件存在你的云盘个人域（agents/<id>/mind/），每次执行都会注入 Bot 上下文。左侧选择文件，右侧编辑并保存。'
+            : 'These markdown files live in your personal Drive (agents/<id>/mind/) and are injected into the Bot context on every run. Pick a file on the left, edit and save on the right.'}
         />
       </section>
 

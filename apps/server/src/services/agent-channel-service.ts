@@ -549,12 +549,12 @@ export const sendAgentChannelMessage = async (params: {
 }) => {
   const binding = resolveAgentChannelBinding(params)
   if (!binding) {
-    return { ok: false as const, message: 'Agent 不存在。' }
+    return { ok: false as const, message: 'Bot 不存在。' }
   }
 
   const channel = pickChannel(binding, params.channel)
   if (!channel) {
-    return { ok: false as const, message: '当前 Agent 没有可用的渠道配置。' }
+    return { ok: false as const, message: '当前 Bot 没有可用的渠道配置。' }
   }
 
   if (channel === 'telegram') {
@@ -575,7 +575,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!target) {
       return {
         ok: false as const,
-        message: '当前还没有微信会话，无法主动发送（请先让用户在微信中与 Agent 对话）。',
+        message: '当前还没有微信会话，无法主动发送（请先让用户在微信中与 Bot 对话）。',
       }
     }
     const wechatConfig = {
@@ -610,7 +610,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!channelId) {
       return {
         ok: false as const,
-        message: '当前还没有 Discord 会话，无法主动发送（请先在 Discord 中与 Agent 对话）。',
+        message: '当前还没有 Discord 会话，无法主动发送（请先在 Discord 中与 Bot 对话）。',
       }
     }
     const result = await sendDiscordMessage({
@@ -626,7 +626,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!channelId) {
       return {
         ok: false as const,
-        message: '当前还没有 Slack 会话，无法主动发送（请先在 Slack 中与 Agent 对话）。',
+        message: '当前还没有 Slack 会话，无法主动发送（请先在 Slack 中与 Bot 对话）。',
       }
     }
     const result = await sendSlackMessage({
@@ -642,7 +642,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!touser) {
       return {
         ok: false as const,
-        message: '当前还没有企业微信会话，无法主动发送（请先在企业微信中与 Agent 对话，或配置默认接收人）。',
+        message: '当前还没有企业微信会话，无法主动发送（请先在企业微信中与 Bot 对话，或配置默认接收人）。',
       }
     }
     const result = await sendWecomAppMessage({
@@ -660,7 +660,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!to) {
       return {
         ok: false as const,
-        message: '当前还没有 WhatsApp 会话，无法主动发送（请先在 WhatsApp 中与 Agent 对话）。',
+        message: '当前还没有 WhatsApp 会话，无法主动发送（请先在 WhatsApp 中与 Bot 对话）。',
       }
     }
     const result = await sendWhatsappTextMessage({
@@ -677,7 +677,7 @@ export const sendAgentChannelMessage = async (params: {
     if (!to) {
       return {
         ok: false as const,
-        message: '当前还没有钉钉会话，无法主动发送（请先在钉钉中与 Agent 对话）。',
+        message: '当前还没有钉钉会话，无法主动发送（请先在钉钉中与 Bot 对话）。',
       }
     }
     const result = await sendDingtalkOtMessage({

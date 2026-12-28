@@ -158,24 +158,24 @@ export const getCustomAgentAvailabilityReport = (
   const modeLabel = params.mode === 'mention' ? '@ 调用' : '正式委派'
 
   if (!profile.enabled) {
-    blockers.push({ code: 'disabled', message: '这个 Agent 当前已停用。' })
+    blockers.push({ code: 'disabled', message: '这个 Bot 当前已停用。' })
   }
   if (profile.archived) {
-    blockers.push({ code: 'archived', message: '这个 Agent 已归档，不会出现在可调用列表里。' })
+    blockers.push({ code: 'archived', message: '这个 Bot 已归档，不会出现在可调用列表里。' })
   }
   if (!resolveAgentTypeForRuntimeId(profile.preferredRuntime)) {
     blockers.push({
       code: 'runtime_unavailable',
-      message: `${getRuntimeDescriptor(profile.preferredRuntime).label} 还没有接入当前 Wemux worker，暂时不能调用这个 Agent。`,
+      message: `${getRuntimeDescriptor(profile.preferredRuntime).label} 还没有接入当前 Wemux worker，暂时不能调用这个 Bot。`,
     })
   }
   if (!profile.allowedModes.includes(params.mode)) {
-    blockers.push({ code: 'mode_disabled', message: `这个 Agent 没有启用${modeLabel}。` })
+    blockers.push({ code: 'mode_disabled', message: `这个 Bot 没有启用${modeLabel}。` })
   }
   if (hasCustomAgentScopeRestrictions(profile) && !matchesCustomAgentScope(profile, params)) {
     blockers.push({
       code: profile.workspaceIds.length > 0 ? 'workspace_mismatch' : 'project_mismatch',
-      message: '这个 Agent 没有开放给当前项目或组织。',
+      message: '这个 Bot 没有开放给当前项目或组织。',
     })
   }
 

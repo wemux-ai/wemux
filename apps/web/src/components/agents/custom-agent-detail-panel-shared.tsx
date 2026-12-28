@@ -220,7 +220,7 @@ export function buildCustomAgentMcpCapabilityLabels(): Record<'resources' | 'res
 
 export const getAgentInitials = (name: string) => {
   const normalized = name.trim()
-  return (normalized || 'Agent').slice(0, 2).toUpperCase()
+  return (normalized || 'Bot').slice(0, 2).toUpperCase()
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

@@ -230,7 +230,7 @@ export const registerBotRoutes = (
       }
     }
     if (findConflictingBotName(crud, normalized.name, userId)) {
-      return c.json({ message: 'Agent 名称已存在，请换一个。' }, 409)
+      return c.json({ message: 'Bot 名称已存在，请换一个。' }, 409)
     }
 
     const agent = crud.registerAgent(normalized.name, normalized.type, normalized.endpoint, normalized.config, userId)
@@ -294,7 +294,7 @@ export const registerBotRoutes = (
 
     const normalized = normalizeAgentMutationPayload(payload)
     if (findConflictingBotName(crud, normalized.name, userId, botId)) {
-      return c.json({ message: 'Agent 名称已存在，请换一个。' }, 409)
+      return c.json({ message: 'Bot 名称已存在，请换一个。' }, 409)
     }
     const agent = crud.updateAgent(botId, {
       name: normalized.name,

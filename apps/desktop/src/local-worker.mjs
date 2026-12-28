@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url'
 
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
 const defaultDesktopRoot = path.resolve(moduleDirectory, '..')
+const defaultRepoRoot = path.resolve(moduleDirectory, '../../..')
+const DEFAULT_DEV_WORKER_PORT = 48121
+const DEFAULT_DEV_SERVER_URL = 'http://127.0.0.1:8989'
 
 export const HOST_NATIVE_BINARY_NAME = 'wemux-host-darwin'
 
@@ -182,6 +185,14 @@ export const buildWorkerConsolePortCandidates = ({
  * environments, then collision fallback ranges. Each entry keeps the
  * environment so status/tray output can report the real port it found.
  */
+export const buildEnvironmentWorkerPortCandidates = ({
+  environment = 'production',
+} = {}) => {
+  const normalizedEnvironment = WORKER_ENVIRONMENTS.includes(environment) ? environment : 'production'
+  return buildWorkerConsolePortCandidates({ environment: normalizedEnvironment })
+    .map((port) => ({ environment: normalizedEnvironment, port }))
+}
+
 export const buildWorkerPortProbeCandidates = ({ environment = 'production' } = {}) => {
   const orderedEnvironments = [
     ...new Set([environment, ...WORKER_ENVIRONMENTS]),
@@ -421,6 +432,114 @@ const readServiceEnv = (envPath, readText) => {
   }
 }
 
+export const resolveDevWorkerLauncher = ({
+  repoRoot = defaultRepoRoot,
+  env = process.env,
+  exists = existsSync,
+  platform = process.platform,
+} = {}) => {
+  const normalizedRoot = String(repoRoot || '').trim()
+  if (!normalizedRoot) {
+    return null
+  }
+  const resolvedRoot = path.resolve(normalizedRoot)
+  const tsxCli = path.join(resolvedRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+  const workerEntry = path.join(resolvedRoot, 'apps', 'worker', 'src', 'index.ts')
+  if (!exists(path.join(resolvedRoot, 'package.json')) || !exists(tsxCli) || !exists(workerEntry)) {
+    return null
+  }
+  const nodeBinary = env.WEMUX_DEV_NODE_PATH?.trim()
+    || env.npm_node_execpath?.trim()
+    || (!process.versions?.electron ? process.execPath : '')
+  if (!nodeBinary) {
+    return null
+  }
+  const portProfile = normalizeWorkerConsolePortEnvironment(env.WEMUX_DESKTOP_WORKER_ENV || env.WEMUX_WORKER_PORT_PROFILE)
+    || 'development'
+  const workerPort = normalizePort(env.WEMUX_WORKER_PORT)
+    || (portProfile === 'development' ? DEFAULT_DEV_WORKER_PORT : WORKER_CONSOLE_PORT_BASES[portProfile])
+  const cloudUrl = env.WEMUX_CLOUD_URL?.trim() || DEFAULT_DEV_SERVER_URL
+  const dotenvPath = path.join(resolvedRoot, '.env.development.local')
+  const devEnv = {
+    NODE_ENV: 'development',
+    WEMUX_WORKER_PORT_PROFILE: portProfile,
+    WEMUX_WORKER_PORT: String(workerPort),
+    WEMUX_CLOUD_URL: cloudUrl,
+    WEMUX_WORKER_HOME: env.WEMUX_WORKER_HOME?.trim() || '',
+    ...(exists(dotenvPath) ? { DOTENV_CONFIG_PATH: dotenvPath } : {}),
+  }
+  return {
+    command: nodeBinary,
+    args: [tsxCli, workerEntry, 'daemon'],
+    cwd: resolvedRoot,
+    env: devEnv,
+    platform,
+  }
+}
+
+export const pairLocalWorkerWithCode = async ({
+  port,
+  pairingCode,
+  name = os.hostname(),
+  fetchImpl = fetch,
+  timeoutMs = 10_000,
+} = {}) => {
+  const normalizedPort = normalizePort(port)
+  const normalizedCode = typeof pairingCode === 'string' ? pairingCode.trim() : ''
+  if (!normalizedPort) {
+    return { ok: false, error: 'local worker port unavailable' }
+  }
+  if (!normalizedCode) {
+    return { ok: false, error: 'pairing code is required' }
+  }
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined
+  try {
+    const response = await fetchImpl(`http://127.0.0.1:${normalizedPort}/api/pair`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pairingCode: normalizedCode,
+        ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}),
+      }),
+      ...(signal ? { signal } : {}),
+    })
+    const text = await response.text()
+    let payload = null
+    if (text) {
+      try {
+        payload = JSON.parse(text)
+      } catch {
+        payload = null
+      }
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        statusCode: response.status,
+        error: typeof payload?.message === 'string' && payload.message.trim()
+          ? payload.message.trim()
+          : `pair request failed (${response.status})`,
+      }
+    }
+    const config = payload?.config && typeof payload.config === 'object' ? payload.config : null
+    const executorId = typeof config?.executorId === 'string'
+      ? config.executorId.trim()
+      : (typeof payload?.executor?.executorId === 'string' ? payload.executor.executorId.trim() : '')
+    return {
+      ok: true,
+      executorId: executorId || undefined,
+      data: payload ?? {},
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
 export const inspectLocalWorkerInstallation = ({
   platform = process.platform,
   env = process.env,
@@ -430,6 +549,8 @@ export const inspectLocalWorkerInstallation = ({
   cliCandidates = buildWorkerCliCandidates({ platform, env, homedir }),
   serviceCandidates = buildWindowsServiceInstallCandidates({ platform, env, homedir }),
   configPaths = buildWorkerConfigCandidates({ explicitHome: env.WEMUX_WORKER_HOME, homedir }),
+  repoRoot = defaultRepoRoot,
+  allowDevWorker = true,
 } = {}) => {
   const cliPath = cliCandidates.find((candidate) => exists(candidate)) || null
   const serviceInstalls = []
@@ -450,10 +571,14 @@ export const inspectLocalWorkerInstallation = ({
     }
   }
   const pairing = readWorkerPairingState({ configPaths: [...new Set(pairingConfigPaths)], exists, readText })
+  const devWorker = allowDevWorker
+    ? resolveDevWorkerLauncher({ repoRoot, env, exists, platform })
+    : null
 
   return {
     cliPath,
     serviceInstalls,
+    devWorker,
     paired: pairing.paired,
     pairedConfigPath: pairing.configPath,
     executorId: pairing.executorId,
@@ -462,8 +587,9 @@ export const inspectLocalWorkerInstallation = ({
 
 /**
  * Pure decision for "should this ensure call start anything".
- * Running workers are never started twice; missing installs/pairings report
- * a stable reason instead of pretending success.
+ * Running workers are never started twice. An installed worker may start even
+ * when unpaired so the authenticated desktop shell can pair it automatically
+ * through the normal pairing-code flow. Missing installs report not_installed.
  */
 export const planLocalWorkerEnsure = ({ running, paired, cliAvailable, serviceInstalled }) => {
   if (running) {
@@ -473,7 +599,7 @@ export const planLocalWorkerEnsure = ({ running, paired, cliAvailable, serviceIn
     return { action: 'none', reason: 'not_installed' }
   }
   if (!paired) {
-    return { action: 'none', reason: 'not_paired' }
+    return { action: 'start', reason: 'pairing_required' }
   }
   return { action: 'start', reason: null }
 }
@@ -655,6 +781,20 @@ export const startLocalWorkerService = async ({
   spawnImpl = spawn,
 } = {}) => {
   const errors = []
+  const devWorker = installation?.devWorker
+  if (devWorker?.command && Array.isArray(devWorker.args) && devWorker.args.length > 0) {
+    try {
+      spawnDetached({
+        command: devWorker.command,
+        args: devWorker.args,
+        env: { ...process.env, ...env, ...devWorker.env },
+        spawnImpl,
+      })
+      return { started: true, method: 'dev' }
+    } catch (error) {
+      errors.push(`dev worker: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   const serviceInstalls = orderServiceInstallsForEnvironment(
     installation?.serviceInstalls ?? [],
     environment,
@@ -734,7 +874,7 @@ const buildWorkerStatus = ({
   port: probe?.port ?? null,
   environment: probe?.environment ?? null,
   reason,
-  installed: Boolean(installation?.cliPath || installation?.serviceInstalls?.length),
+  installed: Boolean(installation?.cliPath || installation?.devWorker || installation?.serviceInstalls?.length),
   paired: Boolean(installation?.paired),
   cliPath: installation?.cliPath ?? null,
   serviceNames: (installation?.serviceInstalls ?? []).map((install) => install.serviceName),
@@ -767,7 +907,7 @@ export const ensureLocalWorker = async ({
   try {
     installation = installationLoader()
   } catch (error) {
-    installation = { cliPath: null, serviceInstalls: [], paired: false, pairedConfigPath: null, executorId: null }
+    installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, pairedConfigPath: null, executorId: null }
   }
 
   let initial
@@ -789,7 +929,7 @@ export const ensureLocalWorker = async ({
   const plan = planLocalWorkerEnsure({
     running: false,
     paired: installation.paired,
-    cliAvailable: Boolean(installation.cliPath),
+    cliAvailable: Boolean(installation.cliPath || installation.devWorker),
     serviceInstalled: (installation.serviceInstalls ?? []).length > 0,
   })
   if (plan.action !== 'start') {

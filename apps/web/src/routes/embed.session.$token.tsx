@@ -24,7 +24,7 @@ const normalizeMessages = (payload: PublicSessionPayload): NormalizedMessage[] =
   if (payload.sourceKind === 'main_chat') {
     return (payload.messages ?? []).map((message) => ({
       id: message.id,
-      authorLabel: message.authorName || (message.role === 'user' ? '用户' : 'Agent'),
+      authorLabel: message.authorName || (message.role === 'user' ? '用户' : 'Bot'),
       content: message.content,
       createdAt: message.createdAt,
       isUser: message.role === 'user',
@@ -33,7 +33,7 @@ const normalizeMessages = (payload: PublicSessionPayload): NormalizedMessage[] =
 
   return payload.messages.map((message) => ({
     id: message.id,
-    authorLabel: message.role === 'user' ? '用户' : message.role === 'assistant' ? 'Agent' : '系统',
+    authorLabel: message.role === 'user' ? '用户' : message.role === 'assistant' ? 'Bot' : '系统',
     content: message.content,
     createdAt: message.createdAt,
     isUser: message.role === 'user',

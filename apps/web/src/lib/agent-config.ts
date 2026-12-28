@@ -236,7 +236,7 @@ export function buildMcpServerPolicies(servers: McpServerPolicy[]): McpServerPol
   )
 }
 
-export function createPrimaryAgentDraft(defaultName = 'Agent'): PrimaryAgentDraft {
+export function createPrimaryAgentDraft(defaultName = 'Bot'): PrimaryAgentDraft {
   return {
     name: defaultName,
     endpoint: '',
@@ -275,7 +275,7 @@ export function parsePrimaryAgentConfig(config: Record<string, unknown>): Primar
   }
 }
 
-export function toPrimaryAgentDraft(agent: { name: string; endpoint: string | null; config: Record<string, unknown> } | null, defaultName = 'Agent'): PrimaryAgentDraft {
+export function toPrimaryAgentDraft(agent: { name: string; endpoint: string | null; config: Record<string, unknown> } | null, defaultName = 'Bot'): PrimaryAgentDraft {
   if (!agent) {
     return createPrimaryAgentDraft(defaultName)
   }

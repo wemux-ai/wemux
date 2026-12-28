@@ -121,7 +121,7 @@ const USER_MD_TEMPLATE = [
 const MEMORY_MD_TEMPLATE = [
   '# Memory',
   '',
-  '_这里记录 Agent 自己学到的知识：环境事实、项目约定、工具怪癖、重要决策。_',
+  '_这里记录 Bot 自己学到的知识：环境事实、项目约定、工具怪癖、重要决策。_',
   '',
 ].join('\n')
 
@@ -207,7 +207,7 @@ export const settleMindInitialization = async (
   const guarded = initialization
     .then(() => 'ok' as const)
     .catch((error) => {
-      console.error('[agent-mind] 初始化 Agent 记忆文件失败：', error)
+      console.error('[agent-mind] 初始化 Bot 记忆文件失败：', error)
       return 'failed' as const
     })
   const timeout = new Promise<'timeout'>((resolve) => {

@@ -250,7 +250,7 @@ export function DrivePage() {
   const decidePendingBase = async (confirmationId: string, decision: 'approve' | 'reject') => {
     try {
       await api.decideBaseConfirmation(confirmationId, decision)
-      toast.success(decision === 'approve' ? '已批准。记录尚未改变，待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。')
+      toast.success(decision === 'approve' ? '已批准。记录尚未改变，待同一 Bot 再次提交后才会生效。' : '已拒绝该请求。')
       await loadPendingBaseConfirmations()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '处理确认失败')
@@ -267,7 +267,7 @@ export function DrivePage() {
   const decidePendingSheet = async (confirmationId: string, decision: 'approve' | 'reject') => {
     try {
       await api.decideSheetConfirmation(confirmationId, decision)
-      toast.success(decision === 'approve' ? '已批准。表格内容未变，待同一 Agent 再次提交后才会生效。' : '已拒绝该请求。')
+      toast.success(decision === 'approve' ? '已批准。表格内容未变，待同一 Bot 再次提交后才会生效。' : '已拒绝该请求。')
       await loadPendingSheetConfirmations()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '处理确认失败')
@@ -277,7 +277,7 @@ export function DrivePage() {
   const decidePendingDoc = async (confirmationId: string, decision: 'approve' | 'reject') => {
     try {
       await api.decideDocConfirmation(confirmationId, decision)
-      toast.success(decision === 'approve' ? '已批准删除请求。文档仍保留，待 Agent 再次提交后进入回收站。' : '已拒绝删除请求。')
+      toast.success(decision === 'approve' ? '已批准删除请求。文档仍保留，待 Bot 再次提交后进入回收站。' : '已拒绝删除请求。')
       await loadPendingDocConfirmations()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '处理确认失败')
@@ -726,7 +726,7 @@ export function DrivePage() {
       {approvalCount > 0 ? (
         <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-900/60 bg-amber-950/25 px-3 py-2 text-xs text-amber-100" data-testid="approvals-banner">
           <span className="rounded bg-amber-200/10 px-1.5 py-0.5 text-[10px] text-amber-200">待批准</span>
-          <span className="flex-1">有 {approvalCount} 个 Agent 请求等待你确认</span>
+          <span className="flex-1">有 {approvalCount} 个 Bot 请求等待你确认</span>
           <button
             type="button"
             className="rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100"
@@ -963,11 +963,11 @@ export function DrivePage() {
         <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>待确认</DialogTitle>
-            <p className="text-[11px] text-zinc-500">集中处理文档、表格与多维表格中等待你批准的 Agent 请求。</p>
+            <p className="text-[11px] text-zinc-500">集中处理文档、表格与多维表格中等待你批准的 Bot 请求。</p>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-2 overflow-auto px-5 py-2 text-xs">
             {approvalCount === 0 ? (
-              <p className="py-10 text-center text-zinc-500">暂无待确认的 Agent 请求。</p>
+              <p className="py-10 text-center text-zinc-500">暂无待确认的 Bot 请求。</p>
             ) : (
               <>
                 {pendingDocConfirmations.map((item) => (
@@ -980,7 +980,7 @@ export function DrivePage() {
                     >
                       {item.fileName}
                     </button>
-                    <span className="text-[11px] text-amber-200/70">删除文档 · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <span className="text-[11px] text-amber-200/70">删除文档 · Bot {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                     <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingDoc(item.confirmation.id, 'approve')}>批准</button>
                     <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingDoc(item.confirmation.id, 'reject')}>拒绝</button>
                   </div>
@@ -995,7 +995,7 @@ export function DrivePage() {
                     >
                       {item.fileName}
                     </button>
-                    <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <span className="text-[11px] text-amber-200/70">{sheetActionLabel(item.confirmation.action)} · Bot {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                     <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingSheet(item.confirmation.id, 'approve')}>批准</button>
                     <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingSheet(item.confirmation.id, 'reject')}>拒绝</button>
                   </div>
@@ -1010,12 +1010,12 @@ export function DrivePage() {
                     >
                       {item.fileName}
                     </button>
-                    <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Agent {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
+                    <span className="text-[11px] text-amber-200/70">{baseActionLabel(item.confirmation.action)} · Bot {shortActorId(item.confirmation.requestedByAgentId ?? item.confirmation.requestedById)}</span>
                     <button type="button" className="ml-auto rounded bg-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-950 hover:bg-amber-100" onClick={() => void decidePendingBase(item.confirmation.id, 'approve')}>批准</button>
                     <button type="button" className="rounded border border-amber-800 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-900/30" onClick={() => void decidePendingBase(item.confirmation.id, 'reject')}>拒绝</button>
                   </div>
                 ))}
-                <p className="pt-1 text-[11px] leading-4 text-zinc-500">批准后内容不会立刻改变，需同一 Agent 再次提交才会执行；在对应页面也可查看详情。</p>
+                <p className="pt-1 text-[11px] leading-4 text-zinc-500">批准后内容不会立刻改变，需同一 Bot 再次提交才会执行；在对应页面也可查看详情。</p>
               </>
             )}
           </div>

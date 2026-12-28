@@ -107,7 +107,7 @@ export function AgentStatusPanel({ status, currentStep, toolCalls }: AgentStatus
         <div className="flex items-center justify-between">
           <CardTitle className="text-sm font-medium flex items-center gap-2">
             <Terminal size={16} />
-            Agent 状态
+            Bot 状态
           </CardTitle>
           <div className={cn('flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium', config.bg, config.color)}>
             <AgentActivityIndicator status={status} size="xs" />

@@ -21,7 +21,7 @@ export const getMemberLabel = (
     const agent = agents.find((item) => item.id === memberId)
     return {
       name: agent?.name || memberId,
-      role: agent?.role || 'Agent',
+      role: agent?.role || 'Bot',
       avatarUrl: agent?.avatarUrl,
       fallback: getAgentInitials(agent?.name || memberId),
     }

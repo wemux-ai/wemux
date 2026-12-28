@@ -416,7 +416,7 @@ export function McpPage({
                 selected={active}
                 title={server.name}
                 description={server.target}
-                meta={tr(language, `被 ${usage?.usedByCount ?? 0} 个 Agent 使用`, `Used by ${usage?.usedByCount ?? 0} agents`)}
+                meta={tr(language, `被 ${usage?.usedByCount ?? 0} 个 Bot 使用`, `Used by ${usage?.usedByCount ?? 0} bots`)}
                 status={{
                   label: server.enabled ? tr(language, '已启用', 'Enabled') : tr(language, '已禁用', 'Disabled'),
                   className: active
@@ -635,10 +635,10 @@ export function McpPage({
                       ) : null}
                     </SectionCard>
 
-                    {/* Used by Agents */}
+                    {/* Used by Bots */}
                     <SectionCard
                       icon={<Wrench className="h-3.5 w-3.5" />}
-                      title={tr(language, 'Used by Agents', 'Used by Agents')}
+                      title={tr(language, 'Used by Bots', 'Used by Bots')}
                     >
                       <div className="space-y-2">
                         {selectedServerUsage && selectedServerUsage.items.length > 0 ? selectedServerUsage.items.map((item) => (
@@ -662,7 +662,7 @@ export function McpPage({
                           </div>
                         )) : (
                           <div className="rounded-md border border-dashed border-zinc-800 bg-zinc-950/70 px-3 py-4 text-center text-xs text-zinc-500">
-                            {tr(language, '当前还没有 Agent 使用这个 MCP。', 'No agent is using this MCP yet.')}
+                            {tr(language, '当前还没有 Bot 使用这个 MCP。', 'No bot is using this MCP yet.')}
                           </div>
                         )}
                       </div>

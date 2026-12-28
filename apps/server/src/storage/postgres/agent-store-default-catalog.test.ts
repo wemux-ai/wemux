@@ -33,11 +33,11 @@ test('a new user with no Agents receives one ordinary CEO template', () => {
     '2026-07-22T01:00:00.000Z',
   )
 
-  assert.equal(plan.agent?.name, 'CEO Agent')
+  assert.equal(plan.agent?.name, 'CEO Bot')
   assert.equal(plan.agent?.ownerUserId, 'user-1')
   assert.equal(plan.agent?.config.systemAgentKey, undefined)
   const config = readCustomAgentConfig(plan.agent?.config)
-  assert.equal(config.role, 'CEO Agent')
+  assert.equal(config.role, 'CEO Bot')
   // CEO 模板固定头像（内置第一个），不随机、不落空
   assert.equal(config.avatarUrl, '/agents/avatars/agent-01.png')
   assert.equal(plan.provisionedAt, '2026-07-22T01:00:00.000Z')

@@ -18,7 +18,7 @@ React + Vite + TanStack Start 前端控制台：UI、路由、交互状态、表
 |------|------|
 | `routes/` | 页面路由：chat / workspace / workspaces / computers（`/computers` 我的电脑列表与 `/computers/$computerId` 全屏控制台）/ kanban / execution / inbox / agents / models / skills / mcp / teams / settings / admin / onboarding / automations / review / marketing（blog/faq/compare/use-cases…）/ docs（`/docs` 文档站，内容在 `content/docs`，由 `lib/docs/*` 驱动） |
 | `components/` | UI 组件（按域分目录）：chat / kanban / workspace / computers（我的电脑列表、桌面壳本机面板、远程桌面控制台、viewer hook 与协议/渲染辅助、P2 BOT 绑定面板与操作 overlay/事件 hook、工作区会话电脑状态条 workspace-session-computer-panel）/ execution / inbox / agents / skills / mcp / marketing / admin / settings / dashboard / terminal / github / onboarding / automations… |
-| `lib/` | 客户端逻辑：API client、状态、工具函数、Electron/RN 原生桥适配 |
+| `lib/` | 客户端逻辑：API client、状态、工具函数、Electron/RN 原生桥适配、桌面本机节点自动上线（`desktop-local-node.ts`）与项目 Bot 成员投影（`project-bots.ts`） |
 | `components/commercial-*-gate.ts` | 可选扩展 UI/路由注册边界；默认为空注册表，由独立扩展按需注入 |
 | `content/` `data/` | 静态内容与数据（营销内容、`docs/` 文档站 MDX） |
 | `lib/marketing-content.generated.json` `lib/docs/docs-content.generated.json` | 由 `scripts/generate-web-content-manifests.mjs` 扫描 `content/` 生成；dev/build/typecheck 自动同步，确保 Vite 与 Node 服务器产物都不依赖运行时 `import.meta.glob` |
@@ -40,5 +40,6 @@ React + Vite + TanStack Start 前端控制台：UI、路由、交互状态、表
 ## 规范
 
 - UI 遵循 `docs/LINEAR-STYLE-UI-GUIDE.md`（扁平布局、双栏、紧凑控件、统一色板、禁止 Card 嵌套）。
+- 用户可见层统一使用 Bot / Bots / CEO Bot 命名；`Agent` 仅保留为内部代码、API、表和运行时概念。侧边栏不再提供独立 AGENTS 协作区，项目通过成员关系在项目设置中管理已有 Bot，组织级 CEO Bot 保留在组织入口。
 
 [PROTOCOL]: 路由结构或共享组件契约变化时，更新本文件"主要成员"，然后检查根 AGENTS.md 与 Code Wiki（docs/wiki/04-directory-structure.md）。

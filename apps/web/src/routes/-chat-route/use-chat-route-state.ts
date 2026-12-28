@@ -19,6 +19,7 @@ import { useConversationUnreadState } from '../../lib/use-conversation-unread-st
 import { useAvailableSkills } from '../../lib/use-available-skills'
 import { isElectronDesktopClient, invokeNativeShell } from '../../lib/native-client'
 import { readLocalWorkerExecutorId } from '../../lib/browser-local-network-access'
+import { DESKTOP_LOCAL_NODE_ONLINE_EVENT } from '../../lib/desktop-local-node'
 import { formatExecutionModelLabel, formatExecutionModelProviderLabel } from '../../lib/utils'
 import { useRealtimeMainChat, type MainChatWsEvent } from '../../lib/realtime/useRealtime'
 import { chatMessagesToChatBubbleMessages } from '../../components/chat/main-chat-transcript-turns'
@@ -224,7 +225,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       return {
         id: agent.id,
         name: agent.name,
-        role: profile.role || profile.category || text(language, '自定义 Agent', 'Custom Agent'),
+        role: profile.role || profile.category || text(language, '自定义 Bot', 'Custom Bot'),
         kind: 'custom' as const,
         status: agent.status,
         avatarUrl: profile.avatarUrl,
@@ -239,7 +240,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       return {
         id: agentId,
         name: agent?.name || resolveHistoricalAgentName(mainChatSessions, agentId),
-        role: profile?.role || text(language, '外部 Agent', 'External Agent'),
+        role: profile?.role || text(language, '外部 Bot', 'External Bot'),
         kind: 'unavailable' as const,
         status: (agent?.status ?? 'unknown') as ChatAgentListItem['status'],
         avatarUrl: profile?.avatarUrl || '',
@@ -509,7 +510,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       applyAgentCatalog(response.agents)
     } catch (error) {
       if (!cachedAgents) {
-        toast.error(error instanceof Error ? error.message : text(language, 'Agent 配置加载失败', 'Failed to load agent config'))
+        toast.error(error instanceof Error ? error.message : text(language, 'Bot 配置加载失败', 'Failed to load bot config'))
       }
     } finally {
       setConfigLoading(false)
@@ -614,13 +615,29 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       }
     }
 
+    const handleLocalNodeOnline = (event: Event) => {
+      const executorId = (event as CustomEvent<{ executorId?: string }>).detail?.executorId?.trim()
+      if (executorId) {
+        setLocalWorkerExecutorId(executorId)
+      }
+      void api.listExecutors()
+        .then((response) => {
+          if (!cancelled) {
+            setExecutors(response.executors)
+          }
+        })
+        .catch(() => {})
+    }
+
     void probeLocalWorker()
+    window.addEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, handleLocalNodeOnline)
     refreshTimer = window.setInterval(() => {
       void probeLocalWorker()
     }, 15_000)
 
     return () => {
       cancelled = true
+      window.removeEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, handleLocalNodeOnline)
       if (refreshTimer !== null) {
         window.clearInterval(refreshTimer)
       }
@@ -922,10 +939,10 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const hasUnavailableSelectedModel = Boolean(selectedModel) && !visibleSelectedModel
   const modelDisabled = busy || isStreaming || modelLoading || modelSaving || !activeSession || !effectiveExecutorId
   const agentDisabled = busy || isStreaming || configLoading || !activeSession
-  const agentSummary = activeCustomAgent?.name || selectedChatAgent?.name || primaryAgentSummary?.name || text(language, 'Agent', 'Agent')
+  const agentSummary = activeCustomAgent?.name || selectedChatAgent?.name || primaryAgentSummary?.name || text(language, 'Bot', 'Bot')
   const agentMeta = configLoading
     ? text(language, '保存中', 'Saving')
-    : text(language, `${chatAgents.length} 个 Agent`, `${chatAgents.length} agents`)
+    : text(language, `${chatAgents.length} 个 Bot`, `${chatAgents.length} bots`)
   const modelSummary = visibleSelectedModel
     ? formatExecutionModelLabel(visibleSelectedModel)
     : visibleDefaultModel

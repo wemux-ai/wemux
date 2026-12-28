@@ -270,14 +270,14 @@ export function DistributedTaskDetails({
       <div className="grid gap-3 text-sm sm:grid-cols-2">
         <InfoField label={tr(language, '节点', 'Node')} value={task.executorNodeId || tr(language, '待分配', 'Unassigned')} />
         <InfoField
-          label={tr(language, 'Agent 类型', 'Agent Type')}
+          label={tr(language, 'Bot 类型', 'Bot Type')}
           value={agentType ? <RuntimeLabel runtime={agentType} size={14} labelClassName="text-zinc-200" /> : '-'}
         />
         <InfoField label={tr(language, '创建时间', 'Created At')} value={formatDate(task.createdAt)} />
         <InfoField label={tr(language, '更新时间', 'Updated At')} value={formatDate(task.updatedAt)} />
         <InfoField label={tr(language, '同步策略', 'Sync Strategy')} value={task.syncBackStrategy} />
         <InfoField label={tr(language, '执行模型', 'Execution Model')} value={executionModel ? formatExecutionModelLabel(executionModel) : tr(language, '默认模型', 'Default model')} />
-        {currentRunSessionId && <InfoField label={tr(language, 'Agent 会话', 'Agent Session')} value={currentRunSessionId} />}
+        {currentRunSessionId && <InfoField label={tr(language, 'Bot 会话', 'Bot Session')} value={currentRunSessionId} />}
         {task.errorMessage && <InfoField label={tr(language, '失败原因', 'Failure Reason')} value={task.errorMessage} isError />}
       </div>
 

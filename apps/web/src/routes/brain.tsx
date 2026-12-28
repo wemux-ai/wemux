@@ -247,7 +247,7 @@ function DispatchRecords({ records }: { records: WorkspaceBrainDispatchRecord[] 
         </ul>
       ) : (
         <div className="px-4 py-8 text-center text-xs text-zinc-600">
-          还没有分发记录。大脑审查事件并 @ 相关 Agent 时会记录在这里。
+          还没有分发记录。大脑审查事件并 @ 相关 Bot 时会记录在这里。
         </div>
       )}
     </section>

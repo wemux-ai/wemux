@@ -1377,12 +1377,12 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
 
     const agent = getAllAgents().find((item) => item.id === customAgentId && item.ownerUserId === userId)
     if (!agent || agent.type.trim().toLowerCase() === 'main') {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const profile = readCustomAgentConfig(agent.config)
     if (!isCustomAgentEnabled(profile)) {
-      return c.json({ message: '该 Agent 已停用或归档，不能绑定到聊天会话。' }, 400)
+      return c.json({ message: '该 Bot 已停用或归档，不能绑定到聊天会话。' }, 400)
     }
 
     const nextState: AppState = {
@@ -1521,7 +1521,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
         let completed = false
 
         sendEvent({ type: 'user', content: payload.message, clientMessageId: payload.clientMessageId })
-        sendEvent({ type: 'status', content: 'Agent 系统正在分析上下文...', status: 'thinking', currentStep: 'Agent 系统正在分析上下文...' })
+        sendEvent({ type: 'status', content: 'Bot 系统正在分析上下文...', status: 'thinking', currentStep: 'Bot 系统正在分析上下文...' })
 
         try {
           const result = await streamMainChatResponse({

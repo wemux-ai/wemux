@@ -56,7 +56,7 @@ export function ExecutionLogCenter({
     { value: 'pairing', label: tr('配对', 'Pairing') },
     { value: 'connection', label: tr('连接', 'Connection') },
     { value: 'repo_prepare', label: tr('仓库准备', 'Repo Prepare') },
-    { value: 'opencode', label: 'Agent Runtime' },
+    { value: 'opencode', label: 'Bot Runtime' },
     { value: 'git', label: 'Git' },
     { value: 'sync_back', label: tr('回传', 'Sync Back') },
     { value: 'unknown', label: tr('未分类', 'Uncategorized') },

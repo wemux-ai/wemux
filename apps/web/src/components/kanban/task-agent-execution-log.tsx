@@ -92,7 +92,7 @@ export const formatAgentActivityElapsed = (startedAt: string | null, now: number
 }
 
 const agentActivityStatusMeta: Record<TaskAgentActivityRecord['status'], { label: string }> = {
-  pending: { label: '等待 Agent 领取' },
+  pending: { label: '等待 Bot 领取' },
   running: { label: '正在处理' },
   waiting: { label: '等待输入' },
   completed: { label: '已完成' },
@@ -115,7 +115,7 @@ const agentActivityFailureLabel: Record<NonNullable<TaskAgentActivityRecord['fai
   delivery_missing: '缺少任务交付',
   infrastructure_interrupted: '执行基础设施中断',
   infrastructure_unavailable: '执行节点不可用',
-  execution_failed: 'Agent 执行失败',
+  execution_failed: 'Bot 执行失败',
 }
 
 const formatTokenCount = (value: number) => {
@@ -209,15 +209,15 @@ function AgentActivityTranscriptDialog({
             <TaskIdentityAvatar
               type="agent"
               id={activity?.agentId}
-              name={activity?.agentName || 'Agent'}
+              name={activity?.agentName || 'Bot'}
               avatarUrl={activity?.agentAvatarUrl}
               className="h-7 w-7 shrink-0"
               fallbackClassName="text-[9px] font-bold"
             />
             <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-sm font-semibold text-zinc-100">{activity?.agentName || 'Agent'} · 执行过程</DialogTitle>
+              <DialogTitle className="truncate text-sm font-semibold text-zinc-100">{activity?.agentName || 'Bot'} · 执行过程</DialogTitle>
               <DialogDescription className="mt-0.5 truncate text-[11px] text-zinc-600">
-                {activity ? `${describeTaskAgentActivityTrigger(activity)} · ${agentActivityStatusMeta[activity.status].label}` : 'Agent 执行过程'}
+                {activity ? `${describeTaskAgentActivityTrigger(activity)} · ${agentActivityStatusMeta[activity.status].label}` : 'Bot 执行过程'}
               </DialogDescription>
             </div>
             {sessionId ? (
@@ -229,7 +229,7 @@ function AgentActivityTranscriptDialog({
                 className="h-7 gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-[11px] text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
-                打开 Agent Chat
+                打开 Bot Chat
               </Button>
             ) : null}
           </div>
@@ -279,7 +279,7 @@ function AgentActivityTranscriptDialog({
               assistantAvatarUrl={resolveMediaUrl(activity?.agentAvatarUrl)}
               assistantAvatarFallback={activity?.agentName.trim().slice(0, 2).toUpperCase() || 'AI'}
               emptyTitle={filter === 'process' ? '没有思考或工具调用' : '还没有过程消息'}
-              emptyDescription={filter === 'process' ? '切换到“全部”或“对话”查看本轮消息。' : 'Agent 领取后，消息、思考和工具调用会显示在这里。'}
+              emptyDescription={filter === 'process' ? '切换到“全部”或“对话”查看本轮消息。' : 'Bot 领取后，消息、思考和工具调用会显示在这里。'}
               enableProcessFolding
             />
           )}
@@ -313,12 +313,12 @@ function AgentActivityRetryDialog({
     {
       mode: 'resume',
       title: '续接原会话',
-      description: '保留已有对话上下文和 Agent 工作目录，适合节点离线、网络中断或限流恢复。',
+      description: '保留已有对话上下文和 Bot 工作目录，适合节点离线、网络中断或限流恢复。',
     },
     {
       mode: 'fresh',
       title: '新开干净会话',
-      description: '保留 Agent 工作目录，但不复用旧对话，适合上下文溢出、无效请求或迭代卡死。',
+      description: '保留 Bot 工作目录，但不复用旧对话，适合上下文溢出、无效请求或迭代卡死。',
     },
   ]
 
@@ -327,9 +327,9 @@ function AgentActivityRetryDialog({
       <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-[520px]">
         <DialogBody className="space-y-3">
         <div>
-          <DialogTitle className="text-sm font-semibold text-zinc-100">重试 Agent 执行</DialogTitle>
+          <DialogTitle className="text-sm font-semibold text-zinc-100">重试 Bot 执行</DialogTitle>
           <DialogDescription className="mt-1 text-xs leading-5 text-zinc-500">
-            选择是否沿用上一轮对话。两种方式都会继续使用当前 Agent 的工作目录。
+            选择是否沿用上一轮对话。两种方式都会继续使用当前 Bot 的工作目录。
           </DialogDescription>
         </div>
 
@@ -643,7 +643,7 @@ export function TaskAgentExecutionLog({
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between border-b border-zinc-800/40 pb-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Agent 执行日志</h3>
+        <h3 className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Bot 执行日志</h3>
         <div className="flex items-center gap-2">
           {active.length > 0 ? (
             <span className="inline-flex items-center gap-1 text-[10px] text-sky-300">
@@ -661,7 +661,7 @@ export function TaskAgentExecutionLog({
               className="h-6 gap-1 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-[10px] text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
             >
               <Play className="h-3 w-3" />
-              {active.length > 0 ? '正在运行' : '启动 Agent'}
+              {active.length > 0 ? '正在运行' : '启动 Bot'}
             </Button>
           ) : null}
         </div>
@@ -673,7 +673,7 @@ export function TaskAgentExecutionLog({
           正在读取执行状态…
         </div>
       ) : activities.length === 0 ? (
-        <div className="py-3 text-xs text-zinc-600">还没有 Agent 执行记录。</div>
+        <div className="py-3 text-xs text-zinc-600">还没有 Bot 执行记录。</div>
       ) : (
         <div>
           {active.length > 0 ? (

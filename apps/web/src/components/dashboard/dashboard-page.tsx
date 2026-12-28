@@ -134,7 +134,7 @@ export function DashboardPage({ metrics, workspaceId }: { metrics: Metrics; work
         </div>
       </section>
 
-      {/* Agent 团队状态 */}
+      {/* Bot 团队状态 */}
       <AgentTeamPanel
         agents={agents}
         liveStatuses={agentLiveStatuses}
@@ -193,7 +193,7 @@ export function DashboardPage({ metrics, workspaceId }: { metrics: Metrics; work
         </div>
       </section>
 
-      {/* Agent 分布 + 健康度图表 */}
+      {/* Bot 分布 + 健康度图表 */}
       <section className="overflow-hidden rounded-xl border border-zinc-800">
         <div className="grid gap-px lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <ChartCard

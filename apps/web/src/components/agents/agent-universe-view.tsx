@@ -487,7 +487,7 @@ export function AgentUniverseView({ workspaceFilter: routeWorkspaceFilter }: { w
   if (loading && !graph) {
     return (
       <div className="flex h-full min-h-0 flex-1 items-center justify-center text-sm text-zinc-500">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />加载 Agent 宇宙…
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />加载 Bot 宇宙…
       </div>
     )
   }
@@ -496,7 +496,7 @@ export function AgentUniverseView({ workspaceFilter: routeWorkspaceFilter }: { w
     return (
       <div className="flex h-full min-h-0 flex-1 items-center justify-center p-6">
         <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/70 px-6 py-8 text-center text-xs text-zinc-500">
-          暂无 Agent 图谱数据。请先在「Agents」页创建或导入 Agent。
+          暂无 Bot 图谱数据。请先在「Bots」页创建或导入 Bot。
         </div>
       </div>
     )
@@ -524,7 +524,7 @@ export function AgentUniverseView({ workspaceFilter: routeWorkspaceFilter }: { w
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-900 px-3 py-2 text-[11px]">
         <span className="text-zinc-400">
-          {agentNodes.length} 个 Agent · {workspaceCount} 个工作区 · {executorCount} 台机器 · <span className="text-amber-400">{workingCount} 正在工作</span>
+          {agentNodes.length} 个 Bot · {workspaceCount} 个工作区 · {executorCount} 台机器 · <span className="text-amber-400">{workingCount} 正在工作</span>
         </span>
         <div className="flex items-center gap-0.5 rounded-lg border border-zinc-800 bg-zinc-950 p-0.5">
           {([['all', '全部'], ['working', '工作中'], ['online', '在线'], ['offline', '离线']] as const).map(([key, label]) => (
@@ -546,7 +546,7 @@ export function AgentUniverseView({ workspaceFilter: routeWorkspaceFilter }: { w
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索 Agent…"
+            placeholder="搜索 Bot…"
             className="h-6 w-36 rounded-md border border-zinc-800 bg-zinc-950 pl-6 pr-2 text-[11px] text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-zinc-700"
           />
         </div>
@@ -732,7 +732,7 @@ export function AgentUniverseView({ workspaceFilter: routeWorkspaceFilter }: { w
           <span className="h-2 w-2 rounded-full" style={{ background: NODE_TYPE_COLOR.executor }} />机器
         </span>
         <span className="ml-auto flex items-center gap-1 text-zinc-700">
-          <Orbit className="h-3 w-3" />Agent 宇宙
+          <Orbit className="h-3 w-3" />Bot 宇宙
         </span>
       </div>
     </div>
@@ -751,7 +751,7 @@ function NodeDetailCard({ node, hint }: { node: AgentUniverseNode; hint: string 
     return (
       <div>
         <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-zinc-100">
-          <span className="h-2 w-2 rounded-full" style={{ background: AGENT_STATUS_COLOR[visual] }} />Agent
+          <span className="h-2 w-2 rounded-full" style={{ background: AGENT_STATUS_COLOR[visual] }} />Bot
         </div>
         <div className="flex items-center gap-1.5">
           {node.avatarUrl ? (
@@ -776,7 +776,7 @@ function NodeDetailCard({ node, hint }: { node: AgentUniverseNode; hint: string 
           <span className="h-2 w-2 rounded-full" style={{ background: NODE_TYPE_COLOR.workspace }} />工作区
         </div>
         <div className="truncate text-xs font-semibold text-zinc-100">{node.label}</div>
-        <div className="mt-1.5 text-zinc-400">{node.agentCount} 个 Agent 归属此工作区</div>
+        <div className="mt-1.5 text-zinc-400">{node.agentCount} 个 Bot 归属此工作区</div>
         <div className="pt-1 text-zinc-600">{hint}</div>
       </div>
     )
@@ -790,7 +790,7 @@ function NodeDetailCard({ node, hint }: { node: AgentUniverseNode; hint: string 
       <div className="mt-1.5 space-y-0.5 text-zinc-400">
         <div>状态：{node.status}</div>
         <div>平台：{node.platform || '未知'}{node.version ? ` · v${node.version}` : ''}</div>
-        <div>{node.agentCount} 个 Agent 在此执行</div>
+        <div>{node.agentCount} 个 Bot 在此执行</div>
       </div>
       <div className="pt-1 text-zinc-600">{hint}</div>
     </div>

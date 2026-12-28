@@ -487,7 +487,7 @@ export function WorkspaceAdminPanelContent({
                       </div>
                     </div>
 
-                    {/* Agent Brain（feature）：协作空间级配置 —— 开关 + 大脑 Agent + 行为提示词 + 计费门控 */}
+                    {/* Bot Brain（feature）：协作空间级配置 —— 开关 + 大脑 Bot + 行为提示词 + 计费门控 */}
                     <div className="rounded-lg border border-zinc-800 bg-zinc-950/75">
                       <div className="flex items-center justify-between border-b border-zinc-900 px-4 py-3">
                         <div>

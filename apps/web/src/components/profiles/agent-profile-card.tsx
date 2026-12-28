@@ -91,7 +91,7 @@ export function AgentProfileCard({ agentId }: { agentId: string }) {
         setWorkRecords([]) // 无共同组织/非 owner 时不可见，忽略
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '加载 Agent 画像失败。')
+      toast.error(error instanceof Error ? error.message : '加载 Bot 画像失败。')
     } finally {
       setLoading(false)
     }
@@ -124,7 +124,7 @@ export function AgentProfileCard({ agentId }: { agentId: string }) {
         workingHours: form.workingHours.trim() || undefined,
       }
       await api.updateAgentProfile(agentId, { identityJson: identity })
-      toast.success('Agent 画像已保存。')
+      toast.success('Bot 画像已保存。')
       setEditing(false)
       void load()
     } catch (error) {
@@ -181,7 +181,7 @@ export function AgentProfileCard({ agentId }: { agentId: string }) {
                   <input
                     value={form.role}
                     onChange={(event) => setForm((prev) => ({ ...prev, role: event.target.value }))}
-                    placeholder="角色，如 Tech Lead Agent"
+                    placeholder="角色，如 Tech Lead Bot"
                     className="h-9 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 text-sm text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-700 focus:outline-none"
                   />
                 </div>

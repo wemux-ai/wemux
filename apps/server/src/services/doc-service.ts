@@ -290,7 +290,7 @@ export const deleteDoc = async (
         action: 'delete_doc',
         fileId,
         expiresAt: confirmation.expiresAt,
-        message: 'Deleting a document as an Agent requires human confirmation.',
+        message: 'Deleting a document as a Bot requires human confirmation.',
       }
     }
     const confirmation = await getDocConfirmationById(options.confirmationId)
@@ -300,7 +300,7 @@ export const deleteDoc = async (
       confirmation.requestedByType === 'agent' &&
       confirmation.requestedByAgentId === ctx.agentId &&
       confirmation.requestedById === ctx.userId
-    if (!sameRequest) throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Agent or document', 403)
+    if (!sameRequest) throw new BaseServiceError('CONFIRMATION_MISMATCH', 'Confirmation does not match this Bot or document', 403)
     if (confirmation.status !== 'approved') throw new BaseServiceError('CONFIRMATION_NOT_APPROVED', `Confirmation status is ${confirmation.status}`, 409)
     if (Date.parse(confirmation.expiresAt) <= Date.now()) throw new BaseServiceError('CONFIRMATION_EXPIRED', 'Confirmation has expired', 410)
     if (confirmation.payloadHash !== payloadHash) throw new BaseServiceError('CONFIRMATION_STALE', 'Confirmation payload does not match', 409)

@@ -165,7 +165,7 @@ export function McpSettingsPanel({
               <div className="mt-5 rounded-2xl border border-zinc-800 bg-zinc-950/70 px-4 py-3">
                 <p className="text-xs uppercase tracking-[0.22em] text-zinc-500">系统分发</p>
                 <p className="mt-2 text-sm leading-6 text-zinc-400">
-                  这里保存的是系统级 MCP 配置。worker 与所有 Agent 都从这份 registry 获取默认 MCP。
+                  这里保存的是系统级 MCP 配置。worker 与所有 Bot 都从这份 registry 获取默认 MCP。
                 </p>
                 <p className="mt-2 text-xs text-zinc-500">
                   总数 {normalizedServers.length} · 启用 {enabledCount} · tools {toolCount} · 内建 {systemCount}
@@ -379,7 +379,7 @@ export function McpSettingsPanel({
                       title="Rollout"
                       description="系统级 MCP 的行为提示。"
                     >
-                      <InfoCard label="分发来源" value="系统设置" helper="worker 与全部 Agent 共用同一份配置" />
+                      <InfoCard label="分发来源" value="系统设置" helper="worker 与全部 Bot 共用同一份配置" />
                       <InfoCard label="推荐暴露" value="resources" helper="默认更稳，只有需要工具调用时再放开 tools" />
                       <InfoCard label="内建入口" value={selectedServer.managedBySystem ? '是' : '否'} helper={selectedServer.managedBySystem ? '不能删除，只能启停' : '可自由编辑和移除'} />
                     </FieldSection>

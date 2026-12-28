@@ -41,7 +41,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
     if (!resolved) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     return c.json({
@@ -53,7 +53,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
     if (!resolved) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const webhookInfoResult = resolved.profile.channels.telegram.botToken.trim()
@@ -72,7 +72,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
     if (!resolved) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const payload = z.object({
@@ -91,7 +91,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       ownerUserId: resolved.agent.ownerUserId,
     })
     if (!updated) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const nextProfile = readCustomAgentConfig(updated.config)
@@ -127,7 +127,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.post('/api/agents/:id/channel/feishu/connect', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const resolved = resolveCustomChannelAgent(c.req.param('id'), userId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     try {
       return c.json(await beginFeishuQrBinding(resolved.agent, userId))
     } catch (error) {
@@ -143,7 +143,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.delete('/api/agents/:id/channel/feishu/connect', requireAuth, (c) => {
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
 
     cancelFeishuQrBindings(agentId)
     const updated = agentService.updateAgent(agentId, {
@@ -166,7 +166,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         },
       }),
     })
-    if (!updated) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!updated) return c.json({ message: 'Bot 不存在。' }, 404)
 
     syncFeishuLongConnections()
     const profile = readCustomAgentConfig(updated.config)
@@ -181,7 +181,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.post('/api/agents/:id/channel/wechat/connect', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const resolved = resolveCustomChannelAgent(c.req.param('id'), userId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     try {
       return c.json(await beginWechatQrBinding(resolved.agent.id, userId))
     } catch (error) {
@@ -205,7 +205,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.delete('/api/agents/:id/channel/wechat/connect', requireAuth, (c) => {
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
 
     cancelWechatQrBindings(agentId)
     const updated = agentService.updateAgent(agentId, {
@@ -227,7 +227,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         },
       }),
     })
-    if (!updated) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!updated) return c.json({ message: 'Bot 不存在。' }, 404)
 
     syncWechatLongPolling()
     const profile = readCustomAgentConfig(updated.config)
@@ -243,12 +243,12 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
     if (!resolved) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const botToken = resolved.profile.channels.telegram.botToken.trim()
     if (!botToken) {
-      return c.json({ ok: false, message: '当前 Agent 未配置 Telegram Bot Token。' }, 400)
+      return c.json({ ok: false, message: '当前 Bot 未配置 Telegram Bot Token。' }, 400)
     }
 
     const result = await deleteTelegramWebhookWithConfig(botToken)
@@ -273,11 +273,11 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('id')
     const resolved = resolveCustomChannelAgent(agentId, getUserIdFromHeader(c)!)
     if (!resolved) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
     const botToken = resolved.profile.channels.telegram.botToken.trim()
     if (!botToken) {
-      return c.json({ message: '当前 Agent 未配置 Telegram Bot Token。' }, 400)
+      return c.json({ message: '当前 Bot 未配置 Telegram Bot Token。' }, 400)
     }
     const me = await getMe(botToken)
     if (!me.ok || !me.username) {
@@ -290,10 +290,10 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.get('/api/channel/wecom/:agentId/callback', async (c) => {
     const agentId = c.req.param('agentId')
     const resolved = resolveCustomChannelAgent(agentId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     const wecom = resolved.profile.channels.wecom
     if (!wecom.enabled || !wecom.callbackToken.trim() || !wecom.encodingAesKey.trim()) {
-      return c.json({ message: '当前 Agent 未启用企业微信渠道或回调参数未配置。' }, 400)
+      return c.json({ message: '当前 Bot 未启用企业微信渠道或回调参数未配置。' }, 400)
     }
     const msgSignature = c.req.query('msg_signature')?.trim() || ''
     const timestamp = c.req.query('timestamp')?.trim() || ''
@@ -317,10 +317,10 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('agentId')
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
     const resolved = resolveCustomChannelAgent(agentId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     const wecom = resolved.profile.channels.wecom
     if (!wecom.enabled || !wecom.callbackToken.trim() || !wecom.encodingAesKey.trim()) {
-      return c.json({ message: '当前 Agent 未启用企业微信渠道或回调参数未配置。' }, 400)
+      return c.json({ message: '当前 Bot 未启用企业微信渠道或回调参数未配置。' }, 400)
     }
     const msgSignature = c.req.query('msg_signature')?.trim() || ''
     const timestamp = c.req.query('timestamp')?.trim() || ''
@@ -353,10 +353,10 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
   app.get('/api/channel/whatsapp/:agentId/webhook', async (c) => {
     const agentId = c.req.param('agentId')
     const resolved = resolveCustomChannelAgent(agentId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     const whatsapp = resolved.profile.channels.whatsapp
     if (!whatsapp.enabled || !whatsapp.verifyToken.trim()) {
-      return c.json({ message: '当前 Agent 未启用 WhatsApp 渠道或未配置验证令牌。' }, 400)
+      return c.json({ message: '当前 Bot 未启用 WhatsApp 渠道或未配置验证令牌。' }, 400)
     }
     const result = verifyWhatsappWebhook({
       verifyToken: whatsapp.verifyToken.trim(),
@@ -372,10 +372,10 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const agentId = c.req.param('agentId')
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
     const resolved = resolveCustomChannelAgent(agentId)
-    if (!resolved) return c.json({ message: 'Agent 不存在。' }, 404)
+    if (!resolved) return c.json({ message: 'Bot 不存在。' }, 404)
     const whatsapp = resolved.profile.channels.whatsapp
     if (!whatsapp.enabled || !whatsapp.phoneNumberId.trim() || !whatsapp.accessToken.trim()) {
-      return c.json({ message: '当前 Agent 未启用 WhatsApp 渠道。' }, 400)
+      return c.json({ message: '当前 Bot 未启用 WhatsApp 渠道。' }, 400)
     }
     const payload = await c.req.json().catch(() => ({}))
     const messages = parseWhatsappWebhookPayload(payload)
@@ -397,7 +397,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
     const resolved = resolveCustomChannelAgent(agentId)
     if (!resolved) {
-      return c.json({ ok: false, message: 'Agent 不存在。' }, 404)
+      return c.json({ ok: false, message: 'Bot 不存在。' }, 404)
     }
 
     if (workspaceId) {
@@ -408,13 +408,13 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         workspaceId,
       })
       if (!accessible) {
-        return c.json({ ok: false, message: 'Agent 未归属当前组织。' }, 403)
+        return c.json({ ok: false, message: 'Bot 未归属当前组织。' }, 403)
       }
     }
 
     const telegram = resolved.profile.channels.telegram
     if (!telegram.enabled || !telegram.botToken.trim()) {
-      return c.json({ ok: false, message: '当前 Agent 未启用 Telegram 渠道。' }, 400)
+      return c.json({ ok: false, message: '当前 Bot 未启用 Telegram 渠道。' }, 400)
     }
 
     const expectedSecret = telegram.webhookSecret.trim()
@@ -461,13 +461,13 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         }),
       })
       if (!updated) {
-        return c.json({ ok: false, message: 'Agent 不存在。' }, 404)
+        return c.json({ ok: false, message: 'Bot 不存在。' }, 404)
       }
       const bound = await sendTelegramMessageWithConfig({
         botToken: telegram.botToken,
         chatId: String(chatId),
         threadId: threadId ? String(threadId) : undefined,
-      }, '绑定成功！你现在可以从 Telegram 与这个 Agent 对话。')
+      }, '绑定成功！你现在可以从 Telegram 与这个 Bot 对话。')
       return c.json({ ok: true, bound: true, sendResult: bound.ok ? 'sent' : bound.message })
     }
 
@@ -477,7 +477,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
 
     const ownerUserId = resolveAgentOwnerUserId(resolved.agent)
     if (!ownerUserId) {
-      return c.json({ ok: false, message: '当前 Agent 还没有绑定可用拥有者。' }, 503)
+      return c.json({ ok: false, message: '当前 Bot 还没有绑定可用拥有者。' }, 503)
     }
 
     const sessionResult = await ensureAgentChannelSession({
@@ -517,7 +517,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
     const resolved = resolveCustomChannelAgent(agentId)
     if (!resolved) {
-      return c.json({ ok: false, message: 'Agent 不存在。' }, 404)
+      return c.json({ ok: false, message: 'Bot 不存在。' }, 404)
     }
 
     if (workspaceId) {
@@ -528,13 +528,13 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
         workspaceId,
       })
       if (!accessible) {
-        return c.json({ ok: false, message: 'Agent 未归属当前组织。' }, 403)
+        return c.json({ ok: false, message: 'Bot 未归属当前组织。' }, 403)
       }
     }
 
     const feishu = resolved.profile.channels.feishu
     if (!feishu.enabled) {
-      return c.json({ ok: false, message: '当前 Agent 未启用飞书渠道。' }, 400)
+      return c.json({ ok: false, message: '当前 Bot 未启用飞书渠道。' }, 400)
     }
 
     let body = await c.req.json().catch(() => ({})) as {
@@ -569,7 +569,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
 
     if (typeof body.encrypt === 'string' && body.encrypt.trim()) {
       if (!feishu.encryptKey.trim()) {
-        return c.json({ ok: false, message: '当前 Agent 的飞书 Encrypt Key 未配置。' }, 400)
+        return c.json({ ok: false, message: '当前 Bot 的飞书 Encrypt Key 未配置。' }, 400)
       }
 
       const decrypted = decryptFeishuEventPayload(feishu.encryptKey, body.encrypt)

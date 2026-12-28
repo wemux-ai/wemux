@@ -1458,7 +1458,7 @@ export function ExecutorsTab({
               <div>
                 <p className="mb-2 text-xs uppercase tracking-[0.18em] text-zinc-500">{tr(language, '并发数', 'Concurrency')}</p>
                 <Input value={editConcurrency} onChange={(e) => setEditConcurrency(e.target.value)} type="number" min="1" max="32" className="border-zinc-800 bg-zinc-950 text-zinc-100" />
-                <p className="mt-2 text-xs text-zinc-500">{tr(language, '用于表示这台节点允许同时运行多少个 Agent 执行槽位。', 'Controls how many agent execution slots this executor can run concurrently.')}</p>
+                <p className="mt-2 text-xs text-zinc-500">{tr(language, '用于表示这台节点允许同时运行多少个 Bot 执行槽位。', 'Controls how many agent execution slots this executor can run concurrently.')}</p>
               </div>
               <div>
                 <p className="mb-2 text-xs uppercase tracking-[0.18em] text-zinc-500">{tr(language, '节点网络类型', 'Node network type')}</p>

@@ -216,7 +216,7 @@ export function GlobalSearchPalette() {
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
             data-testid="global-search-input"
-            placeholder={language === 'zh' ? '搜索会话、工作区、Agent、联系人、项目…' : 'Search chats, workspaces, agents, contacts, projects…'}
+            placeholder={language === 'zh' ? '搜索会话、工作区、Bot、联系人、项目…' : 'Search chats, workspaces, agents, contacts, projects…'}
             className="h-8 min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
             spellCheck={false}
           />

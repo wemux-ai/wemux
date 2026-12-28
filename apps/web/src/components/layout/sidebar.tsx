@@ -27,8 +27,8 @@ const navItems = [
   { label: '节点管理', icon: <Workflow size={18} />, path: '/execution' },
   { label: '看板', icon: <LayoutGrid size={18} />, path: '/kanban' },
   { label: '组织管理', icon: <Users size={18} />, path: '/settings', search: { section: 'workspace', checkout: undefined, billingRequestId: undefined, workspaceId: undefined, billingDebug: undefined } },
-  { label: 'Agent 体系', icon: <MessageCircle size={18} />, path: '/chat' },
-  { label: 'Agents', icon: <Cpu size={18} />, path: '/agents' },
+  { label: 'Bot 体系', icon: <MessageCircle size={18} />, path: '/chat' },
+  { label: 'Bots', icon: <Cpu size={18} />, path: '/agents' },
   { label: '设置', icon: <Settings size={18} />, path: '/settings' },
 ]
 

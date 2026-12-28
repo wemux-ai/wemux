@@ -581,9 +581,9 @@ export const resolveBotPlacement = (input: ResolveBotPlacementInput): BotPlaceme
     }
     if (!isTargetAllowedByPolicy(normalizeBotTarget(input.agentRequest), input.policy)) {
       if (input.policy?.allowAgentChoice !== true) {
-        return placementFailure('agent_choice_disabled', 'BOT 策略未允许 Agent 自主选择节点。')
+        return placementFailure('agent_choice_disabled', 'BOT 策略未允许 Bot 自主选择节点。')
       }
-      return placementFailure('node_not_allowed', 'Agent 请求的目标不在允许节点列表中。')
+      return placementFailure('node_not_allowed', 'Bot 请求的目标不在允许节点列表中。')
     }
     const target = normalizeBotTarget(input.agentRequest)
     const mismatch = rejectBindingMismatch(target)
@@ -593,7 +593,7 @@ export const resolveBotPlacement = (input: ResolveBotPlacementInput): BotPlaceme
     return resolveTargetDecision({
       target,
       source: 'agent-choice',
-      why: 'Agent-requested placement inside the allowed target set.',
+      why: 'Bot-requested placement inside the allowed target set.',
       input,
     })
   }

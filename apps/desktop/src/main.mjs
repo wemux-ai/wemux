@@ -26,9 +26,10 @@ import {
 import updater from 'electron-updater'
 import {
   WORKER_HOST,
+  buildEnvironmentWorkerPortCandidates,
   buildHostNativeWorkerEnv,
-  buildWorkerPortProbeCandidates,
   ensureLocalWorker,
+  pairLocalWorkerWithCode,
   probeWorker,
   resolveDesktopWorkerEnvironment,
 } from './local-worker.mjs'
@@ -67,6 +68,26 @@ const MEETING_MODELS = {
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
 const desktopRoot = path.resolve(moduleDirectory, '..')
 const isMac = process.platform === 'darwin'
+// Keep the runtime application identity aligned with the product name in dev
+// and packaged builds (macOS Dock/menu/About panel read this name), while
+// preserving the existing userData directory so dev login/cookies survive.
+const preservedUserDataPath = (() => {
+  try {
+    return app.getPath('userData')
+  } catch {
+    return ''
+  }
+})()
+app.setName('Wemux')
+if (preservedUserDataPath) {
+  try {
+    if (app.getPath('userData') !== preservedUserDataPath) {
+      app.setPath('userData', preservedUserDataPath)
+    }
+  } catch {
+    // Keep Electron's default path if it cannot be overridden before ready.
+  }
+}
 
 const resolveAppIconPath = () =>
   app.isPackaged
@@ -498,7 +519,7 @@ const resolveWorkerProbeEnvironment = () => resolveDesktopWorkerEnvironment({
   nodeEnv: process.env.NODE_ENV,
 })
 
-const getWorkerProbeCandidates = () => buildWorkerPortProbeCandidates({
+const getWorkerProbeCandidates = () => buildEnvironmentWorkerPortCandidates({
   environment: resolveWorkerProbeEnvironment(),
 })
 
@@ -744,6 +765,47 @@ const ensureLocalWorkerInBackground = () => {
   return localWorkerEnsurePromise
 }
 
+const pairLocalWorkerInBackground = async (pairingCode) => {
+  const normalizedCode = typeof pairingCode === 'string' ? pairingCode.trim() : ''
+  if (!normalizedCode) {
+    return { ok: false, error: 'pairing code is required' }
+  }
+  const currentStatus = await ensureLocalWorkerInBackground()
+  if (!currentStatus?.running || !currentStatus?.port) {
+    return {
+      ok: false,
+      error: currentStatus?.error || currentStatus?.reason || 'local worker unavailable',
+      status: currentStatus,
+    }
+  }
+  const result = await pairLocalWorkerWithCode({
+    port: currentStatus.port,
+    pairingCode: normalizedCode,
+  })
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: result.error || 'pair local worker failed',
+      status: currentStatus,
+    }
+  }
+  workerTrayStatus = {
+    ...workerTrayStatus,
+    running: true,
+    online: true,
+    paired: true,
+    executorId: result.executorId || workerTrayStatus.executorId || null,
+    reason: null,
+    error: null,
+  }
+  updateTrayWorkerStatus()
+  return {
+    ok: true,
+    executorId: result.executorId || null,
+    status: workerTrayStatus,
+  }
+}
+
 const createTrayMenu = () => {
   const items = [
     { label: '打开 Wemux', click: showMainWindow },
@@ -910,6 +972,8 @@ const registerIpc = () => {
       case 'worker_daemon_ensure':
       case 'ensure_local_worker':
         return ensureLocalWorkerInBackground()
+      case 'pair_local_worker':
+        return pairLocalWorkerInBackground(args?.pairingCode)
       case 'meeting_models_status':
         return meetingModelsStatus()
       case 'meeting_model_download': {
@@ -1172,6 +1236,12 @@ if (!gotSingleInstanceLock) {
         const dockIcon = nativeImage.createFromPath(resolveAppIconPath())
         if (!dockIcon.isEmpty()) app.dock.setIcon(dockIcon)
       }
+      app.setAboutPanelOptions({
+        applicationName: 'Wemux',
+        applicationVersion: app.getVersion(),
+        version: app.getVersion(),
+        copyright: 'Wemux',
+      })
       createTray()
       await createMainWindow()
       void ensureLocalWorkerInBackground()

@@ -374,7 +374,7 @@ export function ChatTargetSidebar({
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={text(language, '搜索 Agent 或群聊...', 'Search agents or groups...')}
+              placeholder={text(language, '搜索 Bot 或群聊...', 'Search bots or groups...')}
               className="h-7 rounded-md border-zinc-800 bg-zinc-950 pl-8 pr-2 text-xs text-zinc-200 placeholder:text-zinc-600 focus-visible:border-zinc-700 focus-visible:ring-0"
             />
           </div>
@@ -488,7 +488,7 @@ export function ChatTargetSidebar({
                   <div className="border border-dashed border-zinc-800 bg-zinc-950/70 px-3 py-5 text-center text-[11px] text-zinc-600">
                     {normalizedQuery
                       ? text(language, '没有匹配的聊天对象。', 'No matching targets.')
-                      : text(language, '点击右上角 + 新建群聊或发起私聊，或进入任意 Agent。', 'Use + to create a group or start a direct message, or open any Agent.')}
+                      : text(language, '点击右上角 + 新建群聊或发起私聊，或进入任意 Bot。', 'Use + to create a group or start a direct message, or open any Bot.')}
                   </div>
                 ) : (
                   <div className="space-y-1">

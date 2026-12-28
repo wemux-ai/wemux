@@ -106,25 +106,25 @@ export function TaskChatDelegateDialog({
     >
       <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40">
         <DialogHeader>
-          <DialogTitle>委派给自定义 Agent</DialogTitle>
+          <DialogTitle>委派给自定义 Bot</DialogTitle>
           <DialogDescription className="text-zinc-500">
             这里会在当前工作区下创建一个独立子会话，不污染主会话上下文；完成后结果会自动回抛到父会话。
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 px-5 py-4">
           <div className="space-y-2">
-            <p className="text-sm text-zinc-400">选择 Agent</p>
+            <p className="text-sm text-zinc-400">选择 Bot</p>
             <SearchableSelect
               value={delegateAgentId}
               options={delegateOptions}
-              placeholder="请选择 Agent"
-              searchPlaceholder="搜索 Agent"
-              emptyText="当前工作区没有可委派 Agent"
+              placeholder="请选择 Bot"
+              searchPlaceholder="搜索 Bot"
+              emptyText="当前工作区没有可委派 Bot"
               onChange={onSelectAgent}
             />
             {delegateUnavailableOptions.length > 0 ? (
               <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-3 text-xs text-zinc-400">
-                <p className="font-medium text-zinc-200">以下 Agent 当前没有出现在委派列表里</p>
+                <p className="font-medium text-zinc-200">以下 Bot 当前没有出现在委派列表里</p>
                 <div className="mt-2 space-y-2">
                   {delegateUnavailableOptions.map(({ agent, blockerMessage }) => (
                     <div key={`${agent.id}:delegate-blocked`} className="rounded-lg border border-zinc-800 bg-[#09090b] px-3 py-2">

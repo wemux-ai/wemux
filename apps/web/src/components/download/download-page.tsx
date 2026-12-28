@@ -97,7 +97,7 @@ const parsePlatforms = (manifest: R2DownloadsManifest, currentArch: 'arm64' | 'x
 // 与首页一致的设计语言：纯黑底、白色主按钮、mono eyebrow、white/[0.07] 分隔线。
 const headerNav = [
   { href: '/', label: '首页', labelEn: 'Home' },
-  { href: '/#agents', label: 'Agent', labelEn: 'Agents' },
+  { href: '/#agents', label: 'Bot', labelEn: 'Bots' },
   { href: '/pricing', label: '定价', labelEn: 'Pricing' },
   { href: '/faq', label: '常见问题', labelEn: 'FAQ' },
   { href: '/docs', label: '文档', labelEn: 'Docs' },
@@ -226,8 +226,8 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
           </h1>
           <p className="mx-auto mt-7 max-w-3xl text-balance text-lg leading-8 text-zinc-300">
             {language === 'zh'
-              ? '无需等待下载，打开网页端即可创建任务、指挥 Agent 干活。桌面端已就绪，适合把整个工作流装进一个窗口。'
-              : 'No download required. Open the web app to create tasks and put Agents to work immediately. The desktop app is ready when you want everything in one window.'}
+              ? '无需等待下载，打开网页端即可创建任务、指挥 Bot 干活。桌面端已就绪，适合把整个工作流装进一个窗口。'
+              : 'No download required. Open the web app to create tasks and put Bots to work immediately. The desktop app is ready when you want everything in one window.'}
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a

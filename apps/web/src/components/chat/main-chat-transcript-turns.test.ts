@@ -40,7 +40,7 @@ test('builds one turn with persisted reasoning, tool calls, and the final answer
     '[用户]\n检查任务',
     '[思考]\n先读取任务',
     '[工具] task.get\n参数:\n{}\n结果:\n{"ok":true}',
-    '[Agent]\n检查完成',
+    '[Bot]\n检查完成',
   ].join('\n\n'))
 })
 

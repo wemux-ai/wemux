@@ -36,7 +36,7 @@ const eventPayloadSchema = z.record(z.unknown())
 const requireUsableAgent = (ctx: WemuxMcpContext, agentId: string) => {
   const agent = getAgent(agentId)
   if (!agent || (agent.ownerUserId && agent.ownerUserId !== ctx.userId && agent.id !== ctx.runtimeAgentId)) {
-    throw new McpError(ErrorCode.InvalidParams, 'Agent 不存在或无权使用。')
+    throw new McpError(ErrorCode.InvalidParams, 'Bot 不存在或无权使用。')
   }
   return agent
 }
@@ -44,12 +44,12 @@ const requireUsableAgent = (ctx: WemuxMcpContext, agentId: string) => {
 const resolveRuntimeCommentAuthor = (ctx: WemuxMcpContext, requestedAgentId?: string) => {
   const agentId = ctx.runtimeAgentId || requestedAgentId
   if (!agentId) {
-    throw new McpError(ErrorCode.InvalidParams, '需要指定 Agent。')
+    throw new McpError(ErrorCode.InvalidParams, '需要指定 Bot。')
   }
 
   const agent = requireUsableAgent(ctx, agentId)
   if (agent.type.trim().toLowerCase() === 'main') {
-    throw new McpError(ErrorCode.InvalidParams, '系统主运行时不作为任务评论作者；请由实际执行的自定义 Agent 写入评论。')
+    throw new McpError(ErrorCode.InvalidParams, '系统主运行时不作为任务评论作者；请由实际执行的自定义 Bot 写入评论。')
   }
   const profile = readCustomAgentConfig(agent.config)
   return {
@@ -61,8 +61,8 @@ const resolveRuntimeCommentAuthor = (ctx: WemuxMcpContext, requestedAgentId?: st
 
 export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxMcpContext) => {
   server.registerTool('agent.schedule.list', {
-    title: 'List Agent Heartbeat Schedules',
-    description: '读取 Agent 的定时心跳计划列表（cron 表达式 / 启停 / 上次与下次运行）。',
+    title: 'List Bot Heartbeat Schedules',
+    description: '读取 Bot 的定时心跳计划列表（cron 表达式 / 启停 / 上次与下次运行）。',
     annotations: VIBEMUX_READ_ONLY_MCP_TOOL_ANNOTATIONS,
     inputSchema: {
       agentId: z.string().min(1),
@@ -73,13 +73,13 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.schedule.set', {
-    title: 'Set Agent Heartbeat Schedule',
-    description: '创建或更新 Agent 的定时心跳计划（同名更新）。cron 为 5 段式 UTC 表达式。',
+    title: 'Set Bot Heartbeat Schedule',
+    description: '创建或更新 Bot 的定时心跳计划（同名更新）。cron 为 5 段式 UTC 表达式。',
     inputSchema: {
       agentId: z.string().min(1),
       name: z.string().trim().min(1).max(120),
       cronExpression: z.string().trim().min(1),
-      instructions: z.string().trim().max(2000).optional().describe('每次心跳唤醒时附加给 Agent 的执行提示'),
+      instructions: z.string().trim().max(2000).optional().describe('每次心跳唤醒时附加给 Bot 的执行提示'),
     },
   }, async ({ agentId, name, cronExpression, instructions }) => {
     requireUsableAgent(ctx, agentId)
@@ -96,8 +96,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.schedule.toggle', {
-    title: 'Toggle Agent Heartbeat Schedule',
-    description: '启用或停用 Agent 的定时心跳计划。',
+    title: 'Toggle Bot Heartbeat Schedule',
+    description: '启用或停用 Bot 的定时心跳计划。',
     inputSchema: {
       agentId: z.string().min(1),
       scheduleId: z.string().min(1),
@@ -113,8 +113,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.schedule.delete', {
-    title: 'Delete Agent Heartbeat Schedule',
-    description: '删除 Agent 的定时心跳计划。',
+    title: 'Delete Bot Heartbeat Schedule',
+    description: '删除 Bot 的定时心跳计划。',
     inputSchema: {
       agentId: z.string().min(1),
       scheduleId: z.string().min(1),
@@ -129,8 +129,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.event.emit', {
-    title: 'Emit Agent Event',
-    description: '向 Agent Inbox 投递通用产品事件，由目标 Agent 自主决定后续动作',
+    title: 'Emit Bot Event',
+    description: '向 Bot Inbox 投递通用产品事件，由目标 Bot 自主决定后续动作',
     inputSchema: {
       agentId: z.string().min(1),
       eventType: z.string().min(1),
@@ -153,8 +153,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.inbox.list', {
-    title: 'List Agent Inbox',
-    description: '读取 Agent 的统一 Inbox。directive/mention/handoff 会唤醒，observe 只作为未读动态。',
+    title: 'List Bot Inbox',
+    description: '读取 Bot 的统一 Inbox。directive/mention/handoff 会唤醒，observe 只作为未读动态。',
     annotations: VIBEMUX_READ_ONLY_MCP_TOOL_ANNOTATIONS,
     inputSchema: {
       agentId: z.string().min(1),
@@ -177,8 +177,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.inbox.read', {
-    title: 'Mark Agent Inbox Item Read',
-    description: '把当前 Agent 的一条 Inbox item 标为已读。只影响 acknowledgment，不改变执行结果。',
+    title: 'Mark Bot Inbox Item Read',
+    description: '把当前 Bot 的一条 Inbox item 标为已读。只影响 acknowledgment，不改变执行结果。',
     inputSchema: {
       agentId: z.string().min(1),
       itemId: z.string().min(1),
@@ -192,8 +192,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.handoff', {
-    title: 'Handoff To Agent',
-    description: '把一个明确范围的请求投递给另一个 Agent Inbox。一次运行最多扇出 4 个目标，链最多 8 跳、30 分钟。',
+    title: 'Handoff To Bot',
+    description: '把一个明确范围的请求投递给另一个 Bot Inbox。一次运行最多扇出 4 个目标，链最多 8 跳、30 分钟。',
     inputSchema: {
       targetAgentId: z.string().min(1),
       taskId: z.string().min(1).optional(),
@@ -203,7 +203,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   }, async ({ targetAgentId, taskId, request, replyExpected }) => {
     requireUsableAgent(ctx, targetAgentId)
     const sourceAgentId = ctx.runtimeAgentId
-    if (!sourceAgentId) throw new McpError(ErrorCode.InvalidParams, 'A2A handoff 只能由正在运行的 Agent 发起。')
+    if (!sourceAgentId) throw new McpError(ErrorCode.InvalidParams, 'A2A handoff 只能由正在运行的 Bot 发起。')
     if (sourceAgentId === targetAgentId) throw new McpError(ErrorCode.InvalidParams, '不能把 handoff 发给自己。')
     const task = taskId ? requireTask(ctx.getState(), taskId) : undefined
     const eventContext = taskId ? findRunningAgentEventContext(sourceAgentId, taskId) : undefined
@@ -228,7 +228,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
       scope: {
         ...(task ? { projectId: task.projectId, taskId: task.id } : {}),
       },
-      payload: { title: task?.title ?? 'Agent handoff', request, replyExpected },
+      payload: { title: task?.title ?? 'Bot handoff', request, replyExpected },
       conversationKey: task ? `task:${task.id}` : `agent-handoff:${traceId}`,
       sourceInboxItemId: sourceItem?.id,
       traceId,
@@ -245,8 +245,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.inbox.reply', {
-    title: 'Reply To Agent Inbox Item',
-    description: '按 Inbox item 的 replyTo 回信。支持任务评论和内部 Agent 回执；渠道线程回复尚未接入时会明确报错。',
+    title: 'Reply To Bot Inbox Item',
+    description: '按 Inbox item 的 replyTo 回信。支持任务评论和内部 Bot 回执；渠道线程回复尚未接入时会明确报错。',
     inputSchema: {
       agentId: z.string().min(1),
       itemId: z.string().min(1),
@@ -255,7 +255,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   }, async ({ agentId, itemId, content }) => {
     const agent = requireUsableAgent(ctx, agentId)
     if (ctx.runtimeAgentId && ctx.runtimeAgentId !== agentId) {
-      throw new McpError(ErrorCode.InvalidParams, '当前 Agent 只能回复自己的 Inbox。')
+      throw new McpError(ErrorCode.InvalidParams, '当前 Bot 只能回复自己的 Inbox。')
     }
     const item = await getInboxItem({ recipientType: 'agent', recipientId: agentId, itemId })
     if (!item) throw new McpError(ErrorCode.InvalidParams, 'Inbox item 不存在。')
@@ -265,7 +265,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
     }
     if (item.replyTo.kind === 'none' || item.replyTo.kind === 'feedback_item') {
       await markInboxItemRead(agentId, itemId, 'agent')
-      return toToolResult({ ok: true, delivered: false, message: '该 Inbox item 没有 Agent 可用的回信地址，已标记为已读。' })
+      return toToolResult({ ok: true, delivered: false, message: '该 Inbox item 没有 Bot 可用的回信地址，已标记为已读。' })
     }
     if (item.replyTo.kind === 'task_comment') {
       const task = requireTask(ctx.getState(), item.replyTo.taskId)
@@ -289,7 +289,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
 
     const sourceItem = await getInboxItemByIdInternal(item.replyTo.itemId)
     if (!sourceItem || sourceItem.recipientType !== 'agent') {
-      throw new McpError(ErrorCode.InvalidParams, '上游 Agent Inbox item 不存在。')
+      throw new McpError(ErrorCode.InvalidParams, '上游 Bot Inbox item 不存在。')
     }
     const guard = checkInboxLoopGuard({
       hopCount: item.hopCount,
@@ -317,8 +317,8 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   })
 
   server.registerTool('agent.wait', {
-    title: 'Wait For Agent Event',
-    description: '暂停当前 Agent event，匹配到指定产品事件后恢复同一 Agent 会话；应作为本轮最后一个工具调用',
+    title: 'Wait For Bot Event',
+    description: '暂停当前 Bot event，匹配到指定产品事件后恢复同一 Bot 会话；应作为本轮最后一个工具调用',
     inputSchema: {
       agentId: z.string().min(1),
       eventId: z.string().min(1),
@@ -329,7 +329,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
     requireUsableAgent(ctx, agentId)
     const event = getAgentTask(eventId)
     if (!event || event.agentId !== agentId) {
-      throw new McpError(ErrorCode.InvalidParams, 'Agent event 不存在。')
+      throw new McpError(ErrorCode.InvalidParams, 'Bot event 不存在。')
     }
     const ok = setAgentEventWait({ eventId, agentId, condition: { eventTypes, match } })
     if (!ok) throw new McpError(ErrorCode.InvalidParams, '当前事件不能进入等待状态。')
@@ -339,7 +339,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
   // v3.6：调度大脑/工作区 Agent 把结果插回工作区群聊（泛化协作闭环）
   server.registerTool('workspace.group_chat.send', {
     title: 'Send Workspace Group Chat Message',
-    description: '向工作区群聊发送一条消息（Agent 把处理结果/结论插回聊天；仅限群成员 Agent）',
+    description: '向工作区群聊发送一条消息（Bot 把处理结果/结论插回聊天；仅限群成员 Bot）',
     inputSchema: {
       workspaceId: z.string().min(1).describe('协作工作区 id'),
       conversationId: z.string().min(1).describe('群聊会话 id（即群聊 conversation id）'),
@@ -354,7 +354,7 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
     if (runtimeAgentId) {
       const isMember = detail.members.some((member) => member.memberType === 'agent' && member.memberId === runtimeAgentId)
       if (!isMember) {
-        throw new McpError(ErrorCode.InvalidParams, '当前 Agent 不是该群聊成员，无法发送消息。')
+        throw new McpError(ErrorCode.InvalidParams, '当前 Bot 不是该群聊成员，无法发送消息。')
       }
     }
     const message = appendConversationMessage({
@@ -370,10 +370,10 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
 
   server.registerTool('task.comment.add', {
     title: 'Add Task Comment',
-    description: '以指定 Agent 身份给任务添加交付、进展或问题评论',
+    description: '以指定 Bot 身份给任务添加交付、进展或问题评论',
     inputSchema: {
       taskId: z.string().min(1),
-      agentId: z.string().min(1).optional().describe('普通 MCP 调用必填；Agent 运行时会自动使用当前 Agent'),
+      agentId: z.string().min(1).optional().describe('普通 MCP 调用必填；Bot 运行时会自动使用当前 Bot'),
       content: z.string().trim().min(1),
     },
   }, async ({ taskId, agentId, content }) => {
@@ -405,10 +405,10 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
 
   server.registerTool('task.delivery.report', {
     title: 'Report Task Delivery',
-    description: '以 Agent 身份原子地写入任务交付评论并更新任务状态',
+    description: '以 Bot 身份原子地写入任务交付评论并更新任务状态',
     inputSchema: {
       taskId: z.string().min(1),
-      agentId: z.string().min(1).optional().describe('普通 MCP 调用必填；Agent 运行时会自动使用当前 Agent'),
+      agentId: z.string().min(1).optional().describe('普通 MCP 调用必填；Bot 运行时会自动使用当前 Bot'),
       content: z.string().trim().min(1),
       status: z.enum(['in_progress', 'in_review', 'done', 'blocked']),
     },

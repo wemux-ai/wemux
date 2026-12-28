@@ -48,7 +48,7 @@ export const resolveMcpCreatorIdentity = (
   if (runtimeAgentId) {
     const agent = lookups.getAgentById(runtimeAgentId)
     if (!agent || (agent.ownerUserId && agent.ownerUserId !== ctx.userId)) {
-      throw new McpError(ErrorCode.InvalidParams, '创建任务或工作区的 Agent 不存在或无权使用。')
+      throw new McpError(ErrorCode.InvalidParams, '创建任务或工作区的 Bot 不存在或无权使用。')
     }
     const profile = readCustomAgentConfig(agent.config)
     return {
@@ -208,7 +208,7 @@ export const listProjectsForMcpActor = (
 
   const agent = getAgent(runtimeAgentId)
   if (!agent) {
-    throw new McpError(ErrorCode.InvalidParams, '当前运行 Agent 不存在。')
+    throw new McpError(ErrorCode.InvalidParams, '当前运行 Bot 不存在。')
   }
 
   return state.projects.filter((project) => resolveCustomAgentProjectAccess({
@@ -229,7 +229,7 @@ export const requireProjectForMcpActor = (
   if (!ctx.runtimeAgentId?.trim()) return project
 
   if (!listProjectsForMcpActor(ctx, state).some((item) => item.id === project.id)) {
-    throw new McpError(ErrorCode.InvalidParams, '当前 Agent 未开放给这个项目或组织。')
+    throw new McpError(ErrorCode.InvalidParams, '当前 Bot 未开放给这个项目或组织。')
   }
   return project
 }

@@ -432,11 +432,11 @@ export function WorkspaceDesktopSandboxPanel({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => void copyText(desktop.agentUsageHint, '已复制 Agent 使用提示。')}
+                      onClick={() => void copyText(desktop.agentUsageHint, '已复制 Bot 使用提示。')}
                       className="h-6 rounded-md px-2 text-[11px] text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
                     >
                       <Copy className="mr-1 h-3 w-3" />
-                      Agent Hint
+                      Bot Hint
                     </Button>
                   ) : null}
                 </div>
@@ -466,7 +466,7 @@ export function WorkspaceDesktopSandboxPanel({
                 </div>
               </div>
               <pre className="max-h-32 min-h-12 overflow-auto whitespace-pre-wrap rounded-md border border-zinc-900 bg-black/45 p-2 font-mono text-[11px] leading-5 text-zinc-400">
-                {output || '命令输出会显示在这里。Agent 更适合通过 worker CLI 走 command/file API，GUI 用来观察和接管。'}
+                {output || '命令输出会显示在这里。Bot 更适合通过 worker CLI 走 command/file API，GUI 用来观察和接管。'}
               </pre>
             </div>
           </div>

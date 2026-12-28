@@ -527,7 +527,7 @@ export function useTaskChatSettingsActions({
   const handleDelegateConfirm = useCallback(async () => {
     const agent = state.selectedDelegateAgent
     if (!agent) {
-      toast.error('请先选择要委派的 Agent')
+      toast.error('请先选择要委派的 Bot')
       return
     }
 
