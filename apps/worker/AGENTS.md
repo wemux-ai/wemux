@@ -16,7 +16,7 @@
 
 | 成员 | 职责 |
 |------|------|
-| `core/` | 配置、路径、runtime bootstrap、workspace 布局、cloud-url |
+| `core/` | 配置、路径、runtime bootstrap、runtime 环境探测/允许列表升级（`runtime-environments.ts`）、workspace 布局、cloud-url |
 | `control-plane/` | 控制面通信边界：`pair-client`（配对）、`ws-client`、`route-selection`、`observation-client` |
 | `execution/` | 任务执行链路：`agent-runner.ts`（统一入口）、`task-executor/`（git-workspace + preset-commands）、`runtime-context`、`prompt-attachments`、`git-identity` |
 | `runtime/` | daemon、doctor、终端（terminal-session/zellij）、消息分发（`message-handler/`）、本地仓库探测、mesh、desktop-sandbox、browser-runner、model-config-export |

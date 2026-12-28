@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -11,7 +11,7 @@ import { executorRegistry } from '../control-plane/executor-registry'
 import { executorWsService } from '../control-plane/executor-ws-service'
 import { addUserProject, createToken } from '../repositories/auth'
 import { getProjectRuntimeEnvironmentDetail, saveProjectRuntimeEnvironmentConfig } from '../services/runtime-environment-service'
-import { resetState, saveProject, loadState } from '../storage/app-state-store'
+import { loadState, replaceState, resetState, saveProject } from '../storage/app-state-store'
 import { listProjectBindings, resetClusterData, saveWorkspace } from '../storage/distributed-task-store'
 import { closePostgres } from '../storage/postgres/db'
 import { createProjectRecord } from './project-route-shared'
@@ -195,6 +195,137 @@ test('clone project without preferredExecutorId defers node resolution', async (
 
     const activeBindings = listProjectBindings().filter((binding) => binding.projectId === createdProject.id && binding.isActive)
     assert.equal(activeBindings.length, 0)
+  })
+})
+
+test('create project accepts new modal payload without executor or directory fields', async () => {
+  await withSuppressedPostgresErrors(async () => {
+    resetState()
+    resetClusterData()
+    const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'vibemux-project-create-modal-'))
+    const baseState = loadState()
+    replaceState({
+      ...baseState,
+      config: { ...baseState.config, workspaceRoot: tempRoot },
+    })
+
+    try {
+      const userId = `user-${crypto.randomUUID()}`
+      const app = createApp()
+      const response = await app.request('/api/projects', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${createToken(userId)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: `modal-create-${Date.now()}`,
+          gitUrl: '',
+          visibility: 'private',
+        }),
+      })
+
+      assert.equal(response.status, 200)
+      const payload = await response.json() as {
+        state: {
+          selectedProjectId: string
+          projects: Array<{ id: string; rootPath?: string; preferredExecutorId?: string }>
+        }
+      }
+      const createdProject = payload.state.projects.find((item) => item.id === payload.state.selectedProjectId)
+      assert.ok(createdProject)
+      assert.equal(createdProject.preferredExecutorId, undefined)
+      assert.ok(createdProject.rootPath?.startsWith(tempRoot))
+      const activeBindings = listProjectBindings().filter((binding) => binding.projectId === createdProject.id && binding.isActive)
+      assert.equal(activeBindings.length, 0)
+    } finally {
+      resetState()
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+})
+
+test('create project keeps accepting legacy executor and pathHint payloads', async (t) => {
+  await withSuppressedPostgresErrors(async () => {
+    resetState()
+    resetClusterData()
+
+    const userId = `user-${crypto.randomUUID()}`
+    const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'vibemux-project-create-legacy-'))
+    const legacyPathHint = path.join(tempRoot, 'legacy-project-dir')
+    mkdirSync(legacyPathHint, { recursive: true })
+    const executor: ExecutorRecord = {
+      executorId: 'executor-legacy-create',
+      machineId: 'machine-legacy-create',
+      machineName: 'Legacy machine',
+      name: 'Legacy executor',
+      ownerUserId: userId,
+      visibility: 'private',
+      status: 'online',
+      workspaceRoot: tempRoot,
+      maxConcurrency: 1,
+      capabilities: [],
+      labels: [],
+      createdAt: new Date().toISOString(),
+      lastSeenAt: new Date().toISOString(),
+    }
+    const getExecutorRestore = t.mock.method(executorRegistry, 'getExecutor', () => executor)
+    const listExecutorsRestore = t.mock.method(executorRegistry, 'listExecutorsWithPresence', () => [executor])
+
+    try {
+      const app = createApp()
+      const createResponse = await app.request('/api/projects', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${createToken(userId)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: `legacy-create-${Date.now()}`,
+          gitUrl: '',
+          visibility: 'private',
+          preferredExecutorId: executor.executorId,
+          pathHint: legacyPathHint,
+        }),
+      })
+
+      assert.equal(createResponse.status, 200)
+      const createPayload = await createResponse.json() as {
+        state: {
+          selectedProjectId: string
+          projects: Array<{ id: string; preferredExecutorId?: string; rootPath?: string }>
+        }
+      }
+      const createdProject = createPayload.state.projects.find((item) => item.id === createPayload.state.selectedProjectId)
+      assert.ok(createdProject)
+      assert.equal(createdProject.preferredExecutorId, executor.executorId)
+      const activeBindings = listProjectBindings().filter((binding) => binding.projectId === createdProject.id && binding.isActive)
+      assert.equal(activeBindings.length, 1)
+      assert.equal(activeBindings[0]?.nodeId, executor.executorId)
+      assert.equal(activeBindings[0]?.pathHint, legacyPathHint)
+
+      const updateResponse = await app.request(`/api/projects/${createdProject.id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${createToken(userId)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: `${createdProject.id}-updated`,
+          gitUrl: '',
+          visibility: 'private',
+          preferredExecutorId: executor.executorId,
+        }),
+      })
+      assert.equal(updateResponse.status, 200)
+      const updatedProject = loadState().projects.find((item) => item.id === createdProject.id)
+      assert.equal(updatedProject?.preferredExecutorId, executor.executorId)
+    } finally {
+      getExecutorRestore.mock.restore()
+      listExecutorsRestore.mock.restore()
+      resetState()
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
   })
 })
 

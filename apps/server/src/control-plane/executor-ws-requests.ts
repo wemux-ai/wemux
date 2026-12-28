@@ -31,7 +31,11 @@ import type {
   ExecutorGitWorkingTreeDiffResult,
   ExecutorGitStatusResult,
   ExecutorHttpProbeResult,
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
   ExecutorWorktreeStartPointMode,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeProgress,
   ExecutorSkillScanResult,
   ExecutorTerminalRequestMode,
   ExecutorTerminalResult,
@@ -104,6 +108,8 @@ import {
   pendingTerminalSessionCreates,
   pendingTerminalSessionLists,
   pendingTelemetryRequests,
+  pendingRuntimeEnvironmentProbes,
+  pendingRuntimeEnvironmentUpgrades,
   pendingTerminalRequests,
   pendingWorktreeCleanups,
   pendingWorktreeEnsures,
@@ -234,6 +240,60 @@ const requestDoctorOnLocalNode = (executorId: string, timeoutMs = 20000) => {
       requestId,
       at: new Date().toISOString(),
     }),
+  })
+}
+
+const requestRuntimeEnvironmentsOnLocalNode = (executorId: string, timeoutMs = 15000) => {
+  return requestOnLocalExecutor<ExecutorRuntimeEnvironmentsSnapshot>({
+    executorId,
+    pending: pendingRuntimeEnvironmentProbes,
+    timeoutMs,
+    offlineMessage: '执行器当前未在线，无法读取运行环境。',
+    timeoutMessage: '执行器运行环境探测超时，请稍后重试。',
+    buildMessage: (requestId) => ({
+      type: 'executor.runtime-environments.request',
+      requestId,
+      at: new Date().toISOString(),
+    }),
+  })
+}
+
+const requestRuntimeEnvironmentUpgradeOnLocalNode = (
+  executorId: string,
+  payload: {
+    upgradeId: string
+    environmentId: RuntimeEnvironmentId
+    onProgress?: (progress: RuntimeEnvironmentUpgradeProgress) => void
+  },
+  timeoutMs = 15 * 60 * 1000,
+) => {
+  const socket = executorRegistry.getSocket(executorId)
+  if (!socket || !isSocketOpen(socket)) {
+    return Promise.reject(new Error('执行器当前未在线，无法升级运行环境。'))
+  }
+
+  const requestId = crypto.randomUUID()
+  return new Promise<ExecutorRuntimeEnvironmentUpgradeResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRuntimeEnvironmentUpgrades.delete(requestId)
+      reject(new Error('执行器运行环境升级超时，请稍后重试。'))
+    }, timeoutMs)
+    pendingRuntimeEnvironmentUpgrades.set(requestId, {
+      executorId,
+      upgradeId: payload.upgradeId,
+      environmentId: payload.environmentId,
+      resolve,
+      reject,
+      timer,
+      onProgress: payload.onProgress,
+    })
+    send(socket, {
+      type: 'executor.runtime-environment.upgrade.request',
+      requestId,
+      upgradeId: payload.upgradeId,
+      environmentId: payload.environmentId,
+      at: new Date().toISOString(),
+    })
   })
 }
 
@@ -587,11 +647,61 @@ export const executorWsRequests = {
     throw new Error('执行器当前未在线，无法执行自检。')
   },
 
+  async requestRuntimeEnvironments(executorId: string, timeoutMs = 15000) {
+    const target = await resolveExecutorRequestTarget(executorId)
+    if (target.mode === 'local') {
+      return requestRuntimeEnvironmentsOnLocalNode(executorId, timeoutMs)
+    }
+    if (target.mode === 'remote') {
+      return forwardExecutorClusterRequest<ExecutorRuntimeEnvironmentsSnapshot>({
+        executorId,
+        target,
+        request: {
+          operation: 'runtime-environments',
+          timeoutMs,
+        },
+      })
+    }
+
+    throw new Error('执行器当前未在线，无法读取运行环境。')
+  },
+
+  async requestRuntimeEnvironmentUpgrade(
+    executorId: string,
+    payload: {
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
+      onProgress?: (progress: RuntimeEnvironmentUpgradeProgress) => void
+    },
+    timeoutMs = 15 * 60 * 1000,
+  ) {
+    const target = await resolveExecutorRequestTarget(executorId)
+    if (target.mode === 'local') {
+      return requestRuntimeEnvironmentUpgradeOnLocalNode(executorId, payload, timeoutMs)
+    }
+    if (target.mode === 'remote') {
+      return forwardExecutorClusterRequest<ExecutorRuntimeEnvironmentUpgradeResult>({
+        executorId,
+        target,
+        request: {
+          operation: 'runtime-environment-upgrade',
+          upgradeId: payload.upgradeId,
+          environmentId: payload.environmentId,
+          timeoutMs,
+        },
+      })
+    }
+
+    throw new Error('执行器当前未在线，无法升级运行环境。')
+  },
+
   requestRepoProbeOnLocalNode,
   requestPatVerificationOnLocalNode,
   requestSshVerificationOnLocalNode,
   requestTelemetryOnLocalNode,
   requestDoctorOnLocalNode,
+  requestRuntimeEnvironmentsOnLocalNode,
+  requestRuntimeEnvironmentUpgradeOnLocalNode,
   requestTerminalSessionListOnLocalNode,
   requestTerminalSessionCreateOnLocalNode,
   requestTerminalLocalAttachTicketOnLocalNode,

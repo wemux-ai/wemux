@@ -10,6 +10,7 @@ import type { MiddlewareHandler } from 'hono'
 import { hashStatePayload } from '@shared/state-payload-hash'
 import { loadState, getMeta } from '../storage/app-state-store'
 import { registerExecutorControlPlaneRoutes } from './executor-control-plane-routes'
+import { registerExecutorRuntimeEnvironmentRoutes } from './executor-runtime-environment-routes'
 import { registerComputerControlPlaneRoutes } from './computer-control-plane-routes'
 import { registerBotRoutes } from './bot-routes'
 import { registerComputerRoutes } from './computer-routes'
@@ -296,6 +297,7 @@ export const createHttpApp = () => {
   registerMcpRoutes(app, requireAuth)
   registerSkillRoutes(app, requireAuth)
   registerExecutorControlPlaneRoutes(app, requireAuth)
+  registerExecutorRuntimeEnvironmentRoutes(app, requireAuth)
   registerComputerControlPlaneRoutes(app)
   registerComputerRoutes(app, requireAuth)
   registerProjectRoutes(app, requireAuth)

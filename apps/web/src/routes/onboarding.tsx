@@ -1412,7 +1412,6 @@ function OnboardingRoute() {
           onOpenChange={setProjectModalOpen}
           mode={projectModalMode}
           initialCloneSource={projectModalCloneSource}
-          preferredExecutorId={readyExecutors[0]?.executorId || ''}
           flow="onboarding"
         />
       </>

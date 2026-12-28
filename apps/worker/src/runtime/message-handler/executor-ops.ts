@@ -40,6 +40,7 @@ import { browseExecutorDirectories, getLocalRepositoryBranchSnapshot, probeLocal
 import { scanLocalSkills } from '../local-skill-scan'
 import { desktopSandboxProvider } from '../desktop-sandbox-provider'
 import { getWorkerDoctor } from '../doctor'
+import { defaultRuntimeEnvironmentService } from '../../core/runtime-environments'
 import { verifyGitSshCredential } from '../git-ssh-verifier'
 import { cleanupLocalTaskWorktree, ensureLocalTaskWorktree } from '../local-worktree'
 import { remapManagedProjectPath } from '../managed-workspace-path'
@@ -189,6 +190,81 @@ export const handleExecutorOpsMessage = (
         executorId: config.executorId!,
         requestId: message.requestId,
         doctor,
+        at: new Date().toISOString(),
+      })
+    })
+    return true
+  }
+
+  if (message.type === 'executor.runtime-environments.request') {
+    refreshConfig()
+    try {
+      const snapshot = defaultRuntimeEnvironmentService.probe({ workspaceRoot: config.workspaceRoot })
+      params.send({
+        type: 'executor.runtime-environments.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        snapshot,
+        at: new Date().toISOString(),
+      })
+    } catch (error) {
+      // Keep the request/response protocol closed even if local probing throws unexpectedly.
+      params.send({
+        type: 'executor.runtime-environments.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        snapshot: { capturedAt: new Date().toISOString(), environments: [] },
+        at: new Date().toISOString(),
+      })
+      console.error('[worker] runtime environment probe failed', error)
+    }
+    return true
+  }
+
+  if (message.type === 'executor.runtime-environment.upgrade.request') {
+    refreshConfig()
+    const executorId = config.executorId!
+    const requestId = message.requestId
+    const upgradeId = message.upgradeId
+    const environmentId = message.environmentId
+    void defaultRuntimeEnvironmentService.upgrade({
+      environmentId,
+      workspaceRoot: config.workspaceRoot,
+      onProgress: (progress) => {
+        params.send({
+          type: 'executor.runtime-environment.upgrade.progress',
+          executorId,
+          requestId,
+          upgradeId,
+          environmentId,
+          progress,
+          at: new Date().toISOString(),
+        })
+      },
+    }).then((result) => {
+      params.send({
+        type: 'executor.runtime-environment.upgrade.response',
+        executorId,
+        requestId,
+        upgradeId,
+        result,
+        at: new Date().toISOString(),
+      })
+    }).catch((error) => {
+      params.send({
+        type: 'executor.runtime-environment.upgrade.response',
+        executorId,
+        requestId,
+        upgradeId,
+        result: {
+          ok: false,
+          environmentId,
+          error: error instanceof Error ? error.message : '运行环境升级失败。',
+          code: 'unexpected_error',
+          progress: [],
+          startedAt: new Date().toISOString(),
+          finishedAt: new Date().toISOString(),
+        },
         at: new Date().toISOString(),
       })
     })

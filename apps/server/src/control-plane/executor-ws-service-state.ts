@@ -32,7 +32,11 @@ import type {
   ExecutorGitRebaseResult,
   ExecutorGitWorkingTreeDiffResult,
   ExecutorHttpProbeResult,
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
   ExecutorWorktreeStartPointMode,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeProgress,
   ExecutorSkillScanResult,
   ExecutorTerminalRequestMode,
   ExecutorTerminalResult,
@@ -134,6 +138,23 @@ export const pendingDoctorRequests = new Map<string, {
   resolve: (value: WorkerDoctorPayload) => void
   reject: (reason?: unknown) => void
   timer: ReturnType<typeof setTimeout>
+}>()
+
+export const pendingRuntimeEnvironmentProbes = new Map<string, {
+  executorId: string
+  resolve: (value: ExecutorRuntimeEnvironmentsSnapshot) => void
+  reject: (reason?: unknown) => void
+  timer: ReturnType<typeof setTimeout>
+}>()
+
+export const pendingRuntimeEnvironmentUpgrades = new Map<string, {
+  executorId: string
+  upgradeId: string
+  environmentId: RuntimeEnvironmentId
+  resolve: (value: ExecutorRuntimeEnvironmentUpgradeResult) => void
+  reject: (reason?: unknown) => void
+  timer: ReturnType<typeof setTimeout>
+  onProgress?: (progress: RuntimeEnvironmentUpgradeProgress) => void
 }>()
 
 export const pendingDirectoryBrowses = new Map<string, {

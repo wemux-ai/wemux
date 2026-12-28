@@ -22,7 +22,6 @@ import {
   MessageCircle,
   MessageSquare,
   MessagesSquare,
-  Monitor,
   Orbit,
   PencilLine,
   Plus,
@@ -32,7 +31,7 @@ import {
   Settings,
   Workflow,
 } from "lucide-react"
-import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { buildProjectPayload, createEmptyProjectDraft, projectToDraft, type ProjectFormDraft } from "../lib/project-form"
 import { useAuth } from "../lib/auth-context"
@@ -67,6 +66,15 @@ import { partitionProjectsByScope } from "../lib/project-scope"
 import { useWorkspaceScopedProjects } from "../lib/use-workspace-scoped-projects"
 import { cn } from "../lib/utils"
 import { AppSidebarWorkspaceSwitcher } from "./app-sidebar-workspace-switcher"
+import {
+  buildSidebarBotChatEntries,
+  readSidebarBotChatExpanded,
+  resolveActiveSidebarBotChat,
+  writeSidebarBotChatExpanded,
+  type SidebarBotChatEntry,
+  type SidebarBotChatSession,
+} from "./app-sidebar-bot-chat"
+import { AppSidebarBotChatSection } from "./app-sidebar-bot-chat-section"
 import { CommunityJoinDialog } from './community-join-dialog'
 import { ProjectCloneStatusBadge } from "./project-clone-status-badge"
 import { RuntimeStatusBadge } from "./runtime-status-badge"
@@ -777,6 +785,8 @@ export function AppSidebar() {
   const [editingProjectId, setEditingProjectId] = useState('')
   const [projectDraft, setProjectDraft] = useState<ProjectFormDraft>(createEmptyProjectDraft)
   const [projectReimportBusy, setProjectReimportBusy] = useState(false)
+  const [botChatExpanded, setBotChatExpanded] = useState(true)
+  const [botChatCreatingSessionForId, setBotChatCreatingSessionForId] = useState('')
   const [communityDialogOpen, setCommunityDialogOpen] = useState(false)
   const resizeFrameRef = useRef<number | null>(null)
   const sidebarDataRequestRef = useRef(0)
@@ -805,14 +815,26 @@ export function AppSidebar() {
   const isAutomationVisible = isDevEnvironment()
   // 收件箱未读 group 数（实时 SSE 驱动）。
   const inboxBadgeCount = inboxUnreadGroups
+  const botChatEntries = useMemo(() => buildSidebarBotChatEntries({
+    agents,
+    sessions: state.mainChatSessions,
+    primaryAgentId: serverPrimaryAgentId,
+    currentUserId: user?.id,
+    workspaceId: currentWorkspaceId,
+  }), [agents, currentWorkspaceId, serverPrimaryAgentId, state.mainChatSessions, user?.id])
+  const activeBotChat = resolveActiveSidebarBotChat({
+    currentPath,
+    routeAgentId: currentSearchParams.get('agentId')?.trim() || '',
+    routeSessionId: currentSearchParams.get('sessionId')?.trim() || '',
+    selectedMainChatSessionId: state.selectedMainChatSessionId,
+    selectedSidebarAgentId: selectedAgentId,
+    sessions: state.mainChatSessions,
+  })
 
   const workItems: SidebarNavigationItem[] = [
     { label: t("nav.dashboard"), icon: LayoutDashboard, path: "/dashboard" },
     { label: t("nav.workspaces"), icon: LayoutGrid, path: "/workspaces" },
     { label: t("nav.drive"), icon: Cloud, path: "/drive" },
-    ...(experimentalSettings.hostComputer
-      ? [{ label: t("nav.computers"), icon: Monitor, path: "/computers" }]
-      : []),
     ...(experimentalSettings.meetingListening
       ? [{ label: t("nav.meetingRecords"), icon: Radio, path: "/meeting-records" }]
       : []),
@@ -822,7 +844,6 @@ export function AppSidebar() {
     ...(isAutomationVisible
       ? [{ label: t("nav.automations"), icon: Clock3, path: "/automations" }]
       : []),
-    { label: t("nav.projectManagerAgent"), icon: MessageCircle, path: "/chat", dot: chatTotalUnread > 0 },
     {
       label: t("nav.inbox"),
       icon: Inbox,
@@ -1198,6 +1219,10 @@ export function AppSidebar() {
   }, [currentPath, currentSearch])
 
   useEffect(() => {
+    setBotChatExpanded(readSidebarBotChatExpanded())
+  }, [])
+
+  useEffect(() => {
     if (collaborationWorkspaces.length === 0) {
       return
     }
@@ -1328,7 +1353,7 @@ export function AppSidebar() {
   }, [loadSidebarData])
 
   // Grok-like: 侧边栏点 Bot → 长期对话；创建仍走 /agents。
-  const openBotChat = (agentId?: string) => {
+  const openBotChat = (agentId?: string, sessionId?: string) => {
     if (agentId) {
       setSelectedAgentId(agentId)
       setSidebarSelectedAgentId(agentId)
@@ -1336,9 +1361,45 @@ export function AppSidebar() {
     void navigate({
       to: '/chat' as never,
       params: {} as never,
-      search: (agentId ? { agentId } : {}) as never,
+      search: (agentId ? { agentId, ...(sessionId ? { sessionId } : {}) } : {}) as never,
     })
     setMobileOpen(false)
+  }
+
+  const handleToggleBotChatExpanded = () => {
+    setBotChatExpanded((current) => {
+      const next = !current
+      writeSidebarBotChatExpanded(next)
+      return next
+    })
+  }
+
+  const handleSelectBotChatBot = (entry: SidebarBotChatEntry) => {
+    openBotChat(entry.id)
+  }
+
+  const handleSelectBotChatSession = (entry: SidebarBotChatEntry, session: SidebarBotChatSession) => {
+    openBotChat(session.agentId || entry.id, session.id)
+  }
+
+  const handleStartBotChatSession = async (entry: SidebarBotChatEntry) => {
+    if (!entry.canCreateSession || botChatCreatingSessionForId) {
+      return
+    }
+
+    setBotChatCreatingSessionForId(entry.id)
+    try {
+      const response = await runMutation(() => api.createCustomAgentChatSession(entry.id, {
+        workspaceId: currentWorkspaceId.trim() || undefined,
+      }))
+      if (!response) {
+        return
+      }
+      const createdSession = response.state.mainChatSessions.find((session) => session.customAgentId?.trim() === entry.id)
+      openBotChat(entry.id, createdSession?.id || response.state.selectedMainChatSessionId || undefined)
+    } finally {
+      setBotChatCreatingSessionForId('')
+    }
   }
 
   const openAgentsPage = (agentId?: string) => {
@@ -1887,6 +1948,21 @@ export function AppSidebar() {
                     </ProjectSidebarSubsection>
                   ) : null}
                 </SidebarSection>
+
+                <AppSidebarBotChatSection
+                  entries={botChatEntries}
+                  loading={agentsLoading}
+                  expanded={botChatExpanded}
+                  activeBotId={activeBotChat.activeBotId}
+                  activeSessionId={activeBotChat.activeSessionId}
+                  hasUnread={chatTotalUnread > 0}
+                  creatingSessionBotId={botChatCreatingSessionForId}
+                  onToggleExpanded={handleToggleBotChatExpanded}
+                  onSelectBot={handleSelectBotChatBot}
+                  onSelectSession={handleSelectBotChatSession}
+                  onStartNewSession={(entry) => { void handleStartBotChatSession(entry) }}
+                  onCreateBot={openAgentCreate}
+                />
 
                 <section className="space-y-0.5 px-3">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-zinc-500">
