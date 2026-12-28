@@ -36,6 +36,7 @@ import {
   buildNonIndexMarketingRobotsTxt,
   isMarketingRobotsIndexableHost,
   isMarketingSeoIndexableHost,
+  listIndexedMarketingPages,
   marketingRobotsAiCrawlers,
   marketingRobotsContentSignal,
   marketingRobotsExplicitPaths,
@@ -171,6 +172,20 @@ test('new topic links back to multi-agent orchestration', () => {
     listRelatedMarketingTopics('multi-agent-orchestration').some((topic) => topic.slug === 'ai-native-organization-os'),
     true,
   )
+})
+
+test('sitemap excludes redirects, login, and console routes while keeping every marketing URL', () => {
+  const sitemapXml = buildIndexedMarketingSitemapXml()
+  const listedPaths = [...sitemapXml.matchAll(/<loc>https:\/\/wemux\.ai([^<]*)<\/loc>/g)].map((match) => match[1])
+  const expectedPaths = listIndexedMarketingPages().map((page) => page.path)
+
+  assert.equal(listedPaths.length, expectedPaths.length)
+  for (const path of expectedPaths) {
+    assert.ok(listedPaths.includes(path), `sitemap missing marketing path ${path}`)
+  }
+  for (const forbidden of ['/docs', '/docs/', '/computers', '/computers/', '/login', '/chat', '/workspace']) {
+    assert.equal(listedPaths.includes(forbidden), false, `sitemap must not include ${forbidden}`)
+  }
 })
 
 test('robots.txt keeps Content-Signal, Allow rules, sitemap, and explicit AI crawler groups', () => {

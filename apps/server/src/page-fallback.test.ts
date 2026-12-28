@@ -99,6 +99,7 @@ test('classifies console SPA routes and rejects unrelated paths', () => {
     '/tasks/42',
     '/agents/developer',
     '/chat',
+    '/computers/machine-1',
     '/execution',
     '/settings',
     '/admin',
@@ -229,4 +230,64 @@ test('known marketing routes that the landing entry declines still return the 20
 
   const unknownResponse = await handlePageRequest(new Request('https://wemux.ai/use-cases/not-real'), createDeps({ landingEntries }))
   assert.equal(unknownResponse.status, 404)
+})
+
+test('GET/HEAD canonical redirects are single-hop 301 with noindex and never render HTML', async () => {
+  const cases: Array<[string, string]> = [
+    ['/docs', '/docs/en/docs'],
+    ['/docs/', '/docs/en/docs'],
+    ['/computers', '/execution'],
+    ['/computers/', '/execution'],
+  ]
+
+  for (const method of ['GET', 'HEAD'] as const) {
+    for (const [pathname, expectedLocation] of cases) {
+      let landingCalls = 0
+      let shellCalls = 0
+      let notFoundCalls = 0
+      const response = await handlePageRequest(new Request(`https://wemux.ai${pathname}`, { method }), createDeps({
+        landingEntries: [{
+          handlePageRequest: async () => {
+            landingCalls += 1
+            return null
+          },
+        }],
+        renderNotFoundShellPage: async () => {
+          notFoundCalls += 1
+          return notFoundResponse()
+        },
+        renderShellPage: async () => {
+          shellCalls += 1
+          return shellResponse()
+        },
+      }))
+
+      assert.equal(response.status, 301, `${method} ${pathname} status`)
+      assert.equal(response.headers.get('Location'), expectedLocation, `${method} ${pathname} location`)
+      assert.equal(response.headers.get('X-Robots-Tag'), 'noindex, nofollow', `${method} ${pathname} robots header`)
+      const body = await response.text()
+      assert.equal(body, '', `${method} ${pathname} should not return an HTML wrapper`)
+      assert.equal(landingCalls, 0)
+      assert.equal(shellCalls, 0)
+      assert.equal(notFoundCalls, 0)
+    }
+  }
+})
+
+test('canonical redirects preserve query strings and do not catch subpaths', async () => {
+  const docsWithQuery = await handlePageRequest(new Request('https://wemux.ai/docs/?ref=nav'), createDeps())
+  assert.equal(docsWithQuery.status, 301)
+  assert.equal(docsWithQuery.headers.get('Location'), '/docs/en/docs?ref=nav')
+
+  const computersSubpath = await handlePageRequest(new Request('https://wemux.ai/computers/machine-1'), createDeps())
+  assert.equal(computersSubpath.status, 200)
+  assert.equal(computersSubpath.headers.get('Location'), null)
+
+  const docsHome = await handlePageRequest(new Request('https://wemux.ai/docs/en/docs'), createDeps())
+  assert.equal(docsHome.status, 200)
+  assert.equal(docsHome.headers.get('Location'), null)
+
+  const legacyDocs = await handlePageRequest(new Request('https://wemux.ai/docs/getting-started/installation'), createDeps())
+  assert.equal(legacyDocs.status, 200)
+  assert.equal(legacyDocs.headers.get('Location'), null)
 })
