@@ -1,9 +1,21 @@
+// [INPUT]: Expo runtime modules (constants, notifications, updates, expo-audio), react-native permissions/platform, src/ios-recording
+// [OUTPUT]: window.__WEMUX_MOBILE__ request handler returning MobileBridgeResponse with recording/deep-link/notification/update results
+// [POS]: Native bridge service for the WebView shell; iOS recording uses expo-audio, Android recording uses WemuxMeetingListening
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import Constants from 'expo-constants'
 import { requireOptionalNativeModule } from 'expo-modules-core'
 import * as Notifications from 'expo-notifications'
 import * as Updates from 'expo-updates'
 import { PermissionsAndroid, Platform } from 'react-native'
-import type * as ExpoAv from 'expo-av'
+import type * as ExpoAudio from 'expo-audio'
+import {
+  getIosAudioRecordingState,
+  requestIosRecordingPermission,
+  setIosAudioMode,
+  startIosAudioRecording,
+  stopIosAudioRecorder,
+} from './ios-recording'
 
 type MeetingModelId = 'moss-transcribe' | 'minicpm5-value'
 
@@ -54,9 +66,9 @@ type MeetingRuntimeConfig = {
 }
 
 const appVersion = Constants.expoConfig?.version ?? '0.0.0'
-type AudioModule = typeof ExpoAv.Audio
-type AudioRecording = ExpoAv.Audio.Recording
-const audio: AudioModule | null = Platform.OS === 'android' ? null : require('expo-av').Audio
+type AudioModule = typeof ExpoAudio
+type AudioRecording = ExpoAudio.AudioRecorder
+const audio: AudioModule | null = Platform.OS === 'android' ? null : require('expo-audio')
 let recording: AudioRecording | null = null
 let recordingStartedAtMs: number | null = null
 let recordedSec = 0
@@ -74,7 +86,7 @@ let pendingUpdate: { currentVersion: string; version: string } | null = null
 const RECORDING_CHUNK_MS = 30_000
 
 const requestMicrophonePermission = async () => {
-  if (Platform.OS !== 'android') return audio!.requestPermissionsAsync()
+  if (Platform.OS !== 'android') return requestIosRecordingPermission(audio!)
   const status = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)
   return { granted: status === PermissionsAndroid.RESULTS.GRANTED }
 }
@@ -115,7 +127,7 @@ const getRecordingSnapshot = async (): Promise<RecordingSnapshot> => {
     }
   }
 
-  const status = await recording.getStatusAsync()
+  const status = getIosAudioRecordingState(recording)
   return {
     supported: true,
     running: status.isRecording,
@@ -126,7 +138,7 @@ const getRecordingSnapshot = async (): Promise<RecordingSnapshot> => {
     lastError: lastRecordingError,
     transcript: '',
     transcriptUpdatedAtMs: null,
-    uri: recording.getURI(),
+    uri: status.uri,
   }
 }
 
@@ -145,9 +157,7 @@ const scheduleRecordingSplit = () => {
 }
 
 const startRecordingSegment = async () => {
-  const nextRecording = new audio!.Recording()
-  await nextRecording.prepareToRecordAsync(audio!.RecordingOptionsPresets.HIGH_QUALITY)
-  await nextRecording.startAsync()
+  const nextRecording = await startIosAudioRecording(audio!)
   recording = nextRecording
   recordingStartedAtMs = Date.now()
   scheduleRecordingSplit()
@@ -267,9 +277,9 @@ const finishRecordingSegment = (continueRecording: boolean) => {
     const currentMeetingId = mobileMeetingId
     if (!current || !startedAtMs || !runtime || !currentMeetingId) return
     clearRecordingSplitTimer()
-    const status = await current.getStatusAsync()
-    const uri = current.getURI()
-    await current.stopAndUnloadAsync()
+    const status = getIosAudioRecordingState(current)
+    const uri = status.uri
+    await stopIosAudioRecorder(current)
     recordedSec += Math.floor((status.durationMillis ?? 0) / 1000)
     recording = null
     recordingStartedAtMs = null
@@ -304,11 +314,10 @@ const startRecording = async (args: Record<string, unknown>) => {
   const permission = await requestMicrophonePermission()
   if (!permission.granted) throw new Error('microphone permission was denied')
 
-  await audio!.setAudioModeAsync({
-    allowsRecordingIOS: true,
-    playsInSilentModeIOS: true,
-    staysActiveInBackground: true,
-    shouldDuckAndroid: true,
+  await setIosAudioMode(audio!, {
+    allowsRecording: true,
+    playsInSilentMode: true,
+    shouldPlayInBackground: true,
   })
   lastRecordingError = null
   recordedSec = 0
@@ -328,7 +337,7 @@ const stopRecording = async () => {
   recordingShouldContinue = false
   clearRecordingSplitTimer()
   await finishRecordingSegment(false)
-  await audio!.setAudioModeAsync({ allowsRecordingIOS: false })
+  await setIosAudioMode(audio!, { allowsRecording: false })
   return getRecordingSnapshot()
 }
 
