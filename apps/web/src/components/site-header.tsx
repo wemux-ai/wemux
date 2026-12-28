@@ -35,6 +35,7 @@ export function SiteHeader() {
 
   const routeTitles: Record<string, string> = {
     "/dashboard": t("nav.dashboard"),
+    "/drive": t("nav.drive"),
     "/automations": t("nav.automations"),
     "/changelog": t("nav.changelog"),
     "/execution": t("nav.workstationManagement"),

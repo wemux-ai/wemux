@@ -1,5 +1,5 @@
-// [INPUT]: Electron worker_daemon_status bridge and loopback local worker identity probe.
-// [OUTPUT]: Normalized trusted local executor identities and a polling React hook for the "current computer" marker.
+// [INPUT]: Electron worker_daemon_status bridge, loopback local worker identity probe, and mobile WebView shell detection.
+// [OUTPUT]: Normalized trusted local executor identities and a polling React hook for the "current computer" marker; mobile WebView shells skip all loopback worker probes.
 // [POS]: Web-side trusted local identity resolver; never trusts hostname/machineName for current-computer matching.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -10,13 +10,19 @@ import {
 } from '@shared/local-computer-identity'
 import { readLocalWorkerExecutor } from './browser-local-network-access'
 import { DESKTOP_LOCAL_NODE_ONLINE_EVENT } from './desktop-local-node'
-import { invokeNativeShell, isDesktopNativeClient } from './native-client'
+import { invokeNativeShell, isDesktopNativeClient, isReactNativeMobileClient } from './native-client'
 
 export interface TrustedLocalComputerIdentityDeps {
   isDesktop?: boolean
+  /** Mobile WebView shells must never probe loopback worker ports. */
+  isMobileShell?: boolean
   readDesktopStatus?: () => Promise<{ executorId?: string | null } | null>
   probeLoopbackWorker?: () => Promise<{ executorId?: string } | null>
 }
+
+export const shouldProbeLocalWorkerIdentity = (
+  deps: Pick<TrustedLocalComputerIdentityDeps, 'isMobileShell'> = {},
+): boolean => !(deps.isMobileShell ?? isReactNativeMobileClient())
 
 const readDesktopWorkerIdentity = async () => (
   invokeNativeShell<{ executorId?: string | null }>('worker_daemon_status')
@@ -29,6 +35,10 @@ const probeLoopbackWorkerIdentity = async () => (
 export const readTrustedLocalComputerIdentities = async (
   deps: TrustedLocalComputerIdentityDeps = {},
 ): Promise<TrustedLocalExecutorIdentity[]> => {
+  if (!shouldProbeLocalWorkerIdentity(deps)) {
+    return []
+  }
+
   const identities: TrustedLocalExecutorIdentity[] = []
   const desktop = deps.isDesktop ?? isDesktopNativeClient()
 
@@ -57,13 +67,23 @@ export const readTrustedLocalComputerIdentities = async (
 
 export const useTrustedLocalComputerIdentities = () => {
   const [identities, setIdentities] = useState<TrustedLocalExecutorIdentity[]>([])
+  const pollingEnabled = shouldProbeLocalWorkerIdentity()
 
   const refresh = useCallback(async () => {
+    if (!pollingEnabled) {
+      setIdentities([])
+      return
+    }
     const next = await readTrustedLocalComputerIdentities()
     setIdentities(next)
-  }, [])
+  }, [pollingEnabled])
 
   useEffect(() => {
+    if (!pollingEnabled) {
+      setIdentities([])
+      return
+    }
+
     let cancelled = false
     const run = async () => {
       const next = await readTrustedLocalComputerIdentities()
@@ -91,7 +111,7 @@ export const useTrustedLocalComputerIdentities = () => {
       window.removeEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, handleLocalNodeOnline)
       window.removeEventListener('focus', handleFocus)
     }
-  }, [])
+  }, [pollingEnabled])
 
   return { identities, refresh }
 }

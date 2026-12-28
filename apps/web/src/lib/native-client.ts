@@ -68,7 +68,11 @@ const getReactNativeMobileBridge = () => {
 const getNativeShellBridge = () => getElectronDesktopBridge() ?? getReactNativeMobileBridge()
 
 export const isElectronDesktopClient = () => Boolean(getElectronDesktopBridge())
-export const isReactNativeMobileClient = () => Boolean(getReactNativeMobileBridge())
+export const isReactNativeMobileClient = () => {
+  if (Boolean(getReactNativeMobileBridge())) return true
+  return typeof document !== 'undefined'
+    && document.documentElement.classList.contains('wemux-react-native-window')
+}
 
 export const isNativeClient = () => {
   if (typeof window === 'undefined') return false

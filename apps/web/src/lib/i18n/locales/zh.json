@@ -49,6 +49,7 @@
     "teams": "组织管理",
     "settings": "设置",
     "inbox": "收件箱",
+    "approvals": "审批",
     "agents": "Bots",
     "execution": "节点管理",
     "projectManagerAgent": "Bot 聊天",
@@ -1574,7 +1575,16 @@
     "featureBoardTitle": "Board",
     "featureBoardDesc": "追踪任务状态与处理节奏。",
     "featureAgentsTitle": "Bots",
-    "featureAgentsDesc": "统一查看模型、适配器和运行状态。"
+    "featureAgentsDesc": "统一查看模型、适配器和运行状态。",
+    "serverSelector": {
+      "title": "服务器地址",
+      "description": "默认连接 Wemux 官方服务，也可以填写你自行部署的 Wemux 服务器地址。",
+      "inputLabel": "服务器地址",
+      "save": "保存并重连",
+      "invalidUrl": "请输入以 http:// 或 https:// 开头的完整地址。",
+      "savedReconnecting": "已保存，正在重新连接…",
+      "switchHint": "切换服务器会退出当前登录状态。"
+    }
   },
   "dashboard": {
     "title": "仪表盘",
