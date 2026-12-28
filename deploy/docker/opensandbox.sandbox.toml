@@ -1,0 +1,67 @@
+# OpenSandbox server config for the local development environment.
+#
+# This file is a generic, publishable local-dev equivalent of the production
+# Docker-runtime profile. Production orchestration, credentials, and hosted
+# managed-cloud configuration stay outside this public repository.
+#
+# The server runs inside the compose container from
+# deploy/docker/docker-compose.opensandbox.yml. The host publishes port 8080
+# only on 127.0.0.1 (host loopback); inside the container the server listens on
+# all interfaces so Docker can forward that loopback-only mapping.
+#
+# Full reference: https://github.com/opensandbox-group/OpenSandbox/blob/main/server/configuration.md
+
+[server]
+host = "0.0.0.0"
+port = 8080
+# Return host-reachable sandbox endpoints (host publishes all ports on 127.0.0.1).
+eip = "127.0.0.1"
+max_sandbox_timeout_seconds = 86400
+
+[proxy]
+# Sandbox containers and the server container both use the default Docker
+# bridge network, so the server can reach sandbox container IPs directly.
+resolve_internal = true
+
+[log]
+level = "INFO"
+
+[runtime]
+type = "docker"
+execd_image = "opensandbox/execd:release-1.3.1"
+
+[docker]
+# Sandbox containers use the Docker bridge network, never host networking.
+network_mode = "bridge"
+# Sandbox ports (execd, desktop/noVNC, ...) are published on host loopback only.
+publish_host = "127.0.0.1"
+# The server runs in a container here: use the host gateway for server-side proxy
+# targets that must go through host-published ports. External endpoint URLs still
+# use [server].eip = "127.0.0.1" above.
+host_ip = "host.docker.internal"
+port_range_min = 40000
+port_range_max = 60000
+# Do not drop ALL: managed worker images may use gosu and need SETUID/SETGID.
+drop_capabilities = ["AUDIT_WRITE", "MKNOD", "NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_TIME", "SYS_TTY_CONFIG"]
+no_new_privileges = true
+pids_limit = 512
+
+[storage]
+# Empty list rejects every host bind mount (secure by default).
+allowed_host_paths = []
+
+[ingress]
+mode = "direct"
+
+[egress]
+image = "opensandbox/egress:release-1.3.1"
+mode = "dns+nft"
+readiness_timeout_seconds = 30.0
+
+[store]
+type = "sqlite"
+path = "/var/lib/opensandbox/opensandbox.db"
+
+[renew_intent]
+enabled = false
+min_interval_seconds = 60

@@ -111,6 +111,9 @@ jobs:
       - name: Unit tests (web)
         run: pnpm test:web
 
+      - name: OpenSandbox local dev config tests
+        run: pnpm test:opensandbox
+
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
 

@@ -45,6 +45,7 @@ const publicDocumentation = [
   'docs/HYBRID-DEV.md',
   'docs/ICONOGRAPHY.md',
   'docs/LINEAR-STYLE-UI-GUIDE.md',
+  'docs/OPENSANDBOX-DEV.md',
   'docs/SELF-HOSTING.md',
   'docs/TELEMETRY.md',
   'docs/TESTING-STRATEGY.md',
