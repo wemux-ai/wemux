@@ -1,3 +1,8 @@
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-worker/computer-host/updater modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, and updater gating.
+// [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
+// [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
+
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -35,7 +40,6 @@ import {
 } from './local-worker.mjs'
 import {
   createComputerHostIpcHandler,
-  isAuthorizedIpcSender,
   isComputerHostCommand,
   parseHostTrayState,
   requestWorkerHostApi,
@@ -44,13 +48,27 @@ import {
   createDesktopUpdateController,
   requestLocalWorkerActivity,
 } from './desktop-updater.mjs'
+import {
+  DESKTOP_SCHEME,
+  DESKTOP_WEB_URL_ENV,
+  DEFAULT_DEV_WEB_URL,
+  authorizeDesktopIpc,
+  buildLocalFallbackUrl,
+  evaluateNavigationPolicy,
+  evaluatePermissionDecision,
+  getRemotePartitionName,
+  getUrlOrigin,
+  resolveDesktopWebTarget,
+  resolveExternalHttpUrl,
+  resolveLocalWebTarget,
+} from './desktop-web-target.mjs'
 
 const { autoUpdater } = updater
-const DESKTOP_SCHEME = 'wemux-app'
 const DEEP_LINK_SCHEME = 'wemux'
 const DEFAULT_BOUNDS = { width: 1440, height: 960 }
 const DEV_LOAD_RETRY_DELAY_MS = 750
 const DEV_LOAD_MAX_ATTEMPTS = 4
+const REMOTE_LOAD_TIMEOUT_MS = 20_000
 const MEETING_MODELS = {
   'moss-transcribe': {
     fileName: 'moss-transcribe-q4_k.gguf',
@@ -115,6 +133,13 @@ let mainWindow = null
 let tray = null
 let isQuitting = false
 let pendingDeepLinks = []
+let windowMode = 'local'
+let windowTrustedOrigin = ''
+let localWebTarget = resolveLocalWebTarget({ isPackaged: false, devUrl: DEFAULT_DEV_WEB_URL })
+let configuredRemoteTarget = null
+let remoteFallbackInfo = null
+let windowSwitchInProgress = false
+let lastExternalOpen = { url: '', at: 0 }
 let workerTrayStatus = {
   running: false,
   online: false,
@@ -499,7 +524,20 @@ const toggleMainWindow = () => {
 
 const sendRendererEvent = (channel, payload) => {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return false
+  if (windowMode === 'remote') return false
   mainWindow.webContents.send(channel, payload)
+  return true
+}
+
+const openExternalHttpUrl = (url) => {
+  const externalUrl = resolveExternalHttpUrl(url)
+  if (!externalUrl) return false
+  const now = Date.now()
+  if (lastExternalOpen.url === externalUrl && now - lastExternalOpen.at < 1_000) return true
+  lastExternalOpen = { url: externalUrl, at: now }
+  void shell.openExternal(externalUrl).catch((error) => {
+    console.warn('[desktop] failed to open external url', error)
+  })
   return true
 }
 
@@ -806,12 +844,45 @@ const pairLocalWorkerInBackground = async (pairingCode) => {
   }
 }
 
+const describeFrontendMode = () => {
+  if (windowMode === 'remote') {
+    return `网页界面：远程 (${windowTrustedOrigin})`
+  }
+  if (remoteFallbackInfo) {
+    return '网页界面：内置本地（远程页面离线回退）'
+  }
+  return '网页界面：内置本地'
+}
+
+const switchToLocalFrontend = () => {
+  if (isQuitting || windowMode === 'local') return false
+  console.log('[desktop] switching frontend to local built-in target')
+  return Boolean(openMainWindow(localWebTarget, { fallback: null }))
+}
+
+const retryRemoteFrontend = () => {
+  if (isQuitting || !configuredRemoteTarget || windowMode !== 'local') return false
+  console.log(`[desktop] switching frontend to remote target ${configuredRemoteTarget.origin}`)
+  return Boolean(openMainWindow(configuredRemoteTarget, { fallback: null }))
+}
+
 const createTrayMenu = () => {
   const items = [
     { label: '打开 Wemux', click: showMainWindow },
+    { label: describeFrontendMode(), enabled: false },
+  ]
+  if (windowMode === 'remote') {
+    items.push({ label: '切换到内置本地前端', click: switchToLocalFrontend })
+  } else if (configuredRemoteTarget) {
+    items.push({
+      label: remoteFallbackInfo ? '重试远程前端' : '切换到远程前端',
+      click: retryRemoteFrontend,
+    })
+  }
+  items.push(
     { label: describeWorkerTrayStatus(), enabled: false },
     { label: describeHostTrayStatus(), enabled: false },
-  ]
+  )
   if (hostTrayState.available) {
     if (hostTrayState.computerId) {
       if (hostTrayState.approvalStatus === 'pending_approval' && hostTrayState.approvalCode) {
@@ -954,9 +1025,36 @@ const installDesktopUpdate = async () => {
   await desktopUpdateController.downloadNow({ manual: true })
 }
 
+const authorizeDesktopIpcEvent = (event, command) => {
+  const activeWindow = mainWindow
+  const hasMainWindow = Boolean(activeWindow && !activeWindow.isDestroyed())
+  const senderIsMainWindow = Boolean(hasMainWindow && event?.sender === activeWindow.webContents)
+  const senderFrame = event?.senderFrame ?? null
+  const senderIsMainFrame = Boolean(
+    senderIsMainWindow
+    && senderFrame
+    && activeWindow.webContents.mainFrame
+    && senderFrame === activeWindow.webContents.mainFrame,
+  )
+  const senderUrl = senderFrame?.url || event?.sender?.getURL?.() || ''
+  return authorizeDesktopIpc({
+    mode: windowMode,
+    command,
+    senderIsMainWindow,
+    senderIsMainFrame,
+    senderOrigin: getUrlOrigin(senderUrl),
+    trustedOrigin: windowTrustedOrigin,
+  })
+}
+
 const registerIpc = () => {
   ipcMain.handle('wemux:invoke', async (event, command, args = {}) => {
-    if (!isAuthorizedIpcSender(event.sender, mainWindow)) throw new Error('unauthorized renderer')
+    const authorization = authorizeDesktopIpcEvent(event, command)
+    if (!authorization.allowed) {
+      const safeCommand = typeof command === 'string' ? command.slice(0, 80) : '<invalid>'
+      console.warn(`[desktop] rejected desktop IPC ${safeCommand} (${authorization.reason})`)
+      throw new Error('unauthorized renderer')
+    }
     if (isComputerHostCommand(command)) {
       const computerHostHandler = createComputerHostIpcHandler({
         resolveWorkerPort: () => resolveLocalWorkerPortForHostApi(),
@@ -1081,84 +1179,199 @@ const registerAppProtocol = () => {
   })
 }
 
-const createMainWindow = async () => {
-  console.log('[desktop] creating main window')
-  const saved = resolveWindowState()
-  const windowIcon = resolveAppIconPath()
-  mainWindow = new BrowserWindow({
-    ...DEFAULT_BOUNDS,
-    ...saved,
-    minWidth: 960,
-    minHeight: 640,
-    show: false,
-    title: 'Wemux',
-    icon: windowIcon,
-    backgroundColor: isMac ? '#00000000' : '#09090b',
-    titleBarStyle: isMac ? 'hiddenInset' : 'default',
-    trafficLightPosition: isMac ? { x: 16, y: 20 } : undefined,
-    vibrancy: isMac ? 'sidebar' : undefined,
-    visualEffectState: isMac ? 'active' : undefined,
-    webPreferences: {
-      preload: path.join(moduleDirectory, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
+const configureSessionPermissions = (sessionInstance, expectedMode, expectedRemoteOrigin = null) => {
+  const allowPermission = ({ webContents, permission, requestingOrigin, details }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false
+    if (windowMode !== expectedMode) return false
+    if (expectedRemoteOrigin && windowTrustedOrigin !== expectedRemoteOrigin) return false
+    if (webContents !== mainWindow.webContents) return false
+    const requestOrigin = getUrlOrigin(
+      details?.requestingUrl
+      || details?.securityOrigin
+      || requestingOrigin
+      || webContents.getURL(),
+    )
+    const decision = evaluatePermissionDecision({
+      mode: expectedMode,
+      permission,
+      webContentsIsMainWindow: true,
+      isMainFrame: details?.isMainFrame === true,
+      origin: requestOrigin,
+      trustedOrigin: windowTrustedOrigin,
+    })
+    if (!decision.allowed) {
+      console.warn(`[desktop] denied permission ${String(permission)} (${decision.reason})`)
+    }
+    return decision.allowed
+  }
+
+  sessionInstance.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(allowPermission({ webContents, permission, details }))
+  })
+  sessionInstance.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => (
+    allowPermission({ webContents, permission, requestingOrigin, details })
+  ))
+}
+
+const resolveTargetSession = (target) => {
+  if (target.mode === 'remote') {
+    const remoteSession = session.fromPartition(getRemotePartitionName(target.origin))
+    configureSessionPermissions(remoteSession, 'remote', target.origin)
+    return remoteSession
+  }
+  configureSessionPermissions(session.defaultSession, 'local')
+  return session.defaultSession
+}
+
+const attachWindowSecurity = (window, target, { onBlockedRemoteMainFrameRedirect } = {}) => {
+  const webContents = window.webContents
+  const trustedOrigin = target.origin
+  webContents.setWindowOpenHandler(({ url }) => {
+    openExternalHttpUrl(url)
+    return { action: 'deny' }
+  })
+  webContents.on('will-attach-webview', (event) => {
+    event.preventDefault()
+    console.warn(`[desktop] blocked webview attachment in ${target.mode} window`)
+  })
+
+  const handleNavigation = ({ event, url, isMainFrame, isRedirect }) => {
+    const policy = evaluateNavigationPolicy({ url, trustedOrigin, isMainFrame })
+    if (policy.allowed) return
+    event.preventDefault()
+    console.warn(`[desktop] blocked ${isRedirect ? 'redirect' : 'navigation'} in ${target.mode} window to ${String(url)} (${policy.reason}, mainFrame=${isMainFrame})`)
+    if (isMainFrame && !isRedirect) openExternalHttpUrl(url)
+    if (target.mode === 'remote' && isMainFrame && isRedirect) {
+      onBlockedRemoteMainFrameRedirect?.(policy.reason)
+    }
+  }
+
+  webContents.on('will-navigate', (event, legacyUrl) => {
+    const url = typeof event?.url === 'string' ? event.url : legacyUrl
+    handleNavigation({ event, url, isMainFrame: true, isRedirect: false })
+  })
+  webContents.on('will-redirect', (event, legacyUrl, _isInPlace, legacyIsMainFrame) => {
+    const url = typeof event?.url === 'string' ? event.url : legacyUrl
+    const isMainFrame = typeof event?.isMainFrame === 'boolean'
+      ? event.isMainFrame
+      : legacyIsMainFrame !== false
+    handleNavigation({ event, url, isMainFrame, isRedirect: true })
+  })
+  webContents.on('will-frame-navigate', (event, legacyUrl, _isInPlace, legacyIsMainFrame) => {
+    const url = typeof event?.url === 'string' ? event.url : legacyUrl
+    let isMainFrame = true
+    if (typeof event?.isMainFrame === 'boolean') isMainFrame = event.isMainFrame
+    else if (typeof legacyIsMainFrame === 'boolean') isMainFrame = legacyIsMainFrame
+    handleNavigation({ event, url, isMainFrame, isRedirect: false })
+  })
+}
+
+const loadMainWindow = async (window, target, { saved, fallback = null } = {}) => {
+  const webContents = window.webContents
+  let rendererReadyToShow = false
+  window.once('ready-to-show', () => {
+    rendererReadyToShow = true
+    if (window === mainWindow) console.log('[desktop] main window ready to show')
+  })
+
+  let remoteLoaded = false
+  let fallbackRequested = false
+  let loadTimer = null
+  const requestRemoteFallback = (reason) => {
+    if (fallbackRequested || isQuitting) return
+    if (window !== mainWindow || window.isDestroyed()) return
+    fallbackRequested = true
+    if (loadTimer) {
+      clearTimeout(loadTimer)
+      loadTimer = null
+    }
+    console.warn(`[desktop] remote frontend unavailable (${reason}); switching to local built-in frontend`)
+    setTimeout(() => {
+      if (isQuitting || window !== mainWindow || window.isDestroyed()) return
+      openMainWindow(localWebTarget, { fallback: { reason, at: Date.now() } })
+    }, 0)
+  }
+
+  attachWindowSecurity(window, target, {
+    onBlockedRemoteMainFrameRedirect: (reason) => {
+      if (target.mode !== 'remote' || remoteLoaded) return
+      requestRemoteFallback(`unauthorized_redirect:${reason}`)
     },
   })
 
-  mainWindow.on('close', (event) => {
-    if (isQuitting) return
-    event.preventDefault()
-    mainWindow.hide()
-  })
-  mainWindow.on('move', scheduleWindowStateSave)
-  mainWindow.on('resize', scheduleWindowStateSave)
-  mainWindow.on('maximize', scheduleWindowStateSave)
-  mainWindow.on('unmaximize', scheduleWindowStateSave)
-  if (isMac) {
-    mainWindow.on('enter-full-screen', () => mainWindow?.setVibrancy(null))
-    mainWindow.on('leave-full-screen', () => mainWindow?.setVibrancy('sidebar'))
-  }
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowedOrigin = app.isPackaged ? `${DESKTOP_SCHEME}://local` : new URL(process.env.WEMUX_DESKTOP_DEV_URL || 'http://127.0.0.1:15173/chat').origin
-    if (new URL(url).origin === allowedOrigin) return
-    event.preventDefault()
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-  })
-  mainWindow.webContents.on('did-finish-load', () => {
+  webContents.on('did-finish-load', () => {
+    if (window !== mainWindow) return
+    if (target.mode === 'remote') {
+      remoteLoaded = true
+      if (loadTimer) {
+        clearTimeout(loadTimer)
+        loadTimer = null
+      }
+      console.log(`[desktop] remote frontend loaded ${target.origin}`)
+      return
+    }
+    if (fallback) {
+      webContents.send('wemux:remote-fallback', { reason: fallback.reason, at: fallback.at })
+    }
     if (pendingDeepLinks.length > 0) {
       const urls = pendingDeepLinks
       pendingDeepLinks = []
-      mainWindow?.webContents.send('wemux:deep-link', urls)
+      webContents.send('wemux:deep-link', urls)
     }
   })
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl) => {
-    console.error(`[desktop] failed to load ${validatedUrl}: ${errorCode} ${errorDescription}`)
-  })
-  mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    console.error(`[desktop] renderer process exited: ${details.reason}`)
-  })
-  let rendererReadyToShow = false
-  mainWindow.once('ready-to-show', () => {
-    rendererReadyToShow = true
-    console.log('[desktop] main window ready to show')
+
+  webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+    const location = validatedUrl || target.origin
+    if (target.mode === 'remote' && isMainFrame !== false) {
+      console.error(`[desktop] remote frontend load failed ${location}: ${errorCode} ${errorDescription}`)
+      if (errorCode === -3) return
+      requestRemoteFallback(`did-fail-load:${errorCode}`)
+      return
+    }
+    console.error(`[desktop] failed to load ${location}: ${errorCode} ${errorDescription}`)
   })
 
-  const initialUrl = app.isPackaged
-    ? `${DESKTOP_SCHEME}://local/chat`
-    : process.env.WEMUX_DESKTOP_DEV_URL || 'http://127.0.0.1:15173/chat'
+  if (target.mode === 'remote') {
+    webContents.on('did-fail-provisional-load', (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
+      console.error(`[desktop] remote provisional load failed ${validatedUrl || target.origin}: ${errorCode} ${errorDescription}`)
+      if (isMainFrame === false || errorCode === -3) return
+      requestRemoteFallback(`did-fail-provisional-load:${errorCode}`)
+    })
+    webContents.on('render-process-gone', (_event, details) => {
+      console.error(`[desktop] remote renderer process exited: ${details?.reason || 'unknown'}`)
+      requestRemoteFallback(`render-process-gone:${details?.reason || 'unknown'}`)
+    })
+  } else {
+    webContents.on('render-process-gone', (_event, details) => {
+      console.error(`[desktop] renderer process exited: ${details?.reason || 'unknown'}`)
+    })
+  }
+
+  if (target.mode === 'remote') {
+    loadTimer = setTimeout(() => requestRemoteFallback('load_timeout'), REMOTE_LOAD_TIMEOUT_MS)
+    try {
+      await window.loadURL(target.url)
+    } catch (error) {
+      if (!fallbackRequested && !isQuitting && window === mainWindow && !window.isDestroyed()) {
+        console.error(`[desktop] failed to load remote frontend ${target.origin}`, error)
+        requestRemoteFallback(`load-error:${error?.code || 'unknown'}`)
+      }
+      return
+    }
+    if (isQuitting || window !== mainWindow || window.isDestroyed()) return
+    if (saved?.maximized) window.maximize()
+    showMainWindow()
+    console.log(`[desktop] main window loaded ${target.url}`)
+    return
+  }
+
+  const initialUrl = fallback ? buildLocalFallbackUrl(target.url) : target.url
   const retryableDevLoadError = (error) => !app.isPackaged
     && (String(error?.code) === '-3' || String(error?.message).includes('ERR_ABORTED'))
 
   for (let attempt = 1; attempt <= DEV_LOAD_MAX_ATTEMPTS; attempt += 1) {
     try {
-      await mainWindow.loadURL(initialUrl)
+      await window.loadURL(initialUrl)
       break
     } catch (error) {
       if (!retryableDevLoadError(error) || attempt === DEV_LOAD_MAX_ATTEMPTS) throw error
@@ -1166,9 +1379,97 @@ const createMainWindow = async () => {
       await new Promise((resolve) => setTimeout(resolve, DEV_LOAD_RETRY_DELAY_MS))
     }
   }
+  if (isQuitting || window !== mainWindow || window.isDestroyed()) return
   console.log(`[desktop] main window loaded ${initialUrl}`)
-  if (saved.maximized) mainWindow.maximize()
-  if (rendererReadyToShow || !mainWindow.isVisible()) showMainWindow()
+  if (saved?.maximized) window.maximize()
+  if (rendererReadyToShow || !window.isVisible()) showMainWindow()
+}
+
+const openMainWindow = (target, { fallback = null } = {}) => {
+  if (isQuitting) return null
+  if (windowSwitchInProgress) {
+    console.warn('[desktop] ignored overlapping main window switch')
+    return null
+  }
+  if (!target || (target.mode !== 'local' && target.mode !== 'remote')) {
+    throw new Error('invalid desktop web target')
+  }
+  windowSwitchInProgress = true
+  try {
+    const previousWindow = mainWindow
+    if (previousWindow && !previousWindow.isDestroyed()) {
+      persistWindowState()
+    }
+    clearTimeout(stateSaveTimer)
+    stateSaveTimer = null
+    const saved = resolveWindowState()
+    const windowIcon = resolveAppIconPath()
+    const targetSession = resolveTargetSession(target)
+    console.log(`[desktop] creating main window (${target.mode}${target.mode === 'remote' ? `:${target.origin}` : ''}${fallback ? ', local fallback' : ''})`)
+    const window = new BrowserWindow({
+      ...DEFAULT_BOUNDS,
+      ...saved,
+      minWidth: 960,
+      minHeight: 640,
+      show: false,
+      title: 'Wemux',
+      icon: windowIcon,
+      backgroundColor: isMac ? '#00000000' : '#09090b',
+      titleBarStyle: isMac ? 'hiddenInset' : 'default',
+      trafficLightPosition: isMac ? { x: 16, y: 20 } : undefined,
+      vibrancy: isMac ? 'sidebar' : undefined,
+      visualEffectState: isMac ? 'active' : undefined,
+      webPreferences: {
+        ...(target.mode === 'local' ? { preload: path.join(moduleDirectory, 'preload.cjs') } : {}),
+        session: targetSession,
+        contextIsolation: true,
+        nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
+        nodeIntegrationInWorker: false,
+        sandbox: true,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        webviewTag: false,
+      },
+    })
+    mainWindow = window
+    windowMode = target.mode
+    windowTrustedOrigin = target.origin
+    remoteFallbackInfo = fallback
+    const isCurrentWindow = () => mainWindow === window && !window.isDestroyed()
+    const saveGeometry = () => {
+      if (isCurrentWindow()) scheduleWindowStateSave()
+    }
+
+    window.on('close', (event) => {
+      if (isQuitting) return
+      event.preventDefault()
+      window.hide()
+    })
+    window.on('move', saveGeometry)
+    window.on('resize', saveGeometry)
+    window.on('maximize', saveGeometry)
+    window.on('unmaximize', saveGeometry)
+    if (isMac) {
+      window.on('enter-full-screen', () => {
+        if (isCurrentWindow()) window.setVibrancy(null)
+      })
+      window.on('leave-full-screen', () => {
+        if (isCurrentWindow()) window.setVibrancy('sidebar')
+      })
+    }
+
+    if (previousWindow && previousWindow !== window && !previousWindow.isDestroyed()) {
+      previousWindow.destroy()
+    }
+    const loadPromise = loadMainWindow(window, target, { saved, fallback })
+    void loadPromise.catch((error) => {
+      console.error(`[desktop] failed to load main window (${target.mode})`, error)
+    })
+    return window
+  } finally {
+    windowSwitchInProgress = false
+  }
 }
 
 const registerDeepLinkProtocol = () => {
@@ -1200,8 +1501,12 @@ if (!gotSingleInstanceLock) {
     persistWindowState()
   })
   app.on('activate', () => {
-    if (mainWindow) showMainWindow()
-    else void createMainWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      showMainWindow()
+      return
+    }
+    const target = windowMode === 'remote' && configuredRemoteTarget ? configuredRemoteTarget : localWebTarget
+    openMainWindow(target, { fallback: remoteFallbackInfo })
   })
   app.on('window-all-closed', () => {
     if (!isMac) app.quit()
@@ -1217,14 +1522,22 @@ if (!gotSingleInstanceLock) {
       registerIpc()
       configureUpdater()
 
-      session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-        const isMainWindow = webContents === mainWindow?.webContents
-        callback(permission === 'notifications' || (permission === 'media' && isMainWindow))
+      const devUrl = process.env.WEMUX_DESKTOP_DEV_URL || DEFAULT_DEV_WEB_URL
+      localWebTarget = resolveLocalWebTarget({ isPackaged: app.isPackaged, devUrl })
+      const initialTarget = resolveDesktopWebTarget({
+        env: process.env,
+        isPackaged: app.isPackaged,
+        devUrl,
       })
-      session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
-        const isMainWindow = webContents === mainWindow?.webContents
-        return permission === 'media' && isMainWindow
-      })
+      if (initialTarget.invalidRemoteConfigReason) {
+        console.warn(`[desktop] ignoring invalid ${DESKTOP_WEB_URL_ENV} (${initialTarget.invalidRemoteConfigReason}); using local built-in frontend`)
+      } else if (initialTarget.mode === 'remote') {
+        configuredRemoteTarget = initialTarget
+        console.log(`[desktop] remote web frontend enabled: ${initialTarget.origin}`)
+      } else {
+        console.log(`[desktop] local built-in web frontend enabled: ${initialTarget.url}`)
+      }
+
       Menu.setApplicationMenu(Menu.buildFromTemplate([
         ...(isMac ? [{ role: 'appMenu' }] : []),
         { role: 'editMenu' },
@@ -1243,7 +1556,7 @@ if (!gotSingleInstanceLock) {
         copyright: 'Wemux',
       })
       createTray()
-      await createMainWindow()
+      openMainWindow(initialTarget)
       void ensureLocalWorkerInBackground()
       globalShortcut.register('CommandOrControl+Shift+W', toggleMainWindow)
       dispatchDeepLinks(takeDeepLinksFromArgv(process.argv))
