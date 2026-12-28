@@ -1,5 +1,5 @@
-// [INPUT]: Loopback worker local API host requests, active computer lease state, and host/enroll client helpers.
-// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop.
+// [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, and host/enroll client helpers.
+// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop; cross-origin/simple/non-loopback writes fail closed with 403 before mutation.
 // [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1/P2).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -28,6 +28,13 @@ import {
   refreshHostCapabilitiesFromRuntime,
   stopHostRuntime,
 } from '../host/host-manager'
+import {
+  authorizeLocalWorkerWriteRequest,
+  isLoopbackLocalRequest,
+  isStateChangingLocalApiMethod,
+} from './write-auth'
+
+export { isLoopbackLocalRequest } from './write-auth'
 
 const attachHostControlState = (status: WorkerHostStatusResponse): WorkerHostStatusResponse => {
   const controller = getActiveHostComputerController(loadWorkerConfig())
@@ -43,12 +50,6 @@ const attachHostControlState = (status: WorkerHostStatusResponse): WorkerHostSta
       ...(lease.holderActorId ? { holderActorId: lease.holderActorId } : {}),
     },
   }
-}
-
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-
-export const isLoopbackLocalRequest = (remoteAddress?: string) => {
-  return LOOPBACK_ADDRESSES.has((remoteAddress ?? '').trim().toLowerCase())
 }
 
 type SendJson = (response: http.ServerResponse, statusCode: number, payload: unknown) => void
@@ -77,6 +78,19 @@ export const handleHostLocalApiRequest = async (params: {
   const { request, response, url, sendJson, readJsonBody } = params
   if (!url.pathname.startsWith('/api/host/')) {
     return false
+  }
+
+  if (isStateChangingLocalApiMethod(request.method)) {
+    const authorization = authorizeLocalWorkerWriteRequest({
+      method: request.method,
+      remoteAddress: request.socket.remoteAddress,
+      localPort: request.socket.localPort,
+      headers: request.headers,
+    })
+    if (!authorization.allowed) {
+      sendJson(response, authorization.statusCode, { message: authorization.message, code: authorization.code })
+      return true
+    }
   }
 
   if (!isLoopbackLocalRequest(request.socket.remoteAddress)) {

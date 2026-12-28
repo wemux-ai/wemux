@@ -50,6 +50,12 @@ import {
   handlePreviewMeshBridgeUpgrade,
 } from './preview-mesh-bridge'
 import { handleHostLocalApiRequest } from './host-routes'
+import {
+  authorizeLocalWorkerWriteRequest,
+  isLoopbackLocalRequest,
+  isStateChangingLocalApiMethod,
+  parseLoopbackRequestHost,
+} from './write-auth'
 import { buildHostStatus } from '../host/host-manager'
 import {
   dismissCodexDeviceLogin,
@@ -331,6 +337,15 @@ const handleTerminalDirectUpgrade = (
     return
   }
 
+  const host = Array.isArray(request.headers.host) ? request.headers.host[0] : request.headers.host
+  if (
+    !isLoopbackLocalRequest(request.socket.remoteAddress)
+    || !parseLoopbackRequestHost(host, request.socket.localPort)
+  ) {
+    socket.destroy()
+    return
+  }
+
   const origin = Array.isArray(request.headers.origin) ? request.headers.origin[0] : request.headers.origin
   if (!isAllowedLocalTerminalDirectOrigin(origin)) {
     socket.destroy()
@@ -477,6 +492,19 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
 
       if (await handlePreviewMeshBridgeHttp(request, response)) {
         return
+      }
+
+      if (isStateChangingLocalApiMethod(request.method)) {
+        const authorization = authorizeLocalWorkerWriteRequest({
+          method: request.method,
+          remoteAddress: request.socket.remoteAddress,
+          localPort: request.socket.localPort,
+          headers: request.headers,
+        })
+        if (!authorization.allowed) {
+          sendJson(response, authorization.statusCode, { message: authorization.message, code: authorization.code })
+          return
+        }
       }
 
       if (await handleHostLocalApiRequest({ request, response, url, sendJson, readJsonBody })) {
