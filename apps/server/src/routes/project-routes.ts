@@ -30,6 +30,7 @@ import { getGitCredentialById, normalizeGitCredentialHost } from '../services/gi
 import { getGitHubAppInstallationById, getGitHubAppInstallationForUser, isGitHubAppInstallationAccessibleToUser } from '../services/github-app-installation-store'
 import { hasInvalidManagedScopePlaceholder, resolveDefaultLocalProjectRootPath, resolveManagedPath } from '../services/local-project-root'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { botPlacementService } from '../services/bot-placement-service'
 import { saveProjectGitCredentialBinding, saveProjectGitHubAppInstallationBinding } from '../services/project-git-binding-store'
 import { deleteProjectRootDirectory } from '../services/project-delete-service'
 import { autoImportProjectRuntimeEnvironment, summarizeProjectRuntimeEnvironmentImport } from '../services/project-runtime-environment-import-service'
@@ -1315,12 +1316,26 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     if (executorId) {
       const visibleExecutors = listVisibleExecutorsForUser(userId)
       const visibleExecutorIds = new Set(visibleExecutors.map((executor) => executor.executorId))
-      if (!visibleExecutorIds.has(executorId)) {
+      if (!visibleExecutorIds.has(executorId) && !isManagedCloudAutoExecutorId(executorId)) {
         return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
       }
       const matchedExecutor = visibleExecutors.find((executor) => executor.executorId === executorId)
-      if (!getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
+      if (matchedExecutor && !getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
         return c.json({ message: getManagedCloudGate().devOnlyMessage }, 403)
+      }
+      if (session.customAgentId?.trim()) {
+        const placement = await botPlacementService.resolveBotExecutionPlacement({
+          ownerUserId: userId,
+          botId: session.customAgentId.trim(),
+          workItemKind: 'chat-turn',
+          explicitExecutorId: executorId,
+          workspaceId: session.workspaceId?.trim() || null,
+          state,
+          ensureCloud: false,
+        })
+        if (!placement.ok) {
+          return c.json({ code: placement.code, message: placement.message }, placement.status as 400)
+        }
       }
     }
 

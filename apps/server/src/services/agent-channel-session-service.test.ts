@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ExecutorRecord } from '@shared/types'
-import { findAgentChannelSession, resolveAgentChannelActingUserId, resolveAgentChannelExecutorId } from './agent-channel-session-service'
+import type { AppState } from '@shared/types'
+import { ensureAgentChannelSession, findAgentChannelSession, resolveAgentChannelActingUserId, resolveAgentChannelExecutorId } from './agent-channel-session-service'
+import type { BotPlacementService } from './bot-placement-service'
 
 const executor = (executorId: string, status: ExecutorRecord['status']) => ({ executorId, status })
 
@@ -77,4 +79,58 @@ test('findAgentChannelSession isolates channel sessions by workspace', () => {
     sourceChannel: 'telegram',
     externalConversationId: 'telegram:100',
   })?.id, 's3')
+})
+
+test('ensureAgentChannelSession uses unified Bot placement executor and refuses to fall back when placement fails', async () => {
+  const state = {
+    mainChatSessions: [],
+    selectedMainChatSessionId: '',
+  } as unknown as AppState
+  const successfulPlacement = {
+    resolveBotExecutionPlacement: async () => ({
+      ok: true as const,
+      decision: {
+        resolved: { nodeId: 'computer-1', kind: 'computer' as const, displayName: 'Studio Mac' },
+        target: { kind: 'computer' as const, computerId: 'computer-1' },
+        source: 'binding-compat' as const,
+        fallback: false as const,
+        why: 'bound',
+      },
+      executorId: 'computer-1',
+      executor: null,
+      cloudEnsured: false,
+    }),
+  } as unknown as BotPlacementService
+
+  const created = await ensureAgentChannelSession({
+    state,
+    agentId: 'agent-1',
+    ownerUserId: 'user-a',
+    title: 'Telegram',
+    sourceChannel: 'telegram',
+    externalConversationId: 'telegram:1',
+  }, { placementService: successfulPlacement })
+  assert.equal(created.executorId, 'computer-1')
+  assert.equal(created.session.executorId, 'computer-1')
+
+  const failingPlacement = {
+    resolveBotExecutionPlacement: async () => ({
+      ok: false as const,
+      code: 'computer_offline' as const,
+      status: 503 as const,
+      message: '目标电脑当前离线，无法执行任务。',
+    }),
+  } as unknown as BotPlacementService
+  const failed = await ensureAgentChannelSession({
+    state,
+    agentId: 'agent-1',
+    ownerUserId: 'user-a',
+    title: 'Telegram 2',
+    sourceChannel: 'telegram',
+    externalConversationId: 'telegram:2',
+  }, { placementService: failingPlacement })
+  assert.equal(failed.executorId, undefined)
+  assert.equal(failed.session.executorId, undefined)
+  assert.equal(failed.placement.ok, false)
+  if (!failed.placement.ok) assert.equal(failed.placement.code, 'computer_offline')
 })

@@ -327,8 +327,7 @@ export function useChatRouteStreamActions({
     routeState.setImages([])
     routeState.setReplyToMessageId('')
     const activeSessionId = routeState.activeSession.id
-    const localWorkerExecutorId = routeState.localWorkerExecutorId.trim()
-    const targetExecutorId = routeState.activeSession.executorId?.trim() || localWorkerExecutorId || routeState.effectiveExecutorId
+    const targetExecutorId = routeState.activeSession.executorId?.trim() || routeState.effectiveExecutorId
     const targetExecutor = routeState.executors.find((executor) => executor.executorId === targetExecutorId)
     const selectedExecutorOffline = Boolean(
       targetExecutorId
@@ -358,7 +357,7 @@ export function useChatRouteStreamActions({
       return
     }
 
-    await processSend(userMessage, activeSessionId, value, '', localWorkerExecutorId)
+    await processSend(userMessage, activeSessionId, value, '', '')
   }
 
   useEffect(() => {
@@ -377,8 +376,8 @@ export function useChatRouteStreamActions({
 
     const [nextMessage, ...restQueue] = routeState.messageQueue
     routeState.setMessageQueue(restQueue)
-    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content, '', routeState.localWorkerExecutorId)
-  }, [routeState.activeSession, routeState.isStreaming, routeState.messageQueue.length, routeState.localWorkerExecutorId, routeState.selectedExecutor?.status])
+    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content, '', '')
+  }, [routeState.activeSession, routeState.isStreaming, routeState.messageQueue.length, routeState.selectedExecutor?.status])
 
   const handleStopStreaming = () => {
     const activeSessionId = routeState.activeSession?.id

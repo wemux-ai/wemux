@@ -247,7 +247,7 @@ test('/api/bots CRUD aliases expose BotDto while keeping ownership isolation', a
   assert.equal(created.bot.name, '狸猫')
   assert.equal(created.bot.isPrimary, true)
   assert.equal(created.bot.defaultTargetSummary.kind, 'cloud-headless')
-  assert.equal(created.bot.defaultTargetSummary.runtimeEnforced, false)
+  assert.equal(created.bot.defaultTargetSummary.runtimeEnforced, true)
   assert.ok(Array.isArray(created.syncStatus.warnings))
 
   const duplicate = await app.request('/api/bots', {
@@ -334,8 +334,8 @@ test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and 
   assert.deepEqual(initialPayload.effectivePolicy.target, { kind: 'cloud-headless' })
   assert.equal(initialPayload.effectivePolicy.source, 'system-default')
   assert.equal(initialPayload.effectivePolicy.allowAgentChoice, false)
-  assert.equal(initialPayload.effectivePolicy.runtimeEnforced, false)
-  assert.ok(initialPayload.effectivePolicy.note)
+  assert.equal(initialPayload.effectivePolicy.runtimeEnforced, true)
+  assert.equal(initialPayload.effectivePolicy.note, undefined)
 
   const put = await app.request('/api/bots/bot-a/placement-policy', {
     method: 'PUT',
@@ -355,8 +355,8 @@ test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and 
   assert.equal(putPayload.policy.allowAgentChoice, true)
   assert.equal(putPayload.effectivePolicy.source, 'bot-default')
   assert.equal(putPayload.effectivePolicy.allowAgentChoice, true)
-  assert.equal(putPayload.effectivePolicy.runtimeEnforced, false)
-  assert.ok(putPayload.effectivePolicy.note)
+  assert.equal(putPayload.effectivePolicy.runtimeEnforced, true)
+  assert.equal(putPayload.effectivePolicy.note, undefined)
 
   const flatPut = await app.request('/api/bots/bot-a/placement-policy', {
     method: 'PUT',

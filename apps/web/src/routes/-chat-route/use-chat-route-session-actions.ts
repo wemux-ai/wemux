@@ -10,8 +10,6 @@ import {
   buildMessagesFromSession,
   findCreatedChatSession,
   getSessionAgentId,
-  resolveAgentDefaultExecutorId,
-  resolveMainChatSessionCreateExecutorId,
   text,
 } from './chat-route-helpers'
 import type { ChatRouteState } from './use-chat-route-state'
@@ -42,24 +40,8 @@ export function useChatRouteSessionActions({
     }
 
     const targetAgentId = routeState.selectedChatAgent.id
-    const agentDefaultExecutorId = resolveAgentDefaultExecutorId(routeState.activeCustomAgent)
-    const inheritedExecutorId = routeState.isDesktopClient
-      ? ''
-      : resolveMainChatSessionCreateExecutorId({
-          isDesktopClient: false,
-          localWorkerExecutorId: routeState.localWorkerExecutorId,
-          inheritedExecutorId: routeState.activeSession?.executorId || agentDefaultExecutorId,
-          isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
-        })
     const createPayload = {
-      ...(inheritedExecutorId
-        ? {
-            executorId: inheritedExecutorId,
-            executionModel: routeState.selectedModel.trim() || undefined,
-          }
-        : {}),
       workspaceId: routeState.currentWorkspaceId.trim() || undefined,
-      ...(routeState.isDesktopClient ? { preferLocalExecution: true } : {}),
     }
     routeState.setBusy(true)
     try {
@@ -168,20 +150,8 @@ export function useChatRouteSessionActions({
       return
     }
 
-    const agentRecord = routeState.enabledCustomAgents.find((agent) => agent.id === agentId)
-      ?? routeState.availableAgents.find((agent) => agent.id === agentId)
-    const agentDefaultExecutorId = resolveAgentDefaultExecutorId(agentRecord)
-    const requestedExecutorId = routeState.isDesktopClient
-      ? ''
-      : resolveMainChatSessionCreateExecutorId({
-          isDesktopClient: false,
-          inheritedExecutorId: agentDefaultExecutorId,
-          isExecutorVisible: (executorId) => routeState.executors.some((executor) => executor.executorId === executorId),
-        })
     const createPayload = {
-      ...(requestedExecutorId ? { executorId: requestedExecutorId } : {}),
       workspaceId: routeState.currentWorkspaceId.trim() || undefined,
-      ...(routeState.isDesktopClient ? { preferLocalExecution: true } : {}),
     }
 
     routeState.setBusy(true)

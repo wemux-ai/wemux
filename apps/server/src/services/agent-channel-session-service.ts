@@ -1,6 +1,6 @@
 // [INPUT]: Agent ownership, external-conversation identity, main-chat state, and visible executors.
 // [OUTPUT]: One reusable external-channel main-chat session bound to a currently usable executor.
-// [POS]: Shared Telegram/Feishu session coordinator between channel transports and main-chat execution.
+// [POS]: Shared channel session coordinator; resolves Bot placement through bot-placement-service before main-chat execution.
 // [PROTOCOL]: Update this header when changing responsibilities, then check AGENTS.md.
 import type { AppState, ExecutorRecord, MainChatSession } from '@shared/types'
 import { readCustomAgentConfig } from '@shared/custom-agent'
@@ -11,6 +11,7 @@ import { getAllUsers } from '../repositories/auth'
 import type { AgentRecord } from '../repositories/agent'
 import { createMainChatSession } from '../routes/project-main-chat'
 import { resolveNewMainChatSessionDefaults } from '../routes/project-main-chat-session'
+import { botPlacementService, type BotExecutionPlacementResult, type BotPlacementService } from './bot-placement-service'
 
 const trimString = (value?: string | null) => value?.trim() || undefined
 
@@ -121,7 +122,26 @@ export const findAgentChannelSession = (
   ))
 }
 
-export const ensureAgentChannelSession = (params: {
+export const resolveAgentChannelSessionPlacement = async (
+  params: {
+    ownerUserId: string
+    agentId: string
+    workspaceId?: string | null
+    existingExecutorId?: string | null
+  },
+  deps?: { placementService?: BotPlacementService },
+): Promise<BotExecutionPlacementResult> => {
+  const placementService = deps?.placementService ?? botPlacementService
+  return placementService.resolveBotExecutionPlacement({
+    ownerUserId: params.ownerUserId,
+    botId: params.agentId,
+    workItemKind: 'chat-turn',
+    sessionExecutorId: params.existingExecutorId?.trim() || null,
+    workspaceId: params.workspaceId?.trim() || null,
+  })
+}
+
+export const ensureAgentChannelSession = async (params: {
   state: AppState
   agentId: string
   ownerUserId: string
@@ -132,7 +152,7 @@ export const ensureAgentChannelSession = (params: {
   externalUserId?: string
   externalChatId?: string
   externalThreadId?: string
-}) => {
+}, deps?: { placementService?: BotPlacementService }) => {
   const workspaceId = params.workspaceId?.trim() || undefined
   const existingSession = findAgentChannelSession(params.state.mainChatSessions, {
     agentId: params.agentId,
@@ -145,10 +165,15 @@ export const ensureAgentChannelSession = (params: {
     selectedSessionId: params.state.selectedMainChatSessionId,
     customAgentId: params.agentId,
   })
-  const executorId = resolveAgentChannelExecutorId(
-    listVisibleExecutorsForUser(params.ownerUserId),
-    [existingSession?.executorId],
-  )
+  const placement = await resolveAgentChannelSessionPlacement({
+    ownerUserId: params.ownerUserId,
+    agentId: params.agentId,
+    workspaceId,
+    existingExecutorId: existingSession?.executorId,
+  }, deps)
+  const executorId = placement.ok
+    ? placement.executorId
+    : existingSession?.executorId?.trim() || undefined
 
   if (existingSession) {
     const nextSession = updateSession(existingSession, {
@@ -160,6 +185,7 @@ export const ensureAgentChannelSession = (params: {
       state: replaceSession(params.state, existingSession.id, nextSession),
       session: nextSession,
       executorId: nextSession.executorId,
+      placement,
     }
   }
 
@@ -186,5 +212,6 @@ export const ensureAgentChannelSession = (params: {
     },
     session,
     executorId,
+    placement,
   }
 }

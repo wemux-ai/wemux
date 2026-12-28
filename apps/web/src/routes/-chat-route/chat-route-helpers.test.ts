@@ -372,12 +372,12 @@ test('resolveEffectiveMainChatExecutorId prefers session binding over agent defa
   ), 'agent-default')
 })
 
-test('shouldBindMainChatSessionToLocalWorker binds desktop sessions that are not on the local worker', () => {
+test('shouldBindMainChatSessionToLocalWorker never auto-binds desktop sessions without explicit local selection', () => {
   assert.equal(shouldBindMainChatSessionToLocalWorker({
     isDesktopClient: true,
     localWorkerExecutorId: 'local-exec',
     sessionExecutorId: 'managed-cloud:auto',
-  }), true)
+  }), false)
   assert.equal(shouldBindMainChatSessionToLocalWorker({
     isDesktopClient: true,
     localWorkerExecutorId: 'local-exec',
@@ -387,29 +387,42 @@ test('shouldBindMainChatSessionToLocalWorker binds desktop sessions that are not
     isDesktopClient: false,
     localWorkerExecutorId: 'local-exec',
     sessionExecutorId: 'managed-cloud:auto',
+    explicitLocalSelection: true,
   }), false)
+  assert.equal(shouldBindMainChatSessionToLocalWorker({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    sessionExecutorId: 'managed-cloud:auto',
+    explicitLocalSelection: true,
+  }), true)
 })
 
-test('resolveMainChatSessionCreateExecutorId does not inherit a cloud executor on desktop without a local worker', () => {
+test('resolveMainChatSessionCreateExecutorId never forces or inherits the desktop local worker', () => {
   assert.equal(resolveMainChatSessionCreateExecutorId({
     isDesktopClient: true,
     localWorkerExecutorId: 'local-exec',
     inheritedExecutorId: 'managed-cloud:auto',
+  }), '')
+  assert.equal(resolveMainChatSessionCreateExecutorId({
+    isDesktopClient: true,
+    localWorkerExecutorId: 'local-exec',
+    explicitExecutorId: 'local-exec',
+    isExecutorVisible: () => true,
   }), 'local-exec')
   assert.equal(resolveMainChatSessionCreateExecutorId({
     isDesktopClient: true,
     localWorkerExecutorId: 'local-exec',
-    inheritedExecutorId: 'managed-cloud:auto',
+    explicitExecutorId: 'local-exec',
     isExecutorVisible: () => false,
   }), '')
   assert.equal(resolveMainChatSessionCreateExecutorId({
-    isDesktopClient: true,
-    inheritedExecutorId: 'managed-cloud:auto',
-  }), '')
+    isDesktopClient: false,
+    explicitExecutorId: 'existing-executor',
+  }), 'existing-executor')
   assert.equal(resolveMainChatSessionCreateExecutorId({
     isDesktopClient: false,
     inheritedExecutorId: 'existing-executor',
-  }), 'existing-executor')
+  }), '')
 })
 
 test('normalizeChatErrorMessage maps raw model errors to localized friendly text', () => {

@@ -99,6 +99,7 @@ export type RuntimeTargetResolutionSource =
   | 'workspace-session'
   | 'workspace'
   | 'org-default'
+  | 'system-default'
   | 'user-default'
   | 'project-preferred'
   | 'first-online-local-computer'
@@ -306,7 +307,7 @@ const validateResolutionTarget = (params: {
 
 export interface RuntimeTargetBotDefault {
   target: RuntimePlacementTarget
-  source: 'bot-binding' | 'bot-policy' | 'bot-legacy-default'
+  source: 'bot-binding' | 'bot-policy' | 'bot-legacy-default' | 'system-default'
 }
 
 export interface ResolveRuntimeTargetInput {

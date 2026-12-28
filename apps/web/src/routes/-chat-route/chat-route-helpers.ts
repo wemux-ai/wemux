@@ -54,43 +54,43 @@ export const resolveEffectiveMainChatExecutorId = (
   return session?.executorId?.trim() || resolveAgentDefaultExecutorId(agent)
 }
 
-/** 桌面端拿到本机 executor 后，会话应默认绑回本机。 */
+/**
+ * Desktop no longer auto-binds Bot sessions to the local worker. Binding only happens
+ * when the caller explicitly selects the local computer (or the Bot has an active bound computer).
+ */
 export const shouldBindMainChatSessionToLocalWorker = (params: {
   isDesktopClient: boolean
   localWorkerExecutorId?: string
   sessionExecutorId?: string
+  explicitLocalSelection?: boolean
 }) => {
   const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
-  if (!params.isDesktopClient || !localWorkerExecutorId) {
+  if (!params.isDesktopClient || !localWorkerExecutorId || params.explicitLocalSelection !== true) {
     return false
   }
 
   return (params.sessionExecutorId?.trim() || '') !== localWorkerExecutorId
 }
 
-/** 桌面端新建会话优先用本机 executor，不回退继承旧会话的云节点。 */
+/**
+ * New sessions follow server-side Bot placement by default. Only an explicit executor
+ * selection is written at creation time; desktop never forces the local worker.
+ */
 export const resolveMainChatSessionCreateExecutorId = (params: {
   isDesktopClient: boolean
   localWorkerExecutorId?: string
   inheritedExecutorId?: string
+  explicitExecutorId?: string
   isExecutorVisible?: (executorId: string) => boolean
 }) => {
-  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
-  if (params.isDesktopClient) {
-    if (!localWorkerExecutorId) {
-      return ''
-    }
-
-    // 本机 worker 已启动但尚未出现在控制面执行器列表时，先不写死 executorId：
-    // 用 preferLocalExecution 阻止继承云节点，等执行器上线后再绑定。
-    if (params.isExecutorVisible && !params.isExecutorVisible(localWorkerExecutorId)) {
-      return ''
-    }
-
-    return localWorkerExecutorId
+  const explicitExecutorId = params.explicitExecutorId?.trim() || ''
+  if (!explicitExecutorId) {
+    return ''
   }
-
-  return params.inheritedExecutorId?.trim() || ''
+  if (params.isExecutorVisible && !params.isExecutorVisible(explicitExecutorId)) {
+    return ''
+  }
+  return explicitExecutorId
 }
 
 export const getAgentInitials = (name: string) => {

@@ -48,7 +48,6 @@ import {
   getVisibleMainChatSessions,
   PRIMARY_CHAT_AGENT_ID,
   resolveHistoricalAgentName,
-  shouldBindMainChatSessionToLocalWorker,
   text,
   upsertAssistantTimelineEntry,
   upsertInteractionTimelineEntry,
@@ -185,7 +184,6 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   } = useSmoothAutoScroll({ threshold: 56 })
 
   const streamAbortRef = useRef<AbortController | null>(null)
-  const localWorkerBindingAttemptRef = useRef<Set<string>>(new Set())
   const timelineOrderRef = useRef(messages.length)
   const streamingAssistantIdRef = useRef<string | null>(null)
   const streamingAssistantSegmentIndexRef = useRef(0)
@@ -628,50 +626,6 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       }
     }
   }, [isDesktopClient])
-
-  // 进入 / 切换 Bot 会话时，桌面端默认把会话绑回本机 worker。
-  useEffect(() => {
-    if (
-      !isDesktopClient
-      || !localWorkerExecutorId
-      || !activeSession?.id
-      || isStreaming
-      || busy
-      || !executors.some((executor) => executor.executorId === localWorkerExecutorId)
-      || !shouldBindMainChatSessionToLocalWorker({
-        isDesktopClient,
-        localWorkerExecutorId,
-        sessionExecutorId: activeSession.executorId,
-      })
-    ) {
-      return
-    }
-
-    const bindingKey = `${activeSession.id}:${activeSession.executorId?.trim() || ''}:${localWorkerExecutorId}`
-    if (localWorkerBindingAttemptRef.current.has(bindingKey)) {
-      return
-    }
-    localWorkerBindingAttemptRef.current.add(bindingKey)
-
-    void api.updateMainChatSessionExecutor(activeSession.id, localWorkerExecutorId)
-      .then((response) => {
-        applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
-      })
-      .catch((error) => {
-        console.warn('[chat] failed to bind session to local worker', error)
-      })
-  }, [
-    activeSession?.executorId,
-    activeSession?.id,
-    busy,
-    executors,
-    isDesktopClient,
-    isStreaming,
-    localWorkerExecutorId,
-    setSelectedProjectId,
-    setSelectedTaskId,
-    setState,
-  ])
 
   useEffect(() => {
     let cancelled = false

@@ -133,9 +133,11 @@ export const resolveNewMainChatSessionDefaults = (params: {
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0]
   const sourceSession = matchedSelectedSession ?? fallbackSession
   const sourceExecutorId = sourceSession?.executorId?.trim() || ''
+  // A2: new sessions follow Bot placement unless the caller explicitly selects an executor.
+  // Never force/inherit a local worker executor on desktop by default.
   const executorId = shouldUseLocalExecutor
     ? preferredLocalExecutorId || undefined
-    : sourceExecutorId || undefined
+    : undefined
   // 执行节点改变时不再继承旧节点上的执行模型，避免把云节点模型带到本机后校验失败。
   const canInheritExecutionModel = !shouldUseLocalExecutor || !executorId || executorId === sourceExecutorId
 

@@ -480,7 +480,7 @@ export const registerChannelSystemRoutes = (app: Hono, requireAuth: MiddlewareHa
       return c.json({ ok: false, message: '当前 Agent 还没有绑定可用拥有者。' }, 503)
     }
 
-    const sessionResult = ensureAgentChannelSession({
+    const sessionResult = await ensureAgentChannelSession({
       state: ensureMainChatState(loadState(), ownerUserId),
       agentId,
       ownerUserId,
