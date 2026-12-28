@@ -167,7 +167,7 @@
       "actions": {
         "retry": "重试",
         "refresh": "刷新状态",
-        "backToList": "返回我的电脑",
+        "backToList": "返回节点管理",
         "requestControl": "请求控制",
         "requesting": "请求中…",
         "takeover": "接管控制",
@@ -194,10 +194,10 @@
       },
       "blocked": {
         "title": "暂时无法打开控制台",
-        "pending": "这台电脑尚未批准。请先在「我的电脑」中输入本机批准码。",
+        "pending": "这台电脑尚未批准。请先在「节点管理」中输入本机批准码。",
         "rejected": "这台电脑的注册已被拒绝，需要重新注册。",
         "revoked": "这台电脑已被撤销，需要重新注册并批准。",
-        "policyDisabled": "这台电脑的远程桌面访问已在「我的电脑」中关闭。",
+        "policyDisabled": "这台电脑的远程桌面访问已在「节点管理」中关闭。",
         "offline": "这台电脑当前离线，请确认本机 Worker 正在运行。"
       },
       "mobile": {
@@ -236,12 +236,12 @@
       "workerDisconnected": "未连接",
       "unnamedComputer": "未命名电脑",
       "unregisteredTitle": "这台设备尚未注册为电脑",
-      "unregisteredDescription": "注册后这台电脑会以待批准状态出现在「我的电脑」中，并显示本机批准码。",
+      "unregisteredDescription": "注册后这台电脑会以待批准状态出现在「节点管理」中，并显示本机批准码。",
       "approvalCodeTitle": "本机批准码",
       "approvalCodeUnavailable": "暂不可用",
       "approvalCodeExpires": "有效期至 {{time}}",
       "approvalCodeRisk": "批准后，登录此账号的其他设备可远程查看并操作这台电脑。",
-      "approvalCodeOtherDevice": "也可以在另一台已登录设备的「我的电脑」中输入这个批准码完成批准。",
+      "approvalCodeOtherDevice": "也可以在另一台已登录设备的「节点管理」中输入这个批准码完成批准。",
       "sharingEnabled": "已开启本机共享",
       "sharingDisabled": "未开启本机共享",
       "reportingActive": "正在上报主机能力",

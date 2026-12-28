@@ -102,6 +102,16 @@ export const registerClusterRoutes = (app: Hono, requireAuth: MiddlewareHandler)
       timeoutMs: z.number().int().positive().max(120000).optional(),
     }),
     z.object({
+      operation: z.literal('runtime-environments'),
+      timeoutMs: z.number().int().positive().max(120000).optional(),
+    }),
+    z.object({
+      operation: z.literal('runtime-environment-upgrade'),
+      upgradeId: z.string().trim().min(1).max(128),
+      environmentId: z.enum(['opencode', 'codex', 'claude-code', 'pi']),
+      timeoutMs: z.number().int().positive().max(15 * 60 * 1000).optional(),
+    }),
+    z.object({
       operation: z.literal('terminal-command'),
       command: z.string().trim().min(1),
       cwd: z.string().trim().optional(),
@@ -182,6 +192,19 @@ export const registerClusterRoutes = (app: Hono, requireAuth: MiddlewareHandler)
           return c.json({
             handledByNodeId: clusterConfig.nodeId,
             result: await executorWsService.requestDoctorOnLocalNode(executorId, payload.timeoutMs),
+          })
+        case 'runtime-environments':
+          return c.json({
+            handledByNodeId: clusterConfig.nodeId,
+            result: await executorWsService.requestRuntimeEnvironmentsOnLocalNode(executorId, payload.timeoutMs),
+          })
+        case 'runtime-environment-upgrade':
+          return c.json({
+            handledByNodeId: clusterConfig.nodeId,
+            result: await executorWsService.requestRuntimeEnvironmentUpgradeOnLocalNode(executorId, {
+              upgradeId: payload.upgradeId,
+              environmentId: payload.environmentId,
+            }, payload.timeoutMs),
           })
         case 'terminal-command':
           return c.json({

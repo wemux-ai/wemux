@@ -12,7 +12,10 @@ import type {
   LocalPathProbeResult,
   PatVerificationResult,
   SshVerificationResult,
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
   ExecutorTelemetrySnapshot,
+  RuntimeEnvironmentId,
   WorkerDoctorPayload,
 } from '@shared/types'
 import type { RuntimeEnvironmentExecutionPayload } from '@shared/runtime-environment'
@@ -77,6 +80,16 @@ export type InternalClusterExecutorRequest =
     }
   | {
       operation: 'doctor'
+      timeoutMs?: number
+    }
+  | {
+      operation: 'runtime-environments'
+      timeoutMs?: number
+    }
+  | {
+      operation: 'runtime-environment-upgrade'
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
       timeoutMs?: number
     }
   | {
@@ -244,6 +257,8 @@ export type InternalClusterExecutorRequestResult =
   | SshVerificationResult
   | ExecutorTelemetrySnapshot
   | WorkerDoctorPayload
+  | ExecutorRuntimeEnvironmentsSnapshot
+  | ExecutorRuntimeEnvironmentUpgradeResult
   | ExecutorTerminalResult
   | ExecutorTerminalSessionsResult
   | ExecutorTerminalSessionCreateResult

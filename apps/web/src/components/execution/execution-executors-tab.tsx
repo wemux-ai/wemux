@@ -1,8 +1,20 @@
+// [INPUT]: Executor records/tasks/workspaces, pairing state, trusted local executor identities, and executor actions.
+// [OUTPUT]: Node Mesh connection view (with trusted "This Computer" marker), executor list/table, create/edit dialogs, and detail dialog mount.
+// [POS]: Node management executors surface; pairing/terminal/detail flows stay here without mixing chat and workspace-session scopes.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Activity, AlertTriangle, Cloud, Copy, Cpu, Eye, Folder, LogOut, MoreHorizontal, Pencil, ShieldAlert, TerminalSquare, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Checkbox } from '../ui/checkbox'
-import type { DistributedTask, ExecutorLatencySnapshot, ExecutorRecord, ProjectBinding } from '@shared/types'
+import {
+  isCurrentComputerExecutorId,
+  type DistributedTask,
+  type ExecutorLatencySnapshot,
+  type ExecutorRecord,
+  type ProjectBinding,
+  type TrustedLocalExecutorIdentity,
+} from '@shared/types'
 import { useAppDialog } from '../ui/app-dialog-provider'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
@@ -259,11 +271,13 @@ function ExecutorMeshPanel({
   executors,
   selectedExecutorId,
   language,
+  trustedLocalIdentities = [],
   onSelectExecutor,
 }: {
   executors: ExecutorRecord[]
   selectedExecutorId: string
   language: string
+  trustedLocalIdentities?: TrustedLocalExecutorIdentity[]
   onSelectExecutor: (executorId: string) => void
 }) {
   const meshNodes = useMemo(() => getExecutorMeshNodes(executors.slice(0, 12)), [executors])
@@ -522,6 +536,10 @@ function ExecutorMeshPanel({
                 const staggerDelay = index * 80
                 const meshIp = getExecutorMeshIp(node.executor)
                 const meshDisplayState = getExecutorMeshDisplayState(node.executor, language)
+                const isCurrentComputer = isCurrentComputerExecutorId({
+                  executorId: node.executor.executorId,
+                  trustedIdentities: trustedLocalIdentities,
+                })
                 const portClassName = node.x < 50
                   ? 'right-0 translate-x-1/2'
                   : 'left-0 -translate-x-1/2'
@@ -565,6 +583,14 @@ function ExecutorMeshPanel({
                       <span className="truncate">{getExecutorMeshLocation(node.executor)}</span>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
+                      {isCurrentComputer ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-100"
+                          data-testid={`mesh-current-computer-${node.executor.executorId}`}
+                        >
+                          {tr(language, '当前电脑', 'This Computer')}
+                        </span>
+                      ) : null}
                       <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] ${getExecutorMeshStatusBadgeClassName(meshDisplayState)}`}>
                         {meshDisplayState.label}
                       </span>
@@ -658,6 +684,7 @@ export function ExecutorsTab({
   onRefreshExecutor,
   onDeleteExecutor,
   onShutdownExecutor,
+  trustedLocalIdentities = [],
 }: {
   executors: ExecutorRecord[]
   distributedTasks: DistributedTask[]
@@ -705,6 +732,7 @@ export function ExecutorsTab({
   onRefreshExecutor: (executorId: string) => Promise<void>
   onDeleteExecutor: (executorId: string) => Promise<void>
   onShutdownExecutor: (executorId: string) => Promise<void>
+  trustedLocalIdentities?: TrustedLocalExecutorIdentity[]
 }) {
   const { language } = useTranslation()
   const { confirm } = useAppDialog()
@@ -932,6 +960,7 @@ export function ExecutorsTab({
             executors={userManagedExecutors}
             selectedExecutorId={selectedExecutorId}
             language={language}
+            trustedLocalIdentities={trustedLocalIdentities}
             onSelectExecutor={setSelectedExecutorId}
           />
 
@@ -1133,6 +1162,10 @@ export function ExecutorsTab({
         distributedTasks={distributedTasks}
         projectBindings={projectBindings}
         refreshing={Boolean(selectedExecutorId) && refreshingExecutorId === selectedExecutorId}
+        isCurrentComputer={isCurrentComputerExecutorId({
+          executorId: selectedExecutor?.executorId,
+          trustedIdentities: trustedLocalIdentities,
+        })}
         onRefreshExecutor={async (executorId) => {
           setRefreshingExecutorId(executorId)
           try {

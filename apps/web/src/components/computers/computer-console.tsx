@@ -1,4 +1,4 @@
-// [INPUT]: Computer id (route param), owner Computer DTO, experimental flag, viewer desktop hook state, and media frame renderer.
+// [INPUT]: Computer id (route param), owner Computer DTO, viewer desktop hook state, and media frame renderer.
 // [OUTPUT]: Full-screen remote desktop console with canvas/WebCodecs rendering, lease banner/actions, gated pointer/keyboard/text capture, status strip, and mobile touch controls.
 // [POS]: `/computers/$computerId` page surface; browser/mobile viewer UI for Computer remote desktop.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -13,14 +13,12 @@ import {
   Monitor,
   MousePointer2,
   RefreshCw,
-  ShieldAlert,
   Wifi,
   WifiOff,
 } from 'lucide-react'
 import type { ComputerApprovalRequestRecord, ComputerDto, DesktopMediaFrameHeader } from '@shared/types'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
-import { useExperimentalSettings } from '../../lib/use-experimental-settings'
 import { useTranslation } from '../../lib/i18n/react'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/utils'
@@ -86,8 +84,6 @@ const readPointerButton = (button: number): 'left' | 'right' | 'middle' | null =
 
 export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const { t } = useTranslation()
-  const experimentalSettings = useExperimentalSettings()
-  const featureEnabled = experimentalSettings.hostComputer
   const [computer, setComputer] = useState<ComputerDto | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -142,9 +138,6 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   }, [loadComputer])
 
   useEffect(() => {
-    if (!featureEnabled) {
-      return
-    }
     const refresh = () => {
       if (document.visibilityState === 'visible') {
         void loadComputer()
@@ -160,7 +153,7 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
       clearInterval(interval)
       window.removeEventListener('focus', refresh)
     }
-  }, [featureEnabled, loadComputer])
+  }, [loadComputer])
 
   useEffect(() => {
     const readMedia = () => {
@@ -173,8 +166,7 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   }, [])
 
   const canConnect = Boolean(
-    featureEnabled
-    && computer
+    computer
     && computer.approvalStatus === 'approved'
     && computer.accessPolicy.allowRemoteDesktop
     && computer.online,
@@ -615,23 +607,6 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const overlayActorName = computerEvents.overlay.cursor?.actor.name
     ?? computerEvents.overlay.activeActor?.name
     ?? (lease.status === 'controlled' ? lease.holder?.name ?? lease.holder?.id : undefined)
-
-  if (!featureEnabled) {
-    return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-background px-6 text-foreground">
-        <div className="w-full max-w-md space-y-3 text-center">
-          <ShieldAlert className="mx-auto h-6 w-6 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">{t('computers.flagGate.title')}</h1>
-          <p className="text-sm leading-6 text-muted-foreground">{t('computers.flagGate.description')}</p>
-          <Button asChild variant="outline" size="sm">
-            <Link to={'/settings' as never} search={{ section: 'experimental' } as never}>
-              {t('computers.flagGate.openSettings')}
-            </Link>
-          </Button>
-        </div>
-      </div>
-    )
-  }
 
   if (loadState === 'loading' && !computer) {
     return (
