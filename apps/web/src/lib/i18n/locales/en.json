@@ -167,7 +167,7 @@
       "actions": {
         "retry": "Retry",
         "refresh": "Refresh status",
-        "backToList": "Back to My Computers",
+        "backToList": "Back to Workstation Management",
         "requestControl": "Request control",
         "requesting": "Requesting…",
         "takeover": "Take over control",
@@ -194,10 +194,10 @@
       },
       "blocked": {
         "title": "Console is not available yet",
-        "pending": "This computer is not approved. Enter its local approval code in My Computers first.",
+        "pending": "This computer is not approved. Enter its local approval code in Workstation Management first.",
         "rejected": "This computer's registration was rejected and must be registered again.",
         "revoked": "This computer was revoked and must be registered and approved again.",
-        "policyDisabled": "Remote desktop access for this computer is turned off in My Computers.",
+        "policyDisabled": "Remote desktop access for this computer is turned off in Workstation Management.",
         "offline": "This computer is offline. Make sure the local worker is running."
       },
       "mobile": {
@@ -236,12 +236,12 @@
       "workerDisconnected": "Disconnected",
       "unnamedComputer": "Unnamed computer",
       "unregisteredTitle": "This device is not registered as a computer yet",
-      "unregisteredDescription": "After registration, this computer appears as pending approval in My Computers and shows a local approval code.",
+      "unregisteredDescription": "After registration, this computer appears as pending approval in Workstation Management and shows a local approval code.",
       "approvalCodeTitle": "Local approval code",
       "approvalCodeUnavailable": "Unavailable",
       "approvalCodeExpires": "Expires {{time}}",
       "approvalCodeRisk": "After approval, other signed-in devices on this account can view and control this computer.",
-      "approvalCodeOtherDevice": "You can also enter this approval code in My Computers on another signed-in device.",
+      "approvalCodeOtherDevice": "You can also enter this approval code in Workstation Management on another signed-in device.",
       "sharingEnabled": "Local sharing enabled",
       "sharingDisabled": "Local sharing disabled",
       "reportingActive": "Reporting host capabilities",

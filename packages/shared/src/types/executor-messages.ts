@@ -79,6 +79,12 @@ import type {
   WorkerDoctorPayload,
 } from './executor'
 import type { DistributedTask } from './task-domain'
+import type {
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeProgress,
+} from '../executor-runtime-environments'
 import type { RuntimeEnvironmentExecutionPayload } from '../runtime-environment'
 import type { WorkspaceTerminalSessionDescriptor, WorkspaceTerminalSessionScope, WorkspaceTerminalSessionSnapshot } from '../workspace-terminal'
 
@@ -282,6 +288,30 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       requestId: string
       doctor: WorkerDoctorPayload
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environments.response'
+      executorId: string
+      requestId: string
+      snapshot: ExecutorRuntimeEnvironmentsSnapshot
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.progress'
+      executorId: string
+      requestId: string
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
+      progress: RuntimeEnvironmentUpgradeProgress
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.response'
+      executorId: string
+      requestId: string
+      upgradeId: string
+      result: ExecutorRuntimeEnvironmentUpgradeResult
       at: string
     }
   | {
@@ -709,6 +739,18 @@ export type ControlPlaneToExecutorMessage =
   | {
       type: 'executor.doctor.request'
       requestId: string
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environments.request'
+      requestId: string
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.request'
+      requestId: string
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
       at: string
     }
   | {

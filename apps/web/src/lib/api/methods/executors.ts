@@ -9,7 +9,10 @@ import type {
   ExecutorFileWriteResult,
   ExecutorPairingCodeRecord,
   ExecutorRecord,
+  ExecutorRuntimeEnvironmentsSnapshot,
   LocalPathProbeResult,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeJob,
   Task,
 } from '@shared/types'
 import type {
@@ -95,6 +98,20 @@ export const executorsMethods = {
     request<{ ok: boolean; executor: ExecutorRecord }>(`/api/control-plane/executors/${executorId}/telemetry/refresh`, { method: 'POST' }),
   runExecutorDoctor: (executorId: string) =>
     request<{ ok: boolean; executorId: string; doctor: WorkerDoctorPayload }>(`/api/control-plane/executors/${executorId}/doctor`, { method: 'POST' }),
+  getExecutorRuntimeEnvironments: (executorId: string) =>
+    request<{ ok: boolean; executorId: string; snapshot: ExecutorRuntimeEnvironmentsSnapshot }>(
+      `/api/control-plane/executors/${encodeURIComponent(executorId)}/runtime-environments`,
+      { method: 'POST', body: '{}' },
+    ),
+  startExecutorRuntimeEnvironmentUpgrade: (executorId: string, environmentId: RuntimeEnvironmentId) =>
+    request<{ ok: boolean; job: RuntimeEnvironmentUpgradeJob }>(
+      `/api/control-plane/executors/${encodeURIComponent(executorId)}/runtime-environments/${encodeURIComponent(environmentId)}/upgrade`,
+      { method: 'POST', body: '{}' },
+    ),
+  getExecutorRuntimeEnvironmentUpgradeJob: (executorId: string, upgradeId: string) =>
+    request<{ ok: boolean; job: RuntimeEnvironmentUpgradeJob }>(
+      `/api/control-plane/executors/${encodeURIComponent(executorId)}/runtime-environments/upgrades/${encodeURIComponent(upgradeId)}`,
+    ),
   probeExecutorLocalRepo: (executorId: string, localPath: string) =>
     request<LocalPathProbeResult>(`/api/control-plane/executors/${executorId}/repo-probe`, { method: 'POST', body: JSON.stringify({ localPath }) }),
   browseExecutorDirectory: (executorId: string, directoryPath?: string) =>

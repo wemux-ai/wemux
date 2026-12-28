@@ -1,11 +1,11 @@
-// [INPUT]: Owner Computer list API, auth user, experimental hostComputer flag, desktop native shell detection, approval/revoke actions, and host local panel.
-// [OUTPUT]: Restrained flat "My Computers" list page with pending approvals dialog, policy toggle, empty/error/owner-only states, and desktop host panel.
-// [POS]: `/computers` page surface (web + desktop renderer); no server/worker execution logic.
+// [INPUT]: Owner Computer list/binding APIs, auth user, trusted desktop host state, approval/revoke actions, and local host panel.
+// [OUTPUT]: Embeddable "My Computers" management section (node management) with local host panel, pending approval dialog, console entry, bot bindings dialog, and policy toggles.
+// [POS]: Node-management surface unified from the legacy `/computers` list page; no server/worker execution logic.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Download, LoaderCircle, Monitor, RefreshCw, ShieldAlert, Wifi, WifiOff } from 'lucide-react'
+import { Bot, Download, LoaderCircle, Monitor, RefreshCw, ShieldAlert, Wifi, WifiOff } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ComputerDto } from '@shared/types'
 import { Button } from '../ui/button'
@@ -22,13 +22,14 @@ import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
 import { useAppDialog } from '../ui/app-dialog-provider'
 import { useAuth } from '../../lib/auth-context'
-import { useExperimentalSettings } from '../../lib/use-experimental-settings'
 import { useTranslation } from '../../lib/i18n/react'
 import { api } from '../../lib/api'
+import { readDesktopComputerHostStatus } from '../../lib/desktop-computer-host'
 import { isDesktopNativeClient } from '../../lib/native-client'
 import { cn } from '../../lib/utils'
 import { readErrorMessage, readErrorStatus } from './computer-desktop-protocol'
 import { ComputerHostLocalPanel } from './computer-host-panel'
+import { ComputerBotBindingsPanel } from './computer-bot-bindings-panel'
 import {
   canSubmitApprovalCode,
   formatComputerPlatform,
@@ -62,11 +63,15 @@ const approvalToneClass = (tone: 'success' | 'warning' | 'neutral') => {
   return 'border-border text-muted-foreground'
 }
 
-export function ComputersPage() {
+export function ComputersPage({
+  embedded = false,
+  onComputersChanged,
+}: {
+  embedded?: boolean
+  onComputersChanged?: () => void
+} = {}) {
   const { t, language } = useTranslation()
   const { user } = useAuth()
-  const experimentalSettings = useExperimentalSettings()
-  const featureEnabled = experimentalSettings.hostComputer
   const { confirm } = useAppDialog()
   const [computers, setComputers] = useState<ComputerDto[]>([])
   const [loading, setLoading] = useState(true)
@@ -75,14 +80,29 @@ export function ComputersPage() {
   const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null)
   const [busyComputerId, setBusyComputerId] = useState<string | null>(null)
   const [isDesktopShell, setIsDesktopShell] = useState(false)
+  const [localComputerId, setLocalComputerId] = useState<string | null>(null)
   const [approvalTarget, setApprovalTarget] = useState<ComputerDto | null>(null)
   const [approvalCode, setApprovalCode] = useState('')
   const [approvalError, setApprovalError] = useState<string | null>(null)
   const [approvalBusy, setApprovalBusy] = useState(false)
+  const [bindingsTarget, setBindingsTarget] = useState<ComputerDto | null>(null)
 
   useEffect(() => {
     setIsDesktopShell(isDesktopNativeClient())
   }, [])
+
+  const refreshLocalComputerId = useCallback(async () => {
+    if (!isDesktopShell) {
+      setLocalComputerId(null)
+      return
+    }
+    const status = await readDesktopComputerHostStatus()
+    setLocalComputerId(status?.computerId?.trim() || null)
+  }, [isDesktopShell])
+
+  useEffect(() => {
+    void refreshLocalComputerId()
+  }, [refreshLocalComputerId])
 
   const upsertComputer = useCallback((updated: ComputerDto) => {
     setComputers((prev) => {
@@ -91,7 +111,9 @@ export function ComputersPage() {
         ? prev.map((item) => (item.id === updated.id ? updated : item))
         : [updated, ...prev]
     })
-  }, [])
+    onComputersChanged?.()
+    void refreshLocalComputerId()
+  }, [onComputersChanged, refreshLocalComputerId])
 
   const loadComputers = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
@@ -114,22 +136,22 @@ export function ComputersPage() {
   }, [])
 
   useEffect(() => {
-    if (!featureEnabled) {
-      return
-    }
     void loadComputers()
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadComputers({ silent: true })
       }
     }, 15_000)
-    const handleFocus = () => void loadComputers({ silent: true })
+    const handleFocus = () => {
+      void loadComputers({ silent: true })
+      void refreshLocalComputerId()
+    }
     window.addEventListener('focus', handleFocus)
     return () => {
       clearInterval(interval)
       window.removeEventListener('focus', handleFocus)
     }
-  }, [featureEnabled, loadComputers])
+  }, [loadComputers, refreshLocalComputerId])
 
   const partitioned = useMemo(() => partitionComputers(computers), [computers])
 
@@ -265,32 +287,18 @@ export function ComputersPage() {
     }
   }
 
-  if (!featureEnabled) {
-    return (
-      <div className="min-h-full bg-background text-foreground">
-        <div className="mx-auto w-full max-w-[1080px] px-4 py-8 sm:px-8 sm:py-10">
-          <div className="mx-auto max-w-md space-y-3 py-16 text-center">
-            <ShieldAlert className="mx-auto h-6 w-6 text-muted-foreground" />
-            <h1 className="text-lg font-semibold">{t('computers.flagGate.title')}</h1>
-            <p className="text-sm leading-6 text-muted-foreground">{t('computers.flagGate.description')}</p>
-            <Button asChild variant="outline" size="sm">
-              <Link to={'/settings' as never} search={{ section: 'experimental' } as never}>
-                {t('computers.flagGate.openSettings')}
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   const renderComputerRow = (computer: ComputerDto, variant: 'pending' | 'active' | 'inactive') => {
     const actions = getComputerRowActions(computer, user?.id)
     const availability = getComputerAvailabilitySummary(computer)
     const busy = busyComputerId === computer.id
     const approvalTone = getComputerApprovalTone(computer.approvalStatus)
+    const isCurrentComputer = Boolean(localComputerId && computer.id === localComputerId)
     return (
-      <div key={computer.id} className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
+      <div
+        key={computer.id}
+        className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between"
+        data-testid={`computer-row-${computer.id}`}
+      >
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-muted-foreground">
             <Monitor className="h-4 w-4" />
@@ -298,6 +306,14 @@ export function ComputersPage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <p className="truncate text-sm font-semibold">{computer.name}</p>
+              {isCurrentComputer ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
+                  data-testid={`computer-current-marker-${computer.id}`}
+                >
+                  {language === 'zh' ? '当前电脑' : 'This Computer'}
+                </span>
+              ) : null}
               <span className={cn(
                 'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium',
                 approvalToneClass(approvalTone),
@@ -359,6 +375,7 @@ export function ComputersPage() {
                 size="sm"
                 onClick={() => openApprovalDialog(computer)}
                 disabled={busy}
+                data-testid={`computer-approve-${computer.id}`}
               >
                 {t('computers.actions.approve')}
               </Button>
@@ -399,12 +416,26 @@ export function ComputersPage() {
             </label>
           ) : null}
 
+          {computer.approvalStatus === 'approved' && actions.isOwner ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setBindingsTarget(computer)}
+              data-testid={`computer-bindings-${computer.id}`}
+            >
+              <Bot className="h-3.5 w-3.5" />
+              {t('computers.console.actions.bindings')}
+            </Button>
+          ) : null}
+
           {computer.approvalStatus === 'approved' ? (
             actions.canOpenConsole ? (
               <Button asChild size="sm" variant="outline">
                 <Link
                   to={'/computers/$computerId' as never}
                   params={{ computerId: computer.id } as never}
+                  data-testid={`computer-open-console-${computer.id}`}
                 >
                   {t('computers.actions.openConsole')}
                 </Link>
@@ -438,31 +469,42 @@ export function ComputersPage() {
   }
 
   return (
-    <div className="min-h-full bg-background text-foreground">
-      <div className="mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-8 sm:py-9">
-        <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div
+      className={embedded ? 'text-foreground' : 'min-h-full bg-background text-foreground'}
+      data-testid="computers-management-section"
+    >
+      <div className={embedded ? 'space-y-4' : 'mx-auto w-full max-w-[1080px] px-4 py-6 sm:px-8 sm:py-9'}>
+        <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.025em]">{t('computers.page.title')}</h1>
+            <h1 className={embedded ? 'text-lg font-semibold tracking-tight' : 'text-[28px] font-semibold leading-tight tracking-[-0.025em]'}>
+              {t('computers.page.title')}
+            </h1>
             <p className="mt-1 text-sm text-muted-foreground">{t('computers.page.description')}</p>
           </div>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => void loadComputers({ silent: true })}
+            onClick={() => {
+              void loadComputers({ silent: true })
+              void refreshLocalComputerId()
+            }}
             disabled={loading || refreshing}
+            data-testid="computers-refresh"
           >
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             {t('computers.actions.refresh')}
           </Button>
         </header>
 
-        {isDesktopShell ? (
-          <ComputerHostLocalPanel
-            className="mb-6"
-            onComputerChanged={() => void loadComputers({ silent: true })}
-          />
-        ) : null}
+        <ComputerHostLocalPanel
+          className="mb-4"
+          onComputerChanged={() => {
+            void loadComputers({ silent: true })
+            void refreshLocalComputerId()
+            onComputersChanged?.()
+          }}
+        />
 
         {loadError ? (
           <p
@@ -577,6 +619,7 @@ export function ComputersPage() {
                 spellCheck={false}
                 placeholder={t('computers.dialogs.approvalCodePlaceholder')}
                 className="font-mono uppercase tracking-[0.18em]"
+                data-testid="computer-approval-code-input"
               />
               <p className="text-xs leading-5 text-muted-foreground">{t('computers.dialogs.approvalCodeHelp')}</p>
               {approvalError ? (
@@ -599,8 +642,40 @@ export function ComputersPage() {
               onClick={() => void submitApproval()}
               disabled={!canSubmitApprovalCode(approvalCode, approvalBusy)}
               className="h-8 px-3 text-xs"
+              data-testid="computer-approval-submit"
             >
               {approvalBusy ? t('computers.actions.approving') : t('computers.actions.approve')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(bindingsTarget)} onOpenChange={(open) => {
+        if (!open) setBindingsTarget(null)
+      }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {bindingsTarget
+                ? `${t('computers.console.actions.bindings')} · ${bindingsTarget.name}`
+                : t('computers.console.actions.bindings')}
+            </DialogTitle>
+            <DialogDescription>
+              {t('computers.bindings.description')}
+            </DialogDescription>
+          </DialogHeader>
+          {bindingsTarget ? (
+            <ComputerBotBindingsPanel
+              computer={bindingsTarget}
+              onBindingsChanged={() => {
+                void loadComputers({ silent: true })
+                onComputersChanged?.()
+              }}
+            />
+          ) : null}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setBindingsTarget(null)}>
+              {t('computers.console.actions.close')}
             </Button>
           </DialogFooter>
         </DialogContent>

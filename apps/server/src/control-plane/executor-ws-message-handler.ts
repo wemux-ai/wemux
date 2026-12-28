@@ -71,6 +71,8 @@ import {
   pendingTerminalSessionCreates,
   pendingTerminalSessionLists,
   pendingTelemetryRequests,
+  pendingRuntimeEnvironmentProbes,
+  pendingRuntimeEnvironmentUpgrades,
   pendingTerminalRequests,
   pendingWorktreeCleanups,
   pendingWorktreeEnsures,
@@ -990,6 +992,58 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         clearTimeout(pending.timer)
         pendingDoctorRequests.delete(message.requestId)
         pending.resolve(message.doctor)
+        return
+      }
+      case 'executor.runtime-environments.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentProbes.get(message.requestId)
+        if (!pending || pending.executorId !== message.executorId) {
+          return
+        }
+
+        clearTimeout(pending.timer)
+        pendingRuntimeEnvironmentProbes.delete(message.requestId)
+        pending.resolve(message.snapshot)
+        return
+      }
+      case 'executor.runtime-environment.upgrade.progress': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentUpgrades.get(message.requestId)
+        if (
+          !pending
+          || pending.executorId !== message.executorId
+          || pending.upgradeId !== message.upgradeId
+          || pending.environmentId !== message.environmentId
+        ) {
+          return
+        }
+
+        pending.onProgress?.(message.progress)
+        return
+      }
+      case 'executor.runtime-environment.upgrade.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentUpgrades.get(message.requestId)
+        if (
+          !pending
+          || pending.executorId !== message.executorId
+          || pending.upgradeId !== message.upgradeId
+        ) {
+          return
+        }
+
+        clearTimeout(pending.timer)
+        pendingRuntimeEnvironmentUpgrades.delete(message.requestId)
+        pending.resolve(message.result)
         return
       }
       case 'executor.directory-browse.response': {

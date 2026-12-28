@@ -1,3 +1,8 @@
+// [INPUT]: Selected executor record, trusted local-computer identity flag, telemetry, doctor/refresh actions, and runtime-environment panel APIs.
+// [OUTPUT]: Executor detail dialog with "This Computer" trusted badge, live runtime environment versions/upgrades, mesh/telemetry/system info, doctor, and SSH tab.
+// [POS]: Node detail surface launched from node Mesh/list; views and actions stay scoped to the selected executor.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { useEffect, useState, type ReactNode } from 'react'
 import { AlertTriangle, Copy, Cpu, HardDrive, MemoryStick, Server, Workflow } from 'lucide-react'
 import { toast } from 'sonner'
@@ -13,6 +18,7 @@ import {
 } from './executor-network-type'
 import { getExecutorMeshDisplayState, getExecutorMeshRemotePeers, getExecutorMeshStatusBadgeClassName } from './executor-mesh-display'
 import { ConnectionPill, InfoField } from './execution-shared'
+import { ExecutorRuntimeEnvironmentsPanel } from './executor-runtime-environments'
 import { getMeshRemediation } from './mesh-remediation'
 import { formatExecutorLatency } from '../../lib/executor-latency'
 import { useTranslation } from '../../lib/i18n/react'
@@ -293,6 +299,7 @@ export function ExecutorDetailDialog({
   onOpenChange,
   onRefreshExecutor,
   refreshing,
+  isCurrentComputer = false,
 }: {
   open: boolean
   executor: ExecutorRecord | null
@@ -302,6 +309,8 @@ export function ExecutorDetailDialog({
   onOpenChange: (open: boolean) => void
   onRefreshExecutor: (executorId: string) => Promise<void>
   refreshing: boolean
+  /** True only when a trusted local identity (desktop bridge / loopback worker) matches executorId. */
+  isCurrentComputer?: boolean
 }) {
   const { language } = useTranslation()
   const [activeTab, setActiveTab] = useState<'info' | 'doctor' | 'ssh'>('info')
@@ -422,6 +431,14 @@ export function ExecutorDetailDialog({
           <div className="flex flex-wrap items-center gap-3">
             <DialogTitle>{executor.name}</DialogTitle>
             <ConnectionPill status={executor.status} />
+            {isCurrentComputer ? (
+              <Badge
+                className="border border-sky-500/30 bg-sky-500/10 text-sky-200"
+                data-testid="executor-detail-current-computer"
+              >
+                {tr(language, '当前电脑', 'This Computer')}
+              </Badge>
+            ) : null}
             <Badge variant="outline" className="border-zinc-700 text-zinc-400">{executor.visibility}</Badge>
           </div>
           <DialogDescription className="text-zinc-500">
@@ -480,6 +497,12 @@ export function ExecutorDetailDialog({
                   </div>
                 </div>
               ) : null}
+
+              <ExecutorRuntimeEnvironmentsPanel
+                executorId={executor.executorId}
+                online={executor.status === 'online'}
+                language={language}
+              />
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <DetailSection title={tr(language, '基础配置', 'Basic Configuration')} description={tr(language, '节点静态配置与接入信息', 'Static executor configuration and access information')} icon={<Server className="h-4 w-4" />}>

@@ -1,15 +1,23 @@
 // [INPUT]: /computers route request
-// [OUTPUT]: My Computers page route
-// [POS]: Computers list route
+// [OUTPUT]: Redirect to the unified workstation/node management page
+// [POS]: Legacy Computers list route; /computers/:computerId remains the full-screen console.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { createFileRoute } from '@tanstack/react-router'
-import { ComputersPage } from '../components/computers/computers-page'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/computers/')({
-  component: ComputersRoute,
+  beforeLoad: () => {
+    throw redirect({
+      to: '/execution',
+      search: {
+        createExecutor: undefined,
+        editExecutorId: undefined,
+        terminalExecutorId: undefined,
+        workspaceId: undefined,
+        teamId: undefined,
+      },
+      replace: true,
+    })
+  },
+  component: () => null,
 })
-
-function ComputersRoute() {
-  return <ComputersPage />
-}
