@@ -49,6 +49,7 @@
     "teams": "Organization Management",
     "settings": "Settings",
     "inbox": "Inbox",
+    "approvals": "Approvals",
     "agents": "Bots",
     "execution": "Execution",
     "projectManagerAgent": "Bot Chat",
@@ -1575,7 +1576,16 @@
     "featureBoardTitle": "Board",
     "featureBoardDesc": "Track task status and processing rhythm.",
     "featureAgentsTitle": "Bots",
-    "featureAgentsDesc": "Unified view of models, adapters and running status."
+    "featureAgentsDesc": "Unified view of models, adapters and running status.",
+    "serverSelector": {
+      "title": "Server address",
+      "description": "Defaults to the official Wemux service. You can also enter the address of a self-hosted Wemux instance.",
+      "inputLabel": "Server address",
+      "save": "Save & reconnect",
+      "invalidUrl": "Enter a full URL starting with http:// or https://.",
+      "savedReconnecting": "Saved, reconnecting…",
+      "switchHint": "Switching servers signs you out of the current session."
+    }
   },
   "dashboard": {
     "title": "Dashboard",

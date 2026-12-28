@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isCurrentComputerExecutorId } from '@shared/local-computer-identity'
-import { readTrustedLocalComputerIdentities } from './local-computer-identity'
+import {
+  readTrustedLocalComputerIdentities,
+  shouldProbeLocalWorkerIdentity,
+} from './local-computer-identity'
 
 test('trusted local identities combine desktop bridge and loopback worker ids with provenance', async () => {
   const identities = await readTrustedLocalComputerIdentities({
@@ -53,4 +56,30 @@ test('empty desktop identity still falls back to loopback identity and avoids ma
 
   assert.deepEqual(identities, [{ source: 'loopback_worker', executorId: 'exec-loopback' }])
   assert.equal(isCurrentComputerExecutorId({ executorId: 'execulator-loopback-other', trustedIdentities: identities }), false)
+})
+
+test('mobile WebView shells skip local worker identity polling and never touch loopback or desktop bridges', async () => {
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: true }), false)
+  assert.equal(shouldProbeLocalWorkerIdentity({ isMobileShell: false }), true)
+  // Node test runs without a window/document, so the default stays browser/desktop enabled.
+  assert.equal(shouldProbeLocalWorkerIdentity(), true)
+
+  let desktopReads = 0
+  let loopbackProbes = 0
+  const identities = await readTrustedLocalComputerIdentities({
+    isDesktop: true,
+    isMobileShell: true,
+    readDesktopStatus: async () => {
+      desktopReads += 1
+      return { executorId: 'exec-desktop' }
+    },
+    probeLoopbackWorker: async () => {
+      loopbackProbes += 1
+      return { executorId: 'exec-loopback' }
+    },
+  })
+
+  assert.deepEqual(identities, [])
+  assert.equal(desktopReads, 0)
+  assert.equal(loopbackProbes, 0)
 })

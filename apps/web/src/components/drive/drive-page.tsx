@@ -1,5 +1,5 @@
-// [INPUT]: 可选 workspaceId（来自路由搜索参数）；当前用户 Drive 文件数据
-// [OUTPUT]: Drive 云盘主页面（协作目录 + 个人目录 双区树 + 文件列表/网格 + 上传/新建/操作 + 内嵌预览三栏）
+// [INPUT]: 可选 workspaceId（来自路由搜索参数）、openApprovals（来自 `/drive?approvals=1` 审批直达）；当前用户 Drive 文件数据
+// [OUTPUT]: Drive 云盘主页面（协作目录 + 个人目录 双区树 + 文件列表/网格 + 上传/新建/操作 + 内嵌预览三栏；可直达待确认审批弹窗）
 // [POS]: Drive 页面；有 workspaceId 时展示该组织的协作目录与个人目录；无 workspaceId 时仅展示个人目录；选中文件时右侧展开预览面板（DriveFilePreview）
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -145,7 +145,7 @@ const formatTime = (iso: string) => {
   }
 }
 
-export function DrivePage() {
+export function DrivePage({ openApprovals = false }: { openApprovals?: boolean } = {}) {
   const navigate = useNavigate()
   // 协作目录绑定全局「当前组织」（sidebar 切换时通过事件广播同步）
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(() => getStoredCollaborationWorkspaceId() || undefined)
@@ -190,7 +190,7 @@ export function DrivePage() {
   const [pendingDocConfirmations, setPendingDocConfirmations] = useState<DocPendingConfirmation[]>([])
   const [pendingSheetConfirmations, setPendingSheetConfirmations] = useState<SheetPendingConfirmation[]>([])
   const [pendingBaseConfirmations, setPendingBaseConfirmations] = useState<BasePendingConfirmation[]>([])
-  const [approvalOpen, setApprovalOpen] = useState(false)
+  const [approvalOpen, setApprovalOpen] = useState(openApprovals)
   const [renameTarget, setRenameTarget] = useState<DriveFileRecord | null>(null)
   const [moveTarget, setMoveTarget] = useState<DriveFileRecord | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -239,6 +239,12 @@ export function DrivePage() {
   useEffect(() => {
     void loadPendingBaseConfirmations()
   }, [loadPendingBaseConfirmations])
+
+  useEffect(() => {
+    if (openApprovals) {
+      setApprovalOpen(true)
+    }
+  }, [openApprovals])
 
   const baseActionLabel = (action: string) => {
     if (action === 'delete_record') return '删除记录'
@@ -959,7 +965,15 @@ export function DrivePage() {
         />
       )}
 
-      <Dialog open={approvalOpen} onOpenChange={setApprovalOpen}>
+      <Dialog
+        open={approvalOpen}
+        onOpenChange={(open) => {
+          setApprovalOpen(open)
+          if (!open && openApprovals) {
+            void navigate({ to: '/drive' as never, search: {} as never, replace: true })
+          }
+        }}
+      >
         <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>待确认</DialogTitle>
