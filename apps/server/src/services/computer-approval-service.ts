@@ -304,6 +304,8 @@ export const createComputerApprovalService = (deps: ComputerApprovalServiceDepen
         waiters.set(approvalId, set)
       }
       set.add(waiter)
+      // A local waiter must keep the process alive until its timer/poll settles it.
+      timers.get(approvalId)?.ref?.()
 
       const pollOnce = async () => {
         if (waiter.polling) return
@@ -337,7 +339,6 @@ export const createComputerApprovalService = (deps: ComputerApprovalServiceDepen
       waiter.poll = setInterval(() => {
         void pollOnce()
       }, pollIntervalMs)
-      waiter.poll.unref?.()
       void pollOnce()
     })
   }

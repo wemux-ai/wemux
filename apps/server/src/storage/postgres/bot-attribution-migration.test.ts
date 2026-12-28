@@ -37,6 +37,7 @@ const quoteIdentifier = (identifier: string) => `"${identifier.replace(/"/g, '""
 
 const createTempDatabase = async (connectionString: string, name: string) => {
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 3000 })
+  pool.on('error', () => undefined)
   try {
     await pool.query(`CREATE DATABASE ${quoteIdentifier(name)}`)
     return pool
@@ -48,6 +49,7 @@ const createTempDatabase = async (connectionString: string, name: string) => {
 
 const dropTempDatabase = async (adminPool: Pool, connectionString: string, name: string) => {
   const target = new Pool({ connectionString: replaceDatabaseName(connectionString, name), connectionTimeoutMillis: 3000 })
+  target.on('error', () => undefined)
   await target.end().catch(() => undefined)
   await adminPool.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(name)} WITH (FORCE)`)
 }
@@ -69,6 +71,7 @@ const createOldMigrationsFolder = (upToIndex: number) => {
 
 const runMigrations = async (connectionString: string, folder: string) => {
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 3000 })
+  pool.on('error', () => undefined)
   try {
     await migrate(drizzle(pool), { migrationsFolder: folder })
   } finally {
@@ -123,6 +126,7 @@ test('A3 attribution columns apply to an empty database', async (t) => {
     const targetUrl = replaceDatabaseName(baseUrl, tempDb)
     await runMigrations(targetUrl, migrationsFolder)
     const pool = new Pool({ connectionString: targetUrl })
+    pool.on('error', () => undefined)
     try {
       await assertA3Schema(pool)
     } finally {
@@ -149,6 +153,7 @@ test('A3 migration upgrades an existing 0000-0010 database without losing data',
     const targetUrl = replaceDatabaseName(baseUrl, tempDb)
     await runMigrations(targetUrl, oldMigrations)
     const pool = new Pool({ connectionString: targetUrl })
+    pool.on('error', () => undefined)
     try {
       const before = await pool.query<{ column_name: string }>(`
         SELECT column_name FROM information_schema.columns
@@ -168,6 +173,7 @@ test('A3 migration upgrades an existing 0000-0010 database without losing data',
     }
     await runMigrations(targetUrl, migrationsFolder)
     const verifyPool = new Pool({ connectionString: targetUrl })
+    verifyPool.on('error', () => undefined)
     try {
       await assertA3Schema(verifyPool)
       const agentRows = await verifyPool.query<{ id: string }>(`SELECT id FROM agents WHERE id = 'a3-legacy-bot'`)
