@@ -4,17 +4,22 @@ import {
   BUNDLED_LOCAL_ORIGIN,
   BUNDLED_LOCAL_URL,
   DESKTOP_WEB_URL_ENV,
+  REMOTE_LOAD_INACTIVITY_TIMEOUT_MS,
+  REMOTE_LOAD_MAX_TIMEOUT_MS,
   REMOTE_ALLOWED_IPC_COMMANDS,
   REMOTE_FALLBACK_HASH,
+  TRUSTED_VERIFICATION_SUBFRAME_ORIGINS,
   authorizeDesktopIpc,
   buildLocalFallbackUrl,
   evaluateNavigationPolicy,
   evaluatePermissionDecision,
+  getRemoteLoadDeadline,
   getRemotePartitionName,
   getUrlOrigin,
   resolveDesktopWebTarget,
   resolveExternalHttpUrl,
   resolveLocalWebTarget,
+  shouldTriggerRemoteLoadTimeout,
   validateRemoteWebUrl,
 } from './desktop-web-target.mjs'
 
@@ -166,6 +171,167 @@ test('navigation policy enforces exact origin for main frame and subframes', () 
   assert.equal(getUrlOrigin('https://wemux.ai/chat'), 'https://wemux.ai')
   assert.equal(getUrlOrigin('file:///tmp/x'), null)
   assert.equal(evaluateNavigationPolicy({ url: 'wemux-app://local/chat', trustedOrigin: 'wemux-app://local' }).allowed, true)
+})
+
+test('verification subframe allowlist accepts only exact trusted HTTPS origins and never the main frame', () => {
+  assert.deepEqual(TRUSTED_VERIFICATION_SUBFRAME_ORIGINS, ['https://challenges.cloudflare.com'])
+  const trusted = 'https://wemux.xyz'
+  const turnstileUrl = 'https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/dcbkz/0x4AAAAAADLe-NWUFkdESKkc/dark/fbE/new/flexible?lang=auto'
+  const allowed = evaluateNavigationPolicy({ url: turnstileUrl, trustedOrigin: trusted, isMainFrame: false })
+  assert.deepEqual(allowed, {
+    allowed: true,
+    origin: 'https://challenges.cloudflare.com',
+    reason: 'trusted_verification_subframe',
+  })
+  assert.equal(evaluateNavigationPolicy({ url: turnstileUrl, trustedOrigin: BUNDLED_LOCAL_ORIGIN, isMainFrame: false }).allowed, true)
+
+  const mainFrame = evaluateNavigationPolicy({ url: turnstileUrl, trustedOrigin: trusted, isMainFrame: true })
+  assert.equal(mainFrame.allowed, false)
+  assert.equal(mainFrame.reason, 'untrusted_origin')
+
+  for (const url of [
+    'https://challenges.cloudflare.com.evil.test/cdn-cgi/challenge-platform/',
+    'https://evil.challenges.cloudflare.com/cdn-cgi/challenge-platform/',
+    'https://sub.challenges.cloudflare.com/cdn-cgi/challenge-platform/',
+    'http://challenges.cloudflare.com/cdn-cgi/challenge-platform/',
+    'https://challenges.cloudflare.com:444/cdn-cgi/challenge-platform/',
+    'https://challenges.cloudflare.com@evil.test/',
+    'https://challenges.cloudflare.com./cdn-cgi/challenge-platform/',
+    'https://cdn.challenges.cloudflare.com/',
+    'https://turnstile.cloudflare.com/',
+    'https://recaptcha.google.com/',
+    'https://example.com/frame',
+    'data:text/html,<h1>frame</h1>',
+    'file:///C:/Windows/win.ini',
+  ]) {
+    const result = evaluateNavigationPolicy({ url, trustedOrigin: trusted, isMainFrame: false })
+    assert.equal(result.allowed, false, url)
+    assert.equal(result.reason, 'untrusted_subframe_origin', url)
+  }
+
+  // Same-origin subframes remain allowed and spoofed suffixes are not.
+  assert.equal(evaluateNavigationPolicy({ url: 'https://wemux.xyz/embed', trustedOrigin: trusted, isMainFrame: false }).allowed, true)
+  assert.equal(evaluateNavigationPolicy({ url: 'https://wemux.xyz.evil.test/embed', trustedOrigin: trusted, isMainFrame: false }).allowed, false)
+  assert.equal(evaluateNavigationPolicy({ url: 'about:blank', trustedOrigin: trusted, isMainFrame: false }).reason, 'inherited_about_blank')
+  assert.equal(evaluateNavigationPolicy({ url: 'about:srcdoc', trustedOrigin: trusted, isMainFrame: false }).reason, 'inherited_about_blank')
+
+  // Verification subframes get no permissions or desktop IPC just because the
+  // navigation policy allowlists their exact origin.
+  const verificationOrigin = 'https://challenges.cloudflare.com'
+  assert.equal(evaluatePermissionDecision({
+    mode: 'remote',
+    permission: 'media',
+    webContentsIsMainWindow: true,
+    isMainFrame: false,
+    origin: verificationOrigin,
+    trustedOrigin: trusted,
+  }).allowed, false)
+  assert.equal(evaluatePermissionDecision({
+    mode: 'remote',
+    permission: 'media',
+    webContentsIsMainWindow: true,
+    isMainFrame: true,
+    origin: verificationOrigin,
+    trustedOrigin: trusted,
+  }).allowed, false)
+  assert.equal(authorizeDesktopIpc({
+    mode: 'remote',
+    command: 'app_version',
+    senderIsMainWindow: true,
+    senderIsMainFrame: false,
+    senderOrigin: verificationOrigin,
+    trustedOrigin: trusted,
+  }).allowed, false)
+  assert.equal(authorizeDesktopIpc({
+    mode: 'remote',
+    command: 'app_version',
+    senderIsMainWindow: true,
+    senderIsMainFrame: true,
+    senderOrigin: verificationOrigin,
+    trustedOrigin: trusted,
+  }).allowed, false)
+})
+
+test('main-frame navigation rejects about:blank and other non-trusted schemes', () => {
+  const trusted = 'https://wemux.xyz'
+  for (const url of [
+    'about:blank',
+    'about:srcdoc',
+    'about:blank#fragment',
+    'data:text/html,<h1>blocked</h1>',
+    'file:///C:/Windows/win.ini',
+    'javascript:alert(1)',
+    'blob:https://wemux.xyz/123',
+    'chrome://settings',
+  ]) {
+    const result = evaluateNavigationPolicy({ url, trustedOrigin: trusted, isMainFrame: true })
+    assert.equal(result.allowed, false, url)
+    assert.equal(result.reason, 'unsupported_scheme', url)
+  }
+  assert.equal(evaluateNavigationPolicy({ url: 'wemux-app://local/chat', trustedOrigin: trusted, isMainFrame: true }).reason, 'untrusted_origin')
+  for (const url of [
+    'http://wemux.xyz/chat',
+    'https://wemux.xyz:444/chat',
+    'https://evil.example/',
+    'https://wemux.xyz.evil.test/',
+    'https://example.com/',
+  ]) {
+    const result = evaluateNavigationPolicy({ url, trustedOrigin: trusted, isMainFrame: true })
+    assert.equal(result.allowed, false, url)
+    assert.equal(result.reason, 'untrusted_origin', url)
+  }
+  assert.equal(evaluateNavigationPolicy({ url: 'https://wemux.xyz/login', trustedOrigin: trusted, isMainFrame: true }).allowed, true)
+})
+
+test('remote load timeout policy tolerates slow progress and still bounds stalled or offline loads', () => {
+  assert.equal(REMOTE_LOAD_INACTIVITY_TIMEOUT_MS, 45_000)
+  assert.equal(REMOTE_LOAD_MAX_TIMEOUT_MS, 120_000)
+
+  const startedAtMs = 1_000_000
+  // Slow cold start crossing the old fixed 20s limit: no timeout while loading.
+  assert.equal(getRemoteLoadDeadline({ startedAtMs }), startedAtMs + 45_000)
+  assert.equal(shouldTriggerRemoteLoadTimeout({ nowMs: startedAtMs + 20_000, startedAtMs }), false)
+  assert.equal(shouldTriggerRemoteLoadTimeout({ nowMs: startedAtMs + 20_800, startedAtMs }), false)
+  assert.equal(shouldTriggerRemoteLoadTimeout({ nowMs: startedAtMs + 44_999, startedAtMs }), false)
+  // Stalled network with no progress still times out and falls back.
+  assert.equal(shouldTriggerRemoteLoadTimeout({ nowMs: startedAtMs + 45_000, startedAtMs }), true)
+
+  // Slow but progressing network resets the inactivity window.
+  let lastActivityAtMs = startedAtMs
+  for (const step of [30_000, 60_000]) {
+    lastActivityAtMs = startedAtMs + step
+    assert.equal(shouldTriggerRemoteLoadTimeout({
+      nowMs: lastActivityAtMs + 44_999,
+      startedAtMs,
+      lastActivityAtMs,
+    }), false, `progress at +${step}ms`)
+  }
+  // Continuous progress still hits the absolute cap so a hanging load cannot live forever.
+  lastActivityAtMs = startedAtMs + 119_000
+  assert.equal(shouldTriggerRemoteLoadTimeout({
+    nowMs: startedAtMs + 119_999,
+    startedAtMs,
+    lastActivityAtMs,
+  }), false)
+  assert.equal(shouldTriggerRemoteLoadTimeout({
+    nowMs: startedAtMs + 120_000,
+    startedAtMs,
+    lastActivityAtMs,
+  }), true)
+  // Inactivity window applies earlier than the absolute cap.
+  assert.equal(getRemoteLoadDeadline({ startedAtMs, lastActivityAtMs: startedAtMs + 10_000 }), startedAtMs + 55_000)
+  assert.equal(shouldTriggerRemoteLoadTimeout({
+    nowMs: startedAtMs + 54_999,
+    startedAtMs,
+    lastActivityAtMs: startedAtMs + 10_000,
+  }), false)
+  assert.equal(shouldTriggerRemoteLoadTimeout({
+    nowMs: startedAtMs + 55_000,
+    startedAtMs,
+    lastActivityAtMs: startedAtMs + 10_000,
+  }), true)
+  assert.equal(getRemoteLoadDeadline({}), Infinity)
+  assert.equal(shouldTriggerRemoteLoadTimeout({ nowMs: 1_000, startedAtMs: Number.NaN }), false)
 })
 
 test('external URLs only open http(s) in the OS browser', () => {

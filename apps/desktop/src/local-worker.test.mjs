@@ -603,24 +603,23 @@ test('buildEnvironmentWorkerPortCandidates keeps the desktop probe inside its ow
 })
 
 test('resolveDevWorkerLauncher points at the repo worker entry without hardcoding machine names', () => {
+  const repoRoot = path.join(path.parse(process.cwd()).root, 'repo')
+  const tsxCli = path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+  const workerEntry = path.join(repoRoot, 'apps', 'worker', 'src', 'index.ts')
   const files = new Set([
-    '/repo/package.json',
-    '/repo/node_modules/tsx/dist/cli.mjs',
-    '/repo/apps/worker/src/index.ts',
+    path.join(repoRoot, 'package.json'),
+    tsxCli,
+    workerEntry,
   ])
   const launcher = resolveDevWorkerLauncher({
-    repoRoot: '/repo',
+    repoRoot,
     env: { WEMUX_DEV_NODE_PATH: '/opt/node/bin/node' },
     exists: (filePath) => files.has(filePath),
     platform: 'darwin',
   })
   assert.equal(launcher.command, '/opt/node/bin/node')
-  assert.deepEqual(launcher.args, [
-    '/repo/node_modules/tsx/dist/cli.mjs',
-    '/repo/apps/worker/src/index.ts',
-    'daemon',
-  ])
-  assert.equal(launcher.cwd, '/repo')
+  assert.deepEqual(launcher.args, [tsxCli, workerEntry, 'daemon'])
+  assert.equal(launcher.cwd, repoRoot)
   assert.equal(launcher.env.NODE_ENV, 'development')
   assert.equal(launcher.env.WEMUX_WORKER_PORT_PROFILE, 'development')
   assert.equal(launcher.env.WEMUX_WORKER_PORT, '48121')

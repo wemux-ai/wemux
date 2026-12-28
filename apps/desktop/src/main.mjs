@@ -1,5 +1,5 @@
 // [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-worker/computer-host/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, and updater gating.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray, deep links, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -56,11 +56,13 @@ import {
   buildLocalFallbackUrl,
   evaluateNavigationPolicy,
   evaluatePermissionDecision,
+  getRemoteLoadDeadline,
   getRemotePartitionName,
   getUrlOrigin,
   resolveDesktopWebTarget,
   resolveExternalHttpUrl,
   resolveLocalWebTarget,
+  shouldTriggerRemoteLoadTimeout,
 } from './desktop-web-target.mjs'
 
 const { autoUpdater } = updater
@@ -68,7 +70,6 @@ const DEEP_LINK_SCHEME = 'wemux'
 const DEFAULT_BOUNDS = { width: 1440, height: 960 }
 const DEV_LOAD_RETRY_DELAY_MS = 750
 const DEV_LOAD_MAX_ATTEMPTS = 4
-const REMOTE_LOAD_TIMEOUT_MS = 20_000
 const MEETING_MODELS = {
   'moss-transcribe': {
     fileName: 'moss-transcribe-q4_k.gguf',
@@ -1264,6 +1265,60 @@ const attachWindowSecurity = (window, target, { onBlockedRemoteMainFrameRedirect
     else if (typeof legacyIsMainFrame === 'boolean') isMainFrame = legacyIsMainFrame
     handleNavigation({ event, url, isMainFrame, isRedirect: false })
   })
+
+  // Electron/Chromium does not emit will-navigate/will-frame-navigate for a
+  // content-initiated main-frame navigation to about:blank, and the event is
+  // not cancellable at did-start-navigation. Enforce the same policy there and
+  // restore the last trusted page once the unexpected blank document settles,
+  // so script-initiated about:blank never becomes the persistent page.
+  let restoringTrustedPage = false
+  let pendingTrustedRestoreUrl = null
+  let lastTrustedMainFrameUrl = target.url
+  const restoreTrustedPage = () => {
+    if (!pendingTrustedRestoreUrl || restoringTrustedPage || isQuitting) return
+    if (window !== mainWindow || window.isDestroyed()) return
+    const restoreUrl = pendingTrustedRestoreUrl
+    restoringTrustedPage = true
+    console.warn(`[desktop] restoring trusted page ${restoreUrl} after blocked navigation`)
+    void webContents.loadURL(restoreUrl)
+      .then(() => {
+        if (pendingTrustedRestoreUrl === restoreUrl) pendingTrustedRestoreUrl = null
+      })
+      .catch((error) => console.error(`[desktop] failed to restore trusted page after blocked navigation`, error))
+      .finally(() => { restoringTrustedPage = false })
+  }
+  webContents.on('did-finish-load', () => {
+    if (!pendingTrustedRestoreUrl) return
+    if (getUrlOrigin(webContents.getURL()) === trustedOrigin) {
+      pendingTrustedRestoreUrl = null
+      return
+    }
+    restoreTrustedPage()
+  })
+  webContents.on('did-navigate', (event, legacyUrl) => {
+    const url = typeof event?.url === 'string' ? event.url : legacyUrl
+    if (getUrlOrigin(url) === trustedOrigin) lastTrustedMainFrameUrl = url
+  })
+  webContents.on('did-start-navigation', (event, legacyUrl, legacyIsInPlace, legacyIsMainFrame) => {
+    const url = typeof event?.url === 'string' ? event.url : legacyUrl
+    const isMainFrame = typeof event?.isMainFrame === 'boolean'
+      ? event.isMainFrame
+      : legacyIsMainFrame !== false
+    const isSameDocument = typeof event?.isSameDocument === 'boolean'
+      ? event.isSameDocument
+      : legacyIsInPlace === true
+    if (!isMainFrame || isSameDocument) return
+    const policy = evaluateNavigationPolicy({ url, trustedOrigin, isMainFrame: true })
+    if (policy.allowed) {
+      lastTrustedMainFrameUrl = url
+      return
+    }
+    console.warn(`[desktop] blocked non-cancellable navigation in ${target.mode} window to ${String(url)} (${policy.reason}, mainFrame=true)`)
+    if (isQuitting || window !== mainWindow || window.isDestroyed()) return
+    pendingTrustedRestoreUrl = getUrlOrigin(webContents.getURL()) === trustedOrigin
+      ? webContents.getURL()
+      : lastTrustedMainFrameUrl
+  })
 }
 
 const loadMainWindow = async (window, target, { saved, fallback = null } = {}) => {
@@ -1277,19 +1332,55 @@ const loadMainWindow = async (window, target, { saved, fallback = null } = {}) =
   let remoteLoaded = false
   let fallbackRequested = false
   let loadTimer = null
-  const requestRemoteFallback = (reason) => {
-    if (fallbackRequested || isQuitting) return
-    if (window !== mainWindow || window.isDestroyed()) return
-    fallbackRequested = true
+  let remoteLoadStartedAt = 0
+  let remoteLoadLastActivityAt = 0
+  const clearRemoteLoadTimeout = () => {
     if (loadTimer) {
       clearTimeout(loadTimer)
       loadTimer = null
     }
+  }
+  const requestRemoteFallback = (reason) => {
+    if (fallbackRequested || isQuitting) return
+    if (window !== mainWindow || window.isDestroyed()) return
+    fallbackRequested = true
+    clearRemoteLoadTimeout()
     console.warn(`[desktop] remote frontend unavailable (${reason}); switching to local built-in frontend`)
     setTimeout(() => {
       if (isQuitting || window !== mainWindow || window.isDestroyed()) return
       openMainWindow(localWebTarget, { fallback: { reason, at: Date.now() } })
     }, 0)
+  }
+
+  const scheduleRemoteLoadTimeout = () => {
+    if (target.mode !== 'remote' || remoteLoaded || fallbackRequested || isQuitting) return
+    if (!remoteLoadStartedAt) remoteLoadStartedAt = Date.now()
+    if (!remoteLoadLastActivityAt) remoteLoadLastActivityAt = remoteLoadStartedAt
+    clearRemoteLoadTimeout()
+    const deadline = getRemoteLoadDeadline({
+      startedAtMs: remoteLoadStartedAt,
+      lastActivityAtMs: remoteLoadLastActivityAt,
+    })
+    const delay = Math.max(0, deadline - Date.now())
+    loadTimer = setTimeout(() => {
+      loadTimer = null
+      if (remoteLoaded || fallbackRequested || isQuitting) return
+      if (!shouldTriggerRemoteLoadTimeout({
+        nowMs: Date.now(),
+        startedAtMs: remoteLoadStartedAt,
+        lastActivityAtMs: remoteLoadLastActivityAt,
+      })) {
+        scheduleRemoteLoadTimeout()
+        return
+      }
+      requestRemoteFallback('load_timeout')
+    }, delay)
+  }
+
+  const noteRemoteLoadActivity = () => {
+    if (target.mode !== 'remote' || remoteLoaded || fallbackRequested || isQuitting) return
+    remoteLoadLastActivityAt = Date.now()
+    scheduleRemoteLoadTimeout()
   }
 
   attachWindowSecurity(window, target, {
@@ -1299,14 +1390,36 @@ const loadMainWindow = async (window, target, { saved, fallback = null } = {}) =
     },
   })
 
+  if (target.mode === 'remote') {
+    webContents.on('did-start-loading', noteRemoteLoadActivity)
+    webContents.on('did-start-navigation', (event, _legacyUrl, _legacyIsInPlace, legacyIsMainFrame) => {
+      const isMainFrame = typeof event?.isMainFrame === 'boolean'
+        ? event.isMainFrame
+        : legacyIsMainFrame !== false
+      const isSameDocument = typeof event?.isSameDocument === 'boolean' ? event.isSameDocument : false
+      if (isMainFrame && !isSameDocument) noteRemoteLoadActivity()
+    })
+    webContents.on('did-navigate', (event, legacyUrl) => {
+      const url = typeof event?.url === 'string' ? event.url : legacyUrl
+      if (url && url !== 'about:blank') noteRemoteLoadActivity()
+    })
+    webContents.on('dom-ready', noteRemoteLoadActivity)
+    webContents.on('did-frame-finish-load', (_event, isMainFrame) => {
+      if (isMainFrame !== false) noteRemoteLoadActivity()
+    })
+  }
+
   webContents.on('did-finish-load', () => {
     if (window !== mainWindow) return
     if (target.mode === 'remote') {
-      remoteLoaded = true
-      if (loadTimer) {
-        clearTimeout(loadTimer)
-        loadTimer = null
+      if (fallbackRequested) return
+      const finishedUrl = webContents.getURL()
+      if (getUrlOrigin(finishedUrl) !== target.origin) {
+        console.warn(`[desktop] ignoring remote load finish for untrusted page ${String(finishedUrl)}`)
+        return
       }
+      remoteLoaded = true
+      clearRemoteLoadTimeout()
       console.log(`[desktop] remote frontend loaded ${target.origin}`)
       return
     }
@@ -1348,7 +1461,9 @@ const loadMainWindow = async (window, target, { saved, fallback = null } = {}) =
   }
 
   if (target.mode === 'remote') {
-    loadTimer = setTimeout(() => requestRemoteFallback('load_timeout'), REMOTE_LOAD_TIMEOUT_MS)
+    remoteLoadStartedAt = Date.now()
+    remoteLoadLastActivityAt = remoteLoadStartedAt
+    scheduleRemoteLoadTimeout()
     try {
       await window.loadURL(target.url)
     } catch (error) {

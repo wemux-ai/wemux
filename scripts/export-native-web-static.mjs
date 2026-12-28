@@ -1,66 +1,70 @@
-// 为 Electron 桌面客户端生成静态 web 产物：
-//   apps/web/native-static/ ← .output/public 静态资源 + SPA shell index.html + version.json
-// 与已退役的 Cloudflare Pages 静态导出脚本 SPA 壳逻辑一致，但不包含营销 SEO/docs（原生壳只需 app shell）。
-// 用法：先 pnpm build:client，再 node scripts/export-native-web-static.mjs
+// Export static web bundle for the Electron desktop shell:
+//   apps/web/native-static/ <- apps/web/.output/public assets + formal built index.html + version.json
+// The formal SPA entry emitted by `vite build` is reused directly (never the
+// server renderer-template dev HTML), with root-relative paths made relative.
+// Usage: pnpm build:client, then node scripts/export-native-web-static.mjs
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 const repoRoot = process.cwd()
 const webPublicDir = path.resolve(repoRoot, 'apps/web/.output/public')
-const webRendererFile = path.resolve(repoRoot, 'apps/web/.output/server/_chunks/renderer-template.mjs')
 const outputDir = path.resolve(repoRoot, 'apps/web/native-static')
 
-const siteOrigin = 'https://wemux.ai'
+export const textAssetExtensions = new Set(['.css', '.html', '.js', '.json', '.mjs'])
 
-const renderShellHtml = async (requestPath) => {
-  const rendererTemplate = (await import(pathToFileURL(webRendererFile).href)).default
-  const response = await rendererTemplate({
-    req: new Request(new URL(requestPath, siteOrigin), { method: 'GET' }),
-  })
-  if (typeof response?.text === 'function') return await response.text()
-  if (typeof response?.body === 'string') return response.body
-  return String(response?.body ?? '')
+export const assertBuiltShellHtml = (shellHtml) => {
+  if (typeof shellHtml !== 'string' || !shellHtml.trim()) {
+    throw new Error('native-static built index.html is empty')
+  }
+  if (/\/src\/main\.tsx|src=["'](?:\.\/|\/)?src\/[^"']+\.tsx?["']/.test(shellHtml)) {
+    throw new Error('native-static built index.html references a dev source entry instead of built assets')
+  }
+  const hasHashedEntry = /<script\b[^>]*\bsrc=["']\/assets\/index-[^"']+\.js["'][^>]*>/.test(shellHtml)
+    || /<script\b[^>]*\bsrc=["']\.\/assets\/index-[^"']+\.js["'][^>]*>/.test(shellHtml)
+  if (!hasHashedEntry) {
+    throw new Error('native-static built index.html does not reference a hashed built client entry')
+  }
 }
 
-const textAssetExtensions = new Set(['.css', '.html', '.js', '.json', '.mjs'])
+export const rewriteRootRelativeHtmlPaths = (shellHtml) => (
+  shellHtml.replace(/(src|href)="\/(?!\/)/g, '$1="./')
+)
 
-const rewriteNativeAssetReferences = async (directory) => {
+export const relativeAssetsPrefix = (filePath, rootDir = outputDir) => {
+  const fileRelative = path.relative(rootDir, filePath).split(path.sep).join('/')
+  const fileDir = path.posix.dirname(fileRelative)
+  const relative = path.posix.relative(fileDir, 'assets')
+  if (!relative || relative === '.') return './'
+  return relative.startsWith('.') ? `${relative}/` : `./${relative}/`
+}
+
+export const rewriteNativeAssetReferencesInSource = (source, filePath, rootDir = outputDir) => {
+  const prefix = relativeAssetsPrefix(filePath, rootDir)
+  return source.replace(/(["'`(=])\/assets\//g, `$1${prefix}`)
+}
+
+export const rewriteNativeAssetReferences = async (directory, rootDir = directory) => {
   const entries = await readdir(directory, { withFileTypes: true })
   for (const entry of entries) {
     const filePath = path.join(directory, entry.name)
     if (entry.isDirectory()) {
-      await rewriteNativeAssetReferences(filePath)
+      await rewriteNativeAssetReferences(filePath, rootDir)
       continue
     }
-
     if (!textAssetExtensions.has(path.extname(entry.name))) continue
     const source = await readFile(filePath, 'utf8')
-    // Native shells use custom schemes. Root-relative local assets
-    // resolve against the host root instead of the bundled frontend directory.
-    const rewritten = source.replace(/(["'`(=])\/assets\//g, '$1./assets/')
+    const rewritten = rewriteNativeAssetReferencesInSource(source, filePath, rootDir)
     if (rewritten !== source) await writeFile(filePath, rewritten, 'utf8')
   }
 }
 
-const main = async () => {
-  await rm(outputDir, { recursive: true, force: true })
-  await mkdir(outputDir, { recursive: true })
-  await cp(webPublicDir, outputDir, { recursive: true })
-
-  // SPA 壳：客户端路由（/chat /workspace /meeting-records 等）由 TanStack Router 客户端渲染
-  let shellHtml = await renderShellHtml('/dashboard')
-  // 原生资产协议相对化：把 /assets/...、/favicon.png 等绝对路径改为 ./ 相对路径，
-  // 避免自定义协议下资源加载失败导致黑屏。
-  shellHtml = shellHtml.replace(/(src|href)="\//g, '$1="./')
-  await writeFile(path.resolve(outputDir, 'index.html'), shellHtml, 'utf8')
-  await rewriteNativeAssetReferences(outputDir)
-
-  const unresolvedAssetReferences = []
-  const inspectFiles = async (directory) => {
-    const entries = await readdir(directory, { withFileTypes: true })
+export const findUnresolvedAssetReferences = async (directory) => {
+  const unresolved = []
+  const inspectFiles = async (current) => {
+    const entries = await readdir(current, { withFileTypes: true })
     for (const entry of entries) {
-      const filePath = path.join(directory, entry.name)
+      const filePath = path.join(current, entry.name)
       if (entry.isDirectory()) {
         await inspectFiles(filePath)
         continue
@@ -68,11 +72,27 @@ const main = async () => {
       if (!textAssetExtensions.has(path.extname(entry.name)) || entry.name === 'sw.js') continue
       const source = await readFile(filePath, 'utf8')
       if (/(^["'`(=]|[^.A-Za-z0-9_-])\/assets\//m.test(source)) {
-        unresolvedAssetReferences.push(path.relative(outputDir, filePath))
+        unresolved.push(path.relative(directory, filePath).split(path.sep).join('/'))
       }
     }
   }
-  await inspectFiles(outputDir)
+  await inspectFiles(directory)
+  return unresolved
+}
+
+export const main = async () => {
+  const builtIndexPath = path.resolve(webPublicDir, 'index.html')
+  const shellSource = await readFile(builtIndexPath, 'utf8')
+  assertBuiltShellHtml(shellSource)
+  const shellHtml = rewriteRootRelativeHtmlPaths(shellSource)
+
+  await rm(outputDir, { recursive: true, force: true })
+  await mkdir(outputDir, { recursive: true })
+  await cp(webPublicDir, outputDir, { recursive: true })
+  await writeFile(path.resolve(outputDir, 'index.html'), shellHtml, 'utf8')
+  await rewriteNativeAssetReferences(outputDir)
+
+  const unresolvedAssetReferences = await findUnresolvedAssetReferences(outputDir)
   if (unresolvedAssetReferences.length > 0) {
     throw new Error(`native-static contains root-relative asset references: ${unresolvedAssetReferences.join(', ')}`)
   }
@@ -80,7 +100,9 @@ const main = async () => {
   const { version } = JSON.parse(await readFile(path.resolve(repoRoot, 'package.json'), 'utf8'))
   await writeFile(path.resolve(outputDir, 'version.json'), JSON.stringify({ version, buildId: version }, null, 2), 'utf8')
 
-  console.log(`[native-static] 输出到 ${outputDir}（index.html + ${shellHtml.length} 字节 SPA 壳）`)
+  console.log(`[native-static] output: ${outputDir} (index.html + ${shellHtml.length} bytes formal SPA shell)`)
 }
 
-await main()
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main()
+}

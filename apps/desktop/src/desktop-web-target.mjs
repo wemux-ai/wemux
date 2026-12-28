@@ -1,5 +1,5 @@
 // [INPUT]: Desktop environment (`WEMUX_DESKTOP_WEB_URL`, dev URL, packaging state), navigation URLs, permission requests, and desktop IPC metadata.
-// [OUTPUT]: Validated local/remote frontend target resolution, hashed remote session partition names, exact-origin navigation/origin policy, permission matrix, and main-frame IPC authorization.
+// [OUTPUT]: Validated local/remote frontend target resolution, hashed remote session partition names, exact-origin navigation/origin policy with narrow verification subframe allowlist, progress-aware remote load timeout policy, permission matrix, and main-frame IPC authorization.
 // [POS]: Pure, Electron-free desktop security policy module consumed by `main.mjs`; enforces opt-in remote web frontend, exact-origin trust, session isolation, and zero remote local privileges.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
 
@@ -13,6 +13,15 @@ export const BUNDLED_LOCAL_ORIGIN = `${DESKTOP_SCHEME}://local`
 export const DEFAULT_DEV_WEB_URL = 'http://127.0.0.1:15173/chat'
 export const REMOTE_FALLBACK_HASH = '#desktop-remote-fallback'
 export const REMOTE_PARTITION_PREFIX = 'persist:desktop-remote-'
+export const REMOTE_LOAD_INACTIVITY_TIMEOUT_MS = 45_000
+export const REMOTE_LOAD_MAX_TIMEOUT_MS = 120_000
+
+// Exact HTTPS origins permitted only as embedded verification subframes (for
+// example Cloudflare Turnstile on the login page). Never trusted as a main frame,
+// never granted permissions, and never given preload/bridge/Node/IPC access.
+export const TRUSTED_VERIFICATION_SUBFRAME_ORIGINS = Object.freeze([
+  'https://challenges.cloudflare.com',
+])
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 const PERMISSION_ALLOWLIST = Object.freeze({
@@ -197,13 +206,16 @@ export const resolveExternalHttpUrl = (value) => {
 
 /**
  * Exact-origin navigation policy for main frame and subframes.
- * Subframes must stay on the same trusted origin; about:blank/srcdoc subframes
- * inherit their parent origin and are allowed, but never at main-frame level.
+ * Main frames must stay on the exact trusted origin (about:blank/srcdoc and
+ * other non-trusted schemes are always denied). Subframes must stay on the same
+ * trusted origin, except for an explicit exact-origin verification allowlist;
+ * about:blank/srcdoc subframes inherit their parent origin and are allowed.
  */
 export const evaluateNavigationPolicy = ({
   url,
   trustedOrigin,
   isMainFrame = true,
+  verificationSubframeOrigins = TRUSTED_VERIFICATION_SUBFRAME_ORIGINS,
 } = {}) => {
   if (typeof url !== 'string' || !url) {
     return { allowed: false, reason: 'invalid_url' }
@@ -217,6 +229,9 @@ export const evaluateNavigationPolicy = ({
     }
     const origin = getUrlOrigin(url)
     if (!origin || origin !== trustedOrigin) {
+      if (origin && verificationSubframeOrigins.includes(origin)) {
+        return { allowed: true, origin, reason: 'trusted_verification_subframe' }
+      }
       return { allowed: false, reason: 'untrusted_subframe_origin' }
     }
     return { allowed: true, origin }
@@ -229,6 +244,40 @@ export const evaluateNavigationPolicy = ({
     return { allowed: false, reason: 'untrusted_origin' }
   }
   return { allowed: true, origin }
+}
+
+/**
+ * Progress-aware remote timestamp deadline. A slow but progressing cold load
+ * stays alive while navigation activity continues; a stalled/blackholed load
+ * still times out after the inactivity window, and an absolute cap bounds the
+ * total wait. True offline/connection failures fall back immediately via
+ * did-fail-load / did-fail-provisional-load rather than waiting for this timer.
+ */
+export const getRemoteLoadDeadline = ({
+  startedAtMs,
+  lastActivityAtMs = startedAtMs,
+  inactivityTimeoutMs = REMOTE_LOAD_INACTIVITY_TIMEOUT_MS,
+  maxTimeoutMs = REMOTE_LOAD_MAX_TIMEOUT_MS,
+} = {}) => {
+  if (!Number.isFinite(startedAtMs)) return Infinity
+  const lastActivity = Number.isFinite(lastActivityAtMs) ? lastActivityAtMs : startedAtMs
+  return Math.min(startedAtMs + maxTimeoutMs, lastActivity + inactivityTimeoutMs)
+}
+
+export const shouldTriggerRemoteLoadTimeout = ({
+  nowMs,
+  startedAtMs,
+  lastActivityAtMs = startedAtMs,
+  inactivityTimeoutMs = REMOTE_LOAD_INACTIVITY_TIMEOUT_MS,
+  maxTimeoutMs = REMOTE_LOAD_MAX_TIMEOUT_MS,
+} = {}) => {
+  if (!Number.isFinite(nowMs)) return false
+  return nowMs >= getRemoteLoadDeadline({
+    startedAtMs,
+    lastActivityAtMs,
+    inactivityTimeoutMs,
+    maxTimeoutMs,
+  })
 }
 
 /**
