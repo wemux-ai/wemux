@@ -1,6 +1,6 @@
 /**
- * [INPUT]: Paired worker config, local runtime capabilities, control-plane messages, and task assignments.
- * [OUTPUT]: Long-lived worker daemon lifecycle, executor connection, task execution, and status reporting.
+ * [INPUT]: Paired worker config, local runtime capabilities, control-plane messages, task assignments, and local intake pause state.
+ * [OUTPUT]: Long-lived worker daemon lifecycle, executor connection, task execution, intake-paused assignment/prompt rejection, and status reporting.
  * [POS]: Primary worker runtime coordinator; local server readiness precedes control-plane connection.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,7 +14,7 @@ import { getWorkerVersion } from '../core/app-root'
 import { getWorkerHome, loadWorkerConfig } from '../core/config'
 import { getLocalWorkerConsoleUrl } from '../core/local-console'
 import { mergeWorkerRoutingLabels } from '../core/runtime-cloud-url'
-import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
+import { getWorkerRuntimeState, isWorkerIntakePaused, setWorkerIntakePaused, updateWorkerRuntimeState } from '../core/runtime-state'
 import { ensureWorkspaceLayout } from '../core/workspace'
 import { startLocalWorkerServer } from '../local-api/server'
 import { previewIngressController } from '../preview-ingress/controller'
@@ -236,6 +236,7 @@ export const runWorkerDaemon = async () => {
     requestWorkerUpdateExit?.()
   }
   ensureWorkspaceLayout(config.workspaceRoot)
+  setWorkerIntakePaused(false)
   const localServer = await startLocalWorkerServer({ optional: true, rejectDuplicateExecutor: true })
   let activeLocalServerPort = localServer.port
   const localServerInstanceId = localServer.instanceId
@@ -977,6 +978,7 @@ export const runWorkerDaemon = async () => {
             runningTaskIds = taskIds
           },
           isDrainingForUpdate: () => updateDrainRequested,
+          isIntakePaused: () => isWorkerIntakePaused(),
           syncRuntimeState,
           drainExecutionQueue,
           promptQueueState,

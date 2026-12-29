@@ -4,13 +4,6 @@
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "main": "node_modules/expo/AppEntry.js",
-  "expo": {
-    "autolinking": {
-      "android": {
-        "exclude": ["expo-av"]
-      }
-    }
-  },
   "scripts": {
     "start": "expo start",
     "prebuild": "expo prebuild",
@@ -22,10 +15,10 @@
   },
   "dependencies": {
     "expo": "~57.0.16",
-    "expo-av": "~16.0.8",
+    "expo-audio": "~57.0.5",
     "expo-constants": "~57.0.14",
     "expo-linking": "~57.0.7",
-    "expo-modules-core": "~57.0.13",
+    "expo-modules-core": "~57.0.26",
     "expo-notifications": "~57.0.14",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.2",
@@ -36,6 +29,7 @@
   },
   "devDependencies": {
     "@types/react": "^19.2.2",
+    "expo-modules-autolinking": "~57.0.18",
     "typescript": "^6.0.3"
   }
 }
