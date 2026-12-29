@@ -197,6 +197,7 @@ const setup = (options = {}) => {
   const scheduler = createScheduler(() => now)
   const source = createFakeSource()
   const overlay = createAgentCursorOverlay({
+    platform: options.platform ?? 'darwin',
     app,
     screen,
     BrowserWindow: FakeBrowserWindow,
