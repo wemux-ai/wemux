@@ -9,10 +9,8 @@ const deepLinkListeners = new Set()
 const updateListeners = new Set()
 const remoteFallbackListeners = new Set()
 const overlayCommandListeners = new Set()
-const pendingOverlayCommands = []
 const pendingDeepLinks = []
 const OVERLAY_COMMAND_TYPES = new Set(['open-chat', 'stop-bot'])
-const MAX_PENDING_OVERLAY_COMMANDS = 16
 let pendingRemoteFallback = null
 
 ipcRenderer.on('wemux:deep-link', (_event, urls) => {
@@ -73,10 +71,9 @@ ipcRenderer.on('wemux:overlay-command', (_event, payload) => {
   const command = normalizeOverlayCommand(payload)
   if (!command) return
   if (overlayCommandListeners.size === 0) {
-    pendingOverlayCommands.push(command)
-    if (pendingOverlayCommands.length > MAX_PENDING_OVERLAY_COMMANDS) {
-      pendingOverlayCommands.splice(0, pendingOverlayCommands.length - MAX_PENDING_OVERLAY_COMMANDS)
-    }
+    // Never replay a command after the web bridge appears. A timed-out stop
+    // must not be applied later to a different active task.
+    sendOverlayCommandResult(command.id, { ok: false, error: 'no_listener' })
     return
   }
   dispatchOverlayCommand(command)
@@ -91,10 +88,6 @@ const overlayBridge = Object.freeze({
   onCommand(listener) {
     if (typeof listener !== 'function') return () => {}
     overlayCommandListeners.add(listener)
-    if (pendingOverlayCommands.length > 0) {
-      const queued = pendingOverlayCommands.splice(0)
-      for (const command of queued) dispatchOverlayCommand(command)
-    }
     return () => overlayCommandListeners.delete(listener)
   },
 })

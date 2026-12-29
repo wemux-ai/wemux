@@ -284,7 +284,7 @@ test('placement policy requires allowAgentControl on computer targets and reject
   if (!crossOwner.ok) assert.equal(crossOwner.code, 'node_not_allowed')
 })
 
-test('legacy defaultExecutorId compatibility resolves cloud, executor, and computer targets', async () => {
+test('legacy defaultExecutorId compatibility resolves auto-local, cloud, executor, and computer targets', async () => {
   const { service, addComputer } = await createHarness({
     agents: [
       createAgent({ id: 'bot-empty', defaultExecutorId: '' }),
@@ -298,7 +298,10 @@ test('legacy defaultExecutorId compatibility resolves cloud, executor, and compu
 
   const empty = await service.resolveBotPlacementForWorkItem({ ownerUserId: 'user-a', botId: 'bot-empty' })
   assert.equal(empty.ok, true)
-  if (empty.ok) assert.deepEqual(empty.decision.target, { kind: 'cloud-headless' })
+  if (empty.ok) {
+    assert.deepEqual(empty.decision.target, { kind: 'executor', executorId: 'exec-1' })
+    assert.equal(empty.decision.source, 'system-default')
+  }
 
   const auto = await service.resolveBotPlacementForWorkItem({ ownerUserId: 'user-a', botId: 'bot-auto' })
   assert.equal(auto.ok, true)
@@ -397,7 +400,7 @@ test('bot placement cannot access another account BOT and BotDto projects bound 
 })
 
 test('resolveBotExecutionPlacement fails closed with cloud_provider_disabled when managed cloud gate is unavailable', async () => {
-  const { service } = await createHarness({ executors: [createExecutor()] })
+  const { service } = await createHarness({ executors: [] })
   const result = await service.resolveBotExecutionPlacement({
     ownerUserId: 'user-a',
     botId: 'bot-a',

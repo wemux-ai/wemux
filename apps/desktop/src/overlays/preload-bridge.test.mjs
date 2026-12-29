@@ -61,7 +61,7 @@ test('desktop preload exposes the narrow overlay bridge only to the main frame',
   assert.equal(subframe.exposed.length, 0)
 })
 
-test('overlay bridge publishes only plain snapshots and buffers commands until a listener registers', async () => {
+test('overlay bridge publishes plain snapshots and never replays commands without a listener', async () => {
   const { exposed, sent, ipcRenderer } = loadPreload()
   const bridge = exposed[0].api.overlay
   assert.equal(bridge.publishSnapshot(null), false)
@@ -71,10 +71,13 @@ test('overlay bridge publishes only plain snapshots and buffers commands until a
   assert.equal(bridge.publishSnapshot(snapshot), true)
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ channel: 'wemux:overlay-snapshot', payload: snapshot }])
 
-  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-1', type: 'open-chat', botId: 'bot-1' })
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-1', type: 'stop-bot', botId: 'bot-1' })
   ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-2', type: 'approve', botId: 'bot-1' })
   ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-3', type: 'stop-bot', botId: '' })
-  assert.equal(sent.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [
+    { channel: 'wemux:overlay-snapshot', payload: snapshot },
+    { channel: 'wemux:overlay-command-result', payload: { id: 'cmd-1', ok: false, error: 'no_listener' } },
+  ])
 
   const received = []
   const unsubscribe = bridge.onCommand(async (command) => {
@@ -82,20 +85,23 @@ test('overlay bridge publishes only plain snapshots and buffers commands until a
     return { ok: true }
   })
   await new Promise((resolve) => setImmediate(resolve))
-  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ id: 'cmd-1', type: 'open-chat', botId: 'bot-1' }])
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [])
+
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-4', type: 'open-chat', botId: 'bot-2' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ id: 'cmd-4', type: 'open-chat', botId: 'bot-2' }])
   assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
     channel: 'wemux:overlay-command-result',
-    payload: { id: 'cmd-1', ok: true },
+    payload: { id: 'cmd-4', ok: true },
   })
-
-  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-4', type: 'stop-bot', botId: 'bot-2' })
-  await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(received.length, 2)
-  assert.equal(sent.at(-1).payload.id, 'cmd-4')
   unsubscribe()
   ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-5', type: 'stop-bot', botId: 'bot-2' })
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(received.length, 2)
+  assert.equal(received.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    channel: 'wemux:overlay-command-result',
+    payload: { id: 'cmd-5', ok: false, error: 'no_listener' },
+  })
 })
 
 test('overlay command listener failures resolve as ok false and never expose approval commands', async () => {

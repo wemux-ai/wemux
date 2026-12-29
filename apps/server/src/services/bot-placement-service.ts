@@ -405,6 +405,7 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
   }): Promise<{ policy: BotPlacementPolicyDto | null; effectivePolicy: BotEffectivePlacementPolicy }> => {
     const { ownerUserId, agent, policyRecord, binding, candidates } = params
     const selection = resolveBotDefaultTarget({
+      ownerUserId,
       policy: toPolicyInput(policyRecord),
       legacyDefaultExecutorId: readLegacyDefaultExecutorId(agent),
       activeComputerBinding: binding && binding.ownerUserId === ownerUserId ? toBindingInput(binding) : null,
@@ -449,15 +450,31 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
   const targetFromExecutorNodeId = (
     nodeId: string | null | undefined,
     candidates: BotPlacementNode[],
+    options?: {
+      binding?: ComputerBotBindingRecord | null
+      requirements?: BotPlacementCapabilityRequirements
+    },
   ): BotTarget | null => {
     const normalized = trim(nodeId)
     if (!normalized) return null
     const normalizedTarget = normalizeBotTarget({ kind: 'executor', executorId: normalized })
     if (normalizedTarget.kind === 'cloud-headless') return normalizedTarget
-    const candidate = candidates.find((node) => node.nodeId === normalized)
-    if (candidate?.kind === 'computer') {
+    const binding = options?.binding
+    const boundComputerId = binding && !binding.revokedAt && binding.status !== 'revoked'
+      ? trim(binding.computerId)
+      : ''
+    if (boundComputerId && boundComputerId === normalized) {
       return { kind: 'computer', computerId: normalized }
     }
+    if (options?.requirements?.computer) {
+      const computerCandidate = candidates.find((node) => node.nodeId === normalized && node.kind === 'computer')
+      if (computerCandidate) {
+        return { kind: 'computer', computerId: normalized }
+      }
+    }
+    // explicitExecutorId/sessionExecutorId are ordinary executor node ids. Do not
+    // promote them to computer targets just because a computer record shares the id;
+    // host capability requests use explicit computer targets or requirements.computer.
     return { kind: 'executor', executorId: normalized }
   }
 
@@ -756,9 +773,15 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       }
 
       const explicitRequest = params.explicitRequest
-        ?? targetFromExecutorNodeId(params.explicitExecutorId, context.candidates)
+        ?? targetFromExecutorNodeId(params.explicitExecutorId, context.candidates, {
+          binding: context.binding,
+          requirements: params.requirements,
+        })
       const sessionTarget = params.sessionTarget
-        ?? targetFromExecutorNodeId(params.sessionExecutorId, context.candidates)
+        ?? targetFromExecutorNodeId(params.sessionExecutorId, context.candidates, {
+          binding: context.binding,
+          requirements: params.requirements,
+        })
       const placementInput = {
         ownerUserId,
         botId: botId || 'owner-default',
@@ -774,9 +797,11 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
 
       if (!resolution.ok && resolution.code === 'node_offline' && params.allowManagedCloudStart !== false) {
         const defaultSelection = resolveBotDefaultTarget({
+          ownerUserId,
           policy: toPolicyInput(context.policyRecord),
           legacyDefaultExecutorId: context.agent ? readLegacyDefaultExecutorId(context.agent) : '',
           activeComputerBinding: toBindingInput(context.binding),
+          requirements: params.requirements,
           candidates: context.candidates,
         })
         const attemptedTarget = explicitRequest ?? sessionTarget ?? defaultSelection.target
@@ -799,8 +824,16 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
               context = refreshed
               resolution = resolvePlacementFromContext({
                 ...placementInput,
-                explicitRequest: explicitRequest ?? targetFromExecutorNodeId(params.explicitExecutorId, context.candidates),
-                sessionTarget: sessionTarget ?? targetFromExecutorNodeId(params.sessionExecutorId, context.candidates),
+                explicitRequest: explicitRequest ?? targetFromExecutorNodeId(
+                  params.explicitExecutorId,
+                  context.candidates,
+                  { binding: context.binding, requirements: params.requirements },
+                ),
+                sessionTarget: sessionTarget ?? targetFromExecutorNodeId(
+                  params.sessionExecutorId,
+                  context.candidates,
+                  { binding: context.binding, requirements: params.requirements },
+                ),
               }, context, null)
             }
           }
@@ -991,6 +1024,7 @@ export const createBotPlacementService = (deps: BotPlacementServiceDependencies 
       const binding = bindingRaw && bindingRaw.ownerUserId === normalizedOwner ? bindingRaw : null
       const candidates = await buildCandidates(normalizedOwner)
       const selection = resolveBotDefaultTarget({
+        ownerUserId: normalizedOwner,
         policy: toPolicyInput(policyRecord),
         legacyDefaultExecutorId: readLegacyDefaultExecutorId(agent),
         activeComputerBinding: toBindingInput(binding),

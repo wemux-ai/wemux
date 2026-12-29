@@ -78,14 +78,15 @@ type HarnessOptions = {
   policy?: { defaultTarget: BotTarget; allowAgentChoice?: boolean }
   binding?: { computerId: string; online?: boolean }
   defaultExecutorId?: string
+  includeLocalExecutor?: boolean
 }
 
 const createHarness = async (options: HarnessOptions = {}) => {
   const agent = createAgent(options.defaultExecutorId ?? '')
   const agents = new Map([[agent.id, agent]])
-  const executors = new Map<string, ExecutorDescriptor>([
-    ['exec-1', createExecutor()],
-  ])
+  const executors = new Map<string, ExecutorDescriptor>(
+    options.includeLocalExecutor === false ? [] : [['exec-1', createExecutor()]],
+  )
   const { store: computerStore } = createInMemoryComputerStore()
   const policyRows = new Map<string, BotRuntimePolicyRecord>()
   if (options.policy) {
@@ -307,7 +308,7 @@ test('A3 each work-item entry records botId/node/target/source snapshot and plac
     { entry: 'cron', expectedSource: 'system-default' },
   ]
   for (const { entry, expectedSource } of entries) {
-    const harness = await createHarness()
+    const harness = await createHarness({ includeLocalExecutor: false })
     const before = harness.memory.state.auditLogs.length
     const result = await runEntry(harness, entry)
     assert.equal(harness.memory.state.auditLogs.length, before + 1, `${entry} audit count`)
@@ -496,7 +497,7 @@ test('A3 approvals projection surfaces persistent pending and resolved computer 
 })
 
 test('A3 resolveAgentDispatchReadiness returns placement snapshot and writes entry audit for agent events', async () => {
-  const harness = await createHarness()
+  const harness = await createHarness({ includeLocalExecutor: false })
   const ready = await resolveAgentDispatchReadiness('bot-a', 'user-a', 'ws-1', {
     getAgent: () => harness.agent,
     placementService: harness.placementService,

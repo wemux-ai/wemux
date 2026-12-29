@@ -316,7 +316,7 @@ test('/api/bots CRUD aliases expose BotDto while keeping ownership isolation', a
   assert.equal(missing.status, 404)
 })
 
-test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and rejects invalid or cross-account targets', async () => {
+test('/api/bots/:botId/placement-policy reads default local executor, writes policy, and rejects invalid or cross-account targets', async () => {
   const { app } = await createTestApp({
     initialAgents: [createAgentRecord({ id: 'bot-a', ownerUserId: 'user-a' })],
     executors: [createExecutor()],
@@ -331,7 +331,7 @@ test('/api/bots/:botId/placement-policy reads default cloud, writes policy, and 
   }
   assert.equal(initialPayload.botId, 'bot-a')
   assert.equal(initialPayload.policy, null)
-  assert.deepEqual(initialPayload.effectivePolicy.target, { kind: 'cloud-headless' })
+  assert.deepEqual(initialPayload.effectivePolicy.target, { kind: 'executor', executorId: 'exec-1' })
   assert.equal(initialPayload.effectivePolicy.source, 'system-default')
   assert.equal(initialPayload.effectivePolicy.allowAgentChoice, false)
   assert.equal(initialPayload.effectivePolicy.runtimeEnforced, true)

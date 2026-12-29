@@ -129,6 +129,9 @@ jobs:
       - name: Host remote spike tests (desktop dev prototype)
         run: node --test apps/desktop/src/host-remote/*.test.mjs
 
+      - name: Agent cursor overlay tests
+        run: node --test apps/desktop/src/agent-cursor/*.test.mjs
+
       - name: Check i18n parity
         run: node scripts/check-i18n-parity.mjs
 

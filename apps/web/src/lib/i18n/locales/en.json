@@ -30,6 +30,11 @@
     "previousImage": "Previous",
     "nextImage": "Next"
   },
+  "history": {
+    "label": "Page history navigation",
+    "back": "Back",
+    "forward": "Forward"
+  },
   "nav": {
     "home": "Home",
     "dashboard": "Dashboard",

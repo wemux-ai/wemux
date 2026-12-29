@@ -1,11 +1,11 @@
 /**
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  * [INPUT]: Task-scoped AgentTask records, a shared selected Transcript event, invalidation signals, and activity action callbacks.
- * [OUTPUT]: Multica-style active/past execution log with unified Agent activity states, retry session choice, attempts, live duration, heartbeat/usage, and push-refreshed in-task transcript.
- * [POS]: Task-detail execution observability backed by AgentTaskRun, with Main Chat retained as the conversation entry and legacy fallback.
+ * [OUTPUT]: Task-scoped active/past execution log with unified Agent activity states, automatic context-safe retry, attempts, live duration, heartbeat/usage, and push-refreshed in-task transcript.
+ * [POS]: Task-detail execution observability backed by AgentTaskRun; shows task logs and results without session controls or chat navigation.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Copy, Loader2, MessageCircle, MessageSquareText, Play, RotateCcw, Square } from 'lucide-react'
+import { ChevronRight, Copy, Loader2, MessageSquareText, Play, RotateCcw, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import type { AgentRunningStatus, MainChatSession } from '@shared/types'
 import { api, resolveMediaUrl, type TaskAgentActivityRecord, type TaskAgentRetrySessionMode } from '../../lib/api'
@@ -37,7 +37,6 @@ interface TaskAgentExecutionLogProps {
   onCancel: (eventId: string) => void
   onRetry: (eventId: string, sessionMode: TaskAgentRetrySessionMode) => Promise<boolean>
   onTranscriptEventIdChange: (eventId: string) => void
-  onOpenConversation: (sessionId: string) => void
 }
 
 export const parseTaskAgentActivityStreamEvent = (block: string) => {
@@ -77,8 +76,12 @@ export const splitTaskAgentActivities = (activities: TaskAgentActivityRecord[]) 
 })
 
 export const resolveAgentActivityRetryDefault = (
-  activity: Pick<TaskAgentActivityRecord, 'recommendedRetrySessionMode'>,
-): TaskAgentRetrySessionMode => activity.recommendedRetrySessionMode ?? 'resume'
+  activity: Pick<TaskAgentActivityRecord, 'recommendedRetrySessionMode'> & Partial<Pick<TaskAgentActivityRecord, 'failureCode'>>,
+): TaskAgentRetrySessionMode => (
+  activity.failureCode === 'context_poisoned'
+    ? 'fresh'
+    : activity.recommendedRetrySessionMode ?? 'resume'
+)
 
 export const formatAgentActivityElapsed = (startedAt: string | null, now: number) => {
   const startedAtMs = startedAt ? new Date(startedAt).getTime() : Number.NaN
@@ -111,7 +114,7 @@ const agentRunningStatusByActivityStatus: Record<TaskAgentActivityRecord['status
 
 const agentActivityFailureLabel: Record<NonNullable<TaskAgentActivityRecord['failureCode']>, string> = {
   canceled: '用户取消',
-  context_poisoned: '会话上下文污染',
+  context_poisoned: '执行上下文异常',
   delivery_missing: '缺少任务交付',
   infrastructure_interrupted: '执行基础设施中断',
   infrastructure_unavailable: '执行节点不可用',
@@ -130,14 +133,12 @@ function AgentActivityTranscriptDialog({
   open,
   transcriptUpdatedAt,
   onOpenChange,
-  onOpenConversation,
 }: {
   taskId: string
   activity: TaskAgentActivityRecord | null
   open: boolean
   transcriptUpdatedAt?: string
   onOpenChange: (open: boolean) => void
-  onOpenConversation: (sessionId: string) => void
 }) {
   const [session, setSession] = useState<MainChatSession | null>(null)
   const [loading, setLoading] = useState(false)
@@ -220,18 +221,6 @@ function AgentActivityTranscriptDialog({
                 {activity ? `${describeTaskAgentActivityTrigger(activity)} · ${agentActivityStatusMeta[activity.status].label}` : 'Bot 执行过程'}
               </DialogDescription>
             </div>
-            {sessionId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => onOpenConversation(sessionId)}
-                className="h-7 gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-[11px] text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                打开 Bot Chat
-              </Button>
-            ) : null}
           </div>
           <div className="mt-3 flex items-center justify-between gap-3">
             <div className="inline-flex h-7 items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5" role="group" aria-label="Transcript 显示筛选">
@@ -291,103 +280,54 @@ function AgentActivityTranscriptDialog({
 
 function AgentActivityRetryDialog({
   activity,
-  sessionMode,
   busy,
-  onSessionModeChange,
   onConfirm,
   onOpenChange,
 }: {
   activity: TaskAgentActivityRecord | null
-  sessionMode: TaskAgentRetrySessionMode
   busy: boolean
-  onSessionModeChange: (mode: TaskAgentRetrySessionMode) => void
   onConfirm: () => Promise<void>
   onOpenChange: (open: boolean) => void
 }) {
-  const freshRequired = activity?.recommendedRetrySessionMode === 'fresh'
-  const choices: Array<{
-    mode: TaskAgentRetrySessionMode
-    title: string
-    description: string
-  }> = [
-    {
-      mode: 'resume',
-      title: '续接原会话',
-      description: '保留已有对话上下文和 Bot 工作目录，适合节点离线、网络中断或限流恢复。',
-    },
-    {
-      mode: 'fresh',
-      title: '新开干净会话',
-      description: '保留 Bot 工作目录，但不复用旧对话，适合上下文溢出、无效请求或迭代卡死。',
-    },
-  ]
+  const contextSafeReset = Boolean(activity && resolveAgentActivityRetryDefault(activity) === 'fresh')
 
   return (
     <Dialog open={Boolean(activity)} onOpenChange={onOpenChange}>
-      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-[520px]">
+      <DialogContent className="border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/40 sm:max-w-[440px]">
         <DialogBody className="space-y-3">
-        <div>
-          <DialogTitle className="text-sm font-semibold text-zinc-100">重试 Bot 执行</DialogTitle>
-          <DialogDescription className="mt-1 text-xs leading-5 text-zinc-500">
-            选择是否沿用上一轮对话。两种方式都会继续使用当前 Bot 的工作目录。
-          </DialogDescription>
-        </div>
-
-        {freshRequired ? (
-          <div className="border-l-2 border-amber-400/70 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-amber-300">
-            检测到上一轮可能污染会话上下文，本次必须使用干净会话，避免重复失败。
+          <div>
+            <DialogTitle className="text-sm font-semibold text-zinc-100">重试 Bot 执行</DialogTitle>
+            <DialogDescription className="mt-1 text-xs leading-5 text-zinc-500">
+              确认后会把本轮执行重新加入 Bot 队列，继续完成当前任务。
+            </DialogDescription>
           </div>
-        ) : null}
 
-        <div className="space-y-2">
-          {choices.map((choice) => {
-            const selected = sessionMode === choice.mode
-            const disabled = busy || (freshRequired && choice.mode === 'resume')
-            return (
-              <button
-                key={choice.mode}
-                type="button"
-                aria-pressed={selected}
-                disabled={disabled}
-                onClick={() => onSessionModeChange(choice.mode)}
-                className={cn(
-                  'w-full rounded-lg border px-3 py-2.5 text-left transition-colors',
-                  selected
-                    ? 'border-zinc-600 bg-zinc-900/80 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:bg-zinc-900/40 hover:text-zinc-200',
-                  disabled && 'cursor-not-allowed opacity-50',
-                )}
-              >
-                <span className="flex items-center gap-2 text-xs font-medium">
-                  <span className={cn('h-1.5 w-1.5 rounded-full', selected ? 'bg-sky-400' : 'bg-zinc-600')} />
-                  {choice.title}
-                </span>
-                <span className="mt-1 block pl-3.5 text-[11px] leading-5 text-zinc-500">{choice.description}</span>
-              </button>
-            )
-          })}
-        </div>
+          {contextSafeReset ? (
+            <div className="border-l-2 border-amber-400/70 bg-amber-500/5 px-3 py-2 text-[11px] leading-5 text-amber-300">
+              上次执行上下文异常，本次会自动隔离旧上下文后再重试，避免重复失败。
+            </div>
+          ) : null}
 
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => onOpenChange(false)}
-            className="h-8 rounded-md border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            取消
-          </Button>
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void onConfirm()}
-            className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
-          >
-            {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1.5 h-3.5 w-3.5" />}
-            确认重试
-          </Button>
-        </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onOpenChange(false)}
+              className="h-8 rounded-md border-zinc-800 bg-zinc-950 px-3 text-xs text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void onConfirm()}
+              className="h-8 rounded-md bg-zinc-100 px-3 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            >
+              {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1.5 h-3.5 w-3.5" />}
+              确认重试
+            </Button>
+          </div>
         </DialogBody>
       </DialogContent>
     </Dialog>
@@ -403,7 +343,6 @@ function AgentActivityRow({
   onCancel,
   onRetry,
   onOpenTranscript,
-  onOpenConversation,
 }: {
   activity: TaskAgentActivityRecord
   actionBusy: boolean
@@ -413,7 +352,6 @@ function AgentActivityRow({
   onCancel: (eventId: string) => void
   onRetry: (eventId: string) => void
   onOpenTranscript: (eventId: string) => void
-  onOpenConversation: (sessionId: string) => void
 }) {
   const meta = agentActivityStatusMeta[activity.status]
   const activityVisualStatus = agentRunningStatusByActivityStatus[activity.status]
@@ -429,14 +367,7 @@ function AgentActivityRow({
     : activity.retrySource === 'manual'
       ? '手动重试'
       : ''
-  const retrySessionLabel = activity.retrySource !== 'initial'
-    ? activity.retrySessionMode === 'fresh'
-      ? '干净会话'
-      : activity.retrySessionMode === 'resume'
-        ? '续接会话'
-        : ''
-    : ''
-  const retryDetail = [retrySourceLabel, retrySessionLabel].filter(Boolean).join(' · ')
+  const retryDetail = retrySourceLabel
   const statusLabel = activity.status === 'pending' && activity.retrySource === 'infrastructure'
     ? '等待自动重试'
     : meta.label
@@ -534,19 +465,6 @@ function AgentActivityRow({
               {isRunning ? '查看实时过程' : '查看过程'}
             </Button>
           ) : null}
-          {activity.conversationSessionId ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={actionBusy}
-              onClick={() => onOpenConversation(activity.conversationSessionId!)}
-              className="h-5 gap-1 rounded-md px-1.5 text-[10px] text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
-            >
-              <MessageCircle className="h-3 w-3" />
-              打开对话
-            </Button>
-          ) : null}
           {active ? (
             <Button
               type="button"
@@ -593,12 +511,10 @@ export function TaskAgentExecutionLog({
   onCancel,
   onRetry,
   onTranscriptEventIdChange,
-  onOpenConversation,
 }: TaskAgentExecutionLogProps) {
   const [showPast, setShowPast] = useState(false)
   const [expandedActivityIds, setExpandedActivityIds] = useState<Record<string, boolean>>({})
   const [retryEventId, setRetryEventId] = useState('')
-  const [retrySessionMode, setRetrySessionMode] = useState<TaskAgentRetrySessionMode>('resume')
   const [now, setNow] = useState(() => Date.now())
   const { active, past } = useMemo(() => splitTaskAgentActivities(activities), [activities])
   const runningCount = active.filter((activity) => activity.status === 'running').length
@@ -611,15 +527,13 @@ export function TaskAgentExecutionLog({
   const retryActivity = activities.find((activity) => activity.id === retryEventId) ?? null
 
   const openRetryDialog = (eventId: string) => {
-    const activity = activities.find((item) => item.id === eventId)
-    if (!activity) return
-    setRetrySessionMode(resolveAgentActivityRetryDefault(activity))
+    if (!activities.some((item) => item.id === eventId)) return
     setRetryEventId(eventId)
   }
 
   const confirmRetry = async () => {
     if (!retryActivity) return
-    if (await onRetry(retryActivity.id, retrySessionMode)) setRetryEventId('')
+    if (await onRetry(retryActivity.id, resolveAgentActivityRetryDefault(retryActivity))) setRetryEventId('')
   }
 
   const isActivityExpanded = (activity: TaskAgentActivityRecord) => (
@@ -696,7 +610,6 @@ export function TaskAgentExecutionLog({
                   onCancel={onCancel}
                   onRetry={openRetryDialog}
                   onOpenTranscript={onTranscriptEventIdChange}
-                  onOpenConversation={onOpenConversation}
                 />
               ))}
             </div>
@@ -727,7 +640,6 @@ export function TaskAgentExecutionLog({
                       onCancel={onCancel}
                       onRetry={openRetryDialog}
                       onOpenTranscript={onTranscriptEventIdChange}
-                      onOpenConversation={onOpenConversation}
                     />
                   ))}
                 </div>
@@ -743,13 +655,10 @@ export function TaskAgentExecutionLog({
         open={Boolean(selectedActivity)}
         transcriptUpdatedAt={selectedActivity ? transcriptSignals?.[selectedActivity.id] : undefined}
         onOpenChange={(nextOpen) => { if (!nextOpen) onTranscriptEventIdChange('') }}
-        onOpenConversation={onOpenConversation}
       />
       <AgentActivityRetryDialog
         activity={retryActivity}
-        sessionMode={retrySessionMode}
         busy={Boolean(retryActivity && actionEventId === retryActivity.id)}
-        onSessionModeChange={setRetrySessionMode}
         onConfirm={confirmRetry}
         onOpenChange={(nextOpen) => { if (!nextOpen) setRetryEventId('') }}
       />

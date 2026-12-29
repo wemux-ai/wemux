@@ -202,7 +202,7 @@ test('resolveActiveSidebarBotChat highlights the active Bot and session only on 
   }), { activeBotId: 'shared', activeSessionId: 'missing' })
 })
 
-test('sidebar Bot chat UI renders collapsed, empty, and expanded Bot/session states', () => {
+test('sidebar Bot chat UI shows one row per Bot without collapse, new-session, or child-session controls', () => {
   const entries: SidebarBotChatEntry[] = [
     {
       id: 'ceo',
@@ -237,7 +237,9 @@ test('sidebar Bot chat UI renders collapsed, empty, and expanded Bot/session sta
   ]
   const noop = () => undefined
 
-  const collapsed = renderToStaticMarkup(
+  // Legacy sidebar props (collapsed preference, session creation and selection callbacks) remain accepted,
+  // but the Bot group stays visible and never exposes per-Bot new-chat or nested session controls.
+  const legacyCollapsed = renderToStaticMarkup(
     <AppSidebarBotChatSection
       entries={entries}
       loading={false}
@@ -245,6 +247,7 @@ test('sidebar Bot chat UI renders collapsed, empty, and expanded Bot/session sta
       activeBotId="ceo"
       activeSessionId="session-1"
       hasUnread={false}
+      creatingSessionBotId="shared"
       onToggleExpanded={noop}
       onSelectBot={noop}
       onSelectSession={noop}
@@ -252,18 +255,27 @@ test('sidebar Bot chat UI renders collapsed, empty, and expanded Bot/session sta
       onCreateBot={noop}
     />,
   )
-  assert.match(collapsed, /aria-expanded="false"/)
-  assert.match(collapsed, /data-testid="sidebar-bot-chat-count"[^>]*>2</)
-  assert.doesNotMatch(collapsed, /data-testid="sidebar-bot-chat-list"/)
-  assert.doesNotMatch(collapsed, /sidebar-bot-session-session-1/)
+  assert.match(legacyCollapsed, /data-testid="sidebar-bot-chat-list"/)
+  assert.match(legacyCollapsed, /data-testid="sidebar-bot-chat-count"[^>]*>2</)
+  assert.match(legacyCollapsed, /data-testid="sidebar-bot-open-ceo"[^>]*aria-current="page"/)
+  assert.match(legacyCollapsed, /data-testid="sidebar-bot-open-shared"/)
+  assert.equal((legacyCollapsed.match(/data-testid="sidebar-bot-primary-badge"/g) ?? []).length, 1)
+  assert.match(legacyCollapsed, /title="(新建 Bot|New Bot)"[^>]*data-testid="sidebar-bot-create"/)
+  assert.doesNotMatch(legacyCollapsed, /sidebar-bot-chat-toggle/)
+  assert.doesNotMatch(legacyCollapsed, /aria-expanded=/)
+  assert.doesNotMatch(legacyCollapsed, /sidebar-bot-new-session-/)
+  assert.doesNotMatch(legacyCollapsed, /sidebar-bot-sessions-/)
+  assert.doesNotMatch(legacyCollapsed, /sidebar-bot-session-/)
+  assert.doesNotMatch(legacyCollapsed, /CEO sync/)
+  assert.doesNotMatch(legacyCollapsed, /新建 <|New chat with/)
 
   const expanded = renderToStaticMarkup(
     <AppSidebarBotChatSection
       entries={entries}
       loading={false}
       expanded
-      activeBotId="ceo"
-      activeSessionId="session-1"
+      activeBotId="shared"
+      activeSessionId=""
       hasUnread
       onToggleExpanded={noop}
       onSelectBot={noop}
@@ -272,30 +284,34 @@ test('sidebar Bot chat UI renders collapsed, empty, and expanded Bot/session sta
       onCreateBot={noop}
     />,
   )
-  assert.match(expanded, /aria-expanded="true"/)
   assert.match(expanded, /data-testid="sidebar-bot-chat-list"/)
-  assert.match(expanded, /data-testid="sidebar-bot-open-ceo"[^>]*aria-current="page"/)
-  assert.match(expanded, /data-testid="sidebar-bot-session-session-1"[^>]*aria-current="page"/)
-  assert.match(expanded, /data-testid="sidebar-bot-new-session-shared"/)
-  assert.equal((expanded.match(/data-testid="sidebar-bot-primary-badge"/g) ?? []).length, 1)
+  assert.match(expanded, /data-testid="sidebar-bot-open-shared"[^>]*aria-current="page"/)
+  assert.doesNotMatch(expanded, /data-testid="sidebar-bot-open-ceo"[^>]*aria-current="page"/)
+  assert.match(expanded, /aria-label="unread"/)
+  assert.doesNotMatch(expanded, /sidebar-bot-new-session-/)
+  assert.doesNotMatch(expanded, /sidebar-bot-session-session-1/)
 
   const empty = renderToStaticMarkup(
     <AppSidebarBotChatSection
       entries={[]}
       loading={false}
-      expanded
       activeBotId=""
-      activeSessionId=""
       hasUnread={false}
-      onToggleExpanded={noop}
       onSelectBot={noop}
-      onSelectSession={noop}
-      onStartNewSession={noop}
       onCreateBot={noop}
     />,
   )
   assert.match(empty, /data-testid="sidebar-bot-chat-empty"/)
   assert.match(empty, /title="(新建 Bot|New Bot)"[^>]*data-testid="sidebar-bot-create"/)
+})
+
+test('sidebar Bot chat section source no longer renders collapse chevrons or new-session controls', () => {
+  const sectionSource = readFileSync(new URL('./app-sidebar-bot-chat-section.tsx', import.meta.url), 'utf8')
+  assert.equal(sectionSource.includes('ChevronRight'), false)
+  assert.equal(sectionSource.includes('MessageSquarePlus'), false)
+  assert.equal(sectionSource.includes('onStartNewSession'), true)
+  assert.equal(sectionSource.includes('onStartNewSession('), false)
+  assert.equal(/entry\.sessions\b/.test(sectionSource), false)
 })
 
 test('app sidebar no longer renders flat Bot chat or Computers top entries and mounts the Bot chat group after Projects', () => {

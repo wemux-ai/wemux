@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -67,7 +68,7 @@ test('task detail workspace cards consume canonical pull request bindings', () =
     id: workspaceSessionId,
     workspaceId,
     taskId,
-    title: 'PRD更新v2',
+    title: '不展示的子会话',
     status: 'active',
     branchName: 'vibemux/f47d-prd更新v2',
     baseBranch: 'dev',
@@ -137,20 +138,64 @@ test('task detail workspace cards consume canonical pull request bindings', () =
       preferredExecutorName=""
       workspaces={[workspace]}
       workspaceSessions={[workspaceSession]}
-      selectedWorkspaceId={workspaceId}
+      selectedWorkspaceId=""
       pendingConfirmationWorkspaceId=""
       loading={false}
       busy={false}
       onCreateWorkspace={() => {}}
-      onOpenWorkspaceSession={() => {}}
       onArchiveWorkspace={async () => {}}
       onDeleteWorkspace={async () => {}}
     />,
   )
 
   assert.match(html, /PRD更新v2/)
+  assert.match(html, /工作区结果/)
+  assert.match(html, /新建/)
+  assert.match(html, /归档/)
+  assert.match(html, /删除/)
   assert.match(html, /data-task-pull-request-url="https:\/\/github\.com\/wemux-ai\/wemux\/pull\/89"/)
   assert.match(html, /#89/)
+  assert.doesNotMatch(html, /不展示的子会话/)
+  assert.doesNotMatch(html, /data-workspace-session-id/)
+  assert.doesNotMatch(html, /打开|会话|更多/)
+})
+
+test('task detail workspace summary renders no session management or session jump controls', () => {
+  const html = renderToStaticMarkup(
+    <TaskDetailWorkspaceSection
+      project={null}
+      task={{ id: taskId, projectId, title: 'Task', comments: [], history: [] } as unknown as Task}
+      projectPullRequests={[]}
+      projectPullRequestBindings={[]}
+      taskBindings={[]}
+      executors={[]}
+      preferredExecutorName=""
+      workspaces={[]}
+      workspaceSessions={[]}
+      selectedWorkspaceId=""
+      loading={false}
+      busy={false}
+      onCreateWorkspace={() => {}}
+      onArchiveWorkspace={async () => {}}
+      onDeleteWorkspace={async () => {}}
+    />,
+  )
+
+  assert.match(html, /暂无工作区/)
+  assert.match(html, /立即创建/)
+  assert.match(html, /新建/)
+  assert.doesNotMatch(html, /打开|会话|工作区会话/)
+})
+
+test('task detail workspace management keeps archive/restore/delete permissions without session controls', () => {
+  const source = readFileSync(new URL('./task-detail-panel-sections.tsx', import.meta.url), 'utf8')
+  assert.match(source, /canDeleteWorkspaceRecord\(workspace\)/)
+  assert.match(source, /workspace\.source === 'manual'/)
+  assert.match(source, /workspace\.status === 'archived' \? '恢复' : '归档'/)
+  assert.match(source, /onArchiveWorkspace\(workspace, workspace\.status !== 'archived'\)/)
+  assert.match(source, /onDeleteWorkspace\(workspace\)/)
+  assert.match(source, /hideSessions/)
+  assert.doesNotMatch(source, /onOpenWorkspaceSession|onSelectWorkspaceSessionTarget|打开工作区|工作区会话/)
 })
 
 test('task comment shows the Agent currently processing that comment', () => {

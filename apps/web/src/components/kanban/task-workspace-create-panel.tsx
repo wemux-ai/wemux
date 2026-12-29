@@ -308,7 +308,7 @@ function TaskWorkspaceCreateFooterControls({
                 value: 'worktree',
                 label: '隔离目录（worktree）',
                 icon: <HardDrive className="h-3.5 w-3.5 text-zinc-500" />,
-                description: '适合并行会话与安全试验',
+                description: '适合隔离执行与安全试验',
               },
               {
                 value: 'original-dir',

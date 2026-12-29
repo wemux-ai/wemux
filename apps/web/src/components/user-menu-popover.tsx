@@ -19,13 +19,15 @@ interface UserMenuPopoverProps {
   } | null
   onLogout: () => void
   language?: 'zh' | 'en'
+  /** Compact rail trigger: 36px target keeping the 32px avatar centered. */
+  railCompact?: boolean
 }
 
 const getInitials = (name: string) => {
   return (name.trim() || 'U').slice(0, 2).toUpperCase()
 }
 
-export function UserMenuPopover({ user, onLogout, language = 'zh' }: UserMenuPopoverProps) {
+export function UserMenuPopover({ user, onLogout, language = 'zh', railCompact = false }: UserMenuPopoverProps) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
 
@@ -49,7 +51,10 @@ export function UserMenuPopover({ user, onLogout, language = 'zh' }: UserMenuPop
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2.5 rounded-xl transition-colors hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700"
+          className={cn(
+            'flex items-center rounded-xl transition-colors hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700',
+            railCompact ? 'h-9 w-9 justify-center p-0' : 'gap-2.5',
+          )}
           aria-label={language === 'zh' ? '用户菜单' : 'User menu'}
         >
           <Avatar className="h-8 w-8 shrink-0 rounded-xl border border-zinc-800 bg-zinc-900">
