@@ -5,9 +5,9 @@ import view from './renderer/overlay-view-model.js'
 const bots = [
   { id: 'idle', name: 'Idle', status: 'idle', updatedAt: 1, canStop: false },
   { id: 'complete', name: 'Complete', status: 'completed', updatedAt: 2, canStop: false },
-  { id: 'running', name: 'Running', status: 'running', updatedAt: 3, canStop: true },
+  { id: 'running', name: 'Running', status: 'running', updatedAt: 3, canStop: true, stopVersion: 1 },
   { id: 'error', name: 'Error', status: 'error', updatedAt: 4, canStop: false },
-  { id: 'waiting', name: 'Waiting', status: 'waiting', updatedAt: 5, canStop: true },
+  { id: 'waiting', name: 'Waiting', status: 'waiting', updatedAt: 5, canStop: true, stopVersion: 2 },
 ]
 
 test('island view counts active statuses, prioritizes waiting, and excludes idle Bots', () => {
@@ -18,7 +18,14 @@ test('island view counts active statuses, prioritizes waiting, and excludes idle
   assert.deepEqual(zh.bots.map((bot) => bot.id), ['waiting', 'error', 'running', 'complete'])
   assert.equal(zh.bots.some((bot) => bot.id === 'idle'), false)
   assert.equal(zh.bots.find((bot) => bot.id === 'waiting').canStop, true)
+  assert.equal(zh.bots.find((bot) => bot.id === 'waiting').stopVersion, 2)
   assert.equal(zh.bots.find((bot) => bot.id === 'complete').canStop, false)
+  const withoutVersion = view.buildIslandView({
+    locale: 'zh',
+    bots: [{ id: 'no-version', name: 'No version', status: 'running', updatedAt: 6, canStop: true }],
+  })
+  assert.equal(withoutVersion.bots[0].canStop, false)
+  assert.equal(withoutVersion.bots[0].stopVersion, 0)
   assert.equal(zh.title, 'Wemux 状态')
   assert.equal(zh.moreLabel(3), '另有 3 个，请在主聊天查看')
   assert.deepEqual(zh.chips.map((chip) => [chip.key, chip.count]), [['running', 1], ['waiting', 1], ['completed', 1], ['error', 1]])

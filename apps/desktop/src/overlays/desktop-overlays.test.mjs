@@ -33,8 +33,8 @@ const external = {
 const snapshot = {
   locale: 'zh',
   bots: [
-    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true },
-    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true },
+    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true, stopVersion: 1 },
+    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true, stopVersion: 2 },
   ],
 }
 
@@ -188,7 +188,7 @@ test('IPC routes actions only from the matching overlay renderer and never accep
     const stranger = { id: 999999 }
 
     electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: stranger }, { type: 'open-chat', botId: 'bot-1' })
-    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: stranger }, { type: 'stop-bot', botId: 'bot-1' })
+    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: stranger }, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
     await flush()
     assert.deepEqual(opened, [])
     assert.deepEqual(stopped, [])
@@ -204,9 +204,15 @@ test('IPC routes actions only from the matching overlay renderer and never accep
 
     electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: islandSender }, { type: 'stop-bot', botId: 'bot-1' })
     await flush()
+    assert.deepEqual(stopped, [])
+    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: islandSender }, { type: 'stop-bot', botId: 'bot-1', stopVersion: 99 })
+    await flush()
+    assert.deepEqual(stopped, [])
+    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: islandSender }, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+    await flush()
     assert.deepEqual(stopped, ['bot-1'])
 
-    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: dockSender }, { type: 'stop-bot', botId: 'bot-1' })
+    electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: dockSender }, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
     electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: islandSender }, { type: 'approve', botId: 'bot-2' })
     electron.ipcMain.emit(OVERLAY_CHANNELS.action, { sender: islandSender }, { type: 'reject', botId: 'bot-2' })
     await flush()

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord, MainChatSession } from '@shared/types'
 import {
@@ -301,6 +304,33 @@ test('stop commands reject duplicate ids before execution, including duplicates 
     ok: false,
     error: 'duplicate_command',
   })
+})
+
+test('snapshot publishes a distinct target key when selection switches between equal-timestamp active sessions', () => {
+  const first = session({ id: 'session-a', agentRunningStatus: 'executing', updatedAt: '2026-12-29T10:05:00.000Z' })
+  const second = session({ id: 'session-b', agentRunningStatus: 'executing', updatedAt: '2026-12-29T10:05:00.000Z' })
+  const snapshotFor = (selectedMainChatSessionId: string) => buildDesktopOverlaySnapshot({
+    locale: 'zh',
+    agents: [],
+    primaryAgentId: 'bot-primary',
+    mainChatSessions: [first, second],
+    selectedMainChatSessionId,
+    nowMs: NOW_MS,
+  }).bots.find((bot) => bot.id === 'bot-alpha')
+  const selectedA = snapshotFor('session-a')
+  const selectedB = snapshotFor('session-b')
+  assert.ok(selectedA?.stopTargetKey && selectedB?.stopTargetKey)
+  assert.notEqual(selectedA.stopTargetKey, selectedB.stopTargetKey)
+  assert.equal(selectedA.status, selectedB.status)
+  assert.equal(selectedA.updatedAt, selectedB.updatedAt)
+})
+
+test('overlay bridge effect republishes when the selected main-chat session changes', () => {
+  const componentSource = readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../components/desktop-overlay-bridge.tsx'),
+    'utf8',
+  )
+  assert.match(componentSource, /\[catalog, language, state\.mainChatSessions, state\.selectedMainChatSessionId\]/)
 })
 
 test('main chat route builder targets the existing chat page with an encoded agentId', () => {

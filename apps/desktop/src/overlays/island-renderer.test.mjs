@@ -18,9 +18,9 @@ const primary = {
 const snapshot = (overrides = {}) => ({
   locale: 'zh',
   bots: [
-    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true },
-    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true },
-    { id: 'bot-3', name: 'Gamma', status: 'complete', updatedAt: NOW - 3000, canStop: true },
+    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true, stopVersion: 1 },
+    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true, stopVersion: 2 },
+    { id: 'bot-3', name: 'Gamma', status: 'complete', updatedAt: NOW - 3000, canStop: true, stopVersion: 3 },
   ],
   ...overrides,
 })
@@ -90,12 +90,14 @@ test('collapsed pill summarizes the highest-priority status and expands into a b
   assert.equal(doc.documentElement.getAttribute('lang'), 'zh-CN')
 })
 
-test('stop button delegates to the trusted host, shows pending state, and disappears after completion', async () => {
+test('stop button delegates the rendered stopVersion to the trusted host, shows pending state, and disappears after completion', async () => {
   let resolveStop
   const calls = []
+  const versions = []
   const host = {
-    stopBot: (botId) => {
+    stopBot: (botId, _clickedState, stopVersion) => {
       calls.push(botId)
+      versions.push(stopVersion)
       return new Promise((resolve) => { resolveStop = resolve })
     },
   }
@@ -103,9 +105,11 @@ test('stop button delegates to the trusted host, shows pending state, and disapp
   const stopButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-1"]')
   assert.ok(stopButton)
   assert.equal(stopButton.disabled, false)
+  assert.equal(stopButton.getAttribute('data-stop-version'), '1')
   stopButton.click()
   await flush()
   assert.deepEqual(calls, ['bot-1'])
+  assert.deepEqual(versions, [1])
   const pendingButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-1"]')
   assert.equal(pendingButton.disabled, true)
   assert.equal(pendingButton.textContent, '停止中…')
@@ -116,12 +120,38 @@ test('stop button delegates to the trusted host, shows pending state, and disapp
   controller.setSnapshot(snapshot({
     bots: [
       { id: 'bot-1', name: 'Alpha', status: 'complete', updatedAt: NOW, canStop: false },
-      { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW, canStop: true },
+      { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW, canStop: true, stopVersion: 2 },
     ],
   }))
   await flush()
   assert.equal(root.querySelector('[data-action="stop-bot"][data-bot-id="bot-1"]'), null)
   assert.equal(root.querySelector('.island-bot-row[data-bot-id="bot-1"]').querySelector('.island-bot-status').textContent, '已完成')
+})
+
+test('renderer stop action carries only botId and the rendered stopVersion', async () => {
+  const { controller, root, bridge } = await createInteraction({ expanded: true })
+  const captured = []
+  bridge.sendAction = (action) => {
+    captured.push(JSON.parse(JSON.stringify(action)))
+    return true
+  }
+  const stopButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-1"]')
+  assert.ok(stopButton)
+  stopButton.click()
+  assert.deepEqual(captured, [{ type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }])
+  assert.equal(JSON.stringify(captured).includes('stopTargetKey'), false)
+  assert.equal(JSON.stringify(captured).includes('session'), false)
+  assert.ok(controller)
+})
+
+test('renderer omits stop controls when a Bot has no valid display stopVersion', async () => {
+  const { root } = await createInteraction({
+    initialSnapshot: snapshot({
+      bots: [{ id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true }],
+    }),
+    expanded: true,
+  })
+  assert.equal(root.querySelectorAll('[data-action="stop-bot"]').length, 0)
 })
 
 test('stop failure shows a fixed notice and never leaks raw host errors', async () => {
@@ -239,6 +269,7 @@ test('renderer shows English labels, empty state, overflow hint, and escapes bot
         status: 'running',
         updatedAt: NOW - index,
         canStop: true,
+        stopVersion: index + 1,
       })),
     }),
     expanded: true,
@@ -248,7 +279,7 @@ test('renderer shows English labels, empty state, overflow hint, and escapes bot
 
   const xss = await createInteraction({
     initialSnapshot: snapshot({
-      bots: [{ id: 'bot-x', name: '<img src=x onerror=alert(1)>', status: 'running', updatedAt: NOW, canStop: true }],
+      bots: [{ id: 'bot-x', name: '<img src=x onerror=alert(1)>', status: 'running', updatedAt: NOW, canStop: true, stopVersion: 1 }],
     }),
     expanded: true,
   })

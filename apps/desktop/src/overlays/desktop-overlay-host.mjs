@@ -1,9 +1,9 @@
 // [INPUT]: Electron ipcMain, the trusted local main window, sender authorization, and overlay host callbacks.
-// [OUTPUT]: Narrow main-window overlay bridge: accepts sanitized snapshots only from the authorized local main frame, forwards open-chat/stop-bot commands to the web app, binds stop commands to the clicked active state and target key with a deadline, and resolves their results with timeouts.
+// [OUTPUT]: Narrow main-window overlay bridge: accepts sanitized snapshots only from the authorized local main frame, assigns an opaque display stopVersion per stoppable target, forwards open-chat/stop-bot commands to the web app, binds stop commands to the clicked version/state/target key with a deadline, and resolves their results with timeouts.
 // [POS]: Main-process host adapter between desktop-overlays.mjs and the local web app; remote frontends have no preload bridge and are rejected here as well.
-// [PROTOCOL]: Only open-chat and stop-bot commands exist. Stop commands carry expiresAt, expected {status, updatedAt}, and an opaque stopTargetKey; never session ids, messages, or approval/arbitrary command channels.
+// [PROTOCOL]: Only open-chat and stop-bot commands exist. Stop commands require the clicked stopVersion, expected {status, updatedAt}, and an opaque stopTargetKey, and carry expiresAt; never session ids, messages, or approval/arbitrary command channels.
 
-import { isPlainOverlayObject, sanitizeBotId, sanitizeOverlaySnapshot } from './overlay-contract.mjs'
+import { isPlainOverlayObject, normalizeStopVersion, sanitizeBotId, sanitizeOverlaySnapshot } from './overlay-contract.mjs'
 
 export const OVERLAY_BRIDGE_CHANNELS = Object.freeze({
   snapshot: 'wemux:overlay-snapshot',
@@ -44,6 +44,22 @@ const findStoppableBot = (snapshot, botId) => {
   return bot
 }
 
+const buildPublishedSnapshot = (snapshot, bindings) => Object.freeze({
+  ...snapshot,
+  bots: Object.freeze(snapshot.bots.map((bot) => {
+    const base = {
+      id: bot.id,
+      name: bot.name,
+      status: bot.status,
+      updatedAt: bot.updatedAt,
+      canStop: bot.canStop,
+    }
+    const binding = bindings.get(bot.id)
+    if (!binding) return Object.freeze(base)
+    return Object.freeze({ ...base, stopVersion: binding.stopVersion })
+  })),
+})
+
 export const createDesktopOverlayHost = ({
   ipcMain,
   getMainWindow = () => null,
@@ -63,7 +79,8 @@ export const createDesktopOverlayHost = ({
   const subscribers = new Set()
   const pendingCommands = new Map()
   let latestSnapshot = sanitizeOverlaySnapshot({ bots: [] }, { nowMs: now() })
-  let latestStopTargetKeys = new Map()
+  let latestStopBindings = new Map()
+  let stopVersionCounter = 0
   let commandCounter = 0
   let disposed = false
 
@@ -81,7 +98,7 @@ export const createDesktopOverlayHost = ({
       return
     }
     if (!isPlainOverlayObject(rawSnapshot)) return
-    const snapshot = sanitizeOverlaySnapshot(rawSnapshot, { nowMs: now() })
+    const sanitized = sanitizeOverlaySnapshot(rawSnapshot, { nowMs: now() })
     const stopTargetKeys = new Map()
     if (Array.isArray(rawSnapshot.bots)) {
       for (const rawBot of rawSnapshot.bots) {
@@ -91,12 +108,32 @@ export const createDesktopOverlayHost = ({
         if (botId && stopTargetKey) stopTargetKeys.set(botId, stopTargetKey)
       }
     }
-    latestSnapshot = snapshot
-    latestStopTargetKeys = stopTargetKeys
-    // Forward only the public overlay contract; the opaque stop binding stays in main.
+    const nextBindings = new Map()
+    for (const bot of sanitized.bots) {
+      if (!bot.canStop) continue
+      const stopTargetKey = stopTargetKeys.get(bot.id) ?? ''
+      if (!stopTargetKey) continue
+      const previous = latestStopBindings.get(bot.id)
+      const unchanged = previous
+        && previous.stopTargetKey === stopTargetKey
+        && previous.status === bot.status
+        && previous.updatedAt === bot.updatedAt
+      const stopVersion = unchanged ? previous.stopVersion : ++stopVersionCounter
+      nextBindings.set(bot.id, {
+        stopVersion,
+        stopTargetKey,
+        status: bot.status,
+        updatedAt: bot.updatedAt,
+      })
+    }
+    const published = buildPublishedSnapshot(sanitized, nextBindings)
+    latestSnapshot = published
+    latestStopBindings = nextBindings
+    // Forward only the public overlay contract plus main's opaque display
+    // version; the stop target key and session data stay in main.
     for (const publish of [...subscribers]) {
       try {
-        publish(snapshot)
+        publish(published)
       } catch (error) {
         logger?.warn?.('[desktop-overlay-host] snapshot subscriber failed', error?.code || error?.name || 'error')
       }
@@ -183,24 +220,33 @@ export const createDesktopOverlayHost = ({
       if (!id) return Promise.resolve({ ok: false, reason: 'invalid_bot_id' })
       return sendCommand('open-chat', id, { showWindow: true })
     },
-    stopBot(botId, expectedState = null) {
+    stopBot(botId, expectedState = null, stopVersion = null) {
       if (disposed) return Promise.resolve({ ok: false, reason: 'disposed' })
       const id = sanitizeBotId(botId)
       if (!id) return Promise.resolve({ ok: false, reason: 'invalid_bot_id' })
       const bot = findStoppableBot(latestSnapshot, id)
-      const stopTargetKey = latestStopTargetKeys.get(id) ?? ''
-      if (!bot || !stopTargetKey) {
+      const binding = latestStopBindings.get(id) ?? null
+      if (!bot || !binding || !binding.stopTargetKey) {
         return Promise.resolve({ ok: false, reason: 'stop_unavailable' })
       }
-      const expected = { status: bot.status, updatedAt: bot.updatedAt }
-      if (expectedState !== null) {
-        const clicked = normalizeExpectedStopState(expectedState)
-        if (!clicked) return Promise.resolve({ ok: false, reason: 'invalid_stop_target' })
-        if (clicked.status !== expected.status || clicked.updatedAt !== expected.updatedAt) {
-          return Promise.resolve({ ok: false, reason: 'stop_target_changed' })
-        }
+      const clickedVersion = normalizeStopVersion(stopVersion)
+      if (!clickedVersion) {
+        return Promise.resolve({ ok: false, reason: 'invalid_stop_version' })
       }
-      return sendCommand('stop-bot', id, { showWindow: false, expected, stopTargetKey })
+      const clicked = normalizeExpectedStopState(expectedState)
+      if (!clicked) return Promise.resolve({ ok: false, reason: 'invalid_stop_target' })
+      if (clickedVersion !== binding.stopVersion) {
+        return Promise.resolve({ ok: false, reason: 'stop_target_changed' })
+      }
+      const expected = { status: binding.status, updatedAt: binding.updatedAt }
+      if (clicked.status !== expected.status || clicked.updatedAt !== expected.updatedAt) {
+        return Promise.resolve({ ok: false, reason: 'stop_target_changed' })
+      }
+      return sendCommand('stop-bot', id, {
+        showWindow: false,
+        expected,
+        stopTargetKey: binding.stopTargetKey,
+      })
     },
   }
 
@@ -216,7 +262,7 @@ export const createDesktopOverlayHost = ({
     pendingCommands.clear()
     subscribers.clear()
     latestSnapshot = sanitizeOverlaySnapshot({ bots: [] }, { nowMs: now() })
-    latestStopTargetKeys = new Map()
+    latestStopBindings = new Map()
   }
 
   return {

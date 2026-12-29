@@ -1,5 +1,5 @@
 // [INPUT]: Electron contextBridge/ipcRenderer and main-process overlay state/layout/notice events.
-// [OUTPUT]: Narrow frozen window.__WEMUX_OVERLAY__ bridge for overlay renderers; buffers the latest state/layout/notice and exposes no Node primitives or arbitrary IPC channels.
+// [OUTPUT]: Narrow frozen window.__WEMUX_OVERLAY__ bridge for overlay renderers; buffers the latest state/layout/notice, whitelists action fields (including stopVersion for stop-bot), and exposes no Node primitives or arbitrary IPC channels.
 // [POS]: Sandboxed preload for island.html and dock.html only; main process independently authorizes every sender and action.
 // [PROTOCOL]: Keep channel names aligned with overlay-contract.mjs; never add approval or arbitrary invoke methods here.
 
@@ -55,9 +55,28 @@ const onState = subscribe(stateListeners, () => latestState)
 const onLayout = subscribe(layoutListeners, () => latestLayout)
 const onNotice = subscribe(noticeListeners, () => latestNotice)
 
+const normalizeAction = (action) => {
+  if (!isPlainObject(action) || typeof action.type !== 'string' || !ACTION_TYPES.has(action.type)) return null
+  if (action.type === 'open-chat') {
+    if (typeof action.botId !== 'string' || !action.botId.trim()) return null
+    return { type: 'open-chat', botId: action.botId }
+  }
+  if (action.type === 'stop-bot') {
+    if (typeof action.botId !== 'string' || !action.botId.trim()) return null
+    if (!Number.isSafeInteger(action.stopVersion) || action.stopVersion <= 0) return null
+    return { type: 'stop-bot', botId: action.botId, stopVersion: action.stopVersion }
+  }
+  if (action.type === 'set-expanded') {
+    if (typeof action.expanded !== 'boolean') return null
+    return { type: 'set-expanded', expanded: action.expanded }
+  }
+  return { type: action.type }
+}
+
 const sendAction = (action) => {
-  if (!isPlainObject(action) || typeof action.type !== 'string' || !ACTION_TYPES.has(action.type)) return false
-  ipcRenderer.send(CHANNELS.action, action)
+  const normalized = normalizeAction(action)
+  if (!normalized) return false
+  ipcRenderer.send(CHANNELS.action, normalized)
   return true
 }
 

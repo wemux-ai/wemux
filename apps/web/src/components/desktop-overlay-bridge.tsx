@@ -60,7 +60,7 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
     if (serialized === lastSnapshotRef.current) return
     lastSnapshotRef.current = serialized
     bridge.publishSnapshot(snapshot)
-  }, [catalog, language, state.mainChatSessions])
+  }, [catalog, language, state.mainChatSessions, state.selectedMainChatSessionId])
 
   useEffect(() => {
     const bridge = getDesktopOverlayBridge()

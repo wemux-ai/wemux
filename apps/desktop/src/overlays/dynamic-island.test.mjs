@@ -56,9 +56,9 @@ const createHarness = ({
 const runningSnapshot = (overrides = {}) => ({
   locale: 'zh',
   bots: [
-    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true },
-    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true },
-    { id: 'bot-3', name: 'Gamma', status: 'complete', updatedAt: NOW - 3000, canStop: true },
+    { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true, stopVersion: 1 },
+    { id: 'bot-2', name: 'Beta', status: 'waiting', updatedAt: NOW - 2000, canStop: true, stopVersion: 2 },
+    { id: 'bot-3', name: 'Gamma', status: 'complete', updatedAt: NOW - 3000, canStop: true, stopVersion: 3 },
   ],
   ...overrides,
 })
@@ -112,12 +112,14 @@ test('snapshot updates are sanitized before reaching the island renderer', async
       approvalCode: '123456',
       sessionId: 'session-secret',
       stopTargetKey: '0123456789abcdef',
+      stopVersion: 7,
     }],
   })
   const stateMessage = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.state).at(-1)
   assert.equal(stateMessage.payload.locale, 'en')
   assert.equal(stateMessage.payload.bots.length, 1)
-  assert.deepEqual(Object.keys(stateMessage.payload.bots[0]).sort(), ['canStop', 'id', 'name', 'status', 'updatedAt'])
+  assert.deepEqual(Object.keys(stateMessage.payload.bots[0]).sort(), ['canStop', 'id', 'name', 'status', 'stopVersion', 'updatedAt'])
+  assert.equal(stateMessage.payload.bots[0].stopVersion, 7)
   assert.equal(stateMessage.payload.bots[0].status, 'running')
   assert.equal(stateMessage.payload.bots[0].name, 'Alpha [link]')
   const serialized = JSON.stringify(stateMessage.payload)
@@ -202,10 +204,12 @@ test('stop delegates once to the trusted host, exposes pending state, and report
   let resolveStop
   const calls = []
   const clickedStates = []
+  const clickedVersions = []
   const host = {
-    stopBot: (botId, clickedState) => {
+    stopBot: (botId, clickedState, stopVersion) => {
       calls.push(botId)
       clickedStates.push(clickedState)
+      clickedVersions.push(stopVersion)
       return new Promise((resolve) => { resolveStop = resolve })
     },
   }
@@ -217,12 +221,13 @@ test('stop delegates once to the trusted host, exposes pending state, and report
   controller.setSnapshot(runningSnapshot())
   await controller.handleAction(id, { type: 'set-expanded', expanded: true })
 
-  const first = controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' })
+  const first = controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
   assert.deepEqual(calls, ['bot-1'])
   assert.deepEqual(clickedStates, [{ status: 'running', updatedAt: NOW - 1000 }])
+  assert.deepEqual(clickedVersions, [1])
   const pendingLayout = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.layout).at(-1).payload
   assert.deepEqual(pendingLayout.pendingStopIds, ['bot-1'])
-  const duplicate = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' })
+  const duplicate = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
   assert.deepEqual(duplicate, { ok: false, reason: 'stop_pending' })
   assert.deepEqual(calls, ['bot-1'])
   resolveStop({ ok: true })
@@ -230,11 +235,43 @@ test('stop delegates once to the trusted host, exposes pending state, and report
   const clearedLayout = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.layout).at(-1).payload
   assert.deepEqual(clearedLayout.pendingStopIds, [])
 
-  const completed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-3' })
-  assert.deepEqual(completed, { ok: false, reason: 'stop_unavailable' })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' }), {
+    ok: false,
+    reason: 'invalid_stop_version',
+  })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 999 }), {
+    ok: false,
+    reason: 'stop_target_changed',
+  })
   assert.equal(win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.notice).at(-1).payload.code, 'stop_unavailable')
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'missing' }), { ok: false, reason: 'unknown_bot' })
+
+  const completed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-3', stopVersion: 3 })
+  assert.deepEqual(completed, { ok: false, reason: 'stop_unavailable' })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'missing', stopVersion: 1 }), { ok: false, reason: 'unknown_bot' })
   assert.deepEqual(calls, ['bot-1'])
+})
+
+test('stop rejects a stale rendered version after the same Bot changes target, without calling the host', async () => {
+  const calls = []
+  const host = { stopBot: async (...args) => { calls.push(args); return { ok: true } } }
+  const { controller } = createHarness({ host })
+  controller.enable()
+  await flush()
+  const id = controller.getRendererId()
+  controller.setSnapshot(runningSnapshot())
+  controller.setSnapshot(runningSnapshot({
+    bots: [
+      { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true, stopVersion: 9 },
+    ],
+  }))
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }), {
+    ok: false,
+    reason: 'stop_target_changed',
+  })
+  assert.deepEqual(calls, [])
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 9 }), { ok: true })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][2], 9)
 })
 
 test('stop failure and host exceptions produce fixed notices without raw error text', async () => {
@@ -245,7 +282,7 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   const win = controller.getWindow()
   const id = controller.getRendererId()
   controller.setSnapshot(runningSnapshot())
-  const failed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' })
+  const failed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
   assert.deepEqual(failed, { ok: false, reason: 'stop_failed' })
   const notice = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.notice).at(-1).payload
   assert.deepEqual(notice, { code: 'stop_failed' })
@@ -255,7 +292,7 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   throwing.controller.enable()
   await flush()
   throwing.controller.setSnapshot(runningSnapshot())
-  const result = await throwing.controller.handleAction(throwing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1' })
+  const result = await throwing.controller.handleAction(throwing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
   assert.deepEqual(result, { ok: false, reason: 'stop_failed' })
   assert.equal(JSON.stringify(throwing.controller.getWindow().webContents.sent).includes('secret stack'), false)
 
@@ -263,7 +300,7 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   missing.controller.enable()
   await flush()
   missing.controller.setSnapshot(runningSnapshot())
-  const unavailable = await missing.controller.handleAction(missing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1' })
+  const unavailable = await missing.controller.handleAction(missing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
   assert.deepEqual(unavailable, { ok: false, reason: 'stop_unavailable' })
 })
 

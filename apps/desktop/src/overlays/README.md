@@ -15,7 +15,7 @@ The modules are wired into `apps/desktop/src/main.mjs`, `apps/desktop/src/preloa
 | `dynamic-island.mjs` | Top island controller (compact pill + expandable status panel, trusted stop). |
 | `agent-dock.mjs` | Left-edge dock controller (collapsed rail + expandable Bot list, no stop/approval). |
 | `desktop-overlays.mjs` | Single serial integration entrypoint for `main.mjs`; creates both controllers, registers overlay IPC once, wires display/main-window events, and reports preference changes to the tray. |
-| `desktop-overlay-host.mjs` | Main-process host adapter for the local web app: authorizes snapshot/command-result IPC from the trusted local main frame, binds stop commands to the clicked active state and opaque target key with a deadline, forwards `open-chat`/`stop-bot` commands, and resolves results with timeouts. |
+| `desktop-overlay-host.mjs` | Main-process host adapter for the local web app: authorizes snapshot/command-result IPC from the trusted local main frame, assigns an opaque display `stopVersion` to each stoppable target, binds stop commands to the clicked version/state and opaque target key with a deadline, forwards `open-chat`/`stop-bot` commands, and resolves results with timeouts. |
 | `overlay-preload.cjs` | Sandboxed preload exposing only `window.__WEMUX_OVERLAY__`; buffers latest state/layout/notice. |
 | `renderer/island.html`, `island-app.js`, `island.css` | Top island renderer: compact pill, status chips, Bot rows, Open/Stop, close/collapse, keyboard focus trap. |
 | `renderer/dock.html`, `dock-app.js`, `dock.css` | Left dock renderer: edge rail, Bot rows, Open main chat, close/collapse, keyboard focus trap. |
@@ -26,18 +26,19 @@ The modules are wired into `apps/desktop/src/main.mjs`, `apps/desktop/src/preloa
 
 ```mermaid
 flowchart LR
-  A[Trusted host adapter] -->|raw bot status| B[overlay-contract sanitizer]
-  B -->|id, name, status, updatedAt, canStop, locale| C[Island / Dock controller]
+  A[Trusted host adapter] -->|raw bot status + stopTargetKey| H[Main host: assign display stopVersion per target]
+  H -->|id, name, status, updatedAt, canStop, stopVersion, locale| C[Island / Dock controller]
   C -->|state + layout + fixed notice| D[overlay-preload.cjs]
   D --> E[Sandboxed renderer HTML]
-  E -->|open-chat / stop-bot / collapse / dismiss| C
+  E -->|open-chat / stop-bot botId+stopVersion / collapse / dismiss| D
+  D -->|whitelisted action fields| C
   C -->|openMainChat botId| A
-  C -->|stopBot botId + clicked state| H[Main host: bind target key + deadline]
+  C -->|stopBot botId + clicked state + stopVersion| H
   H -->|id/type/botId/expiresAt/expected/stopTargetKey| I[Web resolver: verify expiry, state, key, dedupe]
   I -->|matching session id only after checks| F[Existing trusted stop entry]
 ```
 
-The renderer never talks to the network, never receives Node primitives, and never sees session ids, messages, prompts, titles, tool arguments, paths, tokens, or approval codes. The web snapshot carries an opaque `stopTargetKey` fingerprint for main to bind a click; main strips it before forwarding the sanitized snapshot to overlays, and the command carries only that fingerprint, never a raw session id or content.
+The renderer never talks to the network, never receives Node primitives, and never sees session ids, messages, prompts, titles, tool arguments, paths, tokens, approval codes, or `stopTargetKey`. The web snapshot carries an opaque `stopTargetKey` fingerprint for main to bind a click; main strips it before forwarding the sanitized snapshot to overlays and adds an opaque numeric `stopVersion` for each stoppable target. The version changes whenever the target key, status, or timestamp changes (even when timestamps collide), is dropped when the Bot is no longer stoppable, and is never reused. The renderer keeps that version on the stop button; the preload whitelists `{ type, botId, stopVersion }`, the controller and main host reject missing or stale versions before issuing a command, so an old click cannot acquire a fresh 5s deadline for a replacement task. The command carries only the fingerprint, never a raw session id or content.
 
 ## Snapshot contract
 
@@ -49,7 +50,7 @@ Only this shape reaches the renderer:
   "locale": "zh",
   "updatedAt": 1800000000000,
   "bots": [
-    { "id": "bot-1", "name": "Wemux Dev", "status": "running", "updatedAt": 1799999999000, "canStop": true }
+    { "id": "bot-1", "name": "Wemux Dev", "status": "running", "updatedAt": 1799999999000, "canStop": true, "stopVersion": 1 }
   ]
 }
 ```
@@ -60,14 +61,14 @@ Only this shape reaches the renderer:
 - `canStop` is only kept for `running`/`waiting` and only when the host explicitly passes `true`.
 - Bot names are display-only: control/bidi characters are stripped; URLs, emails, credentials, local paths, and token-like strings are redacted; names are truncated to 40 code points.
 - Unknown fields are dropped. The island shows active statuses; the dock also lists `idle` Bots.
-- The web-to-main snapshot may additionally carry a one-way `stopTargetKey` for an active Bot. Main stores it only for binding stop commands and forwards the sanitized snapshot above; `stopTargetKey` never reaches an overlay renderer.
+- The web-to-main snapshot may additionally carry a one-way `stopTargetKey` for an active Bot. Main stores it only for binding stop commands, strips it, and adds its own opaque `stopVersion` (positive integer) only for currently stoppable targets; `stopTargetKey` never reaches an overlay renderer, and a web-supplied `stopVersion` is ignored.
 
 ## Action contract
 
 | Action | Payload | Who accepts it | Effect |
 | --- | --- | --- | --- |
 | `open-chat` | `{ botId }` | Island + dock | Host opens the existing main chat for that Bot (`/chat?agentId=<botId>`). No session id or sub-session UI is requested. |
-| `stop-bot` | `{ botId }` | Island only | Host verifies the clicked active state, binds `expected {status, updatedAt}` and an opaque `stopTargetKey` with `expiresAt`, and delegates to an existing trusted stop entry. The web rejects expired, duplicate, changed, or unconfirmed targets before calling the API. |
+| `stop-bot` | `{ botId, stopVersion }` | Island only | Renderer sends the version from the rendered button; preload whitelists it; controller and host reject missing or stale versions before issuing a command. Host then binds `expected {status, updatedAt}` and an opaque `stopTargetKey` with `expiresAt` and delegates to an existing trusted stop entry. The web rejects expired, duplicate, changed, or unconfirmed targets before calling the API. |
 | `set-expanded` | `{ expanded: boolean }` | Island + dock | Expand/collapse the overlay window. |
 | `collapse` | `{}` | Island + dock | Collapse to pill/rail. |
 | `dismiss` | `{}` | Island + dock | Close the overlay and persist `enabled: false`. |
@@ -89,9 +90,10 @@ const host = {
     // Must navigate the existing main window to /chat?agentId=<botId>.
     return { ok: true }
   },
-  // Required for Stop: bind the clicked state and call an existing trusted stop entry.
-  async stopBot(botId, clickedState) {
-    // clickedState is { status, updatedAt } from the rendered snapshot.
+  // Required for Stop: bind the clicked version/state and call an existing trusted stop entry.
+  async stopBot(botId, clickedState, stopVersion) {
+    // clickedState is { status, updatedAt } from the rendered snapshot;
+    // stopVersion is main's opaque display version for the rendered target.
     // Must NOT approve anything and must NOT invent a new stop endpoint.
     return { ok: true }
   },
@@ -145,7 +147,7 @@ The tray menu has two independent checkbox items, `顶部灵动岛` and `左侧 
 
 `apps/web/src/lib/desktop-overlay-bridge.ts` builds the sanitized snapshot and resolves commands; `apps/web/src/components/desktop-overlay-bridge.tsx` is mounted once inside `AppProvider`:
 
-- Publishes only `id`, `name`, `status`, `updatedAt`, `canStop`, and `locale` for enabled Bots and main-chat sessions, plus the opaque `stopTargetKey` fingerprint consumed and stripped by main. Messages, prompts, titles, paths, tokens, and raw session ids never leave the web app.
+- Publishes only `id`, `name`, `status`, `updatedAt`, `canStop`, and `locale` for enabled Bots and main-chat sessions, plus the opaque `stopTargetKey` fingerprint consumed and stripped by main. The snapshot effect also depends on `selectedMainChatSessionId`, so switching between multiple active sessions republishes a different target key and invalidates the old rendered version. Messages, prompts, titles, paths, tokens, and raw session ids never leave the web app.
 - `open-chat` navigates the existing main chat page to `/chat?agentId=<botId>` through the same deep-link path used by the sidebar.
 - `stop-bot` requires a non-expired command with the clicked `expected` state and `stopTargetKey`. It consumes the command id once, checks the Bot's current snapshot state and canStop, then stops only the active session whose key matches exactly; it never falls back to the selected or most recent session. If the target changed, is ambiguous, or cannot be confirmed, it rejects before calling the API. Only then does it call `api.stopMainChatSession(session.id)` and apply the returned state. It never calls `respondMainChatInteraction` or any approval endpoint. Once that API request has been issued, a later timeout, expiry, or duplicate cannot revoke it.
 - `findActiveMainChatSessionForBot` only considers main-chat sessions for that Bot and is used when publishing the current target key. It never restores or opens workspace sub-session UI.
@@ -194,7 +196,8 @@ Coverage includes:
 - fake-DOM renderer interactions: pill/rail click, Bot rows, stop pending/completion, open chat, keyboard navigation, Tab trap, Escape, pointer click-through signaling, close, English/Chinese labels, empty/overflow states, XSS-as-text;
 - entrypoint secure window options, single IPC registration, sender authorization, host subscription, main-window/display reconciliation, dispose/re-create;
 - preload buffering, narrow bridge surface, action allowlist, no arbitrary invoke, immediate no-listener failure, duplicate rejection, and bounded stop metadata;
-- cross-layer host → preload → web resolver tests for late delivery after timeout, switching targets within the deadline, normal stop, no listener, timestamp collisions, selection changes, and requests already issued before expiry.
+- cross-layer host → preload → web resolver tests for late delivery after timeout, switching targets within the deadline, normal stop, no listener, timestamp collisions, selection changes, and requests already issued before expiry;
+- real renderer → overlay-preload → controller → host → web resolver regression for a delayed click after the same Bot's rendered target changed with an identical timestamp, plus missing/stale version rejection.
 
 ## Reference and license note
 

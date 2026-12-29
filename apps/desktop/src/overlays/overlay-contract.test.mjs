@@ -170,15 +170,40 @@ test('terminal completed/error statuses decay to idle after the TTL', () => {
   assert.equal(normalizeBotStatus('nonsense'), 'idle')
 })
 
+test('snapshot sanitizer keeps only a valid opaque stopVersion for stoppable Bots and never stopTargetKey', () => {
+  const snapshot = sanitizeOverlaySnapshot({
+    bots: [
+      { id: 'valid', name: 'Valid', status: 'running', updatedAt: 100, canStop: true, stopVersion: 7, stopTargetKey: '0123456789abcdef' },
+      { id: 'missing', name: 'Missing', status: 'running', updatedAt: 100, canStop: true },
+      { id: 'invalid', name: 'Invalid', status: 'running', updatedAt: 100, canStop: true, stopVersion: 0 },
+      { id: 'string', name: 'String', status: 'running', updatedAt: 100, canStop: true, stopVersion: '7' },
+      { id: 'idle', name: 'Idle', status: 'idle', updatedAt: 100, canStop: true, stopVersion: 9 },
+      { id: 'stopped', name: 'Stopped', status: 'complete', updatedAt: 100, canStop: false, stopVersion: 9 },
+    ],
+  }, { nowMs: 1_000 })
+  assert.equal(snapshot.bots.find((bot) => bot.id === 'valid').stopVersion, 7)
+  for (const id of ['missing', 'invalid', 'string', 'idle', 'stopped']) {
+    assert.equal(Object.hasOwn(snapshot.bots.find((bot) => bot.id === id), 'stopVersion'), false, id)
+  }
+  assert.equal(JSON.stringify(snapshot).includes('0123456789abcdef'), false)
+})
+
 test('action allowlist accepts only overlay actions and never approval/rejection', () => {
   assert.deepEqual(OVERLAY_ACTION_TYPES, ['open-chat', 'stop-bot', 'set-expanded', 'collapse', 'dismiss'])
   assert.deepEqual(validateOverlayAction({ type: 'open-chat', botId: 'bot-1', sessionId: 'secret' }), {
     ok: true,
     action: { type: 'open-chat', botId: 'bot-1' },
   })
-  assert.deepEqual(validateOverlayAction({ type: 'stop-bot', botId: 'bot-1', approve: true }), {
+  assert.deepEqual(validateOverlayAction({
+    type: 'stop-bot',
+    botId: 'bot-1',
+    stopVersion: 4,
+    approve: true,
+    stopTargetKey: '0123456789abcdef',
+    sessionId: 'secret',
+  }), {
     ok: true,
-    action: { type: 'stop-bot', botId: 'bot-1' },
+    action: { type: 'stop-bot', botId: 'bot-1', stopVersion: 4 },
   })
   assert.deepEqual(validateOverlayAction({ type: 'set-expanded', expanded: true }), {
     ok: true,
@@ -192,7 +217,13 @@ test('action allowlist accepts only overlay actions and never approval/rejection
     { type: 'respond', botId: 'bot-1', decision: 'approve' },
     { type: 'permission', botId: 'bot-1' },
     { type: 'enable-permission' },
-    { type: 'stop-bot', botId: 'bad id' },
+    { type: 'stop-bot', botId: 'bad id', stopVersion: 4 },
+    { type: 'stop-bot', botId: 'bot-1' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 0 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: -1 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: '4' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 1.5 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: Number.MAX_SAFE_INTEGER + 1 },
     { type: 'open-chat' },
     { type: 'set-expanded', expanded: 'yes' },
     { type: 'unknown' },

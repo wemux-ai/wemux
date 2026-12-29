@@ -1,7 +1,7 @@
 // [INPUT]: A DOM document and the narrow window.__WEMUX_OVERLAY__ bridge (state/layout/notice in, actions/interactive out).
-// [OUTPUT]: Accessible compact status pill and expandable island panel: status counts, Bot rows, open-main-chat, trusted stop button, close/collapse, keyboard focus trap, pointer click-through signaling.
+// [OUTPUT]: Accessible compact status pill and expandable island panel: status counts, Bot rows, open-main-chat, trusted stop button carrying the rendered stopVersion, close/collapse, keyboard focus trap, pointer click-through signaling.
 // [POS]: Classic-script UMD renderer for island.html; no network, no Node, no HTML string injection, no approval controls.
-// [PROTOCOL]: Only send actions in overlay-contract.mjs; never render message text, prompts, paths, tokens, or approval codes.
+// [PROTOCOL]: Only send actions in overlay-contract.mjs; stop-bot always carries the rendered display stopVersion and never a session id, stop key, message text, or approval code.
 
 (function (root, factory) {
   const view = root.WemuxOverlayView || (typeof require === 'function' ? require('./overlay-view-model.js') : null)
@@ -162,6 +162,7 @@
               class: 'row-button row-button-stop',
               'data-action': 'stop-bot',
               'data-bot-id': bot.id,
+              'data-stop-version': String(bot.stopVersion),
               'data-focus-key': `stop:${bot.id}`,
               disabled: pending,
               'aria-label': `${islandView.stopLabel} ${bot.name}`,
@@ -254,9 +255,15 @@
         send({ type: 'collapse' })
       } else if (action === 'dismiss') {
         send({ type: 'dismiss' })
-      } else if (action === 'open-chat' || action === 'stop-bot') {
+      } else if (action === 'open-chat') {
         const botId = target.getAttribute('data-bot-id')
-        if (botId) send({ type: action, botId })
+        if (botId) send({ type: 'open-chat', botId })
+      } else if (action === 'stop-bot') {
+        const botId = target.getAttribute('data-bot-id')
+        const stopVersion = Number(target.getAttribute('data-stop-version'))
+        if (botId && Number.isSafeInteger(stopVersion) && stopVersion > 0) {
+          send({ type: 'stop-bot', botId, stopVersion })
+        }
       }
     }
 

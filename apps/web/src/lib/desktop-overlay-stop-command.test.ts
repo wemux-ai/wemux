@@ -7,15 +7,62 @@ import vm from 'node:vm'
 import type { MainChatSession } from '@shared/types'
 // @ts-expect-error shared desktop JS module has no TypeScript declaration file
 import { createDesktopOverlayHost } from '../../../desktop/src/overlays/desktop-overlay-host.mjs'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import { DynamicIslandController } from '../../../desktop/src/overlays/dynamic-island.mjs'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import { createOverlayPreferenceStore } from '../../../desktop/src/overlays/overlay-preferences.mjs'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import { createFakeElectron, createFakeOverlayBridge, flush as flushElectron } from '../../../desktop/src/overlays/fake-electron.mjs'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import { createFakeDocument } from '../../../desktop/src/overlays/test-dom.mjs'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import islandApp from '../../../desktop/src/overlays/renderer/island-app.js'
+// @ts-expect-error shared desktop JS module has no TypeScript declaration file
+import { validateOverlayAction } from '../../../desktop/src/overlays/overlay-contract.mjs'
 import {
   buildDesktopOverlaySnapshot,
   resolveDesktopOverlayCommand,
 } from './desktop-overlay-bridge'
 
+const here = path.dirname(fileURLToPath(import.meta.url))
 const preloadSource = readFileSync(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../desktop/src/preload.cjs'),
+  path.resolve(here, '../../../desktop/src/preload.cjs'),
   'utf8',
 )
+const overlayPreloadSource = readFileSync(
+  path.resolve(here, '../../../desktop/src/overlays/overlay-preload.cjs'),
+  'utf8',
+)
+
+const whitelistOverlayAction = (action: unknown) => {
+  const sent: Array<{ channel: string; payload: unknown }> = []
+  let exposed: { sendAction: (value: unknown) => boolean } | undefined
+  const sandbox = {
+    require(name: string) {
+      if (name === 'electron') {
+        return {
+          contextBridge: {
+            exposeInMainWorld(_name: string, api: { sendAction: (value: unknown) => boolean }) {
+              exposed = api
+            },
+          },
+          ipcRenderer: {
+            on() {},
+            send(channel: string, payload: unknown) {
+              sent.push({ channel, payload: JSON.parse(JSON.stringify(payload)) })
+            },
+          },
+        }
+      }
+      throw new Error(`unexpected require: ${name}`)
+    },
+    process: { isMainFrame: true },
+  }
+  vm.runInNewContext(overlayPreloadSource, sandbox, { filename: 'overlay-preload.cjs' })
+  assert.ok(exposed)
+  const accepted = exposed.sendAction(action)
+  return { accepted, sent }
+}
 
 const session = (id: string, overrides: Partial<MainChatSession> = {}): MainChatSession => ({
   id,
@@ -119,6 +166,21 @@ const createHarness = ({
   let selectedMainChatSessionId: string | undefined
   const stopCalls: string[] = []
   const seenCommandIds = new Set<string>()
+  let latestHostSnapshot: {
+    bots: Array<{ id: string; status: string; updatedAt: number; canStop: boolean; stopVersion?: number }>
+  } | null = null
+  host.host.subscribe((snapshot: typeof latestHostSnapshot) => {
+    latestHostSnapshot = snapshot
+  })
+  const latestPublishedBot = (botId = 'bot-alpha') => {
+    const bot = latestHostSnapshot?.bots.find((candidate) => candidate.id === botId)
+    assert.ok(bot?.stopVersion, `host did not publish a stopVersion for ${botId}`)
+    return bot
+  }
+  const stopHost = (botId = 'bot-alpha') => {
+    const bot = latestPublishedBot(botId)
+    return host.host.stopBot(botId, { status: bot.status, updatedAt: bot.updatedAt }, bot.stopVersion)
+  }
 
   const attachListener = () => bridge.onCommand(async (command: unknown) => {
     const resolved = resolveDesktopOverlayCommand(command, {
@@ -162,6 +224,8 @@ const createHarness = ({
     held,
     results,
     stopCalls,
+    latestPublishedBot,
+    stopHost,
     publish,
     deliverHeld,
     attachListener() {
@@ -189,7 +253,7 @@ test('late delivery after the default 5s main timeout cannot stop the replacemen
     const harness = createHarness()
     try {
       harness.publish([session('session-a')])
-      const pending = harness.host.host.stopBot('bot-alpha')
+      const pending = harness.stopHost()
       assert.equal(harness.held.length, 1)
       const payload = harness.held[0].payload
       assert.equal(payload.type, 'stop-bot')
@@ -222,7 +286,7 @@ test('switching to another active session within the deadline is rejected', asyn
   const harness = createHarness({ commandTimeoutMs: 500 })
   try {
     harness.publish([session('session-a')])
-    const pending = harness.host.host.stopBot('bot-alpha')
+    const pending = harness.stopHost()
     harness.publish([
       session('session-b', { updatedAt: '2026-12-29T10:06:00.000Z' }),
     ], 'session-b')
@@ -242,7 +306,7 @@ test('normal in-time stop executes once and a duplicate delivery is rejected', a
   const harness = createHarness({ commandTimeoutMs: 500 })
   try {
     harness.publish([session('session-a')])
-    const pending = harness.host.host.stopBot('bot-alpha')
+    const pending = harness.stopHost()
     harness.deliverHeld(0)
     assert.deepEqual(await pending, { ok: true })
     assert.deepEqual(harness.stopCalls, ['session-a'])
@@ -267,7 +331,7 @@ test('no listener rejects the command and a late listener never receives it', as
     const harness = createHarness({ commandTimeoutMs: 30, registerListener: false })
     try {
       harness.publish([session('session-a')])
-      const firstPending = harness.host.host.stopBot('bot-alpha')
+      const firstPending = harness.stopHost()
       harness.deliverHeld(0)
       await flush()
       await flush()
@@ -283,7 +347,7 @@ test('no listener rejects the command and a late listener never receives it', as
       await flush()
       assert.deepEqual(harness.stopCalls, [])
 
-      const nextPending = harness.host.host.stopBot('bot-alpha')
+      const nextPending = harness.stopHost()
       harness.deliverHeld(1)
       assert.deepEqual(await nextPending, { ok: true })
       assert.deepEqual(harness.stopCalls, ['session-a'])
@@ -299,7 +363,7 @@ test('selection changes and timestamp collisions still stop the clicked session 
     const first = session('session-a')
     const second = session('session-b')
     harness.publish([first, second], 'session-a')
-    const pending = harness.host.host.stopBot('bot-alpha')
+    const pending = harness.stopHost()
     harness.publish([first, second], 'session-b')
     harness.deliverHeld(0)
     assert.deepEqual(await pending, { ok: true })
@@ -323,7 +387,7 @@ test('a request issued before the deadline stays issued while duplicates cannot 
     })
     try {
       harness.publish([session('session-a')])
-      const pending = harness.host.host.stopBot('bot-alpha')
+      const pending = harness.stopHost()
       harness.deliverHeld(0)
       await flush()
       assert.deepEqual(harness.stopCalls, ['session-a'], 'API request was already issued before expiry')
@@ -347,4 +411,133 @@ test('a request issued before the deadline stays issued while duplicates cannot 
       harness.dispose()
     }
   })
+})
+
+const primaryDisplay = {
+  id: 1,
+  bounds: { x: 0, y: 0, width: 1440, height: 900 },
+  workArea: { x: 0, y: 25, width: 1440, height: 875 },
+  scaleFactor: 2,
+  internal: true,
+}
+
+test('renderer stop click is bound to the rendered stopVersion and cannot stop a replacement session', async () => {
+  const harness = createHarness({ commandTimeoutMs: 500 })
+  const electron = createFakeElectron({ displays: [primaryDisplay], primaryId: 1 })
+  const store = createOverlayPreferenceStore({ initial: { island: { enabled: false }, dock: {} } })
+  const controller = new DynamicIslandController({
+    createWindow: (bounds: Record<string, unknown>) => new electron.BrowserWindow({ ...bounds, show: false }),
+    loadWindow: (win: { loadFile: (path: string) => Promise<void> }) => win.loadFile('/fake/island.html'),
+    getDisplays: () => electron.screen.getAllDisplays(),
+    getPrimaryDisplay: () => electron.screen.getPrimaryDisplay(),
+    getMainWindow: () => null,
+    getFocusedWindow: () => null,
+    host: harness.host.host,
+    store,
+    logger: { warn() {} },
+  })
+  const unsubscribeHost = harness.host.host.subscribe((snapshot: unknown) => controller.setSnapshot(snapshot))
+  controller.enable()
+  await flushElectron()
+  const win = controller.getWindow()
+  assert.ok(win)
+  const rendererId = controller.getRendererId()
+  assert.ok(rendererId)
+  const bridge = createFakeOverlayBridge(win)
+  const capturedActions: Array<Record<string, unknown>> = []
+  bridge.sendAction = (action: Record<string, unknown>) => {
+    capturedActions.push(JSON.parse(JSON.stringify(action)) as Record<string, unknown>)
+    return true
+  }
+  const doc = createFakeDocument()
+  const root = doc.createElement('div')
+  root.setAttribute('id', 'island-root')
+  root.setAttribute('class', 'island-root')
+  doc.body.appendChild(root)
+  const app = islandApp.mountIsland({ document: doc, bridge })
+  try {
+    const first = session('session-a')
+    harness.publish([first], 'session-a')
+    await flushElectron()
+    await controller.handleAction(rendererId, { type: 'set-expanded', expanded: true })
+    await flushElectron()
+
+    const firstButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-alpha"]')
+    assert.ok(firstButton)
+    assert.equal(firstButton.getAttribute('data-stop-version'), '1')
+    firstButton.click()
+    assert.deepEqual(capturedActions, [{ type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 }])
+    assert.equal(JSON.stringify(capturedActions).includes('stopTargetKey'), false)
+    assert.equal(JSON.stringify(capturedActions).includes('session-'), false)
+    assert.equal(JSON.stringify(capturedActions).includes('secret title'), false)
+    assert.equal(harness.held.length, 0)
+
+    // Same Bot, same status and identical timestamp, replacement session B.
+    const replacement = session('session-b', { updatedAt: first.updatedAt })
+    harness.publish([replacement], 'session-b')
+    await flushElectron()
+    const secondButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-alpha"]')
+    assert.ok(secondButton)
+    assert.equal(secondButton.getAttribute('data-stop-version'), '2')
+    assert.equal(harness.latestPublishedBot().stopVersion, 2)
+
+    // Replay the captured click through the real overlay preload whitelist and controller.
+    const staleWhitelisted = whitelistOverlayAction(capturedActions[0])
+    assert.equal(staleWhitelisted.accepted, true)
+    assert.deepEqual(staleWhitelisted.sent.map((entry) => entry.payload), [
+      { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 },
+    ])
+    assert.deepEqual(await controller.handleAction(rendererId, staleWhitelisted.sent[0].payload), {
+      ok: false,
+      reason: 'stop_target_changed',
+    })
+    assert.equal(harness.held.length, 0, 'stale click must not acquire a fresh 5s command deadline')
+    assert.deepEqual(harness.stopCalls, [])
+
+    // Even bypassing the controller, main rejects the stale version.
+    assert.deepEqual(await harness.host.host.stopBot('bot-alpha', {
+      status: 'running',
+      updatedAt: Date.parse(first.updatedAt!),
+    }, 1), { ok: false, reason: 'stop_target_changed' })
+    assert.equal(harness.held.length, 0)
+
+    // Missing stopVersion is rejected by the preload and the action contract.
+    assert.equal(whitelistOverlayAction({ type: 'stop-bot', botId: 'bot-alpha' }).accepted, false)
+    assert.deepEqual(validateOverlayAction({ type: 'stop-bot', botId: 'bot-alpha' }), {
+      ok: false,
+      reason: 'invalid_stop_version',
+    })
+    assert.deepEqual(validateOverlayAction({ type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 }), {
+      ok: true,
+      action: { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 },
+    })
+
+    // A fresh click on B carries version 2 and stops only session B through the real resolver.
+    const freshButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-alpha"]')
+    assert.ok(freshButton)
+    assert.equal(freshButton.getAttribute('data-stop-version'), '2')
+    freshButton.click()
+    assert.deepEqual(capturedActions[1], { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 2 })
+    const freshWhitelisted = whitelistOverlayAction(capturedActions[1])
+    assert.equal(freshWhitelisted.accepted, true)
+    const pendingStop = controller.handleAction(rendererId, freshWhitelisted.sent[0].payload)
+    await flushElectron()
+    assert.equal(harness.held.length, 1)
+    const command = harness.held[0].payload
+    assert.equal(command.type, 'stop-bot')
+    assert.equal(typeof command.expiresAt, 'number')
+    assert.equal(command.expected && (command.expected as Record<string, unknown>).updatedAt, Date.parse(first.updatedAt!))
+    assert.equal(command.stopTargetKey, harness.publish([replacement], 'session-b').bots[0].stopTargetKey)
+    assert.equal(JSON.stringify(command).includes('session-'), false)
+    harness.deliverHeld(0)
+    await flush()
+    await flush()
+    assert.deepEqual(await pendingStop, { ok: true })
+    assert.deepEqual(harness.stopCalls, ['session-b'])
+  } finally {
+    app.destroy()
+    unsubscribeHost()
+    controller.dispose()
+    harness.dispose()
+  }
 })

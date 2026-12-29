@@ -86,26 +86,39 @@ test('preload buffers the latest state/layout/notice and supports unsubscribe', 
   assert.equal(typeof bridge.onState(null), 'function')
 })
 
-test('preload action allowlist rejects approval and unknown actions', () => {
+test('preload action allowlist rejects approval and unknown actions while whitelisting stopVersion', () => {
   const { exposed, sent } = loadPreload()
   const bridge = exposed[0].api
   for (const action of [
-    { type: 'open-chat', botId: 'bot-1' },
-    { type: 'stop-bot', botId: 'bot-1' },
-    { type: 'set-expanded', expanded: true },
-    { type: 'collapse' },
-    { type: 'dismiss' },
+    { type: 'open-chat', botId: 'bot-1', sessionId: 'secret' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, stopTargetKey: '0123456789abcdef', sessionId: 'secret', content: 'secret content' },
+    { type: 'set-expanded', expanded: true, extra: true },
+    { type: 'collapse', extra: true },
+    { type: 'dismiss', extra: true },
   ]) {
     assert.equal(bridge.sendAction(action), true)
   }
   assert.equal(sent.length, 5)
   assert.deepEqual(sent.map((entry) => entry.channel), Array(5).fill('wemux:overlay:action'))
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.map((entry) => entry.payload))), [
+    { type: 'open-chat', botId: 'bot-1' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7 },
+    { type: 'set-expanded', expanded: true },
+    { type: 'collapse' },
+    { type: 'dismiss' },
+  ])
   for (const forbidden of [
     { type: 'approve', botId: 'bot-1' },
     { type: 'reject', botId: 'bot-1' },
     { type: 'respond', botId: 'bot-1', decision: 'approve' },
     { type: 'permission' },
     { type: 'unknown' },
+    { type: 'stop-bot', botId: 'bot-1' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 0 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: '7' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 1.5 },
+    { type: 'open-chat', botId: '  ' },
+    { type: 'set-expanded', expanded: 'yes' },
     null,
     [],
     'stop-bot',

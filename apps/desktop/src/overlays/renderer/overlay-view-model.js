@@ -1,7 +1,7 @@
 // [INPUT]: Sanitized overlay snapshots from the preload bridge.
 // [OUTPUT]: Pure island/dock view models, fixed bilingual labels, notice copy, and keyboard list navigation.
 // [POS]: Classic-script UMD module shared by island-app.js and dock-app.js; also importable from node:test.
-// [PROTOCOL]: Never add raw message/step/approval fields here; only sanitized bot id/name/status/canStop are rendered.
+// [PROTOCOL]: Never add raw message/step/approval fields here; only sanitized bot id/name/status/canStop/stopVersion are rendered.
 
 (function (root, factory) {
   const api = factory()
@@ -54,15 +54,21 @@
       || String(left.name || '').localeCompare(String(right.name || ''), 'zh-Hans-CN')
     ))
 
-  const toViewBot = (bot, locale) => ({
-    id: bot.id,
-    name: typeof bot.name === 'string' && bot.name ? bot.name : 'Bot',
-    status: bot.status,
-    statusLabel: statusLabel(bot.status, locale),
-    tone: statusTone(bot.status),
-    canStop: bot.canStop === true && (bot.status === 'running' || bot.status === 'waiting'),
-    canOpen: true,
-  })
+  const toViewBot = (bot, locale) => {
+    const stopVersion = Number.isSafeInteger(bot.stopVersion) && bot.stopVersion > 0 ? bot.stopVersion : 0
+    return {
+      id: bot.id,
+      name: typeof bot.name === 'string' && bot.name ? bot.name : 'Bot',
+      status: bot.status,
+      statusLabel: statusLabel(bot.status, locale),
+      tone: statusTone(bot.status),
+      canStop: bot.canStop === true
+        && (bot.status === 'running' || bot.status === 'waiting')
+        && stopVersion > 0,
+      stopVersion,
+      canOpen: true,
+    }
+  }
 
   const summaryFor = (counts, locale) => {
     const en = locale === 'en'

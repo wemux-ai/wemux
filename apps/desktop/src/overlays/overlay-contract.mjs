@@ -1,5 +1,5 @@
 // [INPUT]: Raw bot status snapshots from the trusted desktop host, overlay renderer actions, and IPC sender ids.
-// [OUTPUT]: Sanitized overlay snapshots (no messages, prompts, paths, tokens, approval codes, or session ids), strict action validation (no approval actions), main-chat target builder, and fixed notice codes.
+// [OUTPUT]: Sanitized overlay snapshots (no messages, prompts, paths, tokens, approval codes, session ids, or stop keys; optional opaque stopVersion assigned by main), strict action validation (no approval actions), main-chat target builder, and fixed notice codes.
 // [POS]: Pure, Electron-free contract shared by the dynamic island, left agent dock, overlay preload, and desktop entrypoint.
 // [PROTOCOL]: Update this header when the overlay snapshot/action contract changes, then check the overlay README and tests.
 
@@ -128,6 +128,10 @@ const normalizeRevision = (value) => (
   Number.isInteger(value) && value >= 0 ? value : 0
 )
 
+export const normalizeStopVersion = (value) => (
+  Number.isSafeInteger(value) && value > 0 ? value : 0
+)
+
 /**
  * Build the only snapshot shape the overlay renderer can ever see.
  * Unknown fields are dropped; terminal statuses older than terminalTtlMs
@@ -155,12 +159,14 @@ export const sanitizeOverlaySnapshot = (raw, {
       status = 'idle'
     }
     const canStop = rawBot.canStop === true && (status === 'running' || status === 'waiting')
+    const stopVersion = canStop ? normalizeStopVersion(rawBot.stopVersion) : 0
     byId.set(id, Object.freeze({
       id,
       name: sanitizeBotName(rawBot.name, 'Bot'),
       status,
       updatedAt,
       canStop,
+      ...(stopVersion ? { stopVersion } : {}),
     }))
   }
 
@@ -182,11 +188,17 @@ export const validateOverlayAction = (raw) => {
     return { ok: false, reason: 'invalid_action' }
   }
   switch (raw.type) {
-    case 'open-chat':
+    case 'open-chat': {
+      const botId = sanitizeBotId(raw.botId)
+      if (!botId) return { ok: false, reason: 'invalid_bot_id' }
+      return { ok: true, action: Object.freeze({ type: 'open-chat', botId }) }
+    }
     case 'stop-bot': {
       const botId = sanitizeBotId(raw.botId)
       if (!botId) return { ok: false, reason: 'invalid_bot_id' }
-      return { ok: true, action: Object.freeze({ type: raw.type, botId }) }
+      const stopVersion = normalizeStopVersion(raw.stopVersion)
+      if (!stopVersion) return { ok: false, reason: 'invalid_stop_version' }
+      return { ok: true, action: Object.freeze({ type: 'stop-bot', botId, stopVersion }) }
     }
     case 'set-expanded': {
       if (typeof raw.expanded !== 'boolean') return { ok: false, reason: 'invalid_expanded' }
