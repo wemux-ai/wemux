@@ -1593,6 +1593,7 @@
       "save": "Save & reconnect",
       "invalidUrl": "Enter a full URL starting with http:// or https://.",
       "savedReconnecting": "Saved, reconnecting…",
+      "connectFailed": "Connection failed. Check the server URL and try again.",
       "switchHint": "Switching servers signs you out of the current session."
     }
   },
