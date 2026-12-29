@@ -97,30 +97,43 @@ test('stopBot sends only stop-bot without showing the main window and normalizes
 })
 
 test('commands fail closed for invalid bot ids, remote frontends, missing windows, and timeouts', async () => {
-  const remote = setup({ local: false })
-  assert.deepEqual(await remote.host.host.openMainChat('bot-1'), { ok: false, reason: 'local_frontend_required' })
-  assert.equal(remote.mainWindow.webContents.sent.length, 0)
-  remote.host.dispose()
+  // The host command timeout is unref'd so it never keeps Electron alive; keep
+  // Node 22's test runner from cancelling the awaited timeout when it is the
+  // only pending handle.
+  const keepAlive = setTimeout(() => {}, 1_000)
+  try {
+    const remote = setup({ local: false })
+    assert.deepEqual(await remote.host.host.openMainChat('bot-1'), { ok: false, reason: 'local_frontend_required' })
+    assert.equal(remote.mainWindow.webContents.sent.length, 0)
+    remote.host.dispose()
 
-  const local = setup({ commandTimeoutMs: 5 })
-  assert.deepEqual(await local.host.host.openMainChat('bad id with spaces'), { ok: false, reason: 'invalid_bot_id' })
-  assert.deepEqual(await local.host.host.stopBot(''), { ok: false, reason: 'invalid_bot_id' })
-  assert.deepEqual(await local.host.host.openMainChat('bot-1'), { ok: false, reason: 'timeout' })
-  local.mainWindow.destroyed = true
-  assert.deepEqual(await local.host.host.stopBot('bot-1'), { ok: false, reason: 'main_window_unavailable' })
-  local.host.dispose()
+    const local = setup({ commandTimeoutMs: 5 })
+    assert.deepEqual(await local.host.host.openMainChat('bad id with spaces'), { ok: false, reason: 'invalid_bot_id' })
+    assert.deepEqual(await local.host.host.stopBot(''), { ok: false, reason: 'invalid_bot_id' })
+    assert.deepEqual(await local.host.host.openMainChat('bot-1'), { ok: false, reason: 'timeout' })
+    local.mainWindow.destroyed = true
+    assert.deepEqual(await local.host.host.stopBot('bot-1'), { ok: false, reason: 'main_window_unavailable' })
+    local.host.dispose()
+  } finally {
+    clearTimeout(keepAlive)
+  }
 })
 
 test('dispose removes bridge listeners and resolves pending commands as disposed', async () => {
-  const { ipcMain, host, mainWindow } = setup({ commandTimeoutMs: 1_000 })
-  const pending = host.host.stopBot('bot-1')
-  assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.snapshot), 1)
-  assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.commandResult), 1)
-  host.dispose()
-  assert.deepEqual(await pending, { ok: false, reason: 'disposed' })
-  assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.snapshot), 0)
-  assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.commandResult), 0)
-  assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'disposed' })
-  ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, { bots: [] })
-  await flush()
+  const keepAlive = setTimeout(() => {}, 1_000)
+  try {
+    const { ipcMain, host, mainWindow } = setup({ commandTimeoutMs: 1_000 })
+    const pending = host.host.stopBot('bot-1')
+    assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.snapshot), 1)
+    assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.commandResult), 1)
+    host.dispose()
+    assert.deepEqual(await pending, { ok: false, reason: 'disposed' })
+    assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.snapshot), 0)
+    assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.commandResult), 0)
+    assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'disposed' })
+    ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, { bots: [] })
+    await flush()
+  } finally {
+    clearTimeout(keepAlive)
+  }
 })
