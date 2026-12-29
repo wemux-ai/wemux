@@ -36,11 +36,26 @@ import { digestWindowElements, resolveElementPoints, summarizeWindowAct } from '
 
 const LOCAL_MIRROR_TYPES = new Set<string>(['cursor', 'click', 'type', 'key', 'scroll'])
 
+type LocalEventSourceKind = ComputerActionEventType | 'action_end' | 'control_lost' | 'released'
+
+type LocalCallScope = Pick<ComputerToolCallContext, 'requestId' | 'workspaceId' | 'workspaceSessionId'> & { botId?: string }
+
 type LocalOverlayState = {
-  call: Pick<ComputerToolCallContext, 'requestId' | 'workspaceId' | 'workspaceSessionId'>
+  call: LocalCallScope
   actionId: string
   data?: Record<string, unknown>
   displayId?: string
+}
+
+/** Internal action lifecycle name -> Agent Cursor overlay wire kind. */
+const overlayKind = (kind: LocalEventSourceKind): ComputerLocalActionEventKind => {
+  if (kind === 'action_end' || kind === 'type' || kind === 'key' || kind === 'scroll') {
+    return 'idle'
+  }
+  if (kind === 'control_lost' || kind === 'released') {
+    return 'stop'
+  }
+  return kind === 'cursor' || kind === 'click' ? kind : 'idle'
 }
 
 export type HostComputerRequestMessage = {
@@ -62,6 +77,11 @@ export type HostComputerControllerDependencies = {
   maxCachedResponses?: number
   /** Optional sink for text/image-free local overlay events (worker wires the loopback SSE hub here). */
   onLocalActionEvent?: (event: ComputerLocalActionEventDraft) => void
+  /**
+   * True only when a real native driver executes actions. Fake/dev drivers publish non-authoritative
+   * `synthetic` events so the desktop overlay gate rejects them instead of drawing a fake cursor.
+   */
+  authoritative?: boolean
 }
 
 const toolError = (
@@ -96,17 +116,18 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
   const computerId = deps.computerId
   const now = deps.now ?? (() => new Date().toISOString())
   const generateId = deps.generateId ?? (() => randomUUID())
+  const authoritative = deps.authoritative !== false
   const maxCachedResponses = deps.maxCachedResponses ?? 200
   const activeControllers = new Map<string, AbortController>()
   const cachedResponses = new Map<string, HostComputerRuntimeResult>()
   const inFlight = new Set<string>()
   let lastOverlay: LocalOverlayState | null = null
-  let lastCall: { call: LocalOverlayState['call']; actionId: string } | null = null
+  let lastCall: { call: LocalCallScope; actionId: string } | null = null
 
   const publishLocal = (input: {
     call: LocalOverlayState['call']
     actionId?: string
-    kind: ComputerLocalActionEventKind
+    kind: LocalEventSourceKind
     outcome?: ComputerLocalActionEvent['outcome']
     stopReason?: string
     data?: Record<string, unknown>
@@ -119,7 +140,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       type: 'click',
       data: input.data,
       displayId: input.displayId,
-      kindOverride: input.kind,
+      kindOverride: overlayKind(input.kind),
     })
     if (!projected) {
       return
@@ -128,18 +149,24 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
     const draft: ComputerLocalActionEventDraft = {
       computerId,
       kind: projected.kind,
-      ...(input.call.requestId ? { sessionId: input.call.workspaceSessionId ?? input.call.requestId } : {}),
-      ...(input.call.workspaceId ? { workspaceId: input.call.workspaceId } : {}),
-      ...(input.call.workspaceSessionId ? { workspaceSessionId: input.call.workspaceSessionId } : {}),
-      ...(input.call.requestId ? { requestId: input.call.requestId } : {}),
-      ...(input.actionId ? { actionId: input.actionId } : {}),
-      ...(projected.coordinateSpace && projected.point ? { coordinateSpace: projected.coordinateSpace, point: projected.point } : {}),
+      origin: authoritative ? 'native-action' : 'synthetic',
+      authoritative,
+      ...(authoritative ? {} : { demo: true as const }),
+      // Opaque per-action overlay session: a stop retires this id and the next action uses a new one.
+      sessionId: input.call.requestId || `computer-${computerId}`,
+      ...(input.call.botId ? { actor: { actorType: 'bot' as const, id: input.call.botId } } : {}),
+      ...(projected.point ? { point: projected.point, coordinateSpace: 'desktop-logical' as const } : {}),
+      ...(projected.click ? { click: projected.click } : {}),
       ...(projected.windowPoint ? { windowPoint: projected.windowPoint } : {}),
       ...(projected.target ? { target: projected.target } : {}),
       ...(projected.displayId ? { displayId: projected.displayId } : {}),
       ...(projected.input ? { input: projected.input } : {}),
-      ...(projected.chars !== undefined ? { chars: projected.chars } : {}),
       ...(outcome ? { outcome } : {}),
+      ...(projected.chars !== undefined ? { chars: projected.chars } : {}),
+      ...(input.call.workspaceId ? { workspaceId: input.call.workspaceId } : {}),
+      ...(input.call.workspaceSessionId ? { workspaceSessionId: input.call.workspaceSessionId } : {}),
+      ...(input.call.requestId ? { requestId: input.call.requestId } : {}),
+      ...(input.actionId ? { actionId: input.actionId } : {}),
       ...(input.stopReason ? { stopReason: input.stopReason } : {}),
     }
     deps.onLocalActionEvent(draft)
@@ -267,7 +294,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
     const events: ComputerActionEvent[] = []
     const displays = driver.getDisplayLayouts()
     const emitLocal = (
-      kind: ComputerLocalActionEventKind,
+      kind: LocalEventSourceKind,
       data?: Record<string, unknown>,
       displayId?: string,
       extra: { outcome?: ComputerLocalActionEvent['outcome']; stopReason?: string } = {},
@@ -277,7 +304,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
     const pushEvent = (type: ComputerActionEventType, data?: Record<string, unknown>, displayId?: string) => {
       events.push(buildEvent({ type, call, actionId, displayId, data }))
       if (LOCAL_MIRROR_TYPES.has(type)) {
-        emitLocal(type as ComputerLocalActionEventKind, data, displayId)
+        emitLocal(type, data, displayId)
       }
     }
 
@@ -698,6 +725,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       lastCall = {
         call: {
           requestId: call.requestId,
+          botId: call.botId,
           ...(call.workspaceId ? { workspaceId: call.workspaceId } : {}),
           ...(call.workspaceSessionId ? { workspaceSessionId: call.workspaceSessionId } : {}),
         },

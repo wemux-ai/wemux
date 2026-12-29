@@ -37,6 +37,7 @@ export const getHostComputerController = (
     return cached.controller
   }
   const configuredDriver = (options.driver ?? process.env.WEMUX_HOST_DRIVER ?? '').trim().toLowerCase()
+  let authoritative = configuredDriver !== 'fake'
   let driver = configuredDriver === 'fake'
     ? createDefaultHostComputerDriver({ driver: 'fake', hostVersion: getWorkerVersion(), capabilities: config.hostComputer?.capabilities })
     : null
@@ -51,14 +52,17 @@ export const getHostComputerController = (
       // while read_window/act_window use the sidecar's AX window-scoped commands.
       driver = createHostDriverComputerToolAdapter({ driver: hostDriver, capabilities })
     } else if (hostDriver && isSupportedComputerToolHostDriver(hostDriver)) {
+      authoritative = false
       driver = createDefaultHostComputerDriver({ driver: 'fake', hostVersion: getWorkerVersion(), capabilities })
     } else {
+      authoritative = false
       driver = createDefaultHostComputerDriver({ hostVersion: getWorkerVersion() })
     }
   }
   const controller = createHostComputerController({
     driver,
     computerId,
+    authoritative,
     onLocalActionEvent: (event) => {
       hostComputerLocalActionHub.publish(event)
     },

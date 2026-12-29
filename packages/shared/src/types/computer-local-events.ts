@@ -1,5 +1,5 @@
 // [INPUT]: Worker-side Computer actions and stop events projected for the local desktop cursor overlay.
-// [OUTPUT]: Text-free, image-free local action event contract plus its transport constants.
+// [OUTPUT]: Text-free, image-free local action event contract (Agent Cursor overlay v1 wire compatible) plus transport constants.
 // [POS]: Cross-surface contract between worker (producer) and desktop overlay (consumer).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -9,8 +9,10 @@ export const COMPUTER_LOCAL_ACTION_EVENT_VERSION = 1 as const
 
 /**
  * Transport (worker-owned): loopback SSE `GET /api/host/action-events` on the local worker port.
- * Every message is `event: computer.action` with one JSON `ComputerLocalActionEvent` as data.
- * On connect the stream first sends `event: ready` with `{ version, seq }` and never replays old clicks.
+ * Every action message is `event: computer.action` with one JSON `ComputerLocalActionEvent` as data,
+ * followed directly by the desktop Agent Cursor overlay v1 gate (`v`, `kind`, `origin`, `authoritative`,
+ * `sessionId`, `seq`, `emittedAt`, `actor`, `point{space:"desktop-logical"}`, `click`).
+ * On connect the stream first sends `event: ready` with `{ v, seq }` and never replays old clicks.
  */
 export const COMPUTER_LOCAL_ACTION_EVENTS_PATH = '/api/host/action-events'
 export const COMPUTER_LOCAL_ACTION_EVENT_NAME = 'computer.action'
@@ -19,23 +21,37 @@ export const COMPUTER_LOCAL_ACTION_READY_EVENT_NAME = 'ready'
 /**
  * Coordinate basis for `point`: macOS global logical points, origin at the top-left of the primary
  * display, y grows downward. Points (not pixels), identical to CGWindow bounds, AX position/size and
- * NSScreen DIP coordinates. `windowPoint` is relative to the target window's top-left corner.
+ * NSScreen DIP coordinates. `displayId` is the CGDirectDisplayID string (same value as Electron
+ * `screen` display id on macOS). `windowPoint` is relative to the target window's top-left corner.
  */
 export type ComputerLocalCoordinateSpace = 'desktop-logical'
 
-export type ComputerLocalActionEventKind =
-  | 'cursor'
-  | 'click'
-  | 'type'
-  | 'key'
-  | 'scroll'
-  | 'action_end'
-  | 'control_lost'
-  | 'released'
+/**
+ * Overlay lifecycle kinds:
+ * - `cursor`: bot pointer shown/moved at `point` (rests after 160 ms, liveness timeout 3 s without events).
+ * - `click`: bot click/input at `point` with `click { button, count }` (press + 520 ms ripple).
+ * - `idle`: single action finished; cursor stays resting (does not hide).
+ * - `stop`: human takeover, lease loss, approval revoke, emergency/local stop, target change: clear and
+ *   hide immediately; the `sessionId` is retired, the next action uses a fresh `sessionId`.
+ */
+export type ComputerLocalActionEventKind = 'cursor' | 'click' | 'idle' | 'stop'
 
 export interface ComputerLocalPoint {
+  space: 'desktop-logical'
   x: number
   y: number
+  displayId?: string
+}
+
+export interface ComputerLocalClick {
+  button: 'left' | 'right' | 'middle'
+  count: number
+}
+
+export interface ComputerLocalActor {
+  actorType: 'bot'
+  id: string
+  name?: string
 }
 
 export interface ComputerLocalWindowTarget {
@@ -44,44 +60,62 @@ export interface ComputerLocalWindowTarget {
   displayId?: string
 }
 
+export interface ComputerLocalOffset {
+  x: number
+  y: number
+}
+
 /**
  * Local action event v1. Display-only: never an input command, never contains typed text,
  * accessibility values/titles, clipboard data or images.
  *
- * Stop semantics:
- * - `action_end` hides the cursor state for that action.
- * - `control_lost` (with `stopReason`) and `released` immediately hide the overlay cursor and drop any
- *   cached cursor/ripple for the action; no further input events follow until a new authorized action.
- * - Stop triggers: human takeover, lease expiry/replacement/release, approval revoke/reject,
- *   emergency/local stop, unpair, worker shutdown, or a target window change/permission loss.
+ * Authority:
+ * - Real macOS sidecar execution: `origin:"native-action"`, `authoritative:true`, no `demo`.
+ * - Fake/dev driver: `origin:"synthetic"`, `authoritative:false`, `demo:true` (overlay gate rejects).
+ *
+ * Session: `sessionId` is the opaque per-action overlay session (the tool request id), so a `stop`
+ * retires that session and the next authorized action starts a new one. Call-scoped workspace ids
+ * stay available as `workspaceId`/`workspaceSessionId`/`requestId`/`actionId`.
+ *
+ * Stop: `kind:"stop"` with `stopReason` (takeover, lease_expired, lease_replaced, released,
+ * approval_revoked, approval_rejected, emergency_stop, local_stop, unpaired, ...). After a stop no
+ * further cursor/click for the retired session is emitted and the worker drops all cached snapshots.
  */
 export interface ComputerLocalActionEvent {
-  version: typeof COMPUTER_LOCAL_ACTION_EVENT_VERSION
-  /** Monotonic per worker process; resets when the worker restarts. */
-  seq: number
-  at: string
-  computerId: string
+  v: typeof COMPUTER_LOCAL_ACTION_EVENT_VERSION
   kind: ComputerLocalActionEventKind
-  /** Call-scoped session: workspaceSessionId when present, otherwise requestId. */
-  sessionId?: string
+  origin: 'native-action' | 'synthetic'
+  authoritative: boolean
+  demo?: true
+  sessionId: string
+  /** Monotonic per worker process; strictly increasing, resets when the worker restarts. */
+  seq: number
+  /** Epoch milliseconds at publish time (overlay gate rejects events older than 2 s). */
+  emittedAt: number
+  /** Same instant as ISO string, for logs and debugging. */
+  at: string
+  actor?: ComputerLocalActor
+  point?: ComputerLocalPoint
+  click?: ComputerLocalClick
+  computerId: string
   workspaceId?: string
   workspaceSessionId?: string
   requestId?: string
   actionId?: string
+  /** Legacy alias of `point.space` kept for older worker-event consumers. */
   coordinateSpace?: ComputerLocalCoordinateSpace
-  point?: ComputerLocalPoint
-  windowPoint?: ComputerLocalPoint
+  windowPoint?: ComputerLocalOffset
   target?: ComputerLocalWindowTarget
   displayId?: string
   input?: string
   outcome?: 'changed' | 'unchanged' | 'ok' | 'error' | 'stopped'
-  /** Machine-readable stop reason for control_lost/released events. */
+  /** Machine-readable stop reason for `kind:"stop"` events. */
   stopReason?: string
-  /** Character count for `type` events; the typed text itself is never included. */
+  /** Character count for idle/type events; the typed text itself is never included. */
   chars?: number
 }
 
 export interface ComputerLocalActionReadyEvent {
-  version: typeof COMPUTER_LOCAL_ACTION_EVENT_VERSION
+  v: typeof COMPUTER_LOCAL_ACTION_EVENT_VERSION
   seq: number
 }

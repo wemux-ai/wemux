@@ -1,6 +1,6 @@
 // [INPUT]: Worker-side Computer action metadata (coordinates, target window bounds, action kind/outcome, stop reasons).
 // [OUTPUT]: Text-free and image-free local action events on an in-process hub for the loopback SSE overlay stream.
-// [POS]: Local desktop overlay event boundary; decoupled from the desktop app so the overlay can subscribe over loopback.
+// [POS]: Local desktop overlay event boundary; Agent Cursor overlay v1 wire compatible, decoupled from the desktop app.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import {
@@ -8,12 +8,15 @@ import {
   type ComputerActionEventType,
   type ComputerLocalActionEvent,
   type ComputerLocalActionEventKind,
+  type ComputerLocalClick,
+  type ComputerLocalOffset,
   type ComputerLocalPoint,
   type ComputerLocalWindowTarget,
   type ComputerRect,
 } from '@shared/types'
 
-export type ComputerLocalActionEventDraft = Omit<ComputerLocalActionEvent, 'version' | 'seq' | 'at'> & {
+export type ComputerLocalActionEventDraft = Omit<ComputerLocalActionEvent, 'v' | 'seq' | 'emittedAt' | 'at'> & {
+  emittedAt?: number
   at?: string
   computerId: string
 }
@@ -28,7 +31,7 @@ export interface LocalComputerActionHub {
 
 const isFiniteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
-const readPoint = (data: Record<string, unknown> | undefined, prefix = ''): ComputerLocalPoint | undefined => {
+const readPoint = (data: Record<string, unknown> | undefined, prefix = ''): ComputerLocalOffset | undefined => {
   const x = data?.[`${prefix}x`]
   const y = data?.[`${prefix}y`]
   if (!isFiniteNumber(x) || !isFiniteNumber(y)) {
@@ -56,16 +59,40 @@ const readText = (value: unknown, maxLength = 64): string | undefined => (
   typeof value === 'string' && value.trim() ? value.trim().slice(0, maxLength) : undefined
 )
 
-const LOCAL_KIND_BY_EVENT_TYPE: Partial<Record<ComputerActionEventType, ComputerLocalActionEventKind>> = {
-  cursor: 'cursor',
-  click: 'click',
-  type: 'type',
-  key: 'key',
-  scroll: 'scroll',
+const readButton = (value: unknown): ComputerLocalClick['button'] => (
+  value === 'right' || value === 'middle' ? value : 'left'
+)
+
+const readClickCount = (data: Record<string, unknown>): number => {
+  const raw = data.clickCount
+  if (!isFiniteNumber(raw)) {
+    return 1
+  }
+  return Math.max(1, Math.min(3, Math.round(raw)))
+}
+
+const readOutcome = (value: unknown): ComputerLocalActionEvent['outcome'] => (
+  value === 'changed' || value === 'unchanged' || value === 'ok' || value === 'error' || value === 'stopped'
+    ? value
+    : undefined
+)
+
+/** Worker event type -> overlay wire kind. Non-pointer input maps to idle (keeps the cursor resting). */
+const overlayKindFor = (type: ComputerActionEventType, override?: ComputerLocalActionEventKind): ComputerLocalActionEventKind | null => {
+  if (override) {
+    return override
+  }
+  if (type === 'cursor' || type === 'click') {
+    return type
+  }
+  if (type === 'type' || type === 'key' || type === 'scroll') {
+    return 'idle'
+  }
+  return null
 }
 
 /**
- * Whitelist projection from a worker action event into overlay-safe fields.
+ * Whitelist projection from a worker action event into overlay-safe overlay-v1 fields.
  * Never copies typed text, element titles/values, clipboard data, or images.
  */
 export const projectComputerActionEvent = (input: {
@@ -74,12 +101,12 @@ export const projectComputerActionEvent = (input: {
   displayId?: string
   kindOverride?: ComputerLocalActionEventKind
 }) => {
-  const kind = input.kindOverride ?? LOCAL_KIND_BY_EVENT_TYPE[input.type]
+  const kind = overlayKindFor(input.type, input.kindOverride)
   if (!kind) {
     return null
   }
   const data = input.data ?? {}
-  const point = readPoint(data)
+  const rawPoint = readPoint(data)
   const nestedWindowPoint = data.windowPoint && typeof data.windowPoint === 'object' && !Array.isArray(data.windowPoint)
     ? data.windowPoint as Record<string, unknown>
     : null
@@ -91,28 +118,35 @@ export const projectComputerActionEvent = (input: {
     ? { windowId, bounds: windowBounds, ...(displayId ? { displayId } : {}) }
     : undefined
   const inputAction = readText(data.input, 24)
-  const chars = kind === 'type' && isFiniteNumber(data.chars) ? Math.max(0, Math.round(data.chars)) : undefined
-  const outcome = kind === 'action_end' && typeof data.outcome === 'string'
-    ? (['changed', 'unchanged', 'ok', 'error', 'stopped'].includes(data.outcome) ? data.outcome as 'changed' | 'unchanged' | 'ok' | 'error' | 'stopped' : undefined)
+  const click: ComputerLocalClick | undefined = kind === 'click'
+    ? { button: readButton(data.button), count: readClickCount(data) }
     : undefined
+  const point: ComputerLocalPoint | undefined = kind === 'cursor' || kind === 'click'
+    ? rawPoint
+      ? { space: 'desktop-logical', x: rawPoint.x, y: rawPoint.y, ...(displayId ? { displayId } : {}) }
+      : undefined
+    : undefined
+  const outcome = readOutcome(data.outcome)
+  const chars = kind === 'idle' && isFiniteNumber(data.chars) ? Math.max(0, Math.round(data.chars)) : undefined
   return {
     kind,
-    ...(point ? { coordinateSpace: 'desktop-logical' as const, point } : {}),
+    ...(point ? { point } : {}),
+    ...(click ? { click } : {}),
     ...(windowPoint ? { windowPoint } : {}),
     ...(target ? { target } : {}),
     ...(displayId ? { displayId } : {}),
     ...(inputAction ? { input: inputAction } : {}),
-    ...(chars !== undefined ? { chars } : {}),
     ...(outcome ? { outcome } : {}),
+    ...(chars !== undefined ? { chars } : {}),
   }
 }
 
 export const createLocalComputerActionHub = (options: {
   maxBuffered?: number
-  now?: () => string
+  now?: () => number
 } = {}): LocalComputerActionHub => {
   const maxBuffered = Math.max(1, options.maxBuffered ?? 256)
-  const now = options.now ?? (() => new Date().toISOString())
+  const now = options.now ?? (() => Date.now())
   let seq = 0
   let buffer: ComputerLocalActionEvent[] = []
   const listeners = new Set<(event: ComputerLocalActionEvent) => void>()
@@ -120,12 +154,14 @@ export const createLocalComputerActionHub = (options: {
   return {
     publish(draft) {
       seq += 1
-      const { at: draftAt, ...rest } = draft
+      const { emittedAt: draftEmittedAt, at: draftAt, ...rest } = draft
+      const emittedAt = draftEmittedAt ?? now()
       const event: ComputerLocalActionEvent = {
         ...rest,
-        version: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+        v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
         seq,
-        at: draftAt ?? now(),
+        emittedAt,
+        at: draftAt ?? new Date(emittedAt).toISOString(),
       }
       buffer.push(event)
       if (buffer.length > maxBuffered) {

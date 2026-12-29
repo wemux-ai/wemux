@@ -283,9 +283,15 @@ test('worker message flow: fake Mac window read -> single AX press -> re-read, l
     assert.equal(actResponse?.result?.changed, true)
     assert.equal(actResponse?.result?.executed, true)
     const local = hostComputerLocalActionHub.getRecent()
-    assert.deepEqual(local.map((event) => event.kind), ['click', 'action_end'])
-    assert.equal(local[0]?.sessionId, 'sess-window-1')
-    assert.deepEqual(local[0]?.point, { x: 260, y: 256 })
+    assert.deepEqual(local.map((event) => event.kind), ['click', 'idle'])
+    assert.equal(local[0]?.sessionId, 'req-act-1')
+    assert.equal(local[0]?.workspaceSessionId, 'sess-window-1')
+    // The in-memory fake driver is not authoritative: overlay gate must reject these synthetic events.
+    assert.equal(local[0]?.origin, 'synthetic')
+    assert.equal(local[0]?.authoritative, false)
+    assert.equal(local[0]?.demo, true)
+    assert.deepEqual(local[0]?.point, { space: 'desktop-logical', x: 260, y: 256, displayId: 'fake-display-1' })
+    assert.deepEqual(local[0]?.click, { button: 'left', count: 1 })
     assert.deepEqual(local[0]?.target, {
       windowId: 'fake-window-2',
       bounds: { x: 160, y: 120, width: 1024, height: 720 },
@@ -324,7 +330,7 @@ test('worker message flow: fake Mac window read -> single AX press -> re-read, l
     }, sent)
     await new Promise((resolve) => setTimeout(resolve, 0))
     const stopEvent = hostComputerLocalActionHub.getRecent().at(-1)
-    assert.equal(stopEvent?.kind, 'control_lost')
+    assert.equal(stopEvent?.kind, 'stop')
     assert.equal(stopEvent?.stopReason, 'approval_revoked')
     const outAfterRevoke: ExecutorToControlPlaneMessage[] = []
     handleComputerMessage(computerRequest('req-act-revoked', 'computer.act_window', {

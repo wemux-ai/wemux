@@ -33,7 +33,7 @@ const createHarness = (options: { actDelayMs?: number } = {}) => {
     ...(options.actDelayMs ? { actDelayMs: options.actDelayMs } : {}),
   })
   const driver: HostComputerDriver = { ...fakeHost, windowAccessibility }
-  const hub = createLocalComputerActionHub({ now: () => '2026-12-29T00:00:00.000Z' })
+  const hub = createLocalComputerActionHub({ now: () => Date.parse('2026-12-29T00:00:00.000Z') })
   let idSequence = 0
   const controller = createHostComputerController({
     driver,
@@ -179,10 +179,17 @@ test('read_window needs no lease; act_window requires a matching lease and perfo
 
   // Local overlay events: click then action_end, with coordinates, target window, display, session and outcome.
   const local = hub.getRecent()
-  assert.deepEqual(local.map((event) => event.kind), ['click', 'action_end'])
+  assert.deepEqual(local.map((event) => event.kind), ['click', 'idle'])
   const clickLocal = local[0]!
+  assert.equal(clickLocal.v, 1)
+  assert.equal(clickLocal.origin, 'native-action')
+  assert.equal(clickLocal.authoritative, true)
+  assert.equal(clickLocal.emittedAt, Date.parse('2026-12-29T00:00:00.000Z'))
   assert.equal(clickLocal.coordinateSpace, 'desktop-logical')
-  assert.deepEqual(clickLocal.point, { x: 260, y: 256 })
+  // Agent Cursor overlay v1 wire fields: desktop-logical point + click button/count.
+  assert.deepEqual(clickLocal.point, { space: 'desktop-logical', x: 260, y: 256, displayId: 'fake-display-1' })
+  assert.deepEqual(clickLocal.click, { button: 'left', count: 1 })
+  assert.deepEqual(clickLocal.actor, { actorType: 'bot', id: 'bot-a' })
   assert.deepEqual(clickLocal.windowPoint, { x: 100, y: 136 })
   assert.deepEqual(clickLocal.target, {
     windowId: 'fake-window-2',
@@ -190,13 +197,15 @@ test('read_window needs no lease; act_window requires a matching lease and perfo
     displayId: 'fake-display-1',
   })
   assert.equal(clickLocal.displayId, 'fake-display-1')
-  assert.equal(clickLocal.sessionId, 'ws-session-1')
+  // sessionId is the opaque per-action overlay session; call-scoped ids stay as extras.
+  assert.equal(clickLocal.sessionId, 'req-act-1')
   assert.equal(clickLocal.workspaceId, 'ws-1')
   assert.equal(clickLocal.workspaceSessionId, 'ws-session-1')
   assert.equal(clickLocal.requestId, 'req-act-1')
   assert.equal(clickLocal.actionId, acted.actionId)
   assert.equal(clickLocal.input, 'press')
-  assert.equal(local[1]?.kind, 'action_end')
+  assert.equal(local[1]?.kind, 'idle')
+  assert.equal(local[1]?.sessionId, 'req-act-1')
   assert.equal(local[1]?.outcome, 'changed')
   const localJson = JSON.stringify(local)
   for (const forbidden of ['Increment', 'Count:', 'Message', 'Static label', 'AXStaticText', 'AXButton']) {
@@ -254,6 +263,7 @@ test('set_text writes one field once and never copies typed text into results, e
   const local = hub.getRecent()
   assert.equal(JSON.stringify(local).includes(secret), false)
   assert.equal(local.some((event) => event.input === 'set_text' && event.kind === 'click'), true)
+  assert.equal(local.at(-1)?.kind, 'idle')
   assert.equal(local.at(-1)?.outcome, 'changed')
 })
 
@@ -414,9 +424,10 @@ test('human takeover aborts an in-flight window action, releases snapshots, and 
   assert.equal(windowAccessibility.actions.some((action) => action.type === 'act'), false)
   assert.ok(windowAccessibility.getReleases() >= 1)
   assert.equal(windowAccessibility.getSnapshotCount(), 0)
-  const stop = hub.getRecent().find((event) => event.kind === 'control_lost')
+  const stop = hub.getRecent().find((event) => event.kind === 'stop')
   assert.equal(stop?.stopReason, 'takeover')
-  assert.equal(stop?.sessionId, 'ws-session-1')
+  assert.equal(stop?.sessionId, 'req-act-takeover')
+  assert.equal(stop?.workspaceSessionId, 'ws-session-1')
   assert.equal(hub.getRecent().some((event) => event.kind === 'click'), false)
 
   // After takeover the old lease tokens are refused locally.
@@ -444,7 +455,7 @@ test('lease release, lease expiry, and emergency reset each stop further sends a
   releasedHarness.controller.applyLeaseState({ status: 'free' })
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(releasedHarness.windowAccessibility.getSnapshotCount(), 0)
-  assert.equal(releasedHarness.hub.getRecent().at(-1)?.kind, 'released')
+  assert.equal(releasedHarness.hub.getRecent().at(-1)?.kind, 'stop')
   assert.equal(releasedHarness.hub.getRecent().at(-1)?.stopReason, 'released')
   const afterRelease = await releasedHarness.controller.handleRequest(makeRequest('req-act-after-release', 'computer.act_window', {
     windowId: 'fake-window-2',
@@ -493,7 +504,7 @@ test('lease release, lease expiry, and emergency reset each stop further sends a
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(stopHarness.windowAccessibility.getSnapshotCount(), 0)
   assert.ok(stopHarness.windowAccessibility.getReleases() >= 1)
-  assert.equal(stopHarness.hub.getRecent().at(-1)?.kind, 'control_lost')
+  assert.equal(stopHarness.hub.getRecent().at(-1)?.kind, 'stop')
   assert.equal(stopHarness.hub.getRecent().at(-1)?.stopReason, 'emergency_stop')
   const afterStop = await stopHarness.controller.handleRequest(makeRequest('req-act-after-stop', 'computer.act_window', {
     windowId: 'fake-window-2',

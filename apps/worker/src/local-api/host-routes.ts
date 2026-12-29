@@ -121,7 +121,7 @@ export const handleHostLocalApiRequest = async (params: {
       'X-Accel-Buffering': 'no',
     })
     response.write(`event: ${COMPUTER_LOCAL_ACTION_READY_EVENT_NAME}\ndata: ${JSON.stringify({
-      version: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+      v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
       seq: hostComputerLocalActionHub.getSeq(),
     })}\n\n`)
     const unsubscribe = hostComputerLocalActionHub.subscribe((event) => {
