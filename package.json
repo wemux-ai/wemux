@@ -61,6 +61,7 @@
     "dev:opensandbox:config": "node scripts/run-opensandbox-dev.mjs config",
     "dev:opensandbox:smoke": "node scripts/run-opensandbox-dev.mjs smoke",
     "test:opensandbox": "node --test scripts/opensandbox-dev.test.mjs",
+    "test:selfhost": "node --test scripts/selfhost-production.test.mjs",
     "db:reset": "pnpm dev:infra:down && docker volume rm wemux_wemux-postgres-data && pnpm dev:infra:up",
     "db:reset:all": "pnpm dev:infra:down && docker volume rm wemux_wemux-postgres-data wemux_wemux-rustfs-data && pnpm dev:infra:up",
     "db:generate": "drizzle-kit generate",

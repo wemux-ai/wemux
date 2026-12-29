@@ -132,7 +132,7 @@ Wemux 让人类始终在环，Agent 负责重活：
 - `apps/mobile` — React Native + Expo 移动客户端（Android/iOS）
 - `packages/shared` — 跨端类型、契约与纯函数工具
 
-存储：PostgreSQL（Drizzle 迁移）+ S3 兼容对象存储（R2/MinIO）。
+存储：PostgreSQL（Drizzle 迁移）+ S3 兼容对象存储（R2/RustFS）。
 
 ## 快速开始（自托管）
 
