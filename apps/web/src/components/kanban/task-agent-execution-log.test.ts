@@ -101,6 +101,14 @@ test('task detail execution UI has no session selection or main-chat mutation pa
 
   assert.doesNotMatch(source, /打开 Bot Chat|打开对话|续接原会话|新开干净会话|干净会话|续接会话|onOpenConversation|会话/)
   assert.doesNotMatch(source, /onSessionModeChange|aria-pressed=\{selected\}/)
-  assert.doesNotMatch(panelSource, /selectMainChatSession|handleOpenAgentConversation|打开 Bot 对话|打开 Bot Chat|打开对话|工作区会话/)
-  assert.doesNotMatch(panelSource, /TaskWorkspaceCreatePanel|DeleteWorkspaceDialog/)
+  assert.doesNotMatch(panelSource, /onOpenWorkspaceSession|onOpenConversation|selectMainChatSession|handleOpenAgentConversation|打开 Bot Chat|打开对话|工作区会话/)
+  const timelineStart = panelSource.indexOf('<TaskTimeline')
+  const timelineTag = timelineStart >= 0 ? panelSource.slice(timelineStart, panelSource.indexOf('/>', timelineStart)) : ''
+  assert.doesNotMatch(timelineTag, /workspaceSessions=|onOpenWorkspace=/)
+  assert.match(panelSource, /TaskWorkspaceCreatePanel/)
+  assert.match(panelSource, /DeleteWorkspaceDialog/)
+  assert.match(panelSource, /onArchiveWorkspace=\{handleArchiveWorkspace\}/)
+  assert.match(panelSource, /onDeleteWorkspace=\{handleDeleteWorkspace\}/)
+  assert.match(panelSource, /bindTaskWorkspace/)
+  assert.doesNotMatch(panelSource, /buildWorkspaceLaunchPrompt|crypto\.randomUUID\(\)\n\s*setShowWorkspaceCreate/)
 })

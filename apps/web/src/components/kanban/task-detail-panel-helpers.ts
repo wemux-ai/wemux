@@ -25,6 +25,39 @@ export interface TaskDetailPanelProps {
   busy: boolean
 }
 
+const DEFAULT_BRANCH_FALLBACK = 'main'
+
+export const resolveTaskBranchSelectionState = (params: {
+  branches: string[]
+  currentBranch?: string
+  preferredBranches?: string[]
+  defaultBranch?: string
+  fallbackBranch?: string
+  message?: string
+}) => {
+  const normalizedDefaultBranch = params.defaultBranch?.trim()
+    || params.fallbackBranch?.trim()
+    || DEFAULT_BRANCH_FALLBACK
+  const branchOptions = params.branches.length > 0
+    ? params.branches
+    : [normalizedDefaultBranch]
+  const candidates = [
+    params.currentBranch?.trim(),
+    ...(params.preferredBranches ?? []).map((branch) => branch.trim()).filter(Boolean),
+    normalizedDefaultBranch,
+  ]
+  const selectedBranch = candidates.find((branch) => branch && branchOptions.includes(branch)) || branchOptions[0] || ''
+  const fallbackMessage = params.branches.length === 0
+    ? `暂时无法读取远端分支，先按默认分支 ${normalizedDefaultBranch} 继续；稍后准备工作区时会自动 clone。`
+    : ''
+
+  return {
+    branchOptions,
+    selectedBranch,
+    branchMessage: params.message?.trim() || fallbackMessage,
+  }
+}
+
 export function resolvePreferredExecutorId(params: {
   project: Project | null
   taskExecutorId?: string

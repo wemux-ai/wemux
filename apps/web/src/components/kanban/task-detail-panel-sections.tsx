@@ -1,11 +1,12 @@
 /**
  * [INPUT]: Task-detail view models, assignee/mention options, Agent activity, and UI callbacks.
- * [OUTPUT]: Flat task hero, Agent activity, read-only workspace result cards without session controls, subtasks, and threaded Markdown comments.
+ * [OUTPUT]: Flat task hero, Agent activity, workspace result cards with independent management and no session controls, subtasks, and threaded Markdown comments.
  * [POS]: Presentational and local-interaction sections for the Kanban task-detail drawer.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Archive,
   AtSign,
   AlertTriangle,
   CalendarClock,
@@ -34,6 +35,7 @@ import {
 } from '@shared/task-input-limits'
 import { TASK_COMMENT_REACTION_OPTIONS, type TaskCommentReactionEmoji } from '@shared/task-comment-reaction'
 import { TASK_COMMENT_ATTACHMENT_LIMIT, type TaskChatAttachment } from '@shared/task-chat-attachment'
+import { canDeleteWorkspaceRecord } from '@shared/workspace-lifecycle'
 import { api, resolveMediaUrl, type ProjectAssignee, type TaskAgentActivityRecord } from '../../lib/api'
 import { getTaskAssigneeOptionId } from '../../lib/project-collaboration-data'
 import { Button } from '../../components/ui/button'
@@ -95,8 +97,13 @@ interface TaskDetailWorkspaceSectionProps {
   preferredExecutorName: string
   workspaces: Workspace[]
   workspaceSessions: WorkspaceSession[]
+  selectedWorkspaceId: string
   pendingConfirmationWorkspaceId?: string
   loading: boolean
+  busy: boolean
+  onCreateWorkspace: () => void
+  onArchiveWorkspace: (workspace: Workspace, archived: boolean) => Promise<void>
+  onDeleteWorkspace: (workspace: Workspace) => Promise<void>
 }
 
 interface TaskDetailSubtasksSectionProps {
@@ -483,8 +490,13 @@ export function TaskDetailWorkspaceSection({
   preferredExecutorName,
   workspaces,
   workspaceSessions,
+  selectedWorkspaceId,
   pendingConfirmationWorkspaceId,
   loading,
+  busy,
+  onCreateWorkspace,
+  onArchiveWorkspace,
+  onDeleteWorkspace,
 }: TaskDetailWorkspaceSectionProps) {
   const { language } = useTranslation()
   const preferredExecutor = executors.find((executor) => executor.name === preferredExecutorName)
@@ -542,6 +554,16 @@ export function TaskDetailWorkspaceSection({
           {preferredExecutor ? (
             <span className="hidden text-[10px] text-zinc-600 sm:inline">{preferredExecutor.name}</span>
           ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onCreateWorkspace}
+            disabled={busy}
+            className="h-6 gap-1 rounded-md px-2 text-[11px] text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+          >
+            <Plus className="h-3 w-3" />
+            新建
+          </Button>
         </div>
       </div>
 
@@ -555,12 +577,22 @@ export function TaskDetailWorkspaceSection({
         <div className="rounded-lg border border-dashed border-zinc-800/40 bg-zinc-900/10 px-4 py-6 text-center">
           <FolderOpen className="mx-auto mb-2 h-4 w-4 text-zinc-700" />
           <p className="text-xs text-zinc-500">暂无工作区</p>
+          <Button
+            onClick={onCreateWorkspace}
+            disabled={busy}
+            size="sm"
+            className="mt-3 h-6 gap-1 rounded-md border border-zinc-700/60 bg-transparent px-2.5 text-[11px] text-zinc-400 hover:border-zinc-600 hover:bg-zinc-800/60 hover:text-zinc-200"
+          >
+            <Plus className="h-3 w-3" />
+            立即创建
+          </Button>
         </div>
       ) : null}
 
       {!loading && workspaceItems.map((item) => {
         const workspace = item.workspace
         const isPending = pendingConfirmationWorkspaceId === workspace.id
+        const isSelected = selectedWorkspaceId === workspace.id
 
         return (
           <div
@@ -569,23 +601,54 @@ export function TaskDetailWorkspaceSection({
           >
             <WorkspaceListCard
               item={item}
+              selected={isSelected}
               hideSessions
               projectPullRequests={projectPullRequests}
               githubResourceBindings={projectPullRequestBindings}
               onSelect={() => {}}
             />
 
-            {isPending ? (
-              <div className="flex min-h-7 items-center px-1">
-                <span className="inline-flex items-center gap-1 rounded-md border border-amber-300/20 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-amber-300"
-                    style={{ animation: 'workspace-pending-dot-breathe 1.4s ease-in-out infinite' }}
-                  />
-                  待确认
-                </span>
+            <div className="flex min-h-7 items-center justify-between gap-2 px-1">
+              <div>
+                {isPending ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-300/20 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-amber-300"
+                      style={{ animation: 'workspace-pending-dot-breathe 1.4s ease-in-out infinite' }}
+                    />
+                    待确认
+                  </span>
+                ) : null}
               </div>
-            ) : null}
+
+              <div className="flex min-w-0 items-center justify-end gap-1">
+                {workspace.source === 'manual' ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void onArchiveWorkspace(workspace, workspace.status !== 'archived')}
+                    className="h-6 gap-1 rounded-md px-2 text-[11px] text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-200"
+                  >
+                    <Archive className="h-3 w-3" />
+                    {workspace.status === 'archived' ? '恢复' : '归档'}
+                  </Button>
+                ) : null}
+
+                {canDeleteWorkspaceRecord(workspace) ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void onDeleteWorkspace(workspace)}
+                    className="h-6 gap-1 rounded-md px-2 text-[11px] text-zinc-500 hover:bg-rose-950/30 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    删除
+                  </Button>
+                ) : null}
+              </div>
+            </div>
           </div>
         )
       })}
