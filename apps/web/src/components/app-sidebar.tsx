@@ -5,25 +5,18 @@ import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
   BrainCircuit,
-  Bug,
-  CircleHelp,
+  ChevronLeft,
   Clock3,
   Cloud,
-  ChevronLeft,
-  ChevronRight,
   Cpu,
   FileText,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
-  PieChart,
-  Languages,
-  LogOut,
-  MessageCircle,
   MessageSquare,
-  MessagesSquare,
   Orbit,
   PencilLine,
+  PieChart,
   Plus,
   Plug,
   Radio,
@@ -41,7 +34,9 @@ import { api, resolveMediaUrl, type AgentRecord, type CollaborationWorkspace } f
 import type { ExecutorRecord } from "@shared/types"
 import { useApp } from "../lib/app-provider"
 import { useInbox } from "../lib/inbox-provider"
-import { FeedbackDialog } from "./feedback/feedback-dialog"
+import { AppHistoryNav } from "./app-history-nav"
+import { AppSidebarRail, SidebarHelpMenu } from "./app-sidebar-rail"
+import { getSidebarRailLayout } from "./app-sidebar-rail-layout"
 import {
   mergeProjectSectionOrder,
   reorderProjectIds,
@@ -53,7 +48,6 @@ import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { isAgentEffectivelyOnline } from "../lib/managed-cloud-executor"
 import { AGENT_SIDEBAR_REFRESH_EVENT, consumeSelectedAgentId, setSelectedAgentId } from "../lib/agent-sidebar-store"
 import { useTranslation } from "../lib/i18n/react"
-import { changeLanguage } from '../lib/i18n'
 import { useExperimentalSettings } from '../lib/use-experimental-settings'
 import { getAgentAvatarAccent } from "../lib/agent-avatar"
 import { isNodeVersionOutdated } from "../lib/node-version"
@@ -82,8 +76,6 @@ import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar"
 import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
 import { ScrollArea } from "./ui/scroll-area"
-import { Separator } from "./ui/separator"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
 import { useSidebar } from "./ui/sidebar"
 import { useWorkspaceSessionUnreadSnapshot } from "../lib/use-workspace-session-unread-state"
 import { useChatTotalUnread } from "../lib/chat-unread-store"
@@ -398,195 +390,6 @@ function SidebarSection({
       ) : null}
       <div className="space-y-0.5">{children}</div>
     </section>
-  )
-}
-
-function SidebarRailLink({
-  badgeCount,
-  currentPath,
-  dot,
-  icon: Icon,
-  isAlpha,
-  isActiveOverride,
-  label,
-  onClick,
-  path,
-  search,
-}: {
-  badgeCount?: number
-  currentPath: string
-  dot?: boolean
-  icon: typeof LayoutDashboard
-  isAlpha?: boolean
-  isActiveOverride?: boolean
-  label: string
-  onClick?: () => void
-  path: string
-  search?: Record<string, string | undefined>
-}) {
-  const { t } = useTranslation()
-  const isActive = isActiveOverride ?? isRouteActive(currentPath, path)
-  const title = isAlpha ? `${label} · ${t("sidebar.alphaBadge")}` : label
-
-  return (
-    <Button
-      asChild
-      variant="ghost"
-      size="icon"
-      title={title}
-      className={cn(
-        "relative h-10 w-10 rounded-lg text-zinc-400 transition-colors duration-150 hover:bg-white/[0.07] hover:text-zinc-100",
-        isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
-      )}
-    >
-      <Link
-        to={path as never}
-        search={(search ?? {}) as never}
-        onClick={onClick}
-        activeOptions={{ exact: true } as never}
-        activeProps={{ className: '' } as never}
-        aria-current={isActive ? 'page' : undefined}
-      >
-        <Icon size={16} />
-        <span className="sr-only">{title}</span>
-        {isAlpha ? (
-          <span className="pointer-events-none absolute bottom-1 right-1">
-            <SidebarFeatureBadge compact />
-          </span>
-        ) : null}
-        {typeof badgeCount === "number" && badgeCount > 0 ? (
-          <span className="pointer-events-none absolute right-1 top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold leading-none text-white">
-            {badgeCount > 9 ? "9+" : badgeCount}
-          </span>
-        ) : null}
-        {dot ? (
-          <span className="pointer-events-none absolute right-1 top-1 size-2 rounded-full bg-rose-500" />
-        ) : null}
-      </Link>
-    </Button>
-  )
-}
-
-function SidebarRailActionButton({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: typeof LayoutDashboard
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      title={label}
-      onClick={onClick}
-      className="h-10 w-10 rounded-lg text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
-    >
-      <Icon size={16} />
-      <span className="sr-only">{label}</span>
-    </Button>
-  )
-}
-
-function SidebarHelpMenu({
-  language,
-  onJoinCommunity,
-  onLogout,
-}: {
-  language: string
-  onJoinCommunity: () => void
-  onLogout: () => void
-}) {
-  const [supportOpen, setSupportOpen] = useState(false)
-  const [supportTab, setSupportTab] = useState<'chat' | 'feedback'>('chat')
-  const [unreadReplies, setUnreadReplies] = useState(0)
-  const nextLanguage = language === 'zh' ? 'en' : 'zh'
-
-  // 问号红点：未读创始人回复/升级提醒（不进全局收件箱，轮询保持同步）
-  useEffect(() => {
-    let cancelled = false
-    const refresh = async () => {
-      try {
-        const response = await api.getFeedbackUnreadCount()
-        if (!cancelled) setUnreadReplies(response.count)
-      } catch {
-        // 静默
-      }
-    }
-    void refresh()
-    const timer = setInterval(() => void refresh(), 60_000)
-    return () => {
-      cancelled = true
-      clearInterval(timer)
-    }
-  }, [])
-
-  // 打开弹窗后标已读，红点归零
-  useEffect(() => {
-    if (supportOpen) {
-      void api.markFeedbackRepliesRead().then(() => setUnreadReplies(0)).catch(() => {})
-    }
-  }, [supportOpen])
-
-  const openSupport = (tab: 'chat' | 'feedback') => {
-    setSupportTab(tab)
-    setSupportOpen(true)
-  }
-
-  return (
-    <>
-      <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          title={language === 'zh' ? '更多操作' : 'More actions'}
-          className="relative h-8 w-8 rounded-full bg-transparent text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
-        >
-          <CircleHelp size={16} />
-          {unreadReplies > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex h-2.5 min-w-2.5 items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-semibold text-white">
-              {unreadReplies > 9 ? '9+' : unreadReplies}
-            </span>
-          )}
-          <span className="sr-only">{language === 'zh' ? '更多操作' : 'More actions'}</span>
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" className="wemux-sidebar-menu-surface w-48">
-        <DropdownMenuItem onSelect={() => openSupport('chat')}>
-          <MessagesSquare />
-          {language === 'zh' ? '与创始人沟通' : 'Chat with founder'}
-          {unreadReplies > 0 && (
-            <span className="ml-auto rounded-full bg-rose-500 px-1.5 text-[10px] font-semibold text-white">
-              {unreadReplies}
-            </span>
-          )}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onJoinCommunity}>
-          <MessageCircle />
-          {language === 'zh' ? '加入社群' : 'Join community'}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openSupport('feedback')}>
-          <Bug />
-          {language === 'zh' ? '反馈与建议' : 'Feedback'}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void changeLanguage(nextLanguage)}>
-          <Languages />
-          {language === 'zh' ? 'Switch to English' : '切换到中文'}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={onLogout} className="text-rose-300 focus:bg-rose-500/10 focus:text-rose-100">
-          <LogOut />
-          {language === 'zh' ? '退出登录' : 'Sign out'}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-      </DropdownMenu>
-      <FeedbackDialog open={supportOpen} onOpenChange={setSupportOpen} initialTab={supportTab} />
-    </>
   )
 }
 
@@ -1480,7 +1283,7 @@ export function AppSidebar() {
               : "relative flex h-full shrink-0 bg-transparent shadow-none transition-[width] duration-300",
           isResizing && !isMobile && "duration-0",
           !isMobile && (collapsed
-            ? isMacNative ? "w-20 min-w-20 max-w-20" : "w-16 min-w-16 max-w-16"
+            ? getSidebarRailLayout(isMacNative).asideClassName
             : "w-[17.6rem] min-w-[17.6rem] max-w-[17.6rem]"),
           isMobile && !mobileOpen && "-translate-x-full"
         )}
@@ -1498,24 +1301,27 @@ export function AppSidebar() {
               className={cn(
                 "flex items-center",
                 isMacNative
-                  ? "h-10 bg-transparent pl-[72px] pr-2"
+                  ? "h-10 bg-transparent pl-[76px] pr-2"
                   : isMobile
                     ? "h-10 bg-transparent px-3"
                     : "h-10 bg-transparent px-2",
               )}
             >
               {isMacNative ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  title={t('sidebar.collapseSidebar')}
-                  onClick={() => setCollapsed(true)}
-                  className="ml-auto h-8 w-8 shrink-0 rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
-                >
-                  <ChevronLeft size={15} />
-                  <span className="sr-only">{t('sidebar.collapseSidebar')}</span>
-                </Button>
+                <>
+                  <AppHistoryNav />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    title={t('sidebar.collapseSidebar')}
+                    onClick={() => setCollapsed(true)}
+                    className="ml-auto h-8 w-8 shrink-0 rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
+                  >
+                    <ChevronLeft size={15} />
+                    <span className="sr-only">{t('sidebar.collapseSidebar')}</span>
+                  </Button>
+                </>
               ) : (
                 <div className="flex w-full items-center gap-1.5">
                   <div className="min-w-0 flex-1">
@@ -2037,95 +1843,23 @@ export function AppSidebar() {
             </div>
           </div>
         ) : (
-          <div className={cn(
-            "flex min-w-0 flex-1 flex-col items-center bg-transparent px-2",
-            isMacNative ? "pb-3" : "py-3",
-          )}>
-            {isMacNative ? (
-              <div data-native-drag-region="deep" className="h-10 w-full" />
-            ) : null}
-            <div className={cn(
-              "flex flex-col items-center gap-2 border-b border-white/[0.07] pb-3",
-              isMacNative && "pt-2",
-            )}>
-              <AppSidebarWorkspaceSwitcher
-                collapsed
-                compact={isMobile}
-                currentWorkspace={currentWorkspace}
-                user={user}
-                workspaces={collaborationWorkspaces}
-                onSelectWorkspace={handleSelectWorkspace}
-                onCreateWorkspace={handleCreateWorkspace}
-                onOpenSettings={openWorkspaceSettings}
-              />
-              <SidebarRailActionButton
-                icon={ChevronRight}
-                label={t('sidebar.expandSidebar')}
-                onClick={() => setCollapsed(false)}
-              />
-            </div>
-
-            <ScrollArea className="w-full flex-1 py-3">
-              <div className="flex flex-col items-center gap-2 pb-4">
-                <SidebarRailActionButton
-                  icon={Plus}
-                  label={t('sidebar.newTask')}
-                  onClick={openCreateTaskModal}
-                />
-                <Separator className="my-1 w-6 bg-white/[0.07]" />
-                {workItems.map((item) => (
-                  <SidebarRailLink
-                    key={getSidebarNavigationItemKey(item, 'rail:')}
-                    badgeCount={item.badgeCount}
-                    currentPath={currentPath}
-                    dot={item.dot}
-                    icon={item.icon}
-                    isAlpha={item.isAlpha}
-                    label={item.label}
-                    path={item.path}
-                    search={item.search}
-                    isActiveOverride={item.isActiveOverride}
-                    onClick={item.onClick}
-                  />
-                ))}
-                <Separator className="my-1 w-6 bg-zinc-900" />
-                {systemItems.map((item) => (
-                  <SidebarRailLink
-                    key={`rail:${item.path}`}
-                    currentPath={currentPath}
-                    icon={item.icon}
-                    isAlpha={item.isAlpha}
-                    label={item.label}
-                    path={item.path}
-                  />
-                ))}
-              </div>
-            </ScrollArea>
-
-            <div className="flex flex-col items-center gap-1 border-t border-zinc-900 pt-2">
-              <SidebarRailActionButton
-                icon={Search}
-                label={language === 'zh' ? '搜索' : 'Search'}
-                onClick={requestGlobalSearchOpen}
-              />
-              <UserMenuPopover
-                user={user ? {
-                  id: user.id,
-                  name: user.name,
-                  avatarUrl: user.avatarUrl,
-                  email: user.email,
-                  bio: user.bio,
-                } : null}
-                onLogout={() => void logout()}
-                language={language}
-              />
-              <SidebarHelpMenu
-                language={language}
-                onJoinCommunity={openCommunityDialog}
-                onLogout={() => void logout()}
-              />
-            </div>
-          </div>
+          <AppSidebarRail
+            isMacNative={isMacNative}
+            currentPath={currentPath}
+            user={user}
+            currentWorkspace={currentWorkspace}
+            workspaces={collaborationWorkspaces}
+            workItems={workItems}
+            systemItems={systemItems}
+            onSelectWorkspace={handleSelectWorkspace}
+            onCreateWorkspace={handleCreateWorkspace}
+            onOpenWorkspaceSettings={openWorkspaceSettings}
+            onExpand={() => setCollapsed(false)}
+            onCreateTask={openCreateTaskModal}
+            onOpenSearch={requestGlobalSearchOpen}
+            onLogout={() => void logout()}
+            onCommunity={openCommunityDialog}
+          />
         )}
       </div>
       {!collapsed && !isMobile ? (

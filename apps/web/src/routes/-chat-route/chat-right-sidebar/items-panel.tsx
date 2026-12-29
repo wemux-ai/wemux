@@ -325,21 +325,23 @@ function TaskRow({
       )}
     >
       <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', STATUS_DOT[task.status])} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-medium text-zinc-200">{task.title}</span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10px] text-zinc-500">
+      <span className="min-w-0 flex-1 overflow-hidden">
+        <span className="flex min-w-0 items-start gap-2">
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-200">{task.title}</span>
+          <span className="shrink-0 whitespace-nowrap pt-0.5 text-[10px] text-zinc-600">
+            {formatSidebarTimestamp(task.updatedAt, language)}
+          </span>
+        </span>
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-zinc-500">
           <span className="shrink-0 font-mono text-zinc-600">{shortTaskNumber(task.id)}</span>
-          {projectName ? <span className="truncate">{projectName}</span> : null}
+          {projectName ? <span className="min-w-0 max-w-full truncate">{projectName}</span> : null}
           {attention ? (
-            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
-              <ClipboardList className="size-2.5" />
+            <span className="inline-flex max-w-full shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-200">
+              <ClipboardList className="size-2.5 shrink-0" />
               {text(language, '待确认', 'Confirm')}
             </span>
           ) : null}
         </span>
-      </span>
-      <span className="shrink-0 pt-0.5 text-[10px] text-zinc-600">
-        {formatSidebarTimestamp(task.updatedAt, language)}
       </span>
     </button>
   )

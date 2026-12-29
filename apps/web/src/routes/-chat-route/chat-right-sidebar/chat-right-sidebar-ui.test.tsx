@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -58,6 +59,15 @@ test('ChatRightTaskProposalCard renders proposal details and actions in English'
   assert.match(html, /AI-managed/)
   assert.match(html, /Create task/)
   assert.match(html, /Dismiss/)
+})
+
+test('task rows keep the timestamp in the title row and wrap metadata so narrow task lists never overlap', () => {
+  const source = readFileSync(new URL('./items-panel.tsx', import.meta.url), 'utf8')
+  assert.match(source, /min-w-0 flex-1 overflow-hidden/)
+  assert.match(source, /flex min-w-0 items-start gap-2/)
+  assert.match(source, /shrink-0 whitespace-nowrap pt-0\.5 text-\[10px\] text-zinc-600/)
+  assert.match(source, /mt-0\.5 flex min-w-0 flex-wrap items-center gap-x-1\.5 gap-y-1/)
+  assert.match(source, /inline-flex max-w-full shrink-0 items-center gap-0\.5 whitespace-nowrap/)
 })
 
 test('DocumentApprovalStatusPill exposes zh/en labels', () => {
