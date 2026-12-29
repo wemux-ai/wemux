@@ -8,14 +8,17 @@ const loginSource = [
   readFileSync(path.join(process.cwd(), 'apps/web/src/routes/-login-page-sections.tsx'), 'utf8'),
 ].join('\n')
 
-test('login page puts Google first, then a divider, then the email form', () => {
+test('login page puts Google first, then a textless divider, then the email form', () => {
   const googleIndex = loginSource.indexOf('data-testid="google-login-button"')
-  const dividerIndex = loginSource.indexOf("tr('或使用邮箱登录', 'or continue with email')")
+  const dividerIndex = loginSource.indexOf('data-testid="login-method-divider"')
   const emailIndex = loginSource.indexOf('data-testid="email-login-button"')
 
   assert.ok(googleIndex >= 0, 'Google login button is missing')
-  assert.ok(dividerIndex > googleIndex, 'email divider should follow the Google button')
+  assert.ok(dividerIndex > googleIndex, 'login method divider should follow the Google button')
   assert.ok(emailIndex > dividerIndex, 'email form should follow the divider')
+  assert.doesNotMatch(loginSource, /或使用邮箱登录/)
+  assert.doesNotMatch(loginSource, /or continue with email/)
+  assert.match(loginSource, /data-testid="login-method-divider"[\s\S]*className="h-px bg-zinc-800"/)
 })
 
 test('Google login is not disabled by Turnstile token state', () => {
