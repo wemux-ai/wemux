@@ -146,3 +146,73 @@ test('committed marketing content manifest is up to date with content directorie
     'stale apps/web/src/lib/marketing-content.generated.json; run `pnpm content:sync`',
   )
 })
+
+const localNodeEntrySpecs = [
+  {
+    collection: 'use-cases' as const,
+    path: '/use-cases/local-node',
+    slug: 'local-node',
+    requiredPatterns: [
+      /local node/i,
+      /isolated Git worktree/i,
+      /human review/i,
+      /\/docs\/worker-install/,
+      /\/docs\/en\/docs\/guides\/pair-worker/,
+      /\/docs\/en\/docs\/core-concepts\/workers/,
+    ],
+  },
+  {
+    collection: 'use-cases' as const,
+    path: '/use-cases/self-hosted-ai-native-organization-os',
+    slug: 'self-hosted-ai-native-organization-os',
+    requiredPatterns: [
+      /self-host/i,
+      /control plane/i,
+      /Apache-2\.0/,
+      /\/docs\/worker-install/,
+      /\/docs\/en\/docs\/guides\/pair-worker/,
+      /SELF-HOSTING\.md/,
+    ],
+  },
+  {
+    collection: 'blog' as const,
+    path: '/blog/connect-local-node-verify-first-bot-task',
+    slug: 'connect-local-node-verify-first-bot-task',
+    requiredPatterns: [
+      /local node/i,
+      /Bot/i,
+      /acceptance criteria/i,
+      /\/docs\/worker-install/,
+      /\/docs\/en\/docs\/guides\/review-results/,
+      /\/docs\/en\/docs\/guides\/create-task/,
+    ],
+  },
+] as const
+
+test('local node and self-hosted entries load English content with public docs links and no unverified service promises', () => {
+  for (const spec of localNodeEntrySpecs) {
+    const document = getMarketingContentDocumentByCollectionSlug(spec.collection, spec.slug)
+    assert.ok(document, `missing ${spec.path}`)
+    assert.equal(document.path, spec.path)
+    assert.equal(document.status, 'published')
+    assert.match(document.markdown, /^# /)
+    assert.ok(document.markdown.trim().split(/\s+/).length >= 180, `short content for ${spec.path}`)
+
+    for (const pattern of spec.requiredPatterns) {
+      assert.match(document.markdown, pattern, `${spec.path} missing ${pattern}`)
+    }
+
+    const docsLinks = [...document.markdown.matchAll(/\]\((\/docs\/[^)]+)\)/g)].map((match) => match[1])
+    assert.ok(docsLinks.length > 0, `${spec.path} must link to public docs`)
+    for (const docsLink of docsLinks) {
+      assert.ok(
+        docsLink === '/docs/worker-install' || /^\/docs\/en\/docs\/[a-z0-9-]+\/[a-z0-9-]+$/.test(docsLink),
+        `${spec.path} has non-canonical public docs link ${docsLink}`,
+      )
+    }
+
+    assert.doesNotMatch(document.markdown, /\bauto[- ]?pair(?:ing|ed)?\b/i)
+    assert.doesNotMatch(document.markdown, /\bremote desktop\b/i)
+    assert.doesNotMatch(document.markdown, /\bmanaged cloud\b/i)
+  }
+})
