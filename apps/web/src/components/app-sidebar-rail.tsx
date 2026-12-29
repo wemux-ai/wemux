@@ -1,5 +1,5 @@
 // [INPUT]: Collapsed sidebar navigation items, workspace/user data and sidebar actions from AppSidebar.
-// [OUTPUT]: Compact icon rail for collapsed desktop sidebars: one continuous column (Bot -> workspace identity tile -> new task/work destinations -> More menu -> grouped tools dock with avatar), no conditioned separator lines, one selected state, 20px/1.75 icons on a 40px Mac rhythm.
+// [OUTPUT]: Compact icon rail for collapsed desktop sidebars: one continuous column (Bot -> workspace icon/image -> new task/work destinations -> More menu -> tools + avatar), no separator lines, one selected state, 20px/1.75 icons on a 40px Mac rhythm; original glass, backgrounds and hover/selected palette preserved.
 // [POS]: Presentational rail + shared help menu; AppSidebar owns data and routing.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -57,7 +57,7 @@ type RailUser = AuthUser | null
 
 // Shared rail control states. Idle is transparent exactly like the original navigation
 // items; only the single current destination receives the selected surface.
-const railTargetBaseClassName = 'relative shrink-0 rounded-xl border-0 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/30'
+const railTargetBaseClassName = 'relative shrink-0 rounded-xl transition-colors duration-150'
 const railIdleClassName = 'text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 aria-expanded:bg-white/[0.07] aria-expanded:text-zinc-100 data-[state=open]:bg-white/[0.07] data-[state=open]:text-zinc-100'
 const railActiveClassName = 'bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12] hover:text-zinc-50 aria-expanded:bg-white/[0.12] aria-expanded:text-zinc-50 data-[state=open]:bg-white/[0.12] data-[state=open]:text-zinc-50'
 
@@ -348,10 +348,8 @@ export function SidebarHelpMenu({
             aria-label={label}
             data-testid="sidebar-rail-help"
             className={cn(
-              'relative',
-              compact
-                ? cn(railTargetBaseClassName, layout.targetSizeClassName, railIdleClassName)
-                : 'rounded-full bg-transparent text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 h-8 w-8',
+              'relative rounded-full bg-transparent text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100',
+              compact ? layout.targetSizeClassName : 'h-8 w-8',
             )}
           >
             <CircleHelp
@@ -558,7 +556,7 @@ export function AppSidebarRail({
         aria-label={t('sidebar.railTools')}
         data-testid="sidebar-rail-footer"
         className={cn(
-          'mt-1 flex shrink-0 flex-col items-center rounded-[22px] border border-white/[0.06] bg-white/[0.035] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]',
+          'mt-1 flex shrink-0 flex-col items-center p-1',
           layout.footerClassName,
         )}
       >
@@ -583,15 +581,12 @@ export function AppSidebarRail({
           onLogout={onLogout}
         />
         {user ? (
-          <>
-            <div aria-hidden="true" data-testid="sidebar-rail-account-divider" className="my-0.5 h-px w-5 shrink-0 bg-white/[0.08]" />
-            <UserMenuPopover
-              railCompact={isMacNative}
-              user={user}
-              onLogout={onLogout}
-              language={language}
-            />
-          </>
+          <UserMenuPopover
+            railCompact={isMacNative}
+            user={user}
+            onLogout={onLogout}
+            language={language}
+          />
         ) : null}
       </div>
     </div>

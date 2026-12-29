@@ -1,5 +1,5 @@
 // [INPUT]: Signed-in user, logout callback, language and whether the trigger sits in the compact rail dock.
-// [OUTPUT]: User avatar trigger + account popover; the rail variant keeps the original 32px avatar inside a 36px target with the rail hover/focus treatment.
+// [OUTPUT]: User avatar trigger + account popover; the rail variant keeps the original 32px avatar inside a 36px target with the original hover/focus palette.
 // [POS]: Footer account entry consumed by AppSidebar and AppSidebarRail.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -57,10 +57,8 @@ export function UserMenuPopover({ user, onLogout, language = 'zh', railCompact =
         <button
           type="button"
           className={cn(
-            'flex items-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2',
-            railCompact
-              ? 'h-9 w-9 justify-center p-0 text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 focus-visible:ring-inset focus-visible:ring-white/30 data-[state=open]:bg-white/[0.07]'
-              : 'gap-2.5 hover:bg-zinc-900/50 focus-visible:ring-zinc-700',
+            'flex items-center rounded-xl transition-colors hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700',
+            railCompact ? 'h-9 w-9 justify-center p-0' : 'gap-2.5',
           )}
           aria-label={language === 'zh' ? '用户菜单' : 'User menu'}
           title={language === 'zh' ? '账户菜单' : 'Account menu'}

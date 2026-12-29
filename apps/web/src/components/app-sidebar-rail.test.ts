@@ -62,18 +62,17 @@ test('rail column: Bot entry first, then workspace identity tile, then scrollabl
   assert.match(railSource, /<ScrollArea className="w-full min-h-0 flex-1" data-testid="sidebar-rail-scroll">/)
   assert.match(railSource, /railCompact=\{isMacNative\}/)
   assert.match(railSource, /role="group"[\s\S]{0,220}data-testid="sidebar-rail-footer"/)
-  assert.equal((railSource.match(/data-testid="sidebar-rail-account-divider"/g) ?? []).length, 1)
+  assert.equal(railSource.includes('sidebar-rail-account-divider'), false)
 })
 
-test('rail removes the chopped separators: no bare Separator/border lines between identity, actions and footer', () => {
+test('rail removes every separator line: no Separator, border or divider between identity, actions and footer', () => {
   const railSource = readSource('./app-sidebar-rail.tsx')
   assert.equal(railSource.includes('<Separator'), false)
   assert.equal(railSource.includes('border-b border-white'), false)
   assert.equal(railSource.includes('border-t border-zinc-900'), false)
   assert.equal(railSource.includes('bg-zinc-900" />'), false)
-  // The single divider left is the tiny in-dock hairline between tools and the account avatar.
-  const dividerCount = (railSource.match(/<div aria-hidden="true"/g) ?? []).length
-  assert.equal(dividerCount >= 1, true)
+  assert.equal(railSource.includes('h-px'), false, 'the rail must not add a new hairline divider')
+  assert.equal(railSource.includes('sidebar-rail-account-divider'), false)
 })
 
 test('idle rail controls are transparent; only the current destination gets the selected surface', () => {
@@ -163,19 +162,46 @@ test('low-frequency system pages are not rendered as bare rail icons; Dashboard 
   assert.match(railSource, /<SidebarRailMoreMenu[\s\S]{0,140}items=\{systemItems\}/)
 })
 
-test('workspace switcher uses a recognizable colored identity tile in the rail', () => {
+test('workspace switcher uses an existing workspace image or the original nav-color organization line icon, with no added tile colors', () => {
   const switcherSource = readSource('./app-sidebar-workspace-switcher.tsx')
-  assert.match(switcherSource, /import \{ getWorkspaceTileTheme \} from '\.\.\/lib\/workspace-tile-theme'/)
+  assert.match(switcherSource, /import \{ Building2, Check, ChevronsUpDown, Plus, Settings2 \} from 'lucide-react'/)
+  assert.equal(switcherSource.includes('workspace-tile-theme'), false)
+  assert.equal(switcherSource.includes('bg-gradient'), false, 'workspace tiles must not add new gradients')
+  assert.equal(switcherSource.includes('shadow-['), false, 'workspace tiles must not add shadows')
+  assert.equal(switcherSource.includes('border-white'), false, 'workspace tiles must not add white borders')
   assert.match(switcherSource, /const isRailTile = railCompact && collapsed && !compact/)
-  assert.match(switcherSource, /const usesColorIdentityTile = railCompact && !compact/)
-  assert.match(switcherSource, /bg-gradient-to-br text-\[11px\] font-bold/)
-  assert.match(switcherSource, /getWorkspaceTileTheme\(title\)/)
-  assert.match(switcherSource, /getWorkspaceTileTheme\(workspace\.name\)/)
-  assert.match(switcherSource, /rounded-\[9px\]/)
+  assert.match(switcherSource, /const showRailOrganizationIcon = isRailTile && !currentWorkspaceAvatarUrl/)
+  assert.match(switcherSource, /<Building2[\s\S]{0,180}text-zinc-400/)
   assert.match(switcherSource, /data-active-tile=\{isRailTile \? 'true' : 'false'\}/)
   assert.match(switcherSource, /aria-label=\{collapsed \? `切换组织：\$\{title\}` : undefined\}/)
-  // Rail trigger is transparent at rest; only hover/open gets the existing subtle surface.
-  assert.match(switcherSource, /h-9 w-9 justify-center rounded-xl border-0 px-0 text-zinc-400 hover:bg-white\/\[0\.07\]/)
+  assert.match(switcherSource, /<AvatarImage src=\{currentWorkspaceAvatarUrl\}/)
+  assert.match(switcherSource, /<AvatarImage src=\{resolveMediaUrl\(workspace\.avatarUrl\)\}/)
+  // Original workspace trigger palette, no rail-specific white-alpha hover/open colors.
+  assert.match(switcherSource, /h-9 w-9 justify-center rounded-xl px-0/)
+  assert.match(switcherSource, /hover:bg-zinc-900\/60 data-\[state=open\]:bg-zinc-900\/60 data-\[state=open\]:text-zinc-50/)
+  assert.equal(switcherSource.includes('hover:bg-white/[0.07]'), false)
+  assert.equal(switcherSource.includes('aria-expanded:bg-white'), false)
+})
+
+test('rail footer adds no capsule background/border/shadow and help/user/workspace keep their original hover and focus palettes', () => {
+  const railSource = readSource('./app-sidebar-rail.tsx')
+  const footerClass = railSource.match(/data-testid="sidebar-rail-footer"[\s\S]{0,260}className=\{cn\(\s*'([^']+)'/)
+  assert.ok(footerClass, 'footer className must stay readable for palette regression')
+  assert.equal(/rounded-\[|bg-|border|shadow-/.test(footerClass[1]), false, 'footer must not add a background, border or shadow')
+  assert.equal(railSource.includes('bg-white/[0.035]'), false)
+  assert.equal(railSource.includes('shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] p-1'), false)
+  const baseClass = railSource.match(/const railTargetBaseClassName = '([^']+)'/)
+  assert.ok(baseClass)
+  assert.equal(/(^|\s)(bg-|text-|border-|ring-|shadow-)/.test(baseClass[1]), false, 'shared rail base must not override the original palette or focus colors')
+  const helpStart = railSource.indexOf('data-testid="sidebar-rail-help"')
+  const helpBlock = railSource.slice(Math.max(0, helpStart - 300), helpStart + 800)
+  assert.match(helpBlock, /rounded-full bg-transparent text-zinc-400 hover:bg-white\/\[0\.08\] hover:text-zinc-100/)
+  assert.equal(helpBlock.includes('focus-visible:ring-white/30'), false, 'help must keep its original focus treatment')
+
+  const userSource = readSource('./user-menu-popover.tsx')
+  assert.match(userSource, /hover:bg-zinc-900\/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700/)
+  assert.equal(userSource.includes('text-zinc-400 hover:bg-white/[0.07]'), false)
+  assert.equal(userSource.includes('focus-visible:ring-white/30'), false)
 })
 
 test('top strip aligns with the Mac window controls: full-width 40px drag region, traffic lights centered on the titlebar row', () => {
