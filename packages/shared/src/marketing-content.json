@@ -852,5 +852,97 @@
     "authorUrl": "https://zijiekyro.com/about",
     "pointOfView": "Managing multiple AI coding agents is a task-and-delivery problem, not a model-speed problem.",
     "keyClaim": "Teams keep control of parallel AI coding agents when every task is routed to an isolated worktree, logged, and approved by a human before merge."
+  },
+  {
+    "collection": "use-cases",
+    "slug": "local-node",
+    "path": "/use-cases/local-node",
+    "title": "Local Node for AI Agents: Run Workers on Your Own Machine | wemux",
+    "description": "See how a local node runs AI agents on your own machine in isolated Git worktrees, with your model keys and human review on every change.",
+    "imageAlt": "wemux workspaces poster showing AI agents working on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Use Case",
+    "featured": false,
+    "heroTitle": "Run AI agents on a local node, on a machine you already own",
+    "heroDescription": "A local node is a wemux worker on your own computer. It runs tasks in isolated Git worktrees and returns logs, branches, and reviewable results while your model keys stay on the machine.",
+    "order": 16,
+    "status": "published",
+    "topicSlugs": [
+      "real-workstations",
+      "ai-coding-delivery"
+    ],
+    "publishedAt": "2026-12-29",
+    "updatedAt": "2026-12-29",
+    "relatedPaths": [
+      "/blog/connect-local-node-verify-first-bot-task",
+      "/use-cases/self-hosted-ai-native-organization-os",
+      "/use-cases/ai-coding-delivery",
+      "/use-cases/manage-multiple-ai-coding-agents",
+      "/docs/worker-install"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Running AI agents locally is an execution-ownership choice, not a promise that the model itself runs offline.",
+    "keyClaim": "A local node keeps AI coding attached to the real repository, runtime, and model keys on your machine, while the control plane coordinates work and review."
+  },
+  {
+    "collection": "use-cases",
+    "slug": "self-hosted-ai-native-organization-os",
+    "path": "/use-cases/self-hosted-ai-native-organization-os",
+    "title": "Self-Hosted AI Agent Orchestration: Own Your AI-Native OS | wemux",
+    "description": "See how self-hosted AI agent orchestration works with wemux: Apache-2.0 control plane, your own database and storage, workers, and model keys.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Use Case",
+    "featured": false,
+    "heroTitle": "Self-hosted AI agent orchestration on infrastructure you own",
+    "heroDescription": "Run a self-hosted AI-native organization OS with wemux: an Apache-2.0 control plane, paired workers on your machines, shared tasks, and human review, with model keys kept on the worker.",
+    "order": 17,
+    "status": "published",
+    "topicSlugs": [
+      "ai-native-organization-os",
+      "ai-coding-delivery"
+    ],
+    "publishedAt": "2026-12-29",
+    "updatedAt": "2026-12-29",
+    "relatedPaths": [
+      "/blog/connect-local-node-verify-first-bot-task",
+      "/use-cases/local-node",
+      "/use-cases/ai-native-organization-os",
+      "/blog/what-is-an-ai-native-organization-os",
+      "/blog/ai-native-organization-os-rollout-path",
+      "/docs/worker-install"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Self-hosting an AI-native organization OS is about owning the coordination layer for agent work, not just pointing an agent at a different model endpoint.",
+    "keyClaim": "Self-hosted AI agent orchestration with wemux keeps the Apache-2.0 control plane, Postgres, object storage, and worker execution on infrastructure you control, while BYOK model keys stay on workers."
+  },
+  {
+    "collection": "blog",
+    "slug": "connect-local-node-verify-first-bot-task",
+    "path": "/blog/connect-local-node-verify-first-bot-task",
+    "title": "Connect a Local Node and Verify Your First Bot Task",
+    "description": "A step-by-step walkthrough: connect a computer you control as a local node, run your first Bot task, and verify where it ran and what it returned.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "How to Connect a Local Node and Verify Your First Bot Task",
+    "heroDescription": "Pair a machine you control, run a small first Bot task, and verify the logs, branch, and review decision before anything moves forward.",
+    "order": 8,
+    "status": "published",
+    "topicSlugs": [
+      "real-workstations",
+      "ai-coding-delivery"
+    ],
+    "publishedAt": "2026-12-29",
+    "updatedAt": "2026-12-29",
+    "relatedPaths": [
+      "/use-cases/ai-native-organization-os",
+      "/blog/what-is-an-ai-native-organization-os",
+      "/docs/worker-install"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "A first task is only verified when you can see where it ran and inspect what came back.",
+    "keyClaim": "A local node is proven useful when the first Bot task returns readable logs, a Git branch, and a human review decision, not just a green status."
   }
 ]
