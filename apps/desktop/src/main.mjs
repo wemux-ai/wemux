@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-node-control/local-worker/computer-host/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray, deep links, exit intake pause + verified exit node stop, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/updater modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -34,11 +34,13 @@ import {
   WORKER_HOST,
   buildEnvironmentWorkerPortCandidates,
   buildHostNativeWorkerEnv,
+  buildMainBoundInstallRequest,
   ensureLocalWorker,
   inspectLocalWorkerInstallation,
   installLocalWorker,
   pairLocalWorkerWithCode,
   probeWorker,
+  resolveDesktopControlPlaneOrigin,
   resolveDesktopWorkerEnvironment,
 } from './local-worker.mjs'
 import {
@@ -77,6 +79,7 @@ import {
   APP_BEHAVIOR_COMMANDS,
   authorizeAppBehaviorCommand,
   createAppBehaviorController,
+  resolveExitWaitTrayAction,
   serializeAppBehaviorState,
 } from './desktop-app-behavior.mjs'
 
@@ -1475,21 +1478,40 @@ const pairLocalWorkerInBackground = async (pairingCode) => {
   }
 }
 
-const installLocalWorkerFromIpc = async ({ serverUrl, pairingCode } = {}) => {
+const resolveMainBoundControlPlaneOrigin = () => resolveDesktopControlPlaneOrigin({
+  env: process.env,
+  isPackaged: app.isPackaged,
+  remoteOrigin: configuredRemoteTarget?.origin || '',
+})
+
+const installLocalWorkerFromIpc = async (args = {}) => {
   const plan = localNodeStartPlan()
   if (plan.action !== 'start') {
     return { ok: false, error: plan.reason, status: skipLocalNodeStart(plan) }
+  }
+  const request = buildMainBoundInstallRequest({
+    rendererArgs: args,
+    controlPlaneOrigin: resolveMainBoundControlPlaneOrigin(),
+  })
+  if (!request.ok) {
+    return { ok: false, error: request.error }
   }
   if (localWorkerEnsurePromise) {
     try { await localWorkerEnsurePromise } catch {}
   }
   const installed = await installLocalWorker({
-    serverUrl,
-    pairingCode,
+    serverUrl: request.serverUrl,
+    pairingCode: request.pairingCode,
     platform: process.platform,
     name: os.hostname(),
   })
-  if (!installed.ok) return installed
+  if (!installed.ok) {
+    return {
+      ok: false,
+      error: installed.error || 'installer_failed',
+      exitCode: installed.exitCode ?? null,
+    }
+  }
 
   let status = null
   for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -1498,13 +1520,13 @@ const installLocalWorkerFromIpc = async ({ serverUrl, pairingCode } = {}) => {
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
   if (!status?.running) {
-    return { ok: false, error: 'worker_not_running_after_install', scriptUrl: installed.scriptUrl }
+    return { ok: false, error: 'worker_not_running_after_install' }
   }
   let installation = { paired: false, executorId: null }
   try {
     installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
-  } catch (error) {
-    console.warn('[desktop] failed to inspect local worker after install', error)
+  } catch {
+    console.warn('[desktop] failed to inspect local worker after install')
   }
   workerTrayStatus = {
     ...status,
@@ -1515,7 +1537,6 @@ const installLocalWorkerFromIpc = async ({ serverUrl, pairingCode } = {}) => {
   return {
     ok: true,
     exitCode: installed.exitCode,
-    scriptUrl: installed.scriptUrl,
     executorId: installation.executorId ?? null,
     status: workerTrayStatus,
   }
@@ -1550,7 +1571,11 @@ const createTrayMenu = () => {
     { label: describeFrontendMode(), enabled: false },
   ]
   if (windowMode === 'remote') {
-    items.push({ label: '切换到内置本地前端', click: switchToLocalFrontend })
+    const needsLocalNodeOnboarding = !workerTrayStatus.running || !workerTrayStatus.paired
+    items.push({
+      label: needsLocalNodeOnboarding ? '切换到内置本地前端并接入本机节点' : '切换到内置本地前端',
+      click: switchToLocalFrontend,
+    })
   } else if (configuredRemoteTarget) {
     items.push({
       label: remoteFallbackInfo ? '重试远程前端' : '切换到远程前端',
@@ -1608,12 +1633,16 @@ const createTrayMenu = () => {
       items.push({ label: '此设备尚未注册为电脑', enabled: false })
     }
   }
-  if (currentBehavior.draining || exitIntakePause) {
+  const exitWaitAction = resolveExitWaitTrayAction({
+    draining: currentBehavior.draining,
+    intakePausePending: Boolean(exitIntakePause),
+  })
+  if (exitWaitAction) {
     items.push({
-      label: currentBehavior.draining ? '取消等待退出并恢复接单' : '重试恢复本机节点接单',
+      label: exitWaitAction.label,
       click: () => {
         showMainWindow()
-        void cancelExitWait(currentBehavior.draining ? 'tray_cancel' : 'tray_retry_resume')
+        void cancelExitWait(exitWaitAction.action === 'cancel' ? 'tray_cancel' : 'tray_retry_resume')
       },
     })
   }
@@ -1838,7 +1867,7 @@ const registerIpc = () => {
       case 'pair_local_worker':
         return pairLocalWorkerInBackground(args?.pairingCode)
       case 'install_local_worker':
-        return installLocalWorkerFromIpc({ serverUrl: args?.serverUrl, pairingCode: args?.pairingCode })
+        return installLocalWorkerFromIpc(args)
       case 'meeting_models_status':
         return meetingModelsStatus()
       case 'meeting_model_download': {

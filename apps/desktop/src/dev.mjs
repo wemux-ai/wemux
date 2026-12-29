@@ -129,6 +129,8 @@ try {
     env: {
       ...process.env,
       WEMUX_DESKTOP_DEV_URL: webUrl,
+      // Main-owned installer origin for the local dev shell.
+      WEMUX_DESKTOP_CONTROL_PLANE_URL: process.env.WEMUX_DESKTOP_CONTROL_PLANE_URL || new URL(serverHealthUrl).origin,
       WEMUX_DEV_NODE_PATH: process.env.WEMUX_DEV_NODE_PATH || process.execPath,
     },
     stdio: 'inherit',

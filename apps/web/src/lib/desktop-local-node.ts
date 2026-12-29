@@ -1,5 +1,5 @@
 // [INPUT]: Desktop Electron bridge, authenticated control-plane executor/agent APIs, and local worker status payloads.
-// [OUTPUT]: Desktop local node auto-online helper, pairing decision helpers, primary Bot executor binding, and cache refresh.
+// [OUTPUT]: Desktop local node auto-online helper (first-run installer request with pairing code only; origin stays main-bound), pairing decision helpers, primary Bot executor binding, and cache refresh.
 // [POS]: Web-side authenticated bootstrap that turns the Mac running the desktop client into an online local executor node.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -11,7 +11,6 @@ import { invalidateAvailableAgentsCache } from './use-available-agents'
 import { notifyAgentSidebarRefresh } from './custom-agent/helpers'
 import { invokeNativeShell, isDesktopNativeClient } from './native-client'
 import { queryClient } from './query-client'
-import { resolveAbsoluteApiUrl } from './runtime-config'
 import { workspaceQueryKeys } from './workspace-query-keys'
 
 export const DESKTOP_LOCAL_NODE_ONLINE_EVENT = 'wemux:desktop-local-node-online'
@@ -125,14 +124,6 @@ const bindPrimaryBotToExecutor = async (executorId: string): Promise<string> => 
   return primaryAgent.id
 }
 
-export const desktopWorkerInstallServerUrl = () => {
-  try {
-    return new URL(resolveAbsoluteApiUrl('/')).origin
-  } catch {
-    return ''
-  }
-}
-
 export type EnsureDesktopLocalNodeResult = {
   ok: boolean
   executorId?: string
@@ -161,11 +152,11 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     if (ensured.reason !== 'not_installed') {
       return { ok: false, error: ensured.error || ensured.reason || 'local worker unavailable' }
     }
-    // First run on a new computer: install the official worker from the
-    // control-plane origin and pair it with a one-time private code.
+    // First run on a new computer: install the official worker with a
+    // one-time private code. The main process binds the installer origin to
+    // its own configured control plane; the renderer never supplies a URL.
     const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
     const installed = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('install_local_worker', {
-      serverUrl: desktopWorkerInstallServerUrl(),
       pairingCode: pairing.pairingCode.pairingCode,
     })
     if (!installed?.ok) {

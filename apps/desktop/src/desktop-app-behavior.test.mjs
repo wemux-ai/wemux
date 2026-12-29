@@ -9,6 +9,7 @@ import {
   evaluateExitProtection,
   normalizeAppBehaviorSettings,
   parseAppBehaviorState,
+  resolveExitWaitTrayAction,
   serializeAppBehaviorState,
   validateAppBehaviorPatch,
 } from './desktop-app-behavior.mjs'
@@ -401,6 +402,23 @@ test('切换服务器/账号 scope 会重置临时退出保护与排队状态，
     controlPlaneConnection: 'unpaired',
   }).ok, true)
   assert.equal(controller.planLocalNodeStart({ epoch: nextScope.epoch, scopeKey: 'wrong-scope', appMode: 'local' }).reason, 'scope_mismatch')
+})
+
+test('退出等待的托盘取消/重试入口不依赖窗口模式，等待中和暂停待恢复时都有可达入口', () => {
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: true, intakePausePending: false }), {
+    action: 'cancel',
+    label: '取消等待退出并恢复接单',
+  })
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: true, intakePausePending: true }), {
+    action: 'cancel',
+    label: '取消等待退出并恢复接单',
+  })
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: false, intakePausePending: true }), {
+    action: 'retry_resume',
+    label: '重试恢复本机节点接单',
+  })
+  assert.equal(resolveExitWaitTrayAction({ draining: false, intakePausePending: false }), null)
+  assert.equal(resolveExitWaitTrayAction(), null)
 })
 
 test('仅可信本机主帧可读改应用行为与停启本机节点', () => {

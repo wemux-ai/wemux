@@ -1,5 +1,5 @@
 // [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, local-node stop/start verification results, and renderer IPC authorization metadata.
-// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, and trusted-local-main-frame settings authorization.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
 // [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
 
@@ -253,6 +253,21 @@ export const authorizeAppBehaviorCommand = ({
     return { allowed: false, reason: 'untrusted_origin' }
   }
   return { allowed: true, reason: 'trusted_local_main_frame' }
+}
+
+/**
+ * Tray entry for exit-wait recovery. Independent of window mode so a remote
+ * frontend (which has no local IPC bridge) still gets a reachable cancel/retry
+ * action from the main-process tray.
+ */
+export const resolveExitWaitTrayAction = ({ draining = false, intakePausePending = false } = {}) => {
+  if (draining) {
+    return { action: 'cancel', label: '取消等待退出并恢复接单' }
+  }
+  if (intakePausePending) {
+    return { action: 'retry_resume', label: '重试恢复本机节点接单' }
+  }
+  return null
 }
 
 /**

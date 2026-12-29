@@ -822,10 +822,38 @@ test('worker installer accepts only HTTPS or loopback HTTP origins and safe pair
   assert.equal(isValidPairingCode('x'.repeat(65)), false)
 })
 
-test('installLocalWorker downloads the official script, passes argv without a shell, and cleans its temp dir', async () => {
+const UNIX_INSTALLER_FIXTURE = [
+  '#!/usr/bin/env bash',
+  'set -euo pipefail',
+  'PAIRING_CODE=""',
+  'WORKER_WRAPPER="$INSTALL_DIR/bin/$BIN_NAME-node-wrapper"',
+  'while [[ $# -gt 0 ]]; do',
+  '  case "$1" in',
+  '    --pairing-code) PAIRING_CODE="${2:-}"; shift 2 ;;',
+  '    --name) WORKER_NAME="${2:-}"; shift 2 ;;',
+  '    --server-url) SERVER_URL="${2:-}"; shift 2 ;;',
+  '    -h|--help) echo "Usage:"; echo "  install-worker.sh --pairing-code <CODE>"; exit 0 ;;',
+  '  esac',
+  'done',
+  'MANIFEST_URL="$SERVER_URL/install/worker/manifest.json"',
+  '"$WORKER_WRAPPER" connect --pairing-code "$PAIRING_CODE" --server-url "$SERVER_URL" --no-start',
+].join('\n')
+
+const WINDOWS_INSTALLER_FIXTURE = [
+  'param(',
+  '  [Parameter(Mandatory = $true)]',
+  '  [string]$PairingCode,',
+  '  [string]$WorkerName = "",',
+  '  [string]$ServerUrl = "https://wemux.ai"',
+  ')',
+  '$manifestUrl = "$ServerUrl/install/worker/manifest.json"',
+  '& $workerBin connect --pairing-code $PairingCode --server-url $ServerUrl --no-start',
+  '& $workerBin service install --name $ServiceName --worker-path $workerBin',
+].join('\n')
+
+test('installLocalWorker downloads the official /install/worker.sh script, passes argv without a shell, and cleans its temp dir', async () => {
   const spawns = []
   const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'wemux-installer-test-'))
-  const scriptText = '#!/usr/bin/env bash\n# wemux worker installer\n# --pairing-code\n'
   const result = await installLocalWorker({
     serverUrl: 'https://wemux.ai',
     pairingCode: 'ABCD1234',
@@ -833,8 +861,8 @@ test('installLocalWorker downloads the official script, passes argv without a sh
     platform: 'darwin',
     tmpdir: tempRoot,
     fetchImpl: async (url) => {
-      assert.equal(url, 'https://wemux.ai/install')
-      return new Response(scriptText, { status: 200, headers: { 'content-type': 'text/plain' } })
+      assert.equal(url, 'https://wemux.ai/install/worker.sh')
+      return new Response(UNIX_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/x-shellscript' } })
     },
     spawnImpl: (command, args) => {
       spawns.push({ command, args })
@@ -850,7 +878,7 @@ test('installLocalWorker downloads the official script, passes argv without a sh
     },
   })
   assert.equal(result.ok, true)
-  assert.equal(result.scriptUrl, 'https://wemux.ai/install')
+  assert.equal(result.scriptUrl, 'https://wemux.ai/install/worker.sh')
   assert.equal(spawns.length, 1)
   assert.equal(spawns[0].command, '/bin/bash')
   assert.equal(spawns[0].args.slice(1).join(' '), '--pairing-code ABCD1234 --server-url https://wemux.ai --name test-mac')
@@ -869,7 +897,7 @@ test('installLocalWorker on Windows uses the PowerShell script with named argv p
     platform: 'win32',
     fetchImpl: async (url) => {
       assert.equal(url, 'https://wemux.ai/install.ps1')
-      return new Response('param([string]$PairingCode, [string]$ServerUrl)\n# worker\n', { status: 200 })
+      return new Response(WINDOWS_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/plain' } })
     },
     spawnImpl: (command, args) => {
       spawns.push({ command, args })
@@ -913,15 +941,15 @@ test('installLocalWorker refuses invalid input, non-installer responses, and rep
   const html = await installLocalWorker({
     serverUrl: 'https://wemux.ai',
     pairingCode: 'ABCD1234',
-    fetchImpl: async () => new Response('<!doctype html><html>login</html>', { status: 200 }),
+    fetchImpl: async () => new Response('<!doctype html><html>login</html>', { status: 200, headers: { 'content-type': 'text/html' } }),
   })
   assert.equal(html.ok, false)
-  assert.equal(html.error, 'installer script response was not the worker installer')
+  assert.equal(html.error, 'installer_script_invalid')
 
   const failed = await installLocalWorker({
     serverUrl: 'https://wemux.ai',
     pairingCode: 'ABCD1234',
-    fetchImpl: async () => new Response('#!/bin/bash\n# wemux worker installer\n# --pairing-code\n', { status: 200 }),
+    fetchImpl: async () => new Response(UNIX_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/x-shellscript' } }),
     spawnImpl: () => {
       const child = new EventEmitter()
       child.stdout = new EventEmitter()
@@ -936,5 +964,5 @@ test('installLocalWorker refuses invalid input, non-installer responses, and rep
   })
   assert.equal(failed.ok, false)
   assert.equal(failed.exitCode, 1)
-  assert.match(failed.error, /pairing code already used/)
+  assert.equal(failed.error, 'installer_exit_nonzero')
 })

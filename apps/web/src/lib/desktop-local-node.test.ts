@@ -250,9 +250,8 @@ test('ensureDesktopLocalNodeOnline installs and pairs the worker on a new comput
     })
     const installCall = invoked.find((call) => call.command === 'install_local_worker')
     assert.ok(installCall)
-    assert.equal(installCall?.args?.pairingCode, 'ABCD1234')
-    assert.equal(typeof installCall?.args?.serverUrl, 'string')
-    assert.match(String(installCall?.args?.serverUrl), /^https?:\/\//)
+    assert.deepEqual(installCall?.args, { pairingCode: 'ABCD1234' })
+    assert.equal('serverUrl' in (installCall?.args ?? {}), false)
     assert.equal(invoked.some((call) => call.command === 'pair_local_worker'), false)
     assert.equal(createdCode, 1)
     assert.equal(events.includes('wemux:desktop-local-node-online'), true)
@@ -425,7 +424,7 @@ test('ensureDesktopLocalNodeOnline reuses the original node after executor listi
       retryable: true,
       error: 'executor_list_unavailable',
     })
-    assert.deepEqual(events, [])
+    assert.equal(events.length, 0)
     assert.deepEqual(invoked, ['ensure_local_worker'])
 
     listShouldFail = false
