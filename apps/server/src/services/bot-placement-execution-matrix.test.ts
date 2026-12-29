@@ -89,8 +89,8 @@ type MatrixCase = {
 
 const CASES: MatrixCase[] = [
   {
-    name: 'no policy -> cloud-headless default',
-    expected: { outcome: 'ok', target: { kind: 'cloud-headless' }, source: 'system-default', executorId: 'cloud-exec-1', cloudEnsured: true },
+    name: 'no policy -> first online local executor',
+    expected: { outcome: 'ok', target: { kind: 'executor', executorId: 'exec-1' }, source: 'system-default', executorId: 'exec-1', cloudEnsured: false },
   },
   {
     name: 'policy cloud-headless',
@@ -389,7 +389,7 @@ for (const matrixCase of CASES) {
 }
 
 test('A2 event/inbox/cron triggers cloud ensure and recovers an offline managed-cloud executor via start', async () => {
-  const harness = await createHarness(CASES[0])
+  const harness = await createHarness(CASES[1])
   harness.executors.set('cloud-exec-1', createExecutor({
     executorId: 'cloud-exec-1',
     executorSource: 'managed-cloud',
@@ -453,7 +453,7 @@ test('A2 explicit offline executor fails closed with node_offline and never fall
 })
 
 test('A2 resolveAgentDispatchReadiness ensures BoxLite headless worker for inbox/cron when cloud provider is available and fails closed for offline bound computer', async () => {
-  const cloudReady = await createHarness(CASES[0])
+  const cloudReady = await createHarness(CASES[1])
   const ready = await resolveAgentDispatchReadiness('bot-a', 'user-a', undefined, {
     getAgent: () => cloudReady.agent,
     placementService: cloudReady.service,

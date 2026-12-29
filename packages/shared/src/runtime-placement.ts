@@ -203,12 +203,15 @@ const findOption = (
 const findOptionByNodeId = (
   options: readonly RuntimeTargetOption[],
   nodeId: string,
-): RuntimeTargetOption | undefined => (
-  options.find((option) => (
+): RuntimeTargetOption | undefined => {
+  const matches = options.filter((option) => (
     option.target.kind !== 'cloud-headless'
     && runtimeTargetNodeId(option.target) === nodeId
   ))
-)
+  // Legacy columns store an executor node id. When a computer record shares that id,
+  // prefer the executor projection (e.g. an online worker next to a pending computer).
+  return matches.find((option) => option.target.kind === 'executor') ?? matches[0]
+}
 
 const targetFromOption = (option: RuntimeTargetOption): RuntimePlacementTarget => (
   normalizeRuntimePlacementTarget(option.target)

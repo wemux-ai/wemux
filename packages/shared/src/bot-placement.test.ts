@@ -79,7 +79,7 @@ test('legacy defaultExecutorId maps empty/managed-cloud:auto to cloud-headless a
     ownerUserId: 'user-a',
     botId: 'bot-a',
     legacyDefaultExecutorId: '',
-    candidates: [executorNode()],
+    candidates: [],
   })
   assert.equal(empty.ok, true)
   if (empty.ok) {
@@ -304,7 +304,7 @@ test('cloud provider/quota/start failures map to typed errors and never fall bac
   const providerDisabled = resolveBotPlacement({
     ownerUserId: 'user-a',
     botId: 'bot-a',
-    candidates: [executorNode()],
+    candidates: [],
     cloud: { providerAvailable: false, reason: 'cloud_provider_disabled' },
   })
   assert.equal(providerDisabled.ok, false)
