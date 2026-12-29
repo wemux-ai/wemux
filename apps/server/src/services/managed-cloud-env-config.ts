@@ -7,15 +7,24 @@ import { normalizeManagedCloudConfig } from '@shared/agent-config'
 import type { ManagedCloudConfig } from '@shared/types'
 
 // 品牌迁移兼容：WEMUX_ 优先，VIBEMUX_ 兜底双读（存量部署不受影响）。
+const getEnvValues = (key: string) => {
+  if (key.startsWith('VIBEMUX_')) {
+    const suffix = key.slice('VIBEMUX_'.length)
+    return [process.env[`WEMUX_${suffix}`], process.env[key]]
+  }
+  if (key.startsWith('WEMUX_')) {
+    const suffix = key.slice('WEMUX_'.length)
+    return [process.env[key], process.env[`VIBEMUX_${suffix}`]]
+  }
+  return [process.env[key]]
+}
+
 const readString = (key: string) => {
-  const wemuxKey = key.startsWith('VIBEMUX_') ? `WEMUX_${key.slice('VIBEMUX_'.length)}` : key
-  return process.env[wemuxKey]?.trim() || process.env[key]?.trim() || ''
+  return getEnvValues(key).map((value) => value?.trim()).find(Boolean) || ''
 }
 
 const readBoolean = (key: string) => {
-  const wemuxKey = key.startsWith('VIBEMUX_') ? `WEMUX_${key.slice('VIBEMUX_'.length)}` : key
-  const normalized = process.env[wemuxKey]?.trim().toLowerCase()
-    || process.env[key]?.trim().toLowerCase()
+  const normalized = getEnvValues(key).map((value) => value?.trim().toLowerCase()).find(Boolean)
   return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on'
 }
 
@@ -49,6 +58,7 @@ const readDockerPool = (): ManagedCloudConfig['dockerPool'] | undefined => {
   }
 }
 
+// 兼容存量部署：旧 BoxLite / ASCII Box 配置继续沿用 boxlite* 字段解析。
 const readBoxlitePool = (): ManagedCloudConfig['boxlitePool'] | undefined => {
   const raw = readString('WEMUX_MANAGED_CLOUD_ASCII_BOX_POOL')
     || readString('WEMUX_MANAGED_CLOUD_BOXLITE_POOL')
@@ -95,6 +105,7 @@ export const resolveManagedCloudConfigFromEnv = (): ManagedCloudConfig => {
     asciiBoxBaseUrl: readString('WEMUX_MANAGED_CLOUD_ASCII_BOX_BASE_URL') || readString('BOX_BASE_URL'),
     asciiBoxTtlSeconds: readString('WEMUX_MANAGED_CLOUD_ASCII_BOX_TTL_SECONDS'),
     asciiBoxBootstrapCommand: readString('WEMUX_MANAGED_CLOUD_ASCII_BOX_BOOTSTRAP_COMMAND'),
+    // 兼容存量部署：旧 Cloudflare Sandbox 配置继续可解析，但不再作为当前推荐底座文档化。
     cfSandbox: {
       gatewayUrl: readString('WEMUX_MANAGED_CLOUD_CF_SANDBOX_GATEWAY_URL'),
       apiKey: readString('WEMUX_MANAGED_CLOUD_CF_SANDBOX_API_KEY'),

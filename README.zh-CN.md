@@ -26,7 +26,7 @@ Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机�
 
 **开源** — Apache-2.0 许可（见 [LICENSE](LICENSE)），完全可自托管，社区驱动。在 [GitHub](https://github.com/wemux-ai/wemux) 上给我们点 Star，提 [issue](https://github.com/wemux-ai/wemux/issues)，或参与讨论。欢迎贡献——见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-> **注意** — 本仓库包含 Wemux 的开源社区版。部分平台能力——托管模型网关、按用量计费、托管云节点池与合作商系统——作为独立商业服务运营，**不包含在本仓库中**。**自托管云节点是开源的**（自带 Docker/BoxLite 宿主即可，见 [SELF-HOSTING.md § 七](docs/SELF-HOSTING.md)）。本仓库所有内容在 Apache-2.0 下免费使用。完整对照见 [开源 vs 商业托管](#开源-vs-商业托管)。
+> **注意** — 本仓库包含 Wemux 的开源社区版。部分平台能力——托管模型网关、按用量计费、托管云节点池与合作商系统——作为独立商业服务运营，**不包含在本仓库中**。**自托管云节点是开源的**（自带 Docker 宿主即可，见 [SELF-HOSTING.md § 七](docs/SELF-HOSTING.md)）。本仓库所有内容在 Apache-2.0 下免费使用。完整对照见 [开源 vs 商业托管](#开源-vs-商业托管)。
 
 ## 目录
 
@@ -96,7 +96,7 @@ Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机�
 | Admin 控制台（用户 / 反馈 / 运营） | ✅ | 计费 / 积分 / 网关 / 云节点 / 合作商面板 |
 | 原生客户端（Electron 桌面 + React Native Android/iOS） | ✅ | — |
 | 托管模型网关（官方模型目录） | — | ✅ |
-| 云节点（托管沙箱 worker 池） | **自托管运行时已包含**（docker-cli / boxlite / ascii-box / CF sandbox） | 托管池 |
+| 云节点（托管沙箱 worker 池） | **自托管运行时已包含**（docker-cli / ascii-box；本地 OpenSandbox 开发环境见 [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)） | 托管池 |
 | 订阅 / 按量计费、积分与支付 | — | ✅ |
 | 合作商系统 | — | ✅ |
 

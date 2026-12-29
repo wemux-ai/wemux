@@ -18,6 +18,7 @@ import { useSidebar } from '../ui/sidebar'
 import type { ClusterNode, DistributedTask, ExecutionCenter, ExecutorRecord, Project, ProjectBinding, Task, TrustedLocalExecutorIdentity } from '@shared/types'
 import type { TaskGitPullRequestResult } from '@shared/task-git-ops'
 import type { CollaborationWorkspace, ManagedCloudRuntimeStatus, ManagedCloudUsageResponse } from '../../lib/api'
+import { resolveManagedCloudLifecycleStateForDisplay } from '../../lib/managed-cloud-executor'
 import type { WorkerLocalInstallTarget, WorkerRunMode } from '../../lib/worker-connect-command'
 
 export function ExecutionPage({
@@ -186,9 +187,9 @@ export function ExecutionPage({
   const managedCloudOverview = useMemo(() => {
     const runtime = managedCloudRuntime
     const usage = managedCloudUsage?.summary ?? null
-    const activeLeaseCount = managedCloudExecutors.filter((executor) => executor.managedCloudLifecycle?.state === 'active').length
+    const activeLeaseCount = managedCloudExecutors.filter((executor) => resolveManagedCloudLifecycleStateForDisplay(executor) === 'active').length
     const autoStoppedExecutors = managedCloudExecutors
-      .filter((executor) => executor.managedCloudLifecycle?.state === 'auto-stopped')
+      .filter((executor) => resolveManagedCloudLifecycleStateForDisplay(executor) === 'auto-stopped')
       .sort((left, right) => (
         (right.managedCloudLifecycle?.stoppedAt || '').localeCompare(left.managedCloudLifecycle?.stoppedAt || '')
       ))

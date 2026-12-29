@@ -29,6 +29,11 @@ import type {
   WorkspaceDesktopSandboxStatus,
 } from '@shared/types'
 import { getWorkerNodeDir } from '../core/config'
+import {
+  pickReusableSandboxId,
+  resolveOpenSandboxStopOutcome,
+  shouldKeepRunningSandboxOnReconnect,
+} from './desktop-sandbox-opensandbox-lifecycle'
 
 const DEFAULT_OPENSANDBOX_DOMAIN = '127.0.0.1:18080'
 const DEFAULT_DESKTOP_IMAGE = 'opensandbox/desktop:latest'
@@ -519,17 +524,44 @@ const findReusableSandboxId = async (kind: 'desktop' | 'cli') => {
   try {
     const response = await manager.listSandboxInfos({
       states: ['Running'],
-      metadata: {
-        source: 'vibemux',
-        kind,
-      },
       page: 1,
-      pageSize: 10,
+      pageSize: 50,
     })
-    return response.items
-      .slice()
-      .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())[0]
-      ?.id
+    return pickReusableSandboxId(response.items, kind)
+  } finally {
+    await manager.close().catch(() => undefined)
+  }
+}
+
+const inspectSandboxPresence = async (sandboxId: string) => {
+  await ensureOpenSandboxApiBase()
+  const manager = SandboxManager.create({
+    connectionConfig: createConnectionConfig(),
+  })
+  try {
+    const info = await manager.getSandboxInfo(sandboxId)
+    const state = info.status?.state
+    return {
+      inspectFailed: false,
+      missing: false,
+      state,
+      stillPresent: state !== 'Deleted' && state !== 'Error',
+    }
+  } catch (error) {
+    if (error instanceof SandboxApiException && error.statusCode === 404) {
+      return {
+        inspectFailed: false,
+        missing: true,
+        state: 'Deleted',
+        stillPresent: false,
+      }
+    }
+    return {
+      inspectFailed: true,
+      missing: false,
+      state: undefined,
+      stillPresent: true,
+    }
   } finally {
     await manager.close().catch(() => undefined)
   }
@@ -548,21 +580,35 @@ const connectDesktopSandbox = async () => {
   desktopState.sandboxId = sandboxId
 
   await ensureOpenSandboxApiBase()
-  const sandbox = await Sandbox.connect({
-    sandboxId,
-    connectionConfig: createConnectionConfig(),
-    readyTimeoutSeconds: readEnvNumber('WEMUX_OPENSANDBOX_READY_TIMEOUT_SECONDS', 60),
-  })
-  desktopSandbox = sandbox
-  desktopState.phase = 'ready'
-  desktopState.message = 'Connected to existing OpenSandbox Desktop.'
-  desktopState.error = undefined
-  if (!desktopState.streamUrl) {
-    const endpoint = await sandbox.getEndpoint(6080)
-    desktopState.streamUrl = buildNoVncUrl(endpoint.endpoint, desktopState.password || resolveVncPassword())
+  try {
+    const sandbox = await Sandbox.connect({
+      sandboxId,
+      connectionConfig: createConnectionConfig(),
+      readyTimeoutSeconds: readEnvNumber('WEMUX_OPENSANDBOX_READY_TIMEOUT_SECONDS', 60),
+    })
+    desktopSandbox = sandbox
+    desktopState.phase = 'ready'
+    desktopState.message = 'Connected to existing OpenSandbox Desktop.'
+    desktopState.error = undefined
+    if (!desktopState.streamUrl) {
+      const endpoint = await sandbox.getEndpoint(6080)
+      desktopState.streamUrl = buildNoVncUrl(endpoint.endpoint, desktopState.password || resolveVncPassword())
+    }
+    writePersistedState()
+    return sandbox
+  } catch (error) {
+    const presence = await inspectSandboxPresence(sandboxId)
+    if (shouldKeepRunningSandboxOnReconnect({
+      connectSucceeded: false,
+      inspectFailed: presence.inspectFailed,
+      sandboxState: presence.state,
+    })) {
+      throw error
+    }
+    desktopState.sandboxId = undefined
+    writePersistedState()
+    return null
   }
-  writePersistedState()
-  return sandbox
 }
 
 const ensureDesktopSandbox = async () => {
@@ -764,17 +810,19 @@ const applyDisplayRequestMetadata = (request?: Pick<WorkspaceDesktopSandboxReque
 }
 
 const startDesktopSandbox = async (request?: Pick<WorkspaceDesktopSandboxRequest, 'displayProfile' | 'clientNetwork' | 'cwd'>) => {
-  const existingSandbox = await connectDesktopSandbox().catch(() => null)
-  if (existingSandbox) {
-    applyDisplayRequestMetadata(request)
-    return getStatusSnapshot()
-  }
-
-  desktopState.sandboxId = undefined
-  desktopState.streamUrl = undefined
-  desktopState.error = undefined
   if (!desktopStartPromise) {
-    desktopStartPromise = createDesktopSandbox(request).finally(() => {
+    desktopStartPromise = (async () => {
+      const existingSandbox = await connectDesktopSandbox()
+      if (existingSandbox) {
+        applyDisplayRequestMetadata(request)
+        return getStatusSnapshot()
+      }
+
+      desktopState.sandboxId = undefined
+      desktopState.streamUrl = undefined
+      desktopState.error = undefined
+      return createDesktopSandbox(request)
+    })().finally(() => {
       desktopStartPromise = null
     })
   }
@@ -788,11 +836,33 @@ const stopDesktopSandbox = async () => {
   desktopSandbox = null
   desktopStartPromise = null
 
-  if (sandbox) {
-    await sandbox.kill().catch(() => undefined)
-    await sandbox.close().catch(() => undefined)
-  } else if (sandboxId) {
-    await killSandboxById(sandboxId)
+  let killSucceeded = true
+  try {
+    if (sandbox) {
+      await sandbox.kill()
+      await sandbox.close().catch(() => undefined)
+    } else if (sandboxId) {
+      await killSandboxById(sandboxId)
+    }
+  } catch (error) {
+    if (!(error instanceof SandboxApiException && error.statusCode === 404)) {
+      killSucceeded = false
+    }
+  }
+
+  const presence = sandboxId
+    ? await inspectSandboxPresence(sandboxId)
+    : { inspectFailed: false, stillPresent: false }
+  const outcome = resolveOpenSandboxStopOutcome({
+    killSucceeded,
+    stillPresent: Boolean(sandboxId) && (presence.inspectFailed || presence.stillPresent),
+  })
+  if (!outcome.recycled) {
+    desktopSandbox = sandbox
+    desktopState.sandboxId = sandboxId
+    const message = 'Failed to delete OpenSandbox Desktop; the container is still present.'
+    setDesktopError(message)
+    throw new Error(message)
   }
 
   desktopState.phase = 'stopped'
@@ -850,14 +920,16 @@ const createCliSandbox = async () => {
 }
 
 const startCliSandbox = async () => {
-  const existingSandbox = await connectCliSandbox().catch(() => null)
-  if (existingSandbox) {
-    return cloneCliState()
-  }
-  cliState.sandboxId = undefined
-  cliState.error = undefined
   if (!cliStartPromise) {
-    cliStartPromise = createCliSandbox().finally(() => {
+    cliStartPromise = (async () => {
+      const existingSandbox = await connectCliSandbox()
+      if (existingSandbox) {
+        return cloneCliState()
+      }
+      cliState.sandboxId = undefined
+      cliState.error = undefined
+      return createCliSandbox()
+    })().finally(() => {
       cliStartPromise = null
     })
   }
@@ -871,11 +943,33 @@ const stopCliSandbox = async () => {
   cliSandbox = null
   cliStartPromise = null
 
-  if (sandbox) {
-    await sandbox.kill().catch(() => undefined)
-    await sandbox.close().catch(() => undefined)
-  } else if (sandboxId) {
-    await killSandboxById(sandboxId)
+  let killSucceeded = true
+  try {
+    if (sandbox) {
+      await sandbox.kill()
+      await sandbox.close().catch(() => undefined)
+    } else if (sandboxId) {
+      await killSandboxById(sandboxId)
+    }
+  } catch (error) {
+    if (!(error instanceof SandboxApiException && error.statusCode === 404)) {
+      killSucceeded = false
+    }
+  }
+
+  const presence = sandboxId
+    ? await inspectSandboxPresence(sandboxId)
+    : { inspectFailed: false, stillPresent: false }
+  const outcome = resolveOpenSandboxStopOutcome({
+    killSucceeded,
+    stillPresent: Boolean(sandboxId) && (presence.inspectFailed || presence.stillPresent),
+  })
+  if (!outcome.recycled) {
+    cliSandbox = sandbox
+    cliState.sandboxId = sandboxId
+    const message = 'Failed to delete CLI-only OpenSandbox sandbox; the container is still present.'
+    setCliError(message)
+    throw new Error(message)
   }
 
   cliState.phase = 'stopped'
@@ -899,17 +993,31 @@ const connectCliSandbox = async () => {
   cliState.sandboxId = sandboxId
 
   await ensureOpenSandboxApiBase()
-  const sandbox = await Sandbox.connect({
-    sandboxId,
-    connectionConfig: createConnectionConfig(),
-    readyTimeoutSeconds: readEnvNumber('WEMUX_OPENSANDBOX_READY_TIMEOUT_SECONDS', 60),
-  })
-  cliSandbox = sandbox
-  cliState.phase = 'ready'
-  cliState.message = 'Connected to existing CLI-only OpenSandbox sandbox.'
-  cliState.error = undefined
-  writePersistedState()
-  return sandbox
+  try {
+    const sandbox = await Sandbox.connect({
+      sandboxId,
+      connectionConfig: createConnectionConfig(),
+      readyTimeoutSeconds: readEnvNumber('WEMUX_OPENSANDBOX_READY_TIMEOUT_SECONDS', 60),
+    })
+    cliSandbox = sandbox
+    cliState.phase = 'ready'
+    cliState.message = 'Connected to existing CLI-only OpenSandbox sandbox.'
+    cliState.error = undefined
+    writePersistedState()
+    return sandbox
+  } catch (error) {
+    const presence = await inspectSandboxPresence(sandboxId)
+    if (shouldKeepRunningSandboxOnReconnect({
+      connectSucceeded: false,
+      inspectFailed: presence.inspectFailed,
+      sandboxState: presence.state,
+    })) {
+      throw error
+    }
+    cliState.sandboxId = undefined
+    writePersistedState()
+    return null
+  }
 }
 
 const killSandboxById = async (sandboxId: string) => {
@@ -919,8 +1027,10 @@ const killSandboxById = async (sandboxId: string) => {
   })
   try {
     await manager.killSandbox(sandboxId)
-  } catch {
-    // If the persisted sandbox no longer exists, local cleanup should still succeed.
+  } catch (error) {
+    if (!(error instanceof SandboxApiException && error.statusCode === 404)) {
+      throw error
+    }
   } finally {
     await manager.close().catch(() => undefined)
   }

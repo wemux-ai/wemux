@@ -8,6 +8,7 @@ import { getTeamProjects, getUserTeams } from '../repositories/auth'
 import { executorRegistry } from './executor-registry'
 import { resolveExecutorRealtimeBaseUrl } from '../services/executor-realtime-routing'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { normalizeManagedCloudLifecycleForDisplay } from '../services/managed-cloud-lifecycle'
 
 const getExecutorWorkspaceIds = (executor: Pick<ExecutorRecord, 'workspaceIds' | 'teamId'>) => {
   const workspaceIds = executor.workspaceIds?.filter((value) => typeof value === 'string' && value.trim().length > 0) ?? []
@@ -58,7 +59,7 @@ export const listVisibleExecutorsForUser = (userId: string, workspaceId?: string
       workspaceId,
       teamIds,
     })
-  }).map((executor) => ({
+  }).map((executor) => normalizeManagedCloudLifecycleForDisplay({
     ...executor,
     realtimeBaseUrl: resolveExecutorRealtimeBaseUrl(executor) || undefined,
     managedCloudLifecycle: managedCloudLifecycleByExecutorId.get(executor.executorId),

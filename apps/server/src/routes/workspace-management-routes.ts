@@ -45,6 +45,7 @@ import {
   saveWorkspaceEnvironmentTemplate,
 } from '../services/workspace-environment-template-service'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { startManagedCloudExecutor } from '../services/managed-cloud-lifecycle'
 import { botPlacementFailureStatus, botPlacementService, type BotPlacementService } from '../services/bot-placement-service'
 import { withWorkspaceSessionPlacement } from '../services/bot-session-attribution'
 import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
@@ -897,7 +898,7 @@ const ensureWorkspacePreparationExecutorOnline = async (params: {
   })
 
   try {
-    await getManagedCloudGate().startExecutor({
+    await startManagedCloudExecutor({
       config: params.state.config,
       executorId: params.executorId,
       projects: params.state.projects,

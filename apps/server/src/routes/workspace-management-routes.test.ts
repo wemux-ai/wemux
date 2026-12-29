@@ -513,7 +513,7 @@ test('resolveWorkspaceCreationExecutorPlacement defaults to cloud-headless when 
       return {
         ok: true as const,
         decision: {
-          resolved: { nodeId: 'cloud-exec-1', kind: 'cloud-headless' as const, displayName: 'BoxLite' },
+          resolved: { nodeId: 'cloud-exec-1', kind: 'cloud-headless' as const, displayName: 'Hosted Cloud' },
           target: { kind: 'cloud-headless' as const },
           source: 'system-default' as const,
           fallback: false as const,

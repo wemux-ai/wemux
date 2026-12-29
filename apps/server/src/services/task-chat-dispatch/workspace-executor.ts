@@ -126,6 +126,7 @@ import { validateProjectExecutorPathAccess } from '../project-executor-ownership
 import type { ChatTimelineWorkspaceExecutor } from '@shared/timeline'
 import { buildTaskChatContextPromptPrefix } from './context-ref-prompt'
 import { getManagedCloudGate } from '../gate/managed-cloud-gate'
+import { startManagedCloudExecutor } from '../managed-cloud-lifecycle'
 import { resolveLocalExecutorRuntimeOverrides } from '../local-executor-runtime-policy'
 
 const isInteractiveQuestionTool = (toolName: string) => toolName === 'question' || toolName === 'AskUserQuestion'
@@ -1132,7 +1133,7 @@ export const resolveWorkspaceChatDispatchAvailabilityAsync = async (params: {
       workspaceSessionId: params.workspaceSessionId ?? sessionExecutor.workspaceSession?.id ?? null,
       executorId,
     }))
-    const startedExecutor = await getManagedCloudGate().startExecutor({
+    const startedExecutor = await startManagedCloudExecutor({
       config: params.state.config,
       executorId,
       projects: params.state.projects,

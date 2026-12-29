@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ExecutorRecord } from '@shared/types'
-import { buildExecutorOptionsWithManagedCloud } from './managed-cloud-executor'
+import type { ManagedCloudRuntimeStatus } from './api'
+import {
+  buildExecutorOptionsWithManagedCloud,
+  createManagedCloudExecutorOption,
+  resolveManagedCloudLifecycleStateForDisplay,
+} from './managed-cloud-executor'
 
 const createExecutor = (overrides: Partial<ExecutorRecord> = {}): ExecutorRecord => ({
   executorId: 'executor-1',
@@ -39,4 +44,64 @@ test('keeps offline executors hidden by default', () => {
   const result = buildExecutorOptionsWithManagedCloud(executors, null)
 
   assert.deepEqual(result.map((executor) => executor.executorId), ['executor-online'])
+})
+
+const createRuntime = (overrides: Partial<ManagedCloudRuntimeStatus> = {}): ManagedCloudRuntimeStatus => ({
+  providerName: 'docker-cli',
+  isolationMode: 'container',
+  hostMode: 'control-plane-host',
+  available: true,
+  poolSize: 1,
+  target: '',
+  message: '',
+  ...overrides,
+})
+
+test('labels current managed cloud runtime providers without stale provider brands', () => {
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime()).machineName,
+    'Hosted Cloud · Local Docker Runtime',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'ascii-box-sdk',
+      hostMode: 'remote-boxlite-host',
+    })).machineName,
+    'Hosted Cloud · Remote ASCII Box Host',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({ poolSize: 2 })).machineName,
+    'Hosted Cloud · Remote Container Pool',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({ isolationMode: 'host-process' })).machineName,
+    'Hosted Cloud',
+  )
+})
+
+test('maps legacy boxlite and cloudflare sandbox host modes to generic remote host labels', () => {
+  const legacyBox = createManagedCloudExecutorOption(createRuntime({
+    providerName: 'boxlite-cli',
+    hostMode: 'remote-boxlite-host',
+  }))
+  const legacyCloudflare = createManagedCloudExecutorOption(createRuntime({
+    providerName: 'cloudflare-sandbox',
+    hostMode: 'remote-cloudflare-sandbox',
+  }))
+
+  assert.equal(legacyBox.machineName, 'Hosted Cloud · Remote Container Host')
+  assert.equal(legacyCloudflare.machineName, 'Hosted Cloud · Remote Container Host')
+  assert.doesNotMatch(legacyBox.machineName, /boxlite|cloudflare/i)
+  assert.doesNotMatch(legacyCloudflare.machineName, /boxlite|cloudflare|sandbox/i)
+})
+
+test('P0-3 online managed cloud executors are not displayed as stopped', () => {
+  assert.equal(resolveManagedCloudLifecycleStateForDisplay({
+    status: 'online',
+    managedCloudLifecycle: { state: 'stopped' },
+  }), 'active')
+  assert.equal(resolveManagedCloudLifecycleStateForDisplay({
+    status: 'offline',
+    managedCloudLifecycle: { state: 'auto-stopped' },
+  }), 'auto-stopped')
 })

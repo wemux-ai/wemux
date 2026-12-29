@@ -92,6 +92,7 @@ import {
   type ServerAgentType,
 } from '../services/server-agent'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { ensureManagedCloudExecutor } from '../services/managed-cloud-lifecycle'
 import { resolveLocalExecutorRuntimeOverrides } from '../services/local-executor-runtime-policy'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
@@ -472,7 +473,7 @@ export const resolveMainChatExecutor = async (
       state,
       userId,
     })
-    const result = await getManagedCloudGate().ensureExecutor({
+    const result = await ensureManagedCloudExecutor({
       config: state.config,
       ownerUserId: userId,
       workspaceId: session.workspaceId?.trim() || undefined,

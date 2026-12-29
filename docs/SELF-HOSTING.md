@@ -272,7 +272,7 @@ curl "https://your-domain/api/health/detailed?token=$WEMUX_HEALTH_TOKEN"
 
 ## 七、社区版能力边界
 
-本仓库是 Wemux 的社区版，包含以下能力：本地 worker 执行、BYOK 模型、主聊天/任务/工作区编排、渠道集成（飞书/Slack/钉钉/企微/微信/WhatsApp）、多节点组网（easytier）、**自托管云节点**（docker-cli / boxlite / ascii-box / cloudflare-sandbox 底座）、桌面与移动客户端、对象存储（S3 兼容，含 Railway Bucket / MinIO / R2）。
+本仓库是 Wemux 的社区版，包含以下能力：本地 worker 执行、BYOK 模型、主聊天/任务/工作区编排、渠道集成（飞书/Slack/钉钉/企微/微信/WhatsApp）、多节点组网（easytier）、**自托管云节点**（docker-cli / ascii-box 底座）、本地 OpenSandbox 开发环境（见 [OPENSANDBOX-DEV.md](OPENSANDBOX-DEV.md)）、桌面与移动客户端、对象存储（S3 兼容，含 Railway Bucket / MinIO / R2）。
 
 以下平台能力**不包含在本仓库中**（作为独立的商业服务运营）：平台托管模型网关与用量计费、订阅计费、合作商系统、官方托管云节点池（wemux.ai 的沙箱 worker）。社区版以**本地 worker + 自托管云节点 + BYOK** 为执行核心，上述边界不影响核心编排/执行/协作功能。
 
@@ -286,7 +286,6 @@ WEMUX_MANAGED_CLOUD_ENABLED=1
 
 # 2. 选择底座（任选其一）
 WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=docker-cli        # 本机/远程 Docker
-# WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=boxlite-cli     # BoxLite
 # WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=ascii-box-cli   # ASCII Box
 # WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=unsafe-local-process  # 本机进程（仅开发）
 
