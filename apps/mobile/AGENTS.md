@@ -7,9 +7,11 @@
 - Owns mobile deep links, local notifications, microphone recording and Expo OTA update commands.
 - Android also owns the foreground meeting-listening service, GGUF model
   downloads, and the JNI MOSS/MiniCPM5 runtime used for offline transcription.
-- Owns WebView entry URL resolution in `src/app-url.ts` and the opt-in
-  `plugins/with-debug-bundle.cjs` config plugin used by CI to embed the JS
-  bundle into standalone internal-test debug APKs.
+- Owns WebView entry URL resolution in `src/app-url.ts`, system-browser auth
+  start/return via `src/auth-handoff.ts` + `src/system-auth.ts` (opaque
+  state/verifier-bound handoff exchange, never UA spoofing or embedded Google
+  OAuth), and the opt-in `plugins/with-debug-bundle.cjs` config plugin used by
+  CI to embed the JS bundle into standalone internal-test debug APKs.
 - Exposes only the message-based `window.__WEMUX_MOBILE__` bridge to the renderer.
 
 ## Boundaries

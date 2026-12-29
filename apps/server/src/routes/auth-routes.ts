@@ -34,7 +34,7 @@ import { TEAM_INVITATION_EVENT_TYPE } from './connection-routes'
 import { experimentalSettingsUpdateSchema } from '@shared/user-experimental-settings'
 import { provisionWorkspaceResourcesFromSourceWorkspace } from '../services/workspace-resource-provisioning-service'
 import { loadState } from '../storage/app-state-store'
-import { getBetterAuthSession, isEmailVerificationRequired, isGoogleSocialConfigured } from '../services/better-auth-service'
+import { auth, getBetterAuthSession, isEmailVerificationRequired, isGoogleSocialConfigured, resolveAppBaseUrl, resolveBetterAuthBaseUrl } from '../services/better-auth-service'
 import { getDevLoginAccounts, isDevLoginEnabled, signInDevLoginAccount } from '../services/dev-auth-service'
 import { getEmailSendingStatus, listRecentConsoleEmails, resolveEmailProvider } from '../services/email-service'
 import { and, eq } from 'drizzle-orm'
@@ -44,6 +44,11 @@ import { getDrizzleDb } from '../storage/postgres/drizzle-db'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
 import { createTurnstileLoginCookieValue, hasValidTurnstileLoginCookie, isTurnstileLoginEnabled, resolveTurnstileSiteKey, turnstileLoginCookieMaxAge, turnstileLoginCookieName, verifyTurnstileToken } from '../services/turnstile-service'
 import { getCommercialGate } from '../services/gate/commercial-gate'
+import {
+  buildMobileAuthReturnUrl,
+  isValidMobileAuthToken,
+  mobileAuthHandoffService,
+} from '../services/mobile-auth-handoff-service'
 
 const resolveRequestIp = (forwardedFor: string | undefined, fallbackIp: string | undefined) => {
   const candidate = forwardedFor?.split(',')[0]?.trim() || fallbackIp?.trim() || ''
@@ -148,6 +153,78 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
     return c.json({ ok: true })
   })
 
+  const resolveGoogleOAuthUser = async (
+    c: import('hono').Context,
+    sessionUser: { email: string; name?: string | null; image?: unknown },
+  ) => {
+    const existingUser = getUserByEmail(sessionUser.email)
+    const effectiveStatus = existingUser ? resolveEffectiveUserStatus(existingUser) : 'active'
+    if (effectiveStatus !== 'active') {
+      recordAuthEvent({ userId: existingUser?.id, email: sessionUser.email, eventType: 'login_fail', provider: 'google', result: 'blocked', ip: resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')), userAgent: c.req.header('user-agent'), metadata: { reason: effectiveStatus } })
+      return {
+        ok: false as const,
+        status: 403 as const,
+        message: effectiveStatus === 'banned' ? '账号已被封禁，请联系管理员。' : '账号已停用，请联系管理员。',
+      }
+    }
+
+    const user = await ensureOAuthUser({
+      email: sessionUser.email,
+      name: sessionUser.name || sessionUser.email.split('@')[0] || 'Google User',
+      avatarUrl: typeof sessionUser.image === 'string' ? sessionUser.image : undefined,
+      provider: 'google',
+    })
+    const billingAccess = await getCommercialGate().resolveUserBillingAccess(user.id, 'execute_task')
+    return {
+      ok: true as const,
+      user: {
+        ...user,
+        billingAccess,
+      },
+    }
+  }
+
+  const completeGoogleLogin = async (
+    c: import('hono').Context,
+    sessionUser: { email: string; name?: string | null; image?: unknown },
+  ) => {
+    const resolved = await resolveGoogleOAuthUser(c, sessionUser)
+    if (!resolved.ok) {
+      return resolved
+    }
+
+    const token = createToken(resolved.user.id)
+    setUserLastLogin(resolved.user.id, resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')))
+    recordAuthEvent({ userId: resolved.user.id, email: resolved.user.email, eventType: 'login_success', provider: 'google', result: 'success', ip: resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')), userAgent: c.req.header('user-agent') })
+    return {
+      ok: true as const,
+      user: resolved.user,
+      token,
+    }
+  }
+
+  const redirectToMobileAuthReturn = (params: { state: string; code?: string; error?: string }) => {
+    if (!isValidMobileAuthToken(params.state)) {
+      return new Response('Invalid mobile sign-in state.', {
+        status: 400,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      })
+    }
+    const location = buildMobileAuthReturnUrl({
+      state: params.state,
+      ...(params.code ? { code: params.code } : {}),
+      ...(params.error ? { error: params.error } : {}),
+    })
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location,
+        'cache-control': 'no-store',
+        'referrer-policy': 'no-referrer',
+      },
+    })
+  }
+
   app.post('/api/auth/google/bridge', async (c) => {
     const session = await getBetterAuthSession(c.req.raw.headers)
     const sessionUser = session?.user
@@ -162,25 +239,178 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       }
     }
 
-    const existingUser = getUserByEmail(sessionUser.email)
-    const effectiveStatus = existingUser ? resolveEffectiveUserStatus(existingUser) : 'active'
+    const result = await completeGoogleLogin(c, sessionUser)
+    if (!result.ok) {
+      return c.json({ message: result.message }, result.status)
+    }
+
+    deleteCookie(c, turnstileLoginCookieName, { path: '/' })
+    return c.json({
+      user: result.user,
+      token: result.token,
+    })
+  })
+
+  app.post('/api/auth/mobile/handoff/init', async (c) => {
+    if (!isGoogleSocialConfigured()) {
+      return c.json({ message: 'Google 登录未配置。' }, 503)
+    }
+
+    const payload = z.object({
+      turnstileToken: z.string().trim().min(1).optional(),
+    }).safeParse(await c.req.json().catch(() => ({})))
+    if (!payload.success) {
+      return c.json({ message: '登录请求无效。' }, 400)
+    }
+
+    let turnstileVerified = false
+    if (isTurnstileLoginEnabled()) {
+      if (!payload.data.turnstileToken) {
+        return c.json({ message: '请先完成人机验证。' }, 400)
+      }
+      const remoteIp = resolveRequestIp(
+        c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'),
+        c.req.header('x-real-ip'),
+      )
+      const verification = await verifyTurnstileToken(payload.data.turnstileToken, remoteIp)
+      if (!verification.ok) {
+        return c.json({ message: verification.message || '人机验证失败，请稍后再试。' }, 403)
+      }
+      turnstileVerified = true
+    }
+
+    const flow = await mobileAuthHandoffService.startFlow({ turnstileVerified })
+    c.header('Cache-Control', 'no-store')
+    return c.json({
+      flowId: flow.flowId,
+      verifier: flow.verifier,
+      authorizePath: `/api/auth/mobile/handoff/authorize?flow=${encodeURIComponent(flow.flowId)}`,
+      expiresAt: flow.expiresAt.toISOString(),
+    }, 201)
+  })
+
+  app.get('/api/auth/mobile/handoff/authorize', async (c) => {
+    if (!isGoogleSocialConfigured()) {
+      return c.json({ message: 'Google 登录未配置。' }, 503)
+    }
+
+    const flowId = c.req.query('flow')?.trim() || ''
+    const flow = await mobileAuthHandoffService.readFlow(flowId)
+    if (!flow) {
+      return c.json({ message: '登录流程无效或已过期。' }, 400)
+    }
+    if (isTurnstileLoginEnabled() && !flow.turnstileVerified) {
+      return c.json({ message: '请先完成人机验证。' }, 403)
+    }
+
+    const callbackUrl = `${resolveAppBaseUrl()}/api/auth/mobile/handoff/callback?flow=${encodeURIComponent(flowId)}`
+    const authBaseUrl = resolveBetterAuthBaseUrl()
+    const headers = new Headers(c.req.raw.headers)
+    headers.delete('host')
+    headers.delete('content-length')
+    headers.set('content-type', 'application/json')
+    try {
+      headers.set('origin', new URL(resolveAppBaseUrl()).origin)
+    } catch {
+      headers.delete('origin')
+    }
+
+    const authResponse = await auth.handler(new Request(`${authBaseUrl}/api/identity/sign-in/social`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        provider: 'google',
+        callbackURL: callbackUrl,
+        errorCallbackURL: callbackUrl,
+        disableRedirect: true,
+      }),
+    }))
+    if (!authResponse.ok) {
+      return c.json({ message: '无法发起 Google 登录。' }, 502)
+    }
+
+    const authPayload = await authResponse.json().catch(() => ({})) as { url?: unknown }
+    const redirectUrl = typeof authPayload.url === 'string' ? authPayload.url.trim() : ''
+    if (!/^https:\/\//i.test(redirectUrl)) {
+      return c.json({ message: 'Google 登录入口返回了无效地址。' }, 502)
+    }
+
+    const responseHeaders = new Headers()
+    const setCookies = typeof authResponse.headers.getSetCookie === 'function'
+      ? authResponse.headers.getSetCookie()
+      : []
+    for (const cookie of setCookies) {
+      responseHeaders.append('set-cookie', cookie)
+    }
+    responseHeaders.set('location', redirectUrl)
+    responseHeaders.set('cache-control', 'no-store')
+    responseHeaders.set('referrer-policy', 'no-referrer')
+    return new Response(null, { status: 302, headers: responseHeaders })
+  })
+
+  app.get('/api/auth/mobile/handoff/callback', async (c) => {
+    const flowId = c.req.query('flow')?.trim() || ''
+    const flow = await mobileAuthHandoffService.consumeFlow(flowId)
+    if (!flow) {
+      return c.json({ message: '登录流程无效或已过期。' }, 400)
+    }
+
+    if (c.req.query('error')) {
+      return redirectToMobileAuthReturn({ state: flowId, error: 'oauth_failed' })
+    }
+    if (isTurnstileLoginEnabled() && !flow.turnstileVerified) {
+      return redirectToMobileAuthReturn({ state: flowId, error: 'turnstile_required' })
+    }
+
+    const session = await getBetterAuthSession(c.req.raw.headers)
+    const sessionUser = session?.user
+    if (!sessionUser?.email) {
+      return redirectToMobileAuthReturn({ state: flowId, error: 'session_missing' })
+    }
+
+    const result = await resolveGoogleOAuthUser(c, sessionUser)
+    if (!result.ok) {
+      return redirectToMobileAuthReturn({ state: flowId, error: 'account_blocked' })
+    }
+
+    const handoff = await mobileAuthHandoffService.issueCode({
+      flowId,
+      userId: result.user.id,
+      verifierHash: flow.verifierHash,
+    })
+    return redirectToMobileAuthReturn({ state: flowId, code: handoff.code })
+  })
+
+  app.post('/api/auth/mobile/handoff/exchange', async (c) => {
+    const payload = z.object({
+      flowId: z.string().trim().min(1),
+      code: z.string().trim().min(1),
+      verifier: z.string().trim().min(1),
+    }).safeParse(await c.req.json().catch(() => ({})))
+    if (!payload.success) {
+      return c.json({ message: '登录请求无效。' }, 400)
+    }
+
+    const exchanged = await mobileAuthHandoffService.exchange(payload.data)
+    if (!exchanged) {
+      return c.json({ message: '登录交接无效或已过期。' }, 400)
+    }
+
+    const user = getUserById(exchanged.userId)
+    if (!user) {
+      return c.json({ message: '登录状态已失效。' }, 401)
+    }
+    const effectiveStatus = resolveEffectiveUserStatus(user)
     if (effectiveStatus !== 'active') {
-      recordAuthEvent({ userId: existingUser?.id, email: sessionUser.email, eventType: 'login_fail', provider: 'google', result: 'blocked', ip: resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')), userAgent: c.req.header('user-agent'), metadata: { reason: effectiveStatus } })
+      recordAuthEvent({ userId: user.id, email: user.email, eventType: 'login_fail', provider: 'google', result: 'blocked', ip: resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')), userAgent: c.req.header('user-agent'), metadata: { reason: effectiveStatus } })
       return c.json({ message: effectiveStatus === 'banned' ? '账号已被封禁，请联系管理员。' : '账号已停用，请联系管理员。' }, 403)
     }
 
-    const user = await ensureOAuthUser({
-      email: sessionUser.email,
-      name: sessionUser.name || sessionUser.email.split('@')[0] || 'Google User',
-      avatarUrl: typeof sessionUser.image === 'string' ? sessionUser.image : undefined,
-      provider: 'google',
-    })
-
     const token = createToken(user.id)
     const billingAccess = await getCommercialGate().resolveUserBillingAccess(user.id, 'execute_task')
-    deleteCookie(c, turnstileLoginCookieName, { path: '/' })
     setUserLastLogin(user.id, resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')))
     recordAuthEvent({ userId: user.id, email: user.email, eventType: 'login_success', provider: 'google', result: 'success', ip: resolveRequestIp(c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'), c.req.header('x-real-ip')), userAgent: c.req.header('user-agent') })
+    c.header('Cache-Control', 'no-store')
     return c.json({
       user: {
         ...user,

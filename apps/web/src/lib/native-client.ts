@@ -160,6 +160,18 @@ const invokeNative = async <T>(cmd: string, args?: Record<string, unknown>): Pro
 export const invokeNativeShell = <T>(cmd: string, args?: Record<string, unknown>) =>
   invokeNative<T>(cmd, args)
 
+/** Invoke a native shell command and surface bridge failures to the caller. */
+export const invokeNativeShellOrThrow = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+  if (!isNativeClient() || typeof window === 'undefined') {
+    throw new Error('native invoke unavailable')
+  }
+  const invoke = getNativeShellBridge()?.invoke
+  if (!invoke) {
+    throw new Error('native invoke unavailable')
+  }
+  return (await invoke(cmd, args)) as T
+}
+
 /** 打开桌面端系统目录选择器；浏览器或移动端返回 null。 */
 export const pickNativeDirectory = () => isDesktopNativeClient()
   ? invokeNativeShell<string | null>('select_directory')
