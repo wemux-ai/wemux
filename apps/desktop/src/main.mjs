@@ -1,6 +1,6 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater modules, and worker loopback APIs.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater modules, and worker loopback APIs.
 // [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
-// [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
+// [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`, `desktop-server-url.mjs`, and `app-protocol.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
 import { createHash } from 'node:crypto'
@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -21,7 +21,6 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
-  net as electronNet,
   Notification,
   protocol,
   screen,
@@ -30,6 +29,14 @@ import {
   Tray,
 } from 'electron'
 import updater from 'electron-updater'
+import { createAppProtocolResponse } from './app-protocol.mjs'
+import {
+  buildDesktopServerPageUrl,
+  DEFAULT_DESKTOP_SERVER_URL,
+  normalizeDesktopServerUrl,
+  persistDesktopServerUrl,
+  readPersistedDesktopServerUrl,
+} from './desktop-server-url.mjs'
 import {
   WORKER_HOST,
   buildEnvironmentWorkerPortCandidates,
@@ -198,6 +205,7 @@ let windowMode = 'local'
 let windowTrustedOrigin = ''
 let localWebTarget = resolveLocalWebTarget({ isPackaged: false, devUrl: DEFAULT_DEV_WEB_URL })
 let configuredRemoteTarget = null
+let activeDesktopServerUrl = DEFAULT_DESKTOP_SERVER_URL
 let remoteFallbackInfo = null
 let windowSwitchInProgress = false
 let lastExternalOpen = { url: '', at: 0 }
@@ -221,6 +229,21 @@ let lastHostPendingApprovalNoticeKey = ''
 const meetingModelJobs = new Map()
 let meetingRuntime = null
 let meetingRuntimeStarting = null
+
+const desktopServerConnectionPath = () => path.join(app.getPath('userData'), 'server-connection.json')
+
+const resolveDesktopServerTarget = (serverUrl, pathname = '/chat') => {
+  try {
+    const pageUrl = buildDesktopServerPageUrl(serverUrl, pathname)
+    const target = resolveDesktopWebTarget({
+      env: { [DESKTOP_WEB_URL_ENV]: pageUrl },
+      isPackaged: app.isPackaged,
+    })
+    return target.mode === 'remote' ? target : null
+  } catch {
+    return null
+  }
+}
 
 const meetingRuntimeBinaryPath = () => {
   const binaryName = process.platform === 'win32' ? 'wemux-meeting-runtime.exe' : 'wemux-meeting-runtime'
@@ -1893,6 +1916,25 @@ const registerIpc = () => {
     switch (command) {
       case 'app_version':
         return app.getVersion()
+      case 'desktop_server_url':
+        return activeDesktopServerUrl
+      case 'desktop_server_connect': {
+        const requestedServerUrl = typeof args.serverUrl === 'string' ? args.serverUrl : ''
+        const normalizedServerUrl = normalizeDesktopServerUrl(requestedServerUrl)
+        if (!normalizedServerUrl) throw new Error('invalid desktop server URL')
+        const target = resolveDesktopServerTarget(normalizedServerUrl, '/chat')
+        if (!target) throw new Error('invalid desktop server URL')
+        activeDesktopServerUrl = persistDesktopServerUrl(desktopServerConnectionPath(), normalizedServerUrl)
+        configuredRemoteTarget = target
+        const loginTarget = { ...target, url: buildDesktopServerPageUrl(activeDesktopServerUrl, '/login') }
+        setTimeout(() => {
+          if (isQuitting) return
+          if (!openMainWindow(loginTarget, { fallback: null })) {
+            console.warn(`[desktop] failed to open selected desktop server ${activeDesktopServerUrl}`)
+          }
+        }, 0)
+        return activeDesktopServerUrl
+      }
       case 'worker_daemon_status':
         return workerStatus()
       case 'worker_daemon_ensure':
@@ -1989,22 +2031,7 @@ const registerIpc = () => {
 
 const registerAppProtocol = () => {
   const webRoot = path.join(process.resourcesPath, 'web')
-  protocol.handle(DESKTOP_SCHEME, (request) => {
-    const requestUrl = new URL(request.url)
-    let pathname
-    try {
-      pathname = decodeURIComponent(requestUrl.pathname)
-    } catch {
-      return new Response('Bad Request', { status: 400 })
-    }
-    const requestedPath = path.resolve(webRoot, `.${pathname}`)
-    if (requestedPath !== webRoot && !requestedPath.startsWith(`${webRoot}${path.sep}`)) {
-      return new Response('Forbidden', { status: 403 })
-    }
-    const hasFile = existsSync(requestedPath) && statSync(requestedPath).isFile()
-    const filePath = hasFile ? requestedPath : path.join(webRoot, 'index.html')
-    return electronNet.fetch(pathToFileURL(filePath).toString())
-  })
+  protocol.handle(DESKTOP_SCHEME, (request) => createAppProtocolResponse(webRoot, request))
 }
 
 const configureSessionPermissions = (sessionInstance, expectedMode, expectedRemoteOrigin = null) => {
@@ -2673,16 +2700,31 @@ if (!gotSingleInstanceLock) {
       configureUpdater()
       const devUrl = process.env.WEMUX_DESKTOP_DEV_URL || DEFAULT_DEV_WEB_URL
       localWebTarget = resolveLocalWebTarget({ isPackaged: app.isPackaged, devUrl })
-      const initialTarget = resolveDesktopWebTarget({
+      let initialTarget = resolveDesktopWebTarget({
         env: process.env,
         isPackaged: app.isPackaged,
         devUrl,
       })
+      const persistedDesktopServerUrl = app.isPackaged
+        ? readPersistedDesktopServerUrl(desktopServerConnectionPath())
+        : null
+      if (persistedDesktopServerUrl) {
+        activeDesktopServerUrl = persistedDesktopServerUrl
+      }
       if (initialTarget.invalidRemoteConfigReason) {
         console.warn(`[desktop] ignoring invalid ${DESKTOP_WEB_URL_ENV} (${initialTarget.invalidRemoteConfigReason}); using local built-in frontend`)
       } else if (initialTarget.mode === 'remote') {
         configuredRemoteTarget = initialTarget
         console.log(`[desktop] remote web frontend enabled: ${initialTarget.origin}`)
+      } else if (persistedDesktopServerUrl) {
+        const persistedTarget = resolveDesktopServerTarget(persistedDesktopServerUrl, '/chat')
+        if (persistedTarget) {
+          initialTarget = persistedTarget
+          configuredRemoteTarget = persistedTarget
+          console.log(`[desktop] persisted self-hosted web frontend enabled: ${persistedTarget.origin}`)
+        } else {
+          console.warn(`[desktop] ignoring invalid persisted desktop server URL; using local built-in frontend`)
+        }
       } else {
         console.log(`[desktop] local built-in web frontend enabled: ${initialTarget.url}`)
       }

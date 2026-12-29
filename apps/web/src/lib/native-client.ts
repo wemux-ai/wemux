@@ -172,6 +172,16 @@ export const invokeNativeShellOrThrow = async <T>(cmd: string, args?: Record<str
   return (await invoke(cmd, args)) as T
 }
 
+/** Read the control-plane origin persisted by the Electron main process. */
+export const getDesktopServerUrlNative = () => isElectronDesktopClient()
+  ? invokeNative<string>('desktop_server_url')
+  : Promise.resolve(null)
+
+/** Persist a control-plane origin and switch Electron to it as a trusted remote target. */
+export const connectDesktopToServer = (serverUrl: string) => isElectronDesktopClient()
+  ? invokeNative<string>('desktop_server_connect', { serverUrl })
+  : Promise.resolve(null)
+
 /** 打开桌面端系统目录选择器；浏览器或移动端返回 null。 */
 export const pickNativeDirectory = () => isDesktopNativeClient()
   ? invokeNativeShell<string | null>('select_directory')
