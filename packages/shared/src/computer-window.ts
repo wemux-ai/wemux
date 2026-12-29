@@ -68,20 +68,22 @@ export const normalizeWindowSnapshotElement = (value: unknown): ComputerWindowAX
     ? Math.round(record.depth)
     : 0
   const parentRef = typeof record.parentRef === 'string' && /^e\d{1,4}$/.test(record.parentRef) ? record.parentRef : undefined
+  const safeRole = role.slice(0, 64)
+  const subrole = optionalString(record.subrole, 64)
+  const secureField = safeRole === 'AXSecureTextField' || subrole === 'AXSecureTextField'
   const element: ComputerWindowAXElement = {
     ref,
     depth,
-    role: role.slice(0, 64),
+    role: safeRole,
     ...(parentRef ? { parentRef } : {}),
   }
-  const subrole = optionalString(record.subrole, 64)
   if (subrole) element.subrole = subrole
   const title = optionalString(record.title, COMPUTER_TOOL_LIMITS.maxWindowTextTitleChars)
   if (title) element.title = title
   const description = optionalString(record.description, COMPUTER_TOOL_LIMITS.maxWindowTextTitleChars)
   if (description) element.description = description
-  // Secure input fields never carry a value in snapshots (defense in depth if a driver misbehaves).
-  if (record.role !== 'AXSecureTextField' && typeof record.value === 'string' && record.value.length > 0) {
+  // Secure input fields (by role OR subrole) never carry a value in snapshots (defense in depth if a driver misbehaves).
+  if (!secureField && typeof record.value === 'string' && record.value.length > 0) {
     element.value = record.value.length > COMPUTER_TOOL_LIMITS.maxWindowValueChars
       ? record.value.slice(0, COMPUTER_TOOL_LIMITS.maxWindowValueChars)
       : record.value

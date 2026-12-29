@@ -249,6 +249,9 @@ test('worker message flow: fake Mac window read -> single AX press -> re-read, l
         workspaceSessionId: 'sess-window-1',
         tool,
         arguments: args,
+        ...(tool === 'computer.read_window' || tool === 'computer.act_window'
+          ? { targetPolicy: { sensitiveActions: 'ask' as const } }
+          : {}),
         timeoutMs: 15_000,
         at: '2026-12-29T00:00:00.000Z',
       },

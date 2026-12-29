@@ -1,5 +1,5 @@
 // [INPUT]: Local worker HTTP method, socket remote address/local port, and Host/Origin/Referer/Sec-Fetch/Content-Type/Accept headers.
-// [OUTPUT]: Fail-closed local worker write authorization and trusted local action-event subscription decisions that block cross-origin, simple-form, DNS-rebinding, browser-origin, and non-loopback callers.
+// [OUTPUT]: Fail-closed local worker write authorization and loopback-only action-event subscriber decisions that block cross-origin, simple-form, DNS-rebinding, browser-origin, and non-loopback callers (browser filtering is not local-process authentication).
 // [POS]: Centralized trust boundary for state-changing local worker HTTP endpoints, host API writes, and the read-only overlay SSE stream.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -293,7 +293,7 @@ export type LocalActionEventSubscriptionDenyCode =
   | 'unsupported_accept'
 
 export type LocalActionEventSubscriptionAuthorization =
-  | { allowed: true; reason: 'trusted_local_action_subscriber' }
+  | { allowed: true; reason: 'loopback_action_subscriber' }
   | { allowed: false; statusCode: 403 | 405 | 406; code: LocalActionEventSubscriptionDenyCode; message: string }
 
 const BROWSER_FETCH_METADATA_HEADERS = [
@@ -314,12 +314,15 @@ const acceptEventStream = (headers: LocalWorkerWriteAuthorizationInput['headers'
 }
 
 /**
- * Trusted local subscriber gate for the read-only overlay action-event SSE stream.
+ * Loopback-only subscriber gate for the read-only overlay action-event SSE stream.
  * The desktop main-process bridge (Node fetch) opens literal
  * `http://127.0.0.1:<port>/api/host/action-events` with `Accept: text/event-stream`,
  * `Sec-Fetch-Mode: cors` and no origin/browser metadata. Browsers attach `Origin` (plus
  * `Sec-Fetch-Site`/`Dest`), including DNS-rebound pages that hit loopback with a foreign `Host`;
  * those fail closed before any SSE headers or events are written.
+ *
+ * This filters browsers and rebound hosts only. It does not authenticate other same-user local
+ * processes (no shared secret in the unchanged desktop bridge); event minimization is the boundary.
  */
 export const authorizeLocalActionEventSubscription = (
   input: LocalWorkerWriteAuthorizationInput,
@@ -399,5 +402,5 @@ export const authorizeLocalActionEventSubscription = (
     }
   }
 
-  return { allowed: true, reason: 'trusted_local_action_subscriber' }
+  return { allowed: true, reason: 'loopback_action_subscriber' }
 }

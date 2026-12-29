@@ -29,6 +29,7 @@ export interface FakeWindowAccessibilityState {
   text: string
   pressed: number
   textWrites: number
+  fieldSecure: boolean
 }
 
 export type FakeWindowAccessibilityDriver = HostComputerWindowAccessibility & {
@@ -38,6 +39,8 @@ export type FakeWindowAccessibilityDriver = HostComputerWindowAccessibility & {
   getReleases(): number
   getSnapshotCount(): number
   setAccessibilityGranted(granted: boolean): void
+  /** Make the editable field secure (role stays AXTextField, subrole becomes AXSecureTextField). */
+  setFieldSecure(secure: boolean): void
   setWindowPatch(patch: Partial<ComputerWindowInfo>): void
   removeWindow(): void
   restoreWindow(patch?: Partial<ComputerWindowInfo>): void
@@ -65,6 +68,7 @@ export const createFakeWindowAccessibilityDriver = (options: {
   snapshotTtlMs?: number
   accessibilityGranted?: boolean
   actDelayMs?: number
+  readDelayMs?: number
 } = {}): FakeWindowAccessibilityDriver => {
   const now = options.now ?? (() => Date.now())
   const snapshotTtlMs = options.snapshotTtlMs ?? COMPUTER_TOOL_LIMITS.windowSnapshotTtlMs
@@ -75,7 +79,7 @@ export const createFakeWindowAccessibilityDriver = (options: {
   let releases = 0
   let snapshotCounter = 0
   const actions: Array<Record<string, unknown>> = []
-  const state: FakeWindowAccessibilityState = { count: 0, text: 'initial', pressed: 0, textWrites: 0 }
+  const state: FakeWindowAccessibilityState = { count: 0, text: 'initial', pressed: 0, textWrites: 0, fieldSecure: false }
   const snapshots = new Map<string, {
     windowId: string
     window: ComputerWindowInfo
@@ -122,12 +126,13 @@ export const createFakeWindowAccessibilityDriver = (options: {
         parentRef: 'e0',
         depth: 1,
         role: 'AXTextField',
+        ...(state.fieldSecure ? { subrole: 'AXSecureTextField' } : {}),
         title: 'Message',
-        value: state.text,
+        ...(state.fieldSecure ? {} : { value: state.text }),
         enabled: true,
         focused: false,
         bounds: rect(x + 40, y + 200, 240, 28),
-        actions: ['AXPress', 'AXConfirm'],
+        ...(state.fieldSecure ? {} : { actions: ['AXPress', 'AXConfirm'] }),
       },
       {
         ref: 'e4',
@@ -195,6 +200,9 @@ export const createFakeWindowAccessibilityDriver = (options: {
       accessibilityGranted = granted
       if (!granted) snapshots.clear()
     },
+    setFieldSecure(secure) {
+      state.fieldSecure = secure
+    },
     setWindowPatch(patch) {
       windowInfo = { ...windowInfo, ...patch, bounds: patch.bounds ? { ...patch.bounds } : { ...windowInfo.bounds } }
       ;(driver as { windowInfo: ComputerWindowInfo }).windowInfo = windowInfo
@@ -219,10 +227,23 @@ export const createFakeWindowAccessibilityDriver = (options: {
     async readWindow(request: WindowAccessibilityReadRequest): Promise<RawWindowSnapshot> {
       assertPermission()
       pruneExpired()
-      actions.push({ type: 'read', windowId: request.windowId })
+      if (request.signal?.aborted) {
+        throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+      }
+      if (!request.targetPolicy) {
+        throw new HostComputerDriverError('permission_denied', '缺少目标窗口权限策略，无法确认读取权限。')
+      }
       if (!windowPresent || windowInfo.windowId !== request.windowId || !windowInfo.isOnScreen) {
         throw new HostComputerDriverError('window_not_found', '目标窗口不存在或已不在屏幕上。')
       }
+      enforceTargetWindowPolicy(windowInfo, request.targetPolicy)
+      if (options.readDelayMs && options.readDelayMs > 0) {
+        await sleep(options.readDelayMs)
+        if (request.signal?.aborted) {
+          throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+        }
+      }
+      actions.push({ type: 'read', windowId: request.windowId })
       const limits = resolveWindowSnapshotLimits({ maxDepth: request.maxDepth, maxElements: request.maxElements })
       const all = buildElements({ ...limits, maxElements: COMPUTER_TOOL_LIMITS.maxWindowSnapshotElements })
       const elements = all.slice(0, limits.maxElements)
@@ -264,6 +285,17 @@ export const createFakeWindowAccessibilityDriver = (options: {
       const target = before.find((element) => element.ref === request.ref)
       if (!target) {
         throw new HostComputerDriverError('stale_snapshot', '元素引用不在该窗口快照中，请重新读取窗口。')
+      }
+      // Live identity check mirrors the macOS sidecar: role OR subrole changes (including a normal
+      // field becoming AXSecureTextField) stop before any action is attempted.
+      const liveTarget = buildElements().find((element) => element.ref === target.ref)
+      if (!liveTarget || liveTarget.role !== target.role || (liveTarget.subrole ?? '') !== (target.subrole ?? '')) {
+        actions.push({ type: 'act_rejected', reason: 'target_changed', windowId: request.windowId })
+        throw new HostComputerDriverError('target_changed', '目标元素身份已变化，操作已停止。')
+      }
+      if (liveTarget.role === 'AXSecureTextField' || liveTarget.subrole === 'AXSecureTextField') {
+        actions.push({ type: 'act_rejected', reason: 'element_action_unsupported', windowId: request.windowId })
+        throw new HostComputerDriverError('element_action_unsupported', '安全输入字段不允许脚本操作。')
       }
       if (target.enabled === false) {
         throw new HostComputerDriverError('element_action_unsupported', '目标元素当前不可用。')

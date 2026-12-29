@@ -1,5 +1,5 @@
 // [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, host/enroll client helpers, and trusted local overlay subscribers.
-// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop, and a GET-only minimized SSE action stream that rejects browser Origin/Host/fetch-metadata before any headers.
+// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop, and a GET-only minimized SSE action stream that rejects browser Origin/Host/fetch-metadata before any headers (loopback/browser filtering, not local-process authentication).
 // [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1/P2).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -113,8 +113,9 @@ export const handleHostLocalApiRequest = async (params: {
   }
 
   // Local overlay stream: text-free, image-free action events (cursor coordinates, target window,
-  // display, session, stop semantics). Read-only; only trusted local non-browser subscribers that
-  // match the desktop main-process bridge shape pass the auth gate before any SSE headers are sent.
+  // display, session, stop semantics). Read-only loopback stream; browser/rebound-host requests that
+  // do not match the desktop main-process bridge shape are rejected before any SSE headers are sent.
+  // This does not authenticate same-user non-browser local processes; no shared secret is used.
   if (url.pathname === COMPUTER_LOCAL_ACTION_EVENTS_PATH) {
     const authorization = authorizeLocalActionEventSubscription({
       method: request.method,

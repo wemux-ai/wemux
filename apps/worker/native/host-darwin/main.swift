@@ -1219,9 +1219,17 @@ private func axBounds(_ element: AXUIElement) -> CGRect? {
     return CGRect(origin: point, size: size)
 }
 
-private func axValueText(_ element: AXUIElement, role: String) -> (text: String?, truncated: Bool) {
-    // Secure input fields never expose their value through snapshots.
-    if role == "AXSecureTextField" {
+private func axSubroleText(_ element: AXUIElement) -> String? {
+    axStringTruncated(axStringAttribute(element, kAXSubroleAttribute), 64)
+}
+
+private func isSecureAXField(role: String, subrole: String?) -> Bool {
+    role == "AXSecureTextField" || subrole == "AXSecureTextField"
+}
+
+private func axValueText(_ element: AXUIElement, role: String, subrole: String? = nil) -> (text: String?, truncated: Bool) {
+    // Secure input fields (by role OR subrole) never expose their value through snapshots.
+    if isSecureAXField(role: role, subrole: subrole) {
         return (nil, false)
     }
     var value: CFTypeRef?
@@ -1306,6 +1314,7 @@ final class WindowAccessibilityController {
         let ref: String
         let element: AXUIElement
         let role: String
+        let subrole: String?
         let boundsDict: [String: Any]?
     }
 
@@ -1408,11 +1417,13 @@ final class WindowAccessibilityController {
             }
             let ref = "e\(dicts.count)"
             let role = axStringAttribute(item.element, kAXRoleAttribute) ?? "AXUnknown"
+            let subrole = axSubroleText(item.element)
+            let secureField = isSecureAXField(role: role, subrole: subrole)
             var entry: [String: Any] = ["ref": ref, "depth": item.depth, "role": String(role.prefix(64))]
             if let parentRef = item.parentRef {
                 entry["parentRef"] = parentRef
             }
-            if let subrole = axStringTruncated(axStringAttribute(item.element, kAXSubroleAttribute), 64) {
+            if let subrole = subrole {
                 entry["subrole"] = subrole
             }
             if let title = axStringTruncated(axStringAttribute(item.element, kAXTitleAttribute), maxTitleChars) {
@@ -1421,11 +1432,13 @@ final class WindowAccessibilityController {
             if let description = axStringTruncated(axStringAttribute(item.element, kAXDescriptionAttribute), maxTitleChars) {
                 entry["description"] = description
             }
-            let value = axValueText(item.element, role: role)
-            if let text = value.text {
-                entry["value"] = String(text.prefix(maxValueChars))
-                if value.truncated || text.count > maxValueChars {
-                    entry["valueTruncated"] = true
+            if !secureField {
+                let value = axValueText(item.element, role: role, subrole: subrole)
+                if let text = value.text {
+                    entry["value"] = String(text.prefix(maxValueChars))
+                    if value.truncated || text.count > maxValueChars {
+                        entry["valueTruncated"] = true
+                    }
                 }
             }
             if let enabled = axBoolAttribute(item.element, kAXEnabledAttribute) {
@@ -1454,8 +1467,8 @@ final class WindowAccessibilityController {
                 entry["actions"] = actions
             }
             dicts.append(entry)
-            stored.append(StoredElement(ref: ref, element: item.element, role: role, boundsDict: boundsDict))
-            if item.depth < maxDepth && role != "AXSecureTextField" {
+            stored.append(StoredElement(ref: ref, element: item.element, role: role, subrole: subrole, boundsDict: boundsDict))
+            if item.depth < maxDepth && !secureField {
                 let children = axChildren(item.element)
                 for child in children.reversed() {
                     stack.append((child, item.depth + 1, ref))
@@ -1546,9 +1559,17 @@ final class WindowAccessibilityController {
         guard let target = snapshot.elements.first(where: { $0.ref == ref }) else {
             return (nil, "stale_snapshot", false)
         }
-        // The element must still be the same kind of live element before the single action.
+        // The element must still be the same kind of live element before the single action:
+        // both role and subrole must match, including a normal field that became AXSecureTextField.
         guard let liveRole = axStringAttribute(target.element, kAXRoleAttribute), liveRole == target.role else {
             return (nil, "target_changed", false)
+        }
+        let liveSubrole = axSubroleText(target.element)
+        guard (liveSubrole ?? "") == (target.subrole ?? "") else {
+            return (nil, "target_changed", false)
+        }
+        if isSecureAXField(role: liveRole, subrole: liveSubrole) {
+            return (nil, "element_action_unsupported", false)
         }
         if let enabled = axBoolAttribute(target.element, kAXEnabledAttribute), enabled == false {
             return (nil, "element_action_unsupported", false)

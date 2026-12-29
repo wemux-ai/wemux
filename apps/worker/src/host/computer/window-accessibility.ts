@@ -55,6 +55,9 @@ export interface WindowAccessibilityReadRequest {
   windowId: string
   maxDepth?: number
   maxElements?: number
+  /** Control-plane policy for the target window's app; re-checked before reading. */
+  targetPolicy?: ComputerTargetWindowPolicy
+  signal?: AbortSignal
 }
 
 export interface WindowAccessibilityActRequest {

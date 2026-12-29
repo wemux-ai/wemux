@@ -40,6 +40,19 @@ test('window snapshot normalization bounds sizes, drops secure values, and rejec
   assert.deepEqual(secure?.actions, ['AXPress'])
   assert.deepEqual(secure?.bounds, { x: 10, y: 20, width: 100, height: 24 })
 
+  // AXTextField + AXSecureTextField subrole is also a secure field and must redact its value.
+  const secureBySubrole = normalizeWindowSnapshotElement({
+    ref: 'e9',
+    role: 'AXTextField',
+    subrole: 'AXSecureTextField',
+    title: 'Password',
+    value: 'subrole-secret',
+    enabled: true,
+  })
+  assert.ok(secureBySubrole)
+  assert.equal(secureBySubrole?.subrole, 'AXSecureTextField')
+  assert.equal(secureBySubrole?.value, undefined, 'secure subrole never carries a value')
+
   const longValue = 'x'.repeat(450)
   const text = normalizeWindowSnapshotElement({ ref: 'e2', role: 'AXStaticText', value: longValue, enabled: true })
   assert.equal(text?.value?.length, 400)
@@ -124,6 +137,10 @@ test('read_window/act_window policies, redaction and argument validation are wir
   }
   assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions }).decision, 'allow')
   assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions: { ...permissions, windowInfo: false } }).decision, 'deny')
+  assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions: { ...permissions, deniedApps: ['notes'] }, activeWindow: { appName: 'Notes', bundleId: 'com.apple.Notes', title: 'Scratch' } }).reason, 'app_denied')
+  assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions: { ...permissions, allowedApps: ['safari'] }, activeWindow: { appName: 'Notes', bundleId: 'com.apple.Notes', title: 'Scratch' } }).reason, 'app_not_allowed')
+  assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions, activeWindow: { appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' } }).decision, 'ask')
+  assert.equal(classifyComputerToolRisk({ tool: 'computer.read_window', args: { windowId: '4242' }, permissions: { ...permissions, sensitiveActions: 'deny' }, activeWindow: { appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' } }).decision, 'deny')
   assert.equal(classifyComputerToolRisk({ tool: 'computer.act_window', args: { windowId: '4242' }, permissions: { ...permissions, input: false } }).decision, 'deny')
   assert.equal(classifyComputerToolRisk({ tool: 'computer.act_window', args: { windowId: '4242' }, permissions: { ...permissions, allowedApps: ['safari'] }, activeWindow: { appName: 'Notes', bundleId: 'com.apple.Notes', title: 'Scratch' } }).reason, 'app_not_allowed')
 

@@ -358,6 +358,21 @@ export const classifyComputerToolRisk = (params: {
     if ((tool === 'computer.list_windows' || tool === 'computer.active_window' || tool === 'computer.read_window' || tool === 'computer.info') && !permissions.windowInfo && tool !== 'computer.info') {
       return { tier: 'read_only', decision: 'deny', reason: 'permission_denied' }
     }
+    if (tool === 'computer.read_window') {
+      // Window snapshots may expose document/UI content, so reads use the same target-app and
+      // sensitive-window classification as window-targeted input, against the target window.
+      if (isDeniedComputerApp(permissions, activeWindow?.appName, activeWindow?.bundleId)) {
+        return { tier: 'forbidden', decision: 'deny', reason: 'app_denied' }
+      }
+      if (!isAllowedComputerApp(permissions, activeWindow?.appName, activeWindow?.bundleId)) {
+        return { tier: 'forbidden', decision: 'deny', reason: 'app_not_allowed' }
+      }
+      if (isSensitiveComputerApp(activeWindow)) {
+        return permissions.sensitiveActions === 'deny'
+          ? { tier: 'sensitive', decision: 'deny', reason: 'sensitive_actions_denied' }
+          : { tier: 'sensitive', decision: 'ask', reason: 'sensitive_app_requires_approval' }
+      }
+    }
     return { tier: 'read_only', decision: 'allow', reason: 'read_only' }
   }
 

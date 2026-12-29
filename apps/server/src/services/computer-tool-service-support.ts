@@ -224,6 +224,12 @@ export const buildApprovalCopy = (
       prompt: `动作：${tool}\n原因：${reason}\n窗口：${typeof args.windowId === 'string' ? args.windowId : '未知'}\n元素：${typeof args.ref === 'string' ? args.ref : '未知'}\n操作：${action}\n目标窗口所属应用可能包含敏感信息，请确认后再允许。`,
     }
   }
+  if (tool === 'computer.read_window') {
+    return {
+      title: 'BOT 请求读取指定窗口的无障碍内容',
+      prompt: `动作：${tool}\n原因：${reason}\n窗口：${typeof args.windowId === 'string' ? args.windowId : '未知'}\n目标窗口所属应用或标题可能包含敏感信息（密码框值始终隐藏），请确认后再允许读取。`,
+    }
+  }
   return {
     title: `BOT 请求执行电脑操作：${tool.replace('computer.', '')}`,
     prompt: `动作：${tool}\n原因：${reason}\n目标：当前前台应用可能包含敏感信息，请确认后再允许。`,

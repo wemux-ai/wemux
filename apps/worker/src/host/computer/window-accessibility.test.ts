@@ -68,6 +68,9 @@ const makeRequest = (
       workspaceSessionId: 'ws-session-1',
       tool,
       arguments: args,
+      ...(tool === 'computer.read_window' || tool === 'computer.act_window'
+        ? { targetPolicy: { sensitiveActions: 'ask' as const } }
+        : {}),
       timeoutMs: 15_000,
       at: '2026-12-29T00:00:00.000Z',
       ...callOverrides,
@@ -360,10 +363,18 @@ test('permission loss and live target policy deny or ask before the action is se
   assert.equal(readRevoked.ok, false)
   if (!readRevoked.ok) assert.equal(readRevoked.error?.code, 'accessibility_permission_denied')
 
-  // Sensitive target window requires an explicit approval flag in the target policy.
+  // Sensitive target window requires an explicit approval flag before reading and before acting.
   windowAccessibility.setAccessibilityGranted(true)
   windowAccessibility.setWindowPatch({ appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' })
-  const sensitiveRead = await read('req-read-sensitive')
+  const sensitiveReadDenied = await read('req-read-sensitive-denied')
+  assert.equal(sensitiveReadDenied.ok, false)
+  if (!sensitiveReadDenied.ok) assert.equal(sensitiveReadDenied.error?.code, 'approval_required')
+  assert.equal(windowAccessibility.state.pressed, 0)
+
+  const approvedRead = (requestId: string) => controller.handleRequest(makeRequest(requestId, 'computer.read_window', { windowId: 'fake-window-2' }, {
+    call: { targetPolicy: { sensitiveActions: 'ask', sensitiveApprovalGranted: true } },
+  }))
+  const sensitiveRead = await approvedRead('req-read-sensitive')
   assert.equal(sensitiveRead.ok, true)
   if (!sensitiveRead.ok) return
   const needsApproval = await act('req-act-sensitive-ask', sensitiveRead.result?.snapshotId as string, {
@@ -371,8 +382,9 @@ test('permission loss and live target policy deny or ask before the action is se
   })
   assert.equal(needsApproval.ok, false)
   if (!needsApproval.ok) assert.equal(needsApproval.error?.code, 'approval_required')
+  assert.equal(windowAccessibility.state.pressed, 0)
 
-  const sensitiveRead2 = await read('req-read-sensitive-2')
+  const sensitiveRead2 = await approvedRead('req-read-sensitive-2')
   assert.equal(sensitiveRead2.ok, true)
   if (!sensitiveRead2.ok) return
   const approved = await act('req-act-sensitive-approved', sensitiveRead2.result?.snapshotId as string, {
@@ -381,7 +393,7 @@ test('permission loss and live target policy deny or ask before the action is se
   assert.equal(approved.ok, true)
   assert.equal(windowAccessibility.state.pressed, 1)
 
-  const sensitiveRead3 = await read('req-read-sensitive-3')
+  const sensitiveRead3 = await approvedRead('req-read-sensitive-3')
   assert.equal(sensitiveRead3.ok, true)
   if (!sensitiveRead3.ok) return
   const denied = await act('req-act-denied', sensitiveRead3.result?.snapshotId as string, {
@@ -515,4 +527,98 @@ test('lease release, lease expiry, and emergency reset each stop further sends a
   assert.equal(afterStop.ok, false)
   if (!afterStop.ok) assert.equal(afterStop.error?.code, 'control_lost')
   assert.equal(stopHarness.windowAccessibility.state.pressed, 0)
+})
+
+test('normal field becoming secure after snapshot stops before write; secure reads omit value and report subrole', async () => {
+  const { controller, windowAccessibility, hub } = createHarness()
+  grantBotLease(controller)
+  const normal = await controller.handleRequest(makeRequest('req-read-normal-field', 'computer.read_window', { windowId: 'fake-window-2' }))
+  assert.equal(normal.ok, true)
+  if (!normal.ok) return
+  const normalField = (normal.result?.elements as Array<{ ref: string; value?: string; subrole?: string }>).find((element) => element.ref === 'e3')
+  assert.equal(normalField?.value, 'initial')
+  assert.equal(normalField?.subrole, undefined)
+
+  // Same ref/role, but the live subrole becomes AXSecureTextField after the snapshot.
+  windowAccessibility.setFieldSecure(true)
+  const secretWrite = 'must-not-write-into-secure'
+  const blocked = await controller.handleRequest(makeRequest('req-act-field-became-secure', 'computer.act_window', {
+    windowId: 'fake-window-2',
+    snapshotId: normal.result?.snapshotId,
+    ref: 'e3',
+    action: 'set_text',
+    text: secretWrite,
+  }, leaseFields))
+  assert.equal(blocked.ok, false)
+  if (!blocked.ok) assert.equal(blocked.error?.code, 'target_changed')
+  assert.equal(windowAccessibility.state.textWrites, 0)
+  assert.equal(windowAccessibility.state.text, 'initial')
+  assert.equal(windowAccessibility.actions.some((action) => action.type === 'act'), false)
+  assert.equal(hub.getRecent().length, 0)
+  assert.equal(JSON.stringify(blocked).includes(secretWrite), false)
+
+  // A fresh read reports the secure subrole, omits the value and still never emits local events.
+  const secure = await controller.handleRequest(makeRequest('req-read-secure-field', 'computer.read_window', { windowId: 'fake-window-2' }))
+  assert.equal(secure.ok, true)
+  if (!secure.ok) return
+  const secureField = (secure.result?.elements as Array<{ ref: string; role: string; subrole?: string; value?: string }>).find((element) => element.ref === 'e3')
+  assert.equal(secureField?.role, 'AXTextField')
+  assert.equal(secureField?.subrole, 'AXSecureTextField')
+  assert.equal(secureField?.value, undefined)
+  assert.equal(JSON.stringify(secure.result).includes('initial'), false)
+  assert.equal(hub.getRecent().length, 0)
+
+  // Even a snapshot taken while secure cannot be used for set_text.
+  const secureAct = await controller.handleRequest(makeRequest('req-act-secure', 'computer.act_window', {
+    windowId: 'fake-window-2',
+    snapshotId: secure.result?.snapshotId,
+    ref: 'e3',
+    action: 'set_text',
+    text: secretWrite,
+  }, leaseFields))
+  assert.equal(secureAct.ok, false)
+  if (!secureAct.ok) assert.equal(secureAct.error?.code, 'element_action_unsupported')
+  assert.equal(windowAccessibility.state.textWrites, 0)
+  assert.equal(JSON.stringify(secureAct).includes(secretWrite), false)
+})
+
+test('read_window requires confirmable target policy and a non-aborted signal before touching the fake driver', async () => {
+  const { controller, windowAccessibility } = createHarness()
+  const missingPolicyBase = makeRequest('req-read-no-policy', 'computer.read_window', { windowId: 'fake-window-2' })
+  const missingPolicy = await controller.handleRequest({
+    ...missingPolicyBase,
+    call: { ...missingPolicyBase.call, targetPolicy: undefined },
+  })
+  assert.equal(missingPolicy.ok, false)
+  if (!missingPolicy.ok) assert.equal(missingPolicy.error?.code, 'permission_denied')
+
+  const deniedBase = makeRequest('req-read-denied-app', 'computer.read_window', { windowId: 'fake-window-2' })
+  const denied = await controller.handleRequest({
+    ...deniedBase,
+    call: { ...deniedBase.call, targetPolicy: { deniedApps: ['safari'], sensitiveActions: 'ask' } },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) assert.equal(denied.error?.code, 'permission_denied')
+
+  const askBase = makeRequest('req-read-ask-app', 'computer.read_window', { windowId: 'fake-window-2' })
+  windowAccessibility.setWindowPatch({ appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' })
+  const ask = await controller.handleRequest({
+    ...askBase,
+    call: { ...askBase.call, targetPolicy: { sensitiveActions: 'ask' } },
+  })
+  assert.equal(ask.ok, false)
+  if (!ask.ok) assert.equal(ask.error?.code, 'approval_required')
+
+  // Controller owns abort signals internally; verify the fake driver itself also refuses an aborted signal
+  // before recording/reading anything.
+  const aborted = new AbortController()
+  aborted.abort()
+  const readHarness = createHarness()
+  const blocked = await readHarness.windowAccessibility.readWindow({
+    windowId: 'fake-window-2',
+    targetPolicy: { sensitiveActions: 'ask' },
+    signal: aborted.signal,
+  }).then(() => null, (error: { code?: string }) => error)
+  assert.equal(blocked?.code, 'control_lost')
+  assert.equal(readHarness.windowAccessibility.actions.some((action) => action.type === 'read'), false)
 })

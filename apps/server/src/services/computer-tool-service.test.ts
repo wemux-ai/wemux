@@ -471,6 +471,7 @@ test('read_window is read-only (no lease), requires windowInfo permission, and n
   assert.equal(harness.adapter.calls[0]?.call.tool, 'computer.read_window')
   assert.equal(harness.adapter.calls[0]?.leaseId, undefined)
   assert.equal(harness.adapter.leaseStates.length, 0)
+  assert.deepEqual(harness.adapter.calls[0]?.call.targetPolicy, { sensitiveActions: 'ask', sensitiveApprovalGranted: false })
 
   const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
   assert.equal(binding.ok, true)
@@ -497,6 +498,113 @@ test('read_window is read-only (no lease), requires windowInfo permission, and n
   })
   assert.equal(spoofed.ok, false)
   if (!spoofed.ok) assert.equal(spoofed.error.code, 'invalid_arguments')
+})
+
+test('read_window classifies the target app/sensitive window, fails closed when the window cannot be confirmed, and never leaks snapshot values into audit/events', async () => {
+  const secretValue = 'snapshot-only-secret-value'
+  const harness = await createHarness({ windows: [targetTestWindow] })
+  const originalExecute = harness.adapter.executeTool.bind(harness.adapter)
+  let executionCount = 0
+  harness.adapter.executeTool = async (computerId, payload) => {
+    if (payload.call.tool === 'computer.read_window') executionCount += 1
+    const response = await originalExecute(computerId, payload)
+    if (payload.call.tool === 'computer.read_window' && response.ok) {
+      response.result = {
+        ...(response.result ?? {}),
+        elements: [{ ref: 'e1', role: 'AXStaticText', value: secretValue }],
+      }
+    }
+    return response
+  }
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  const bindingId = binding.ok && binding.value.binding ? binding.value.binding.id : 'binding-1'
+
+  // Denied app is rejected before any worker read.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, { permissions: { deniedApps: ['notes'] } })
+  const denied = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) {
+    assert.equal(denied.error.code, 'permission_denied')
+    assert.match(denied.error.message, /app_denied/)
+  }
+  assert.equal(executionCount, 0)
+
+  // allowedApps excluding the target app is rejected.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, { permissions: { deniedApps: [], allowedApps: ['safari'] } })
+  const notAllowed = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(notAllowed.ok, false)
+  if (!notAllowed.ok) {
+    assert.equal(notAllowed.error.code, 'permission_denied')
+    assert.match(notAllowed.error.message, /app_not_allowed/)
+  }
+  assert.equal(executionCount, 0)
+
+  // Sensitive app requires the existing owner approval before read; approval is single-use and policy-scoped.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, {
+    permissions: { deniedApps: [], allowedApps: undefined, sensitiveActions: 'ask' },
+  })
+  harness.adapter.listWindows = async () => [{ ...targetTestWindow, appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' }]
+  const pending = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' }, sessionId: 'session-main-read',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 1)
+  const approval = harness.approvalNotifierRecords[0]!
+  assert.equal(approval.tool, 'computer.read_window')
+  assert.equal(approval.reason, 'sensitive_app_requires_approval')
+  assert.match(approval.title, /读取指定窗口/)
+  assert.equal(executionCount, 0)
+  assert.equal(harness.adapter.calls.length, 0)
+  const approved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+  assert.equal(approved.ok, true)
+  const read = await pending
+  assert.equal(read.ok, true)
+  if (!read.ok) return
+  assert.equal(executionCount, 1)
+  assert.deepEqual(harness.adapter.calls[0]?.call.targetPolicy, { sensitiveActions: 'ask', sensitiveApprovalGranted: true })
+  // The tool result deliberately carries snapshot values for the caller, but audits/events never do.
+  assert.equal(JSON.stringify(read.result).includes(secretValue), true)
+  assert.equal(JSON.stringify(await harness.state.audits).includes(secretValue), false)
+  assert.equal(JSON.stringify(harness.events.getRecentEvents('computer-1', 50)).includes(secretValue), false)
+
+  // Missing listWindows, listWindows failure, missing target and incomplete metadata all fail closed.
+  const noList = await createHarness()
+  const noListResult = await noList.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(noListResult.ok, false)
+  if (!noListResult.ok) assert.equal(noListResult.error.code, 'action_failed')
+  assert.equal(noList.adapter.calls.length, 0)
+
+  const failingList = await createHarness({ windows: [targetTestWindow] })
+  failingList.adapter.listWindows = async () => { throw new Error('window enumeration failed') }
+  const failedListResult = await failingList.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(failedListResult.ok, false)
+  if (!failedListResult.ok) assert.match(failedListResult.error.message, /无法确认目标窗口/)
+  assert.equal(failingList.adapter.calls.length, 0)
+
+  const missingWindow = await createHarness({ windows: [] })
+  const missingResult = await missingWindow.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(missingResult.ok, false)
+  if (!missingResult.ok) assert.equal(missingResult.error.code, 'window_not_found')
+  assert.equal(missingWindow.adapter.calls.length, 0)
+
+  const incompleteMeta = await createHarness({ windows: [{ ...targetTestWindow, appName: '', bundleId: '', title: '' }] })
+  const incompleteResult = await incompleteMeta.toolService.handleToolCall({
+    ownerUserId: 'user-a', botId: 'bot-a', tool: 'computer.read_window', args: { windowId: '4242' },
+  })
+  assert.equal(incompleteResult.ok, false)
+  if (!incompleteResult.ok) assert.equal(incompleteResult.error.code, 'action_failed')
+  assert.equal(incompleteMeta.adapter.calls.length, 0)
 })
 
 test('act_window acquires a lease, classifies the target window app (not the frontmost), and passes target policy to worker', async () => {

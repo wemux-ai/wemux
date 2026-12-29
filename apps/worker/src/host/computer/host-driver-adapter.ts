@@ -173,13 +173,42 @@ const mapWindowAccessibilityError = (error: unknown): HostComputerDriverError =>
   return new HostComputerDriverError(code, message, { ...(partial ? { partial: true } : {}) })
 }
 
+const stopBeforeNativeCall = (signal?: AbortSignal) => {
+  if (signal?.aborted) {
+    throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+  }
+}
+
 const createHostDriverWindowAccessibility = (driver: HostDriver): HostComputerWindowAccessibility | undefined => {
   if (!driver.readWindowAX || !driver.actWindowAX) {
     return undefined
   }
+  const preflightLiveTarget = async (
+    request: { windowId: string; targetPolicy?: import('@shared/types').ComputerTargetWindowPolicy; signal?: AbortSignal },
+    missingCode: 'window_not_found' | 'target_changed',
+  ) => {
+    stopBeforeNativeCall(request.signal)
+    if (!request.targetPolicy) {
+      throw new HostComputerDriverError('permission_denied', '缺少目标窗口权限策略，无法确认读取或操作权限。')
+    }
+    const windows = await driver.listWindows({ includeOffscreen: false })
+    // A human takeover while the live window lookup was awaited aborts before any native AX call.
+    stopBeforeNativeCall(request.signal)
+    const liveWindow = windows.find((window) => window.windowId === request.windowId)
+    if (!liveWindow || !(liveWindow.appName.trim() || liveWindow.bundleId?.trim())) {
+      throw new HostComputerDriverError(missingCode, missingCode === 'window_not_found'
+        ? '目标窗口不存在或已不在屏幕上。'
+        : '目标窗口不存在、元数据不完整或已不在屏幕上。')
+    }
+    enforceTargetWindowPolicy(liveWindow, request.targetPolicy)
+    stopBeforeNativeCall(request.signal)
+    return liveWindow
+  }
   return {
     async readWindow(request) {
       try {
+        await preflightLiveTarget(request, 'window_not_found')
+        stopBeforeNativeCall(request.signal)
         const response = await driver.readWindowAX!({
           windowId: request.windowId,
           ...(request.maxDepth !== undefined ? { maxDepth: request.maxDepth } : {}),
@@ -199,14 +228,8 @@ const createHostDriverWindowAccessibility = (driver: HostDriver): HostComputerWi
     },
     async actWindow(request) {
       try {
-        if (request.targetPolicy) {
-          const windows = await driver.listWindows({ includeOffscreen: false })
-          const liveWindow = windows.find((window) => window.windowId === request.windowId)
-          if (!liveWindow) {
-            throw new HostComputerDriverError('target_changed', '目标窗口不存在或已不在屏幕上。')
-          }
-          enforceTargetWindowPolicy(liveWindow, request.targetPolicy)
-        }
+        await preflightLiveTarget(request, 'target_changed')
+        stopBeforeNativeCall(request.signal)
         const response = await driver.actWindowAX!({
           windowId: request.windowId,
           snapshotId: request.snapshotId,

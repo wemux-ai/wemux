@@ -353,12 +353,25 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       return windowAccessibility
     }
 
+    const requireTargetWindowPolicy = (call: ComputerToolCallContext) => {
+      if (!call.targetPolicy) {
+        throw new HostComputerDriverError('permission_denied', '缺少目标窗口权限策略，无法确认读取或操作权限。')
+      }
+      return call.targetPolicy
+    }
+
     if (tool === 'computer.read_window') {
       const ax = requireWindowAccessibility()
+      const targetPolicy = requireTargetWindowPolicy(call)
+      if (signal.aborted) {
+        throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+      }
       const raw = await ax.readWindow({
         windowId: String(args.windowId),
         maxDepth: typeof args.maxDepth === 'number' ? args.maxDepth : undefined,
         maxElements: typeof args.maxElements === 'number' ? args.maxElements : undefined,
+        targetPolicy,
+        signal,
       })
       if (signal.aborted) {
         throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
@@ -384,6 +397,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       const snapshotId = String(args.snapshotId)
       const ref = String(args.ref)
       const action = args.action as ComputerWindowActInput
+      const targetPolicy = requireTargetWindowPolicy(call)
       const text = action === 'set_text' ? String(args.text ?? '') : undefined
       if (signal.aborted) {
         // Stop wins before the single action is ever sent to the sidecar.
@@ -395,7 +409,7 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
         ref,
         action,
         ...(text !== undefined ? { text } : {}),
-        ...(call.targetPolicy ? { targetPolicy: call.targetPolicy } : {}),
+        targetPolicy,
         signal,
       })
       if (signal.aborted) {

@@ -470,23 +470,29 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
 
       const permissions = normalizeComputerPermissions(resolved.binding.permissions)
       let activeWindow: import('@shared/types').ComputerWindowInfo | null = null
-      if (tool === 'computer.act_window' && permissions.enabled) {
-        // Window-targeted input: classify and gate the target window's app, never the frontmost app.
+      const windowTargetedTool = tool === 'computer.act_window' || tool === 'computer.read_window'
+      if (windowTargetedTool && permissions.enabled) {
+        // Window-targeted read/input: classify and gate the target window's app, never the frontmost app.
+        // If the live window cannot be confirmed, fail closed before any tool runs.
         const targetWindowId = typeof args.windowId === 'string' ? args.windowId : ''
-        if (typeof executors.listWindows === 'function') {
-          try {
-            const windows = await executors.listWindows(computerId)
-            activeWindow = windows.find((window) => window.windowId === targetWindowId) ?? null
-          } catch (error) {
-            return finishFailure(toolError(
-              'action_failed',
-              error instanceof Error && error.message ? `无法确认目标窗口：${error.message}` : '无法确认目标窗口。',
-              { retryable: true },
-            ))
-          }
-          if (!activeWindow) {
-            return finishFailure(toolError('window_not_found', `目标窗口不存在或当前不可见：${targetWindowId}`))
-          }
+        if (typeof executors.listWindows !== 'function') {
+          return finishFailure(toolError('action_failed', '无法确认目标窗口：当前执行器不支持窗口列表。', { retryable: true }))
+        }
+        try {
+          const windows = await executors.listWindows(computerId)
+          activeWindow = windows.find((window) => window.windowId === targetWindowId) ?? null
+        } catch (error) {
+          return finishFailure(toolError(
+            'action_failed',
+            error instanceof Error && error.message ? `无法确认目标窗口：${error.message}` : '无法确认目标窗口。',
+            { retryable: true },
+          ))
+        }
+        if (!activeWindow) {
+          return finishFailure(toolError('window_not_found', `目标窗口不存在或当前不可见：${targetWindowId}`))
+        }
+        if (!(activeWindow.appName.trim() || activeWindow.bundleId?.trim())) {
+          return finishFailure(toolError('action_failed', `无法确认目标窗口身份：${targetWindowId}`, { retryable: true }))
         }
       } else if (
         COMPUTER_INPUT_TOOLS.has(tool)
@@ -828,8 +834,8 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         }
       }
 
-      // The worker re-checks the live target window against this policy right before the single action.
-      const targetPolicy: ComputerTargetWindowPolicy | undefined = tool === 'computer.act_window'
+      // The worker re-checks the live target window against this policy right before reading or acting.
+      const targetPolicy: ComputerTargetWindowPolicy | undefined = windowTargetedTool
         ? {
             ...(permissions.allowedApps?.length ? { allowedApps: permissions.allowedApps } : {}),
             ...(permissions.deniedApps?.length ? { deniedApps: permissions.deniedApps } : {}),

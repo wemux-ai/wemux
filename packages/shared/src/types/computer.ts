@@ -284,7 +284,7 @@ export interface ComputerToolCallContext {
   arguments: Record<string, unknown>
   timeoutMs: number
   at: string
-  /** Present for window-targeted input tools; never trusted from model arguments. */
+  /** Present for window-targeted read/input tools; never trusted from model arguments. */
   targetPolicy?: ComputerTargetWindowPolicy
 }
 

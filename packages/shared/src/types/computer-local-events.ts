@@ -14,12 +14,14 @@ export const COMPUTER_LOCAL_ACTION_EVENT_VERSION = 1 as const
  * `sessionId`, `seq`, `emittedAt`, `actor`, `point{space:"desktop-logical"}`, `click`).
  * On connect the stream first sends `event: ready` with `{ v, seq }` and never replays old clicks.
  *
- * Trusted local subscriber contract (fail-closed): loopback socket, single loopback `Host` matching
- * the listening port, `Accept: text/event-stream`, no `Origin`/`Referer` and no browser
- * `Sec-Fetch-Site`/`Dest`/`User` metadata; `Sec-Fetch-Mode` is limited to `cors`, which Node fetch
- * sends. The desktop main-process bridge (Node fetch to literal 127.0.0.1) matches this shape;
- * browser pages, DNS-rebound hosts and cross-origin requests are rejected before headers. The stream
- * is GET-only, carries no CORS allow headers, and never accepts or replays writes.
+ * Loopback-only subscriber contract (browser/DNS-rebinding filtering, NOT local process authentication):
+ * loopback socket, single loopback `Host` matching the listening port, `Accept: text/event-stream`,
+ * no `Origin`/`Referer` and no browser `Sec-Fetch-Site`/`Dest`/`User` metadata; `Sec-Fetch-Mode` is
+ * limited to `cors`, which Node fetch sends. The desktop main-process bridge (Node fetch to literal
+ * 127.0.0.1) matches this shape; browser pages, DNS-rebound hosts and cross-origin requests are
+ * rejected before headers. Any same-user non-browser process on loopback is still inside the trust
+ * boundary (there is no per-process secret), so the wire stays GET-only, CORS-free, minimized and
+ * free of text/images/values.
  */
 export const COMPUTER_LOCAL_ACTION_EVENTS_PATH = '/api/host/action-events'
 export const COMPUTER_LOCAL_ACTION_EVENT_NAME = 'computer.action'

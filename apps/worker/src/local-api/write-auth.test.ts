@@ -307,7 +307,7 @@ const assertSubscriptionDenied = (
 test('authorizeLocalActionEventSubscription accepts only the trusted desktop main-process SSE request shape', () => {
   assert.deepEqual(authorizeLocalActionEventSubscription(baseSubscriptionInput), {
     allowed: true,
-    reason: 'trusted_local_action_subscriber',
+    reason: 'loopback_action_subscriber',
   })
   assert.equal(authorizeLocalActionEventSubscription({
     ...baseSubscriptionInput,
