@@ -1592,6 +1592,7 @@
       "save": "保存并重连",
       "invalidUrl": "请输入以 http:// 或 https:// 开头的完整地址。",
       "savedReconnecting": "已保存，正在重新连接…",
+      "connectFailed": "连接失败，请检查服务器地址后重试。",
       "switchHint": "切换服务器会退出当前登录状态。"
     }
   },
