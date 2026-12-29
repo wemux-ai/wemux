@@ -1,5 +1,5 @@
-// [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, and host/enroll client helpers.
-// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop; cross-origin/simple/non-loopback writes fail closed with 403 before mutation.
+// [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, host/enroll client helpers, and trusted local overlay subscribers.
+// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop, and a GET-only minimized SSE action stream that rejects browser Origin/Host/fetch-metadata before any headers.
 // [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1/P2).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -37,6 +37,7 @@ import {
   stopHostRuntime,
 } from '../host/host-manager'
 import {
+  authorizeLocalActionEventSubscription,
   authorizeLocalWorkerWriteRequest,
   isLoopbackLocalRequest,
   isStateChangingLocalApiMethod,
@@ -112,13 +113,25 @@ export const handleHostLocalApiRequest = async (params: {
   }
 
   // Local overlay stream: text-free, image-free action events (cursor coordinates, target window,
-  // display, session, stop semantics). Loopback-only via the check above; never accepts writes.
-  if (request.method === 'GET' && url.pathname === COMPUTER_LOCAL_ACTION_EVENTS_PATH) {
+  // display, session, stop semantics). Read-only; only trusted local non-browser subscribers that
+  // match the desktop main-process bridge shape pass the auth gate before any SSE headers are sent.
+  if (url.pathname === COMPUTER_LOCAL_ACTION_EVENTS_PATH) {
+    const authorization = authorizeLocalActionEventSubscription({
+      method: request.method,
+      remoteAddress: request.socket.remoteAddress,
+      localPort: request.socket.localPort,
+      headers: request.headers,
+    })
+    if (!authorization.allowed) {
+      sendJson(response, authorization.statusCode, { message: authorization.message, code: authorization.code })
+      return true
+    }
     response.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
+      'X-Content-Type-Options': 'nosniff',
     })
     response.write(`event: ${COMPUTER_LOCAL_ACTION_READY_EVENT_NAME}\ndata: ${JSON.stringify({
       v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,

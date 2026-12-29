@@ -285,7 +285,9 @@ test('worker message flow: fake Mac window read -> single AX press -> re-read, l
     const local = hostComputerLocalActionHub.getRecent()
     assert.deepEqual(local.map((event) => event.kind), ['click', 'idle'])
     assert.equal(local[0]?.sessionId, 'req-act-1')
-    assert.equal(local[0]?.workspaceSessionId, 'sess-window-1')
+    assert.equal('workspaceSessionId' in (local[0] ?? {}), false)
+    assert.equal('requestId' in (local[0] ?? {}), false)
+    assert.equal('actionId' in (local[0] ?? {}), false)
     // The in-memory fake driver is not authoritative: overlay gate must reject these synthetic events.
     assert.equal(local[0]?.origin, 'synthetic')
     assert.equal(local[0]?.authoritative, false)

@@ -15,11 +15,14 @@ import {
   type ComputerRect,
 } from '@shared/types'
 
-export type ComputerLocalActionEventDraft = Omit<ComputerLocalActionEvent, 'v' | 'seq' | 'emittedAt' | 'at'> & {
+export type ComputerLocalActionEventDraft = Omit<ComputerLocalActionEvent, 'v' | 'seq' | 'emittedAt'> & {
   emittedAt?: number
-  at?: string
-  computerId: string
 }
+
+export type ComputerLocalActionProjection = Pick<
+  ComputerLocalActionEvent,
+  'kind' | 'point' | 'click' | 'windowPoint' | 'target' | 'input' | 'outcome'
+>
 
 export interface LocalComputerActionHub {
   publish(draft: ComputerLocalActionEventDraft): ComputerLocalActionEvent
@@ -77,6 +80,10 @@ const readOutcome = (value: unknown): ComputerLocalActionEvent['outcome'] => (
     : undefined
 )
 
+const readInputAction = (value: unknown): ComputerLocalActionEvent['input'] => (
+  value === 'press' || value === 'set_text' ? value : undefined
+)
+
 /** Worker event type -> overlay wire kind. Non-pointer input maps to idle (keeps the cursor resting). */
 const overlayKindFor = (type: ComputerActionEventType, override?: ComputerLocalActionEventKind): ComputerLocalActionEventKind | null => {
   if (override) {
@@ -117,7 +124,7 @@ export const projectComputerActionEvent = (input: {
   const target: ComputerLocalWindowTarget | undefined = windowId && windowBounds
     ? { windowId, bounds: windowBounds, ...(displayId ? { displayId } : {}) }
     : undefined
-  const inputAction = readText(data.input, 24)
+  const inputAction = readInputAction(data.input)
   const click: ComputerLocalClick | undefined = kind === 'click'
     ? { button: readButton(data.button), count: readClickCount(data) }
     : undefined
@@ -127,17 +134,77 @@ export const projectComputerActionEvent = (input: {
       : undefined
     : undefined
   const outcome = readOutcome(data.outcome)
-  const chars = kind === 'idle' && isFiniteNumber(data.chars) ? Math.max(0, Math.round(data.chars)) : undefined
   return {
     kind,
     ...(point ? { point } : {}),
     ...(click ? { click } : {}),
     ...(windowPoint ? { windowPoint } : {}),
     ...(target ? { target } : {}),
-    ...(displayId ? { displayId } : {}),
     ...(inputAction ? { input: inputAction } : {}),
     ...(outcome ? { outcome } : {}),
-    ...(chars !== undefined ? { chars } : {}),
+  } satisfies ComputerLocalActionProjection
+}
+
+/** Runtime allowlist at the hub boundary: unknown/future draft keys never reach the wire. */
+const buildLocalActionEvent = (
+  draft: ComputerLocalActionEventDraft,
+  seq: number,
+  emittedAt: number,
+): ComputerLocalActionEvent => {
+  const sessionId = draft.sessionId.trim().slice(0, 128) || 'computer-action'
+  const actorId = draft.actor?.id?.trim().slice(0, 128)
+  const actorName = draft.actor?.name?.trim().slice(0, 64)
+  const pointDisplayId = draft.point?.displayId?.trim().slice(0, 64)
+  const targetDisplayId = draft.target?.displayId?.trim().slice(0, 64)
+  const stopReason = draft.stopReason?.trim().slice(0, 64)
+  const inputAction = draft.input === 'press' || draft.input === 'set_text' ? draft.input : undefined
+  const outcome = readOutcome(draft.outcome)
+  const clickCount = draft.click && isFiniteNumber(draft.click.count)
+    ? Math.max(1, Math.min(3, Math.round(draft.click.count)))
+    : 1
+  return {
+    v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+    kind: draft.kind,
+    origin: draft.origin,
+    authoritative: draft.authoritative === true,
+    ...(draft.demo === true ? { demo: true as const } : {}),
+    sessionId,
+    seq,
+    emittedAt,
+    ...(actorId ? {
+      actor: {
+        actorType: 'bot' as const,
+        id: actorId,
+        ...(actorName ? { name: actorName } : {}),
+      },
+    } : {}),
+    ...(draft.point && draft.point.space === 'desktop-logical'
+      ? {
+          point: {
+            space: 'desktop-logical' as const,
+            x: draft.point.x,
+            y: draft.point.y,
+            ...(pointDisplayId ? { displayId: pointDisplayId } : {}),
+          },
+        }
+      : {}),
+    ...(draft.click ? { click: { button: draft.click.button, count: clickCount } } : {}),
+    ...(draft.windowPoint ? { windowPoint: { x: draft.windowPoint.x, y: draft.windowPoint.y } } : {}),
+    ...(draft.target ? {
+      target: {
+        windowId: draft.target.windowId.trim().slice(0, 64),
+        bounds: {
+          x: draft.target.bounds.x,
+          y: draft.target.bounds.y,
+          width: draft.target.bounds.width,
+          height: draft.target.bounds.height,
+        },
+        ...(targetDisplayId ? { displayId: targetDisplayId } : {}),
+      },
+    } : {}),
+    ...(inputAction ? { input: inputAction } : {}),
+    ...(outcome ? { outcome } : {}),
+    ...(stopReason ? { stopReason } : {}),
   }
 }
 
@@ -154,15 +221,8 @@ export const createLocalComputerActionHub = (options: {
   return {
     publish(draft) {
       seq += 1
-      const { emittedAt: draftEmittedAt, at: draftAt, ...rest } = draft
-      const emittedAt = draftEmittedAt ?? now()
-      const event: ComputerLocalActionEvent = {
-        ...rest,
-        v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
-        seq,
-        emittedAt,
-        at: draftAt ?? new Date(emittedAt).toISOString(),
-      }
+      const emittedAt = draft.emittedAt ?? now()
+      const event = buildLocalActionEvent(draft, seq, emittedAt)
       buffer.push(event)
       if (buffer.length > maxBuffered) {
         buffer = buffer.slice(buffer.length - maxBuffered)

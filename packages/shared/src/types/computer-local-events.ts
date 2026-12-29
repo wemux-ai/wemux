@@ -13,6 +13,13 @@ export const COMPUTER_LOCAL_ACTION_EVENT_VERSION = 1 as const
  * followed directly by the desktop Agent Cursor overlay v1 gate (`v`, `kind`, `origin`, `authoritative`,
  * `sessionId`, `seq`, `emittedAt`, `actor`, `point{space:"desktop-logical"}`, `click`).
  * On connect the stream first sends `event: ready` with `{ v, seq }` and never replays old clicks.
+ *
+ * Trusted local subscriber contract (fail-closed): loopback socket, single loopback `Host` matching
+ * the listening port, `Accept: text/event-stream`, no `Origin`/`Referer` and no browser
+ * `Sec-Fetch-Site`/`Dest`/`User` metadata; `Sec-Fetch-Mode` is limited to `cors`, which Node fetch
+ * sends. The desktop main-process bridge (Node fetch to literal 127.0.0.1) matches this shape;
+ * browser pages, DNS-rebound hosts and cross-origin requests are rejected before headers. The stream
+ * is GET-only, carries no CORS allow headers, and never accepts or replays writes.
  */
 export const COMPUTER_LOCAL_ACTION_EVENTS_PATH = '/api/host/action-events'
 export const COMPUTER_LOCAL_ACTION_EVENT_NAME = 'computer.action'
@@ -74,8 +81,8 @@ export interface ComputerLocalOffset {
  * - Fake/dev driver: `origin:"synthetic"`, `authoritative:false`, `demo:true` (overlay gate rejects).
  *
  * Session: `sessionId` is the opaque per-action overlay session (the tool request id), so a `stop`
- * retires that session and the next authorized action starts a new one. Call-scoped workspace ids
- * stay available as `workspaceId`/`workspaceSessionId`/`requestId`/`actionId`.
+ * retires that session and the next authorized action starts a new one. The wire deliberately omits
+ * workspace/request/action/computer ids, ISO duplicates, char counts and every text/image field.
  *
  * Stop: `kind:"stop"` with `stopReason` (takeover, lease_expired, lease_replaced, released,
  * approval_revoked, approval_rejected, emergency_stop, local_stop, unpaired, ...). After a stop no
@@ -92,27 +99,16 @@ export interface ComputerLocalActionEvent {
   seq: number
   /** Epoch milliseconds at publish time (overlay gate rejects events older than 2 s). */
   emittedAt: number
-  /** Same instant as ISO string, for logs and debugging. */
-  at: string
   actor?: ComputerLocalActor
   point?: ComputerLocalPoint
   click?: ComputerLocalClick
-  computerId: string
-  workspaceId?: string
-  workspaceSessionId?: string
-  requestId?: string
-  actionId?: string
-  /** Legacy alias of `point.space` kept for older worker-event consumers. */
-  coordinateSpace?: ComputerLocalCoordinateSpace
   windowPoint?: ComputerLocalOffset
   target?: ComputerLocalWindowTarget
-  displayId?: string
-  input?: string
+  /** Element action kind only (`press` or `set_text`); never input text. */
+  input?: 'press' | 'set_text'
   outcome?: 'changed' | 'unchanged' | 'ok' | 'error' | 'stopped'
   /** Machine-readable stop reason for `kind:"stop"` events. */
   stopReason?: string
-  /** Character count for idle/type events; the typed text itself is never included. */
-  chars?: number
 }
 
 export interface ComputerLocalActionReadyEvent {

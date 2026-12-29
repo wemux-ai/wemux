@@ -202,3 +202,109 @@ test('host-driver adapter exposes window AX read/act through the sidecar contrac
     assert.equal(changed.error?.details?.partial, true)
   }
 })
+
+test('host-driver adapter rechecks live target policy before sending a native AX action', async () => {
+  const hostDriver = new FakeHostDriver()
+  const targetWindow = {
+    windowId: '4242',
+    appName: 'Notes',
+    bundleId: 'com.apple.Notes',
+    title: 'Scratch',
+    bounds: { x: 120, y: 140, width: 640, height: 480 },
+    displayId: 'fake-display-1',
+    isActive: false,
+    isOnScreen: true,
+  }
+  let listImpl = async () => [targetWindow]
+  let actCalls = 0
+  Object.assign(hostDriver, {
+    listWindows: async (options?: { includeOffscreen?: boolean }) => listImpl(),
+    readWindowAX: async () => ({
+      window: targetWindow,
+      snapshotId: 'snap-policy-01',
+      elements: [
+        { ref: 'e0', depth: 0, role: 'AXWindow', title: 'Scratch', bounds: { x: 120, y: 140, width: 640, height: 480 } },
+        { ref: 'e2', parentRef: 'e0', depth: 1, role: 'AXButton', title: 'Increment', enabled: true, bounds: { x: 160, y: 260, width: 120, height: 32 }, actions: ['AXPress'] },
+      ],
+      elementCount: 2,
+      truncated: false,
+      limits: { maxDepth: 8, maxElements: 250, maxValueChars: 400 },
+    }),
+    actWindowAX: async (request: { windowId: string; snapshotId: string; ref: string; action: 'press' | 'set_text'; text?: string }) => {
+      actCalls += 1
+      return {
+        window: targetWindow,
+        snapshotId: request.snapshotId,
+        ref: request.ref,
+        action: request.action,
+        element: { ref: request.ref, role: 'AXButton', bounds: { x: 160, y: 260, width: 120, height: 32 } },
+        before: { elements: [] },
+        after: { elements: [] },
+      }
+    },
+  })
+  const capabilities = await hostDriver.getCapabilities({ hostVersion: 'test' })
+  const driver = createHostDriverComputerToolAdapter({ driver: hostDriver, capabilities })
+  const controller = createHostComputerController({ driver, computerId: 'computer-1' })
+  const read = await controller.handleRequest(request('computer.read_window', { windowId: '4242' }))
+  assert.equal(read.ok, true)
+  if (!read.ok) return
+  controller.applyLeaseState({
+    status: 'controlled',
+    leaseId: 'lease-1',
+    generation: 1,
+    epoch: 1,
+    holderActorType: 'bot',
+    holderActorId: 'bot-a',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  })
+  const denied = await controller.handleRequest({
+    ...request('computer.act_window', {
+      windowId: '4242',
+      snapshotId: read.result?.snapshotId,
+      ref: 'e2',
+      action: 'press',
+    }),
+    call: {
+      ...request('computer.act_window', {
+        windowId: '4242',
+        snapshotId: read.result?.snapshotId,
+        ref: 'e2',
+        action: 'press',
+      }).call,
+      targetPolicy: { deniedApps: ['notes'], sensitiveActions: 'ask' },
+    },
+    leaseId: 'lease-1',
+    leaseGeneration: 1,
+    leaseEpoch: 1,
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) assert.equal(denied.error?.code, 'permission_denied')
+  assert.equal(actCalls, 0, 'denied live target must not reach the native AX action')
+
+  // A window that changed to a non-allowed app between server preflight and execution also stops.
+  listImpl = async () => [{ ...targetWindow, appName: 'Safari', bundleId: 'com.apple.Safari' }]
+  const notAllowed = await controller.handleRequest({
+    ...request('computer.act_window', {
+      windowId: '4242',
+      snapshotId: read.result?.snapshotId,
+      ref: 'e2',
+      action: 'press',
+    }),
+    call: {
+      ...request('computer.act_window', {
+        windowId: '4242',
+        snapshotId: read.result?.snapshotId,
+        ref: 'e2',
+        action: 'press',
+      }).call,
+      targetPolicy: { allowedApps: ['notes'], sensitiveActions: 'ask' },
+    },
+    leaseId: 'lease-1',
+    leaseGeneration: 1,
+    leaseEpoch: 1,
+  })
+  assert.equal(notAllowed.ok, false)
+  if (!notAllowed.ok) assert.equal(notAllowed.error?.code, 'permission_denied')
+  assert.equal(actCalls, 0, 'disallowed live target must not reach the native AX action')
+})

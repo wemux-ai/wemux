@@ -28,7 +28,7 @@
 ## 对外接口
 
 - 对 server：executor WebSocket 协议（注册/heartbeat/task.ack/event/result，响应 `executor.*.request`）。
-- 本地：`local-api`（/api/pair、/api/doctor、/api/status、全局 write-auth 保护的 /api/intake 暂停/恢复新任务接收、仅 loopback 的 /api/host/*、只读 SSE `/api/host/action-events` 本地动作事件等）+ Worker Console（48121）。
+- 本地：`local-api`（/api/pair、/api/doctor、/api/status、全局 write-auth 保护的 /api/intake 暂停/恢复新任务接收、仅 loopback 的 /api/host/*、只读 SSE `/api/host/action-events` 最小化 v1 本地动作事件（仅可信非浏览器本机订阅：回环 + 匹配端口 Host + `Accept: text/event-stream`，拒绝 Origin/Referer/Sec-Fetch-Site/Dest/User，写方法与跨源先拒）等）+ Worker Console（48121）。
 - **只出站连接控制面**，不做入站端口开放（本地控制台除外）。
 
 ## 依赖方向

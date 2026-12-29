@@ -18,6 +18,7 @@ import type { HostDriver, HostDriverFrame } from '../drivers/types'
 import { computeFittedScreenshotSize } from './screenshot-encoder'
 import {
   digestWindowElements,
+  enforceTargetWindowPolicy,
   normalizeWindowSnapshotElements,
   type HostComputerWindowAccessibility,
 } from './window-accessibility'
@@ -198,6 +199,14 @@ const createHostDriverWindowAccessibility = (driver: HostDriver): HostComputerWi
     },
     async actWindow(request) {
       try {
+        if (request.targetPolicy) {
+          const windows = await driver.listWindows({ includeOffscreen: false })
+          const liveWindow = windows.find((window) => window.windowId === request.windowId)
+          if (!liveWindow) {
+            throw new HostComputerDriverError('target_changed', '目标窗口不存在或已不在屏幕上。')
+          }
+          enforceTargetWindowPolicy(liveWindow, request.targetPolicy)
+        }
         const response = await driver.actWindowAX!({
           windowId: request.windowId,
           snapshotId: request.snapshotId,

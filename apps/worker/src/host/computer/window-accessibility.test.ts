@@ -185,7 +185,6 @@ test('read_window needs no lease; act_window requires a matching lease and perfo
   assert.equal(clickLocal.origin, 'native-action')
   assert.equal(clickLocal.authoritative, true)
   assert.equal(clickLocal.emittedAt, Date.parse('2026-12-29T00:00:00.000Z'))
-  assert.equal(clickLocal.coordinateSpace, 'desktop-logical')
   // Agent Cursor overlay v1 wire fields: desktop-logical point + click button/count.
   assert.deepEqual(clickLocal.point, { space: 'desktop-logical', x: 260, y: 256, displayId: 'fake-display-1' })
   assert.deepEqual(clickLocal.click, { button: 'left', count: 1 })
@@ -196,13 +195,11 @@ test('read_window needs no lease; act_window requires a matching lease and perfo
     bounds: { x: 160, y: 120, width: 1024, height: 720 },
     displayId: 'fake-display-1',
   })
-  assert.equal(clickLocal.displayId, 'fake-display-1')
-  // sessionId is the opaque per-action overlay session; call-scoped ids stay as extras.
+  // sessionId is the opaque per-action overlay session; call-scoped ids and free-form fields are not forwarded.
   assert.equal(clickLocal.sessionId, 'req-act-1')
-  assert.equal(clickLocal.workspaceId, 'ws-1')
-  assert.equal(clickLocal.workspaceSessionId, 'ws-session-1')
-  assert.equal(clickLocal.requestId, 'req-act-1')
-  assert.equal(clickLocal.actionId, acted.actionId)
+  assert.deepEqual(Object.keys(clickLocal).sort(), [
+    'actor', 'authoritative', 'click', 'emittedAt', 'input', 'kind', 'origin', 'point', 'seq', 'sessionId', 'target', 'v', 'windowPoint',
+  ])
   assert.equal(clickLocal.input, 'press')
   assert.equal(local[1]?.kind, 'idle')
   assert.equal(local[1]?.sessionId, 'req-act-1')
@@ -427,7 +424,10 @@ test('human takeover aborts an in-flight window action, releases snapshots, and 
   const stop = hub.getRecent().find((event) => event.kind === 'stop')
   assert.equal(stop?.stopReason, 'takeover')
   assert.equal(stop?.sessionId, 'req-act-takeover')
-  assert.equal(stop?.workspaceSessionId, 'ws-session-1')
+  assert.equal('workspaceSessionId' in (stop ?? {}), false)
+  assert.deepEqual(Object.keys(stop ?? {}).sort(), [
+    'actor', 'authoritative', 'emittedAt', 'kind', 'origin', 'seq', 'sessionId', 'stopReason', 'v',
+  ])
   assert.equal(hub.getRecent().some((event) => event.kind === 'click'), false)
 
   // After takeover the old lease tokens are refused locally.

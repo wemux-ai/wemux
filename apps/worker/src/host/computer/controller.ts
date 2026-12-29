@@ -147,7 +147,6 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
     }
     const outcome = input.outcome ?? projected.outcome
     const draft: ComputerLocalActionEventDraft = {
-      computerId,
       kind: projected.kind,
       origin: authoritative ? 'native-action' : 'synthetic',
       authoritative,
@@ -155,18 +154,12 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       // Opaque per-action overlay session: a stop retires this id and the next action uses a new one.
       sessionId: input.call.requestId || `computer-${computerId}`,
       ...(input.call.botId ? { actor: { actorType: 'bot' as const, id: input.call.botId } } : {}),
-      ...(projected.point ? { point: projected.point, coordinateSpace: 'desktop-logical' as const } : {}),
+      ...(projected.point ? { point: projected.point } : {}),
       ...(projected.click ? { click: projected.click } : {}),
       ...(projected.windowPoint ? { windowPoint: projected.windowPoint } : {}),
       ...(projected.target ? { target: projected.target } : {}),
-      ...(projected.displayId ? { displayId: projected.displayId } : {}),
       ...(projected.input ? { input: projected.input } : {}),
       ...(outcome ? { outcome } : {}),
-      ...(projected.chars !== undefined ? { chars: projected.chars } : {}),
-      ...(input.call.workspaceId ? { workspaceId: input.call.workspaceId } : {}),
-      ...(input.call.workspaceSessionId ? { workspaceSessionId: input.call.workspaceSessionId } : {}),
-      ...(input.call.requestId ? { requestId: input.call.requestId } : {}),
-      ...(input.actionId ? { actionId: input.actionId } : {}),
       ...(input.stopReason ? { stopReason: input.stopReason } : {}),
     }
     deps.onLocalActionEvent(draft)
