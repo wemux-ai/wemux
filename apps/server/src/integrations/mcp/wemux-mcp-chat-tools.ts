@@ -47,12 +47,15 @@ export const normalizeMcpArguments = (value: unknown): Record<string, unknown> =
 
 const chatAttachmentSchema = z.object({
   id: z.string().optional().describe('附件 id（缺省时服务端自动生成）'),
-  url: z.string().min(1).describe('附件访问 URL（/api/... 或 http(s) 链接）'),
+  url: z.string().optional().describe('附件访问 URL（/api/...、http(s)、drive:// 或 transfer://）'),
   filename: z.string().min(1).describe('附件文件名'),
   contentType: z.string().optional().describe('MIME 类型'),
-  kind: z.enum(['file', 'drive']).optional().describe('file=上传副本；drive=Drive 文件引用'),
+  kind: z.enum(['file', 'drive', 'transfer']).optional().describe('file=上传副本；drive=Drive 文件引用；transfer=跨节点传输产物'),
   driveFileId: z.string().optional().describe('kind=drive 时的 Drive 文件 id'),
   driveWorkspaceId: z.string().nullable().optional().describe('kind=drive 时归属组织（null=个人）'),
+  sizeBytes: z.number().nonnegative().optional().describe('文件字节大小'),
+  sha256: z.string().optional().describe('文件 SHA-256'),
+  transferId: z.string().optional().describe('kind=transfer 时的传输 ID'),
 })
 
 const chatSendSchema = {
@@ -95,7 +98,7 @@ export const registerWemuxMcpChatTools = (server: McpServer, ctx: WemuxMcpContex
 
   server.registerTool('chat.send', {
     title: 'Send Platform Chat Message',
-    description: '以当前 Bot 身份向平台内聊天发送消息。必须一次性传全目标参数：target=group 时同时传 workspaceId+groupId+sessionId；target=user 时同时传 userId；target=agent 时同时传 agentId；message 必传。示例：chat.send(target="user", userId="xxx", message="你好")。发送后对方在对应会话可见，无需再次调用。',
+    description: '以当前 Bot 身份向平台内聊天发送消息。必须一次性传全目标参数：target=group 时同时传 workspaceId+groupId+sessionId；target=user 时同时传 userId；target=agent 时同时传 agentId；message 必传。可附带 attachments（Drive fileId 或 transfer 引用，含文件名/大小/MIME/SHA-256）；接收方 Bot 可用 drive.download_file 落盘。示例：chat.send(target="user", userId="xxx", message="你好")。发送后对方在对应会话可见，无需再次调用。',
     inputSchema: chatSendSchema,
   }, async (input) => {
     const runtimeAgentId = ctx.runtimeAgentId?.trim()
@@ -115,6 +118,9 @@ export const registerWemuxMcpChatTools = (server: McpServer, ctx: WemuxMcpContex
       attachments: input.attachments?.map((attachment) => ({
         ...attachment,
         id: attachment.id?.trim() || `chat-send-${crypto.randomUUID()}`,
+        url: attachment.url?.trim()
+          || (attachment.driveFileId ? `drive://${attachment.driveFileId}` : '')
+          || (attachment.transferId ? `transfer://${attachment.transferId}` : ''),
       })),
     })
     if (!result.ok) {

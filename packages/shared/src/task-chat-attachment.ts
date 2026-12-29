@@ -15,12 +15,15 @@ export interface TaskChatAttachment {
   url: string
   filename: string
   contentType?: string
-  /** 'file'（上传副本，默认）| 'drive'（Drive 文件引用——Agent 读取原文件，改动回写 Drive） */
-  kind?: 'file' | 'drive'
+  /** 'file'（上传副本，默认）| 'drive'（Drive 文件引用）| 'transfer'（跨节点传输产物引用） */
+  kind?: 'file' | 'drive' | 'transfer'
   /** kind === 'drive' 时的 Drive 文件记录 id（写回原文件用） */
   driveFileId?: string
   /** kind === 'drive' 时的归属组织（null = 个人文件；写回 drive.write_file 需 scope） */
   driveWorkspaceId?: string | null
+  sizeBytes?: number
+  sha256?: string
+  transferId?: string
 }
 
 export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment[] => {
@@ -41,7 +44,7 @@ export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment
       return []
     }
 
-    const kind = item.kind === 'drive' ? 'drive' : 'file'
+    const kind = item.kind === 'drive' ? 'drive' : item.kind === 'transfer' ? 'transfer' : 'file'
     const driveFileId = typeof item.driveFileId === 'string' && item.driveFileId.trim()
       ? item.driveFileId.trim()
       : undefined
@@ -49,6 +52,11 @@ export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment
     const driveWorkspaceId = typeof item.driveWorkspaceId === 'string' && item.driveWorkspaceId.trim()
       ? item.driveWorkspaceId.trim()
       : null
+    const sizeBytes = typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) && item.sizeBytes >= 0
+      ? item.sizeBytes
+      : undefined
+    const sha256 = typeof item.sha256 === 'string' && item.sha256.trim() ? item.sha256.trim() : undefined
+    const transferId = typeof item.transferId === 'string' && item.transferId.trim() ? item.transferId.trim() : undefined
 
     return [{
       id,
@@ -58,6 +66,9 @@ export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment
       kind,
       ...(kind === 'drive' && driveFileId ? { driveFileId } : {}),
       ...(kind === 'drive' ? { driveWorkspaceId } : {}),
+      ...(sizeBytes !== undefined ? { sizeBytes } : {}),
+      ...(sha256 ? { sha256 } : {}),
+      ...(kind === 'transfer' && transferId ? { transferId } : {}),
     } satisfies TaskChatAttachment]
   })
 }

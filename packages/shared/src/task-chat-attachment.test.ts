@@ -58,6 +58,29 @@ test('normalizeTaskChatAttachments rejects invalid entries', () => {
   assert.deepEqual(normalizeTaskChatAttachments([{ id: 'x', url: '', filename: 'f' }]), [])
 })
 
+test('normalizeTaskChatAttachments preserves binary metadata and transfer refs', () => {
+  const normalized = normalizeTaskChatAttachments([{
+    id: 'xfer-1',
+    url: 'transfer://xfer-1',
+    filename: 'clip.mp4',
+    contentType: 'video/mp4',
+    kind: 'transfer',
+    transferId: 'xfer-1',
+    sizeBytes: 2048,
+    sha256: 'abc123',
+  }])
+  assert.deepEqual(normalized, [{
+    id: 'xfer-1',
+    url: 'transfer://xfer-1',
+    filename: 'clip.mp4',
+    contentType: 'video/mp4',
+    kind: 'transfer',
+    transferId: 'xfer-1',
+    sizeBytes: 2048,
+    sha256: 'abc123',
+  }])
+})
+
 test('normalizeTaskChatAttachments preserves drive workspace scope', () => {
   const team = normalizeTaskChatAttachments([{
     id: 'drive-1',

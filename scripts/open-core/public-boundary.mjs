@@ -53,6 +53,7 @@ const publicDocumentation = [
   'docs/THIRD-PARTY-LICENSES.md',
   'docs/WORKER-AGENT-ARCHITECTURE.md',
   'docs/WORKER-LOCAL-STORAGE.md',
+  'docs/FILE-TRANSFER.md',
   'docs/CLIENT-ARCHITECTURE.md',
   'docs/COMMUNITY-GOVERNANCE.md',
   'docs/project-workspace-git-mode-matrix.md',

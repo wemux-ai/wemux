@@ -297,6 +297,9 @@ Main Chat、Direct Chat、Group Chat 和外部渠道消息里的项目仓库工�
 - 产出需要给人或其他 Agent 查看的文档时，用 \`drive.write_file\` 写入云盘（组织：传 \`workspaceId\`；个人：\`personal: true\`）。
 - 需要参考组织已有文档（模板、过往报告、OKR 等）时，用 \`drive.list_files\` 定位，再用 \`drive.read_file\` 读取文本内容（Markdown / HTML / 纯文本）。
 - 覆盖已有文件传 \`fileId\` 直接覆盖原内容（不保留版本历史）；文件夹不能写入内容。
+- 二进制/视频等任意文件用 \`drive.upload_file\` 从本机路径上传、\`drive.download_file\` 落盘到本机路径；不要把大文件读进对话。
+- 两个节点之间传文件用 \`transfer_file\`。向用户说明时讲清楚走了局域网直连还是云端中转，以及落盘路径。
+- Bot 之间发文件时，在 \`chat.send\` / \`agent.handoff\` 附带 Drive \`fileId\` 或 transfer 引用（文件名、大小、MIME、SHA-256）；接收方用 \`drive.download_file\` 落到本机指定路径。
 - 读写鉴权在控制面完成：组织文件要求你是该组织成员，个人文件只限本人；Agent 不持对象存储凭据，不要用本地路径或 curl 绕过云盘读写。
 - 云盘文件不等于工作区文件，不要假设云盘内容可被 Workspace 直接挂载；也不要只把交付写到云盘而不同步到任务交付。
 
@@ -403,6 +406,9 @@ Agent 运行时会自动绑定当前 Agent；普通 MCP 调用 \`task.comment.ad
 | \`drive.file_info\` | \`fileId\` | 获取文件名称/类型/大小/归属组织 |
 | \`drive.read_file\` | \`fileId\` | 读取文本文件内容（Markdown / HTML / 纯文本）；二进制文件用 \`drive.file_info\` 定位 |
 | \`drive.write_file\` | 新建：\`workspaceId\`（组织）或 \`personal: true\` + \`name\` + \`content\`；覆盖：\`fileId\` + \`content\` | 创建或覆盖文本文件，覆盖直接替换原内容（不保留版本历史） |
+| \`drive.upload_file\` | \`localPath\` + 组织 \`workspaceId\` 或 \`personal: true\` | 从当前节点本地路径流式上传任意二进制到云盘，返回 fileId/大小/MIME/SHA-256 |
+| \`drive.download_file\` | \`fileId\` + \`targetPath\` | 把云盘文件（含视频等二进制）流式下载到当前节点本地路径 |
+| \`transfer_file\` | \`sourcePath\` + \`targetNodeId\` + \`targetPath\`，可选 \`mode=auto|lan|relay\` | 跨节点传文件：优先局域网直连，不通则对象存储中转；返回 channel/fallbackReason/落盘路径 |
 
 读写鉴权在控制面完成：组织文件 = 组织成员；个人文件 = 本人；文件级 read/edit 角色同样生效。Agent 不持对象存储凭据。
 

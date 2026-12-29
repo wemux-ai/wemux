@@ -343,6 +343,13 @@ export const pendingHttpProbes = new Map<string, {
   timer: ReturnType<typeof setTimeout>
 }>()
 
+export const pendingFileTransferRequests = new Map<string, {
+  executorId: string
+  resolve: (value: import('@shared/types').FileTransferOpResult) => void
+  reject: (reason?: unknown) => void
+  timer: ReturnType<typeof setTimeout>
+}>()
+
 export const pendingDesktopSandboxRequests = new Map<string, {
   executorId: string
   resolve: (value: WorkspaceDesktopSandboxResult) => void

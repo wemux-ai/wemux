@@ -22,6 +22,7 @@ import type {
 } from './core'
 import type { AgentType } from './core'
 import type { AgentPromptResultBase } from './agent-prompt'
+import type { FileTransferLanCandidate } from '../file-transfer'
 import type { WorkerMeshEnrollmentConfig, WorkerMeshStatus } from './mesh'
 import type {
   WorkspaceTerminalSessionDescriptor,
@@ -57,6 +58,8 @@ export interface ExecutorDescriptor {
   maxConcurrency: number
   localServerPort?: number
   localServerInstanceId?: string
+  transferListenPort?: number
+  transferLanCandidates?: FileTransferLanCandidate[]
   capabilities: string[]
   labels: string[]
   sshPubkey?: string

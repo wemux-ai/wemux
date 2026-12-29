@@ -97,6 +97,7 @@ import {
   pendingGitFileDiffs,
   pendingGitChanges,
   pendingHttpProbes,
+  pendingFileTransferRequests,
   pendingPatVerifications,
   pendingSshVerifications,
   pendingRepoBranches,
@@ -1782,6 +1783,26 @@ export const executorWsRequests = {
     }
 
     throw new Error('执行器当前未在线，无法打开远程终端。')
+  },
+
+  requestFileTransfer(
+    executorId: string,
+    payload: Omit<Extract<ControlPlaneToExecutorMessage, { type: 'executor.file-transfer.request' }>, 'type' | 'requestId' | 'at'>,
+    timeoutMs = 10 * 60_000,
+  ) {
+    return requestOnLocalExecutor<import('@shared/types').FileTransferOpResult>({
+      executorId,
+      pending: pendingFileTransferRequests,
+      timeoutMs,
+      offlineMessage: '执行器当前未在线，无法传输文件。',
+      timeoutMessage: '执行器文件传输超时，请稍后重试。',
+      buildMessage: (requestId) => ({
+        type: 'executor.file-transfer.request',
+        requestId,
+        ...payload,
+        at: new Date().toISOString(),
+      }),
+    })
   },
 
   requestHttpProbe(

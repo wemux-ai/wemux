@@ -17,6 +17,7 @@ import { mergeWorkerRoutingLabels } from '../core/runtime-cloud-url'
 import { getWorkerRuntimeState, isWorkerIntakePaused, setWorkerIntakePaused, updateWorkerRuntimeState } from '../core/runtime-state'
 import { ensureWorkspaceLayout } from '../core/workspace'
 import { startLocalWorkerServer } from '../local-api/server'
+import { getFileTransferRuntimeSnapshot, startFileTransferRuntime, stopFileTransferRuntime } from '../file-transfer/runtime'
 import { previewIngressController } from '../preview-ingress/controller'
 import { previewTunnelManager } from '../preview-tunnel/manager'
 import { checkForWorkerUpdate, getWorkerReleaseChannel, type WorkerUpdateCheckResult } from '../update/worker-release'
@@ -238,6 +239,13 @@ export const runWorkerDaemon = async () => {
   ensureWorkspaceLayout(config.workspaceRoot)
   setWorkerIntakePaused(false)
   const localServer = await startLocalWorkerServer({ optional: true, rejectDuplicateExecutor: true })
+  await startFileTransferRuntime({
+    workspaceRoot: config.workspaceRoot,
+    workerHome: getWorkerHome(),
+  }).catch((error) => {
+    const message = error instanceof Error ? error.message : 'file transfer runtime failed'
+    console.warn('[worker] failed to start file transfer runtime', message)
+  })
   let activeLocalServerPort = localServer.port
   const localServerInstanceId = localServer.instanceId
   const applyActiveLocalServerPort = (nextConfig: typeof config) => activeLocalServerPort
@@ -524,6 +532,7 @@ export const runWorkerDaemon = async () => {
     }
     await previewIngressController.shutdown()
     stopWorkerMeshRuntime()
+    void stopFileTransferRuntime()
   }
 
   requestWorkerUpdateExit = () => {
@@ -760,6 +769,8 @@ export const runWorkerDaemon = async () => {
     maxConcurrency: config.maxConcurrency,
     localServerPort: activeLocalServerPort,
     localServerInstanceId,
+    transferListenPort: getFileTransferRuntimeSnapshot().transferListenPort,
+    transferLanCandidates: getFileTransferRuntimeSnapshot().transferLanCandidates,
     previewExposureMode: config.previewExposureMode,
     previewIngressPort: config.previewIngressPort,
     previewIngressBaseUrl: previewIngressState.previewIngressBaseUrl || undefined,
@@ -788,6 +799,8 @@ export const runWorkerDaemon = async () => {
     queuedTaskIds,
     localServerPort: activeLocalServerPort,
     localServerInstanceId,
+    transferListenPort: getFileTransferRuntimeSnapshot().transferListenPort,
+    transferLanCandidates: getFileTransferRuntimeSnapshot().transferLanCandidates,
     previewExposureMode: config.previewExposureMode,
     previewIngressPort: config.previewIngressPort,
     previewIngressBaseUrl: previewIngressState.previewIngressBaseUrl || undefined,
