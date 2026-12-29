@@ -1,6 +1,6 @@
 // [INPUT]: macOS host sidecar command protocol, display/permission/window snapshots, and normalized desktop input events.
 // [OUTPUT]: HostDriver that launches the wemux-host-darwin sidecar with a random local IPC token and adapts NDJSON frames/commands/window metadata.
-// [POS]: Worker-side darwin native driver boundary; ScreenCaptureKit/VideoToolbox/CGEvent work lives in the sidecar binary.
+// [POS]: Worker-side darwin native driver boundary; ScreenCaptureKit/VideoToolbox/CGEvent work lives in the sidecar binary. Standalone workers never compile the sidecar at runtime and fail closed with an explicit missing-binary detail.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -36,15 +36,41 @@ import type {
 
 export const HOST_DARWIN_SIDECAR_BINARY_NAME = 'wemux-host-darwin'
 export const HOST_DARWIN_SIDECAR_PROTOCOL_VERSION = 'wemux-host-darwin.v1'
+export const HOST_DARWIN_SIDECAR_MISSING_DETAIL = [
+  'wemux-host-darwin sidecar is not available to this worker.',
+  'Standalone npm/installer workers do not bundle the macOS sidecar and never compile it at runtime.',
+  'Build it from a source checkout with `pnpm build:host-native`, set WEMUX_HOST_NATIVE_BINARY,',
+  'or place the binary at ~/.wemux/node/cache/host-native/wemux-host-darwin.',
+  'The desktop app injects its packaged sidecar through WEMUX_HOST_NATIVE_BINARY.',
+  'Computer host stays fail-closed until the sidecar is present.',
+].join(' ')
 
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000
 
 export interface ResolveHostNativeBinaryParams {
   platform?: NodeJS.Platform
+  arch?: string
   env?: NodeJS.ProcessEnv
   exists?: (filePath: string) => boolean
   homedir?: string
+}
+
+export const describeMissingHostDarwinSidecar = (params: ResolveHostNativeBinaryParams = {}): string => {
+  const platform = params.platform ?? process.platform
+  if (platform !== 'darwin') {
+    return `darwin sidecar is not supported on ${platform}`
+  }
+  const env = params.env ?? process.env
+  const explicitBinary = env.WEMUX_HOST_NATIVE_BINARY?.trim()
+  if (explicitBinary) {
+    return `WEMUX_HOST_NATIVE_BINARY is set to ${explicitBinary} but that file is missing. ${HOST_DARWIN_SIDECAR_MISSING_DETAIL}`
+  }
+  const explicitDirectory = env.WEMUX_HOST_NATIVE_DIR?.trim()
+  if (explicitDirectory) {
+    return `WEMUX_HOST_NATIVE_DIR is set to ${explicitDirectory} but ${HOST_DARWIN_SIDECAR_BINARY_NAME} is missing there. ${HOST_DARWIN_SIDECAR_MISSING_DETAIL}`
+  }
+  return HOST_DARWIN_SIDECAR_MISSING_DETAIL
 }
 
 export const resolveHostNativeBinaryPath = (params: ResolveHostNativeBinaryParams = {}): string | null => {
@@ -55,6 +81,7 @@ export const resolveHostNativeBinaryPath = (params: ResolveHostNativeBinaryParam
   const env = params.env ?? process.env
   const exists = params.exists ?? existsSync
   const homedir = params.homedir ?? os.homedir()
+  const arch = params.arch ?? process.arch
 
   const explicitBinary = env.WEMUX_HOST_NATIVE_BINARY?.trim()
   if (explicitBinary) {
@@ -67,7 +94,14 @@ export const resolveHostNativeBinaryPath = (params: ResolveHostNativeBinaryParam
     return exists(resolved) ? resolved : null
   }
 
+  const archCandidates = arch === 'arm64' || arch === 'x64'
+    ? [
+        path.resolve(moduleDirectory, '../../../native/host-darwin/build', arch, HOST_DARWIN_SIDECAR_BINARY_NAME),
+        path.resolve(process.cwd(), 'apps/worker/native/host-darwin/build', arch, HOST_DARWIN_SIDECAR_BINARY_NAME),
+      ]
+    : []
   const candidates = [
+    ...archCandidates,
     path.resolve(moduleDirectory, '../../../native/host-darwin/build', HOST_DARWIN_SIDECAR_BINARY_NAME),
     path.resolve(process.cwd(), 'apps/worker/native/host-darwin/build', HOST_DARWIN_SIDECAR_BINARY_NAME),
     path.join(homedir, '.wemux-dev', 'node', 'cache', 'host-native', HOST_DARWIN_SIDECAR_BINARY_NAME),
@@ -296,7 +330,10 @@ export class DarwinSidecarDriver implements HostDriver {
       return `darwin sidecar is not supported on ${this.platform}`
     }
     const binary = this.resolveBinaryPath()
-    return binary ?? 'wemux-host-darwin binary not found (run pnpm build:host-native or set WEMUX_HOST_NATIVE_BINARY)'
+    return binary ?? describeMissingHostDarwinSidecar({
+      platform: this.platform,
+      env: this.options.env,
+    })
   }
 
   private log(message: string, details?: Record<string, unknown>) {
@@ -634,7 +671,7 @@ export class DarwinSidecarDriver implements HostDriver {
 
   async readWindowAX(request: HostWindowAXReadRequest): Promise<HostWindowAXReadResponse> {
     if (!this.isAvailable()) {
-      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+      throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     const limits = resolveWindowSnapshotLimits({ maxDepth: request.maxDepth, maxElements: request.maxElements })
     const response = await this.request<SidecarResponse & Record<string, unknown>>({
@@ -664,7 +701,7 @@ export class DarwinSidecarDriver implements HostDriver {
 
   async actWindowAX(request: HostWindowAXActRequest): Promise<HostWindowAXActResponse> {
     if (!this.isAvailable()) {
-      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+      throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     // Longer timeout: the sidecar waits briefly for the app to settle, then re-reads the target window.
     const response = await this.request<SidecarResponse & Record<string, unknown>>({
@@ -724,7 +761,7 @@ export class DarwinSidecarDriver implements HostDriver {
 
   async startCapture(callbacks: HostDriverCaptureCallbacks, config: DesktopSessionConfig) {
     if (!this.isAvailable()) {
-      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+      throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     this.callbacks = callbacks
     this.currentConfig = { ...config }
@@ -734,7 +771,7 @@ export class DarwinSidecarDriver implements HostDriver {
 
   async configure(config: DesktopSessionConfig) {
     if (!this.isAvailable()) {
-      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+      throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     this.currentConfig = { ...config }
     await this.request({ type: 'configure', config: this.serializeConfig(config) })
@@ -821,7 +858,7 @@ export class DarwinSidecarDriver implements HostDriver {
 
   async injectInput(event: DesktopInputEvent): Promise<HostDriverInjectResult> {
     if (!this.isAvailable()) {
-      return { ok: false, reason: 'input_unavailable', message: 'sidecar_unavailable' }
+      return { ok: false, reason: 'input_unavailable', message: this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL }
     }
     const command = this.mapInputEvent(event)
     if (!command) {

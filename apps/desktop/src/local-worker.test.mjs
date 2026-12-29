@@ -530,7 +530,7 @@ test('startLocalWorkerService prioritizes a service install matching the environ
 test('host native sidecar path resolves in packaged resources and dev builds', () => {
   // The platform argument selects the sidecar. The test host still resolves its paths.
   const packaged = path.normalize('/Applications/Wemux.app/Contents/Resources/host-native/wemux-host-darwin')
-  const development = path.resolve('/repo/apps/worker/native/host-darwin/build/wemux-host-darwin')
+  const development = path.resolve('/repo/apps/worker/native/host-darwin/build/arm64/wemux-host-darwin')
   assert.equal(
     resolveDesktopHostNativeBinary({
       platform: 'darwin',
@@ -543,11 +543,22 @@ test('host native sidecar path resolves in packaged resources and dev builds', (
   assert.equal(
     resolveDesktopHostNativeBinary({
       platform: 'darwin',
+      arch: 'arm64',
       isPackaged: false,
       desktopRoot: '/repo/apps/desktop',
       exists: (filePath) => filePath === development,
     }),
     development,
+  )
+  assert.equal(
+    resolveDesktopHostNativeBinary({
+      platform: 'darwin',
+      arch: 'x64',
+      isPackaged: false,
+      desktopRoot: '/repo/apps/desktop',
+      exists: (filePath) => filePath === path.resolve('/repo/apps/worker/native/host-darwin/build/x64/wemux-host-darwin'),
+    }),
+    path.resolve('/repo/apps/worker/native/host-darwin/build/x64/wemux-host-darwin'),
   )
   assert.equal(
     resolveDesktopHostNativeBinary({

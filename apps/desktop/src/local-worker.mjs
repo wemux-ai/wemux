@@ -21,6 +21,7 @@ export const HOST_NATIVE_BINARY_NAME = 'wemux-host-darwin'
 
 export const resolveDesktopHostNativeBinary = ({
   platform = process.platform,
+  arch = process.arch,
   isPackaged = false,
   resourcesPath,
   desktopRoot = defaultDesktopRoot,
@@ -34,6 +35,9 @@ export const resolveDesktopHostNativeBinary = ({
     candidates.push(path.join(resourcesPath.trim(), 'host-native', HOST_NATIVE_BINARY_NAME))
   }
   if (desktopRoot) {
+    if (arch === 'arm64' || arch === 'x64') {
+      candidates.push(path.resolve(desktopRoot, '../worker/native/host-darwin/build', arch, HOST_NATIVE_BINARY_NAME))
+    }
     candidates.push(path.resolve(desktopRoot, '../worker/native/host-darwin/build', HOST_NATIVE_BINARY_NAME))
   }
   return candidates.find((candidate) => exists(candidate)) ?? null

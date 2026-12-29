@@ -1,10 +1,15 @@
 const path = require('node:path')
-const { existsSync, readFileSync } = require('node:fs')
+const { readFileSync } = require('node:fs')
+const {
+  HOST_NATIVE_SIGN_PATH,
+  MAC_MINIMUM_SYSTEM_VERSION,
+  MEETING_RUNTIME_SIGN_PATH,
+  createMacPackagingHooks,
+  shouldSignMac,
+} = require('./mac-packaging.cjs')
 
 const repoRoot = path.resolve(__dirname, '../..')
 const productPackage = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
-const hostNativeBinary = path.join(repoRoot, 'apps/worker/native/host-darwin/build/wemux-host-darwin')
-const includeHostNative = process.platform === 'darwin' && existsSync(hostNativeBinary)
 const runtimeBinary = process.platform === 'win32'
   ? path.join(repoRoot, 'apps/meeting-runtime/native/build/Release/wemux-meeting-runtime.exe')
   : path.join(repoRoot, 'apps/meeting-runtime/native/build/wemux-meeting-runtime')
@@ -15,9 +20,8 @@ const shouldNotarize = Boolean(
 // Community builds run unsigned when no certificate secret is provided.
 // Signing is enabled per-platform by CSC_* secrets or a keychain identity
 // selected via CSC_NAME in the building workflow.
-const shouldSignMac = Boolean(
-  process.env.CSC_LINK || process.env.MACOS_CERTIFICATE || process.env.CSC_NAME,
-)
+const macSigningEnabled = shouldSignMac(process.env)
+const macPackagingHooks = createMacPackagingHooks({ repoRoot })
 
 // Update-feed target: set WEMUX_DESKTOP_PUBLISH_URL (generic provider, e.g. a
 // self-hosted R2 download base) to emit latest*.yml pointing there; default is
@@ -69,12 +73,6 @@ module.exports = {
       from: runtimeBinary,
       to: `meeting-runtime/${path.basename(runtimeBinary)}`,
     },
-    ...(includeHostNative
-      ? [{
-          from: hostNativeBinary,
-          to: 'host-native/wemux-host-darwin',
-        }]
-      : []),
   ],
   protocols: [
     {
@@ -85,13 +83,25 @@ module.exports = {
   asar: true,
   npmRebuild: false,
   publish: publishTargets,
+  beforePack: macPackagingHooks.beforePack,
+  afterPack: macPackagingHooks.afterPack,
+  afterSign: macPackagingHooks.afterSign,
   mac: {
     category: 'public.app-category.productivity',
     icon: 'assets/icons/icon.icns',
-    identity: shouldSignMac ? undefined : null,
-    minimumSystemVersion: '10.15',
+    identity: macSigningEnabled ? undefined : null,
+    hardenedRuntime: macSigningEnabled,
+    gatekeeperAssess: false,
+    entitlements: 'assets/macos/entitlements.mac.plist',
+    entitlementsInherit: 'assets/macos/entitlements.mac.inherit.plist',
+    binaries: [
+      HOST_NATIVE_SIGN_PATH,
+      MEETING_RUNTIME_SIGN_PATH,
+    ],
+    minimumSystemVersion: MAC_MINIMUM_SYSTEM_VERSION,
     extendInfo: {
       NSMicrophoneUsageDescription: 'Wemux uses the microphone for local meeting transcription.',
+      NSScreenCaptureUsageDescription: 'Wemux captures this Mac display only after you enable Computer Use and grant Screen Recording.',
     },
     notarize: shouldNotarize,
     target: [

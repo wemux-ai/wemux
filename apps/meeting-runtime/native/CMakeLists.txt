@@ -13,6 +13,10 @@ if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Match Electron 44 / desktop minimumSystemVersion" FORCE)
+endif()
+
 include(FetchContent)
 if(POLICY CMP0169)
   cmake_policy(SET CMP0169 OLD)

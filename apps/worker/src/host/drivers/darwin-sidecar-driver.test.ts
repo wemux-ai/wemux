@@ -7,6 +7,8 @@ import test from 'node:test'
 import {
   buildFailClosedDarwinCapabilities,
   createDarwinSidecarDriver,
+  describeMissingHostDarwinSidecar,
+  HOST_DARWIN_SIDECAR_MISSING_DETAIL,
   normalizeSidecarWindowInfo,
   resolveHostNativeBinaryPath,
 } from './darwin-sidecar-driver'
@@ -178,6 +180,41 @@ test('resolveHostNativeBinaryPath honors explicit env paths and macOS-only candi
     homedir: '/tmp/home',
   })
   assert.ok(fallback?.endsWith('/apps/worker/native/host-darwin/build/wemux-host-darwin'))
+  const archFallback = resolveHostNativeBinaryPath({
+    platform: 'darwin',
+    arch: 'x64',
+    env: {},
+    exists: (filePath) => filePath.endsWith('/apps/worker/native/host-darwin/build/x64/wemux-host-darwin'),
+    homedir: '/tmp/home',
+  })
+  assert.ok(archFallback?.endsWith('/apps/worker/native/host-darwin/build/x64/wemux-host-darwin'))
+})
+
+test('standalone worker reports a clear fail-closed sidecar boundary when the binary is missing', async () => {
+  const detail = describeMissingHostDarwinSidecar({
+    platform: 'darwin',
+    env: {},
+  })
+  assert.equal(detail, HOST_DARWIN_SIDECAR_MISSING_DETAIL)
+  assert.match(detail, /Standalone npm\/installer workers do not bundle the macOS sidecar/)
+  assert.match(detail, /never compile it at runtime/)
+  assert.match(detail, /pnpm build:host-native/)
+  assert.match(detail, /WEMUX_HOST_NATIVE_BINARY/)
+  assert.match(detail, /fail-closed/)
+
+  const driver = createDarwinSidecarDriver({
+    platform: 'darwin',
+    env: {},
+    exists: () => false,
+  })
+  assert.equal(driver.isAvailable(), false)
+  assert.equal(driver.getDetail(), HOST_DARWIN_SIDECAR_MISSING_DETAIL)
+  const capabilities = await driver.getCapabilities({ hostVersion: '0.3.133' })
+  assert.equal(capabilities.screen.available, false)
+  assert.equal(capabilities.input.available, false)
+  const injected = await driver.injectInput({ kind: 'pointer.move', x: 0.1, y: 0.1 })
+  assert.equal(injected.ok, false)
+  assert.equal(injected.message, HOST_DARWIN_SIDECAR_MISSING_DETAIL)
 })
 
 test('darwin sidecar driver speaks token-authenticated local IPC, frames, and mapped input', async () => {
@@ -189,6 +226,7 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
     binaryPath: process.execPath,
     spawnArgs: [fixturePath],
     env: { FAKE_SIDECAR_LOG: logPath },
+    platform: 'darwin',
     requestTimeoutMs: 2_000,
   })
   const frames: HostDriverFrame[] = []
@@ -506,6 +544,7 @@ test('darwin sidecar driver adapts window-scoped AX read/act commands and maps s
     binaryPath: process.execPath,
     spawnArgs: [fixturePath],
     env: { FAKE_SIDECAR_LOG: logPath },
+    platform: 'darwin',
     requestTimeoutMs: 2_000,
   })
   try {

@@ -8,14 +8,36 @@ pointer/keyboard/text input with CGEvent under the control-lease input gate.
 ## Build
 
 ```bash
-pnpm build:host-native            # host arch, macOS 12.3+ deployment target
+pnpm build:host-native                 # host arch, macOS 13.0+ deployment target
+pnpm build:host-native -- --all-arch   # thin arm64 and x64 slices for desktop packaging
 node scripts/build-host-native.mjs --arch x64
 ```
 
-The binary is written to `apps/worker/native/host-darwin/build/wemux-host-darwin`.
-The desktop build/pack scripts run `build:host-native` and electron-builder packages the binary under
-`Contents/Resources/host-native/`; packaged/dev desktop launches inject `WEMUX_HOST_NATIVE_BINARY` into the
-worker start environment. Windows host capture/injection is deferred (P1.4).
+Per-arch binaries are written to `apps/worker/native/host-darwin/build/<arch>/wemux-host-darwin`.
+A host-arch convenience copy remains at `apps/worker/native/host-darwin/build/wemux-host-darwin`.
+The desktop build/pack scripts compile both slices. electron-builder `beforePack`/`afterPack` then copies
+**only** the matching thin binary into `Contents/Resources/host-native/` for that package architecture.
+An arm64 sidecar is never placed in an x64 app, and the reverse is also rejected. Packaged/dev desktop
+launches inject `WEMUX_HOST_NATIVE_BINARY` into the worker start environment.
+
+macOS desktop packages require macOS 13.0, matching Electron 44, this sidecar, and `wemux-meeting-runtime`.
+Signed builds (`CSC_LINK` / `MACOS_CERTIFICATE` / `CSC_NAME`) sign the nested sidecar with the same
+Developer ID Application identity, Hardened Runtime, and timestamp, then notarize the app. Community
+builds without those secrets stay unsigned and still package the sidecar. Windows host capture/injection
+is deferred (P1.4).
+
+## Standalone worker boundary
+
+The npm/installer worker does **not** bundle `wemux-host-darwin` and does **not** compile it at runtime.
+On macOS, Computer Use stays fail-closed until one of these is true:
+
+1. The desktop app starts the worker and injects the packaged sidecar path.
+2. A source checkout has run `pnpm build:host-native`.
+3. `WEMUX_HOST_NATIVE_BINARY` or `WEMUX_HOST_NATIVE_DIR` points at an existing binary.
+4. The binary is placed at `~/.wemux/node/cache/host-native/wemux-host-darwin` (or the `-dev` home).
+
+If none of those resolve, host status and tool calls report that the sidecar is missing instead of
+silently falling back to a fake driver.
 
 ## Local IPC
 
