@@ -1,5 +1,5 @@
 // [INPUT]: Electron contextBridge/ipcRenderer and main-process overlay state/layout/notice events.
-// [OUTPUT]: Narrow frozen window.__WEMUX_OVERLAY__ bridge for overlay renderers; buffers the latest state/layout/notice, whitelists action fields (including stopVersion for stop-bot), and exposes no Node primitives or arbitrary IPC channels.
+// [OUTPUT]: Narrow frozen window.__WEMUX_OVERLAY__ bridge for overlay renderers; buffers the latest state/layout/notice, whitelists action fields (including stopVersion and actionId for stop-bot), and exposes no Node primitives or arbitrary IPC channels.
 // [POS]: Sandboxed preload for island.html and dock.html only; main process independently authorizes every sender and action.
 // [PROTOCOL]: Keep channel names aligned with overlay-contract.mjs; never add approval or arbitrary invoke methods here.
 
@@ -15,6 +15,7 @@ const CHANNELS = Object.freeze({
 })
 
 const ACTION_TYPES = new Set(['open-chat', 'stop-bot', 'set-expanded', 'collapse', 'dismiss'])
+const STOP_ACTION_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
@@ -64,7 +65,13 @@ const normalizeAction = (action) => {
   if (action.type === 'stop-bot') {
     if (typeof action.botId !== 'string' || !action.botId.trim()) return null
     if (!Number.isSafeInteger(action.stopVersion) || action.stopVersion <= 0) return null
-    return { type: 'stop-bot', botId: action.botId, stopVersion: action.stopVersion }
+    if (typeof action.actionId !== 'string' || !STOP_ACTION_ID_PATTERN.test(action.actionId)) return null
+    return {
+      type: 'stop-bot',
+      botId: action.botId,
+      stopVersion: action.stopVersion,
+      actionId: action.actionId,
+    }
   }
   if (action.type === 'set-expanded') {
     if (typeof action.expanded !== 'boolean') return null

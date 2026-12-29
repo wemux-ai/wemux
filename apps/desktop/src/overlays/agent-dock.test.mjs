@@ -205,7 +205,7 @@ test('dock open-chat delegates only botId, collapses on success, and rejects sto
   assert.equal(controller.getMode(), 'collapsed')
   assert.equal(win.getBounds().width, 18)
 
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }), { ok: false, reason: 'unsupported_action' })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-dock-1' }), { ok: false, reason: 'unsupported_action' })
   for (const forbidden of [{ type: 'approve', botId: 'bot-2' }, { type: 'reject', botId: 'bot-2' }, { type: 'respond', botId: 'bot-2' }]) {
     assert.equal((await controller.handleAction(id, forbidden)).ok, false)
   }

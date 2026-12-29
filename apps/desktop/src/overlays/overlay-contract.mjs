@@ -1,5 +1,5 @@
 // [INPUT]: Raw bot status snapshots from the trusted desktop host, overlay renderer actions, and IPC sender ids.
-// [OUTPUT]: Sanitized overlay snapshots (no messages, prompts, paths, tokens, approval codes, session ids, or stop keys; optional opaque stopVersion assigned by main), strict action validation (no approval actions), main-chat target builder, and fixed notice codes.
+// [OUTPUT]: Sanitized overlay snapshots (no messages, prompts, paths, tokens, approval codes, session ids, or stop keys; optional opaque stopVersion assigned by main), strict action validation (stop actions require stopVersion and a per-click actionId; no approval actions), main-chat target builder, and fixed notice codes.
 // [POS]: Pure, Electron-free contract shared by the dynamic island, left agent dock, overlay preload, and desktop entrypoint.
 // [PROTOCOL]: Update this header when the overlay snapshot/action contract changes, then check the overlay README and tests.
 
@@ -53,6 +53,7 @@ const SECRET_PATTERN = /\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[
 const LONG_TOKEN_PATTERN = /\b(?=[A-Za-z0-9_-]{24,}\b)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_-]+\b/g
 const LOCAL_PATH_PATTERN = /(?:\/Users\/|\/home\/|\/private\/|\/var\/|\/tmp\/|[A-Za-z]:\\)\S+/g
 const BOT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/
+const STOP_ACTION_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/
 
 const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
@@ -132,6 +133,10 @@ export const normalizeStopVersion = (value) => (
   Number.isSafeInteger(value) && value > 0 ? value : 0
 )
 
+export const normalizeStopActionId = (value) => (
+  typeof value === 'string' && STOP_ACTION_ID_PATTERN.test(value) ? value : ''
+)
+
 /**
  * Build the only snapshot shape the overlay renderer can ever see.
  * Unknown fields are dropped; terminal statuses older than terminalTtlMs
@@ -198,7 +203,9 @@ export const validateOverlayAction = (raw) => {
       if (!botId) return { ok: false, reason: 'invalid_bot_id' }
       const stopVersion = normalizeStopVersion(raw.stopVersion)
       if (!stopVersion) return { ok: false, reason: 'invalid_stop_version' }
-      return { ok: true, action: Object.freeze({ type: 'stop-bot', botId, stopVersion }) }
+      const actionId = normalizeStopActionId(raw.actionId)
+      if (!actionId) return { ok: false, reason: 'invalid_action_id' }
+      return { ok: true, action: Object.freeze({ type: 'stop-bot', botId, stopVersion, actionId }) }
     }
     case 'set-expanded': {
       if (typeof raw.expanded !== 'boolean') return { ok: false, reason: 'invalid_expanded' }

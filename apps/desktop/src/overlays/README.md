@@ -30,7 +30,7 @@ flowchart LR
   H -->|id, name, status, updatedAt, canStop, stopVersion, locale| C[Island / Dock controller]
   C -->|state + layout + fixed notice| D[overlay-preload.cjs]
   D --> E[Sandboxed renderer HTML]
-  E -->|open-chat / stop-bot botId+stopVersion / collapse / dismiss| D
+  E -->|open-chat / stop-bot botId+stopVersion+actionId / collapse / dismiss| D
   D -->|whitelisted action fields| C
   C -->|openMainChat botId| A
   C -->|stopBot botId + clicked state + stopVersion| H
@@ -38,7 +38,7 @@ flowchart LR
   I -->|matching session id only after checks| F[Existing trusted stop entry]
 ```
 
-The renderer never talks to the network, never receives Node primitives, and never sees session ids, messages, prompts, titles, tool arguments, paths, tokens, approval codes, or `stopTargetKey`. The web snapshot carries an opaque `stopTargetKey` fingerprint for main to bind a click; main strips it before forwarding the sanitized snapshot to overlays and adds an opaque numeric `stopVersion` for each stoppable target. The version changes whenever the target key, status, or timestamp changes (even when timestamps collide), is dropped when the Bot is no longer stoppable, and is never reused. The renderer keeps that version on the stop button; the preload whitelists `{ type, botId, stopVersion }`, the controller and main host reject missing or stale versions before issuing a command, so an old click cannot acquire a fresh 5s deadline for a replacement task. The command carries only the fingerprint, never a raw session id or content.
+The renderer never talks to the network, never receives Node primitives, and never sees session ids, messages, prompts, titles, tool arguments, paths, tokens, approval codes, or `stopTargetKey`. The web snapshot carries an opaque `stopTargetKey` fingerprint for main to bind a click; main strips it before forwarding the sanitized snapshot to overlays and adds an opaque numeric `stopVersion` for each stoppable target. The version changes whenever the target key, status, or timestamp changes (even when timestamps collide), is dropped when the Bot is no longer stoppable, and is never reused. The renderer keeps that version on the stop button and adds a fresh opaque `actionId` to every stop click; the preload whitelists `{ type, botId, stopVersion, actionId }`, the controller and main host reject missing or stale versions before issuing a command, so an old click cannot acquire a fresh 5s deadline for a replacement task. The controller consumes each `actionId` once and rejects replay of the same button event with `duplicate_action`, including after a success or failure response; retrying after a failure requires a real new click with a fresh `actionId`, and a new click on an unchanged target remains allowed. The command carries only the fingerprint, never a raw session id or content.
 
 ## Snapshot contract
 
@@ -68,7 +68,7 @@ Only this shape reaches the renderer:
 | Action | Payload | Who accepts it | Effect |
 | --- | --- | --- | --- |
 | `open-chat` | `{ botId }` | Island + dock | Host opens the existing main chat for that Bot (`/chat?agentId=<botId>`). No session id or sub-session UI is requested. |
-| `stop-bot` | `{ botId, stopVersion }` | Island only | Renderer sends the version from the rendered button; preload whitelists it; controller and host reject missing or stale versions before issuing a command. Host then binds `expected {status, updatedAt}` and an opaque `stopTargetKey` with `expiresAt` and delegates to an existing trusted stop entry. The web rejects expired, duplicate, changed, or unconfirmed targets before calling the API. |
+| `stop-bot` | `{ botId, stopVersion, actionId }` | Island only | Renderer sends the version from the rendered button plus a fresh per-click action id; preload whitelists all three; controller consumes the action id once and rejects replay (`duplicate_action`), while controller and host reject missing or stale versions before issuing a command. Host then binds `expected {status, updatedAt}` and an opaque `stopTargetKey` with `expiresAt` and delegates to an existing trusted stop entry. The web rejects expired, duplicate, changed, or unconfirmed targets before calling the API. |
 | `set-expanded` | `{ expanded: boolean }` | Island + dock | Expand/collapse the overlay window. |
 | `collapse` | `{}` | Island + dock | Collapse to pill/rail. |
 | `dismiss` | `{}` | Island + dock | Close the overlay and persist `enabled: false`. |
@@ -197,7 +197,7 @@ Coverage includes:
 - entrypoint secure window options, single IPC registration, sender authorization, host subscription, main-window/display reconciliation, dispose/re-create;
 - preload buffering, narrow bridge surface, action allowlist, no arbitrary invoke, immediate no-listener failure, duplicate rejection, and bounded stop metadata;
 - cross-layer host → preload → web resolver tests for late delivery after timeout, switching targets within the deadline, normal stop, no listener, timestamp collisions, selection changes, and requests already issued before expiry;
-- real renderer → overlay-preload → controller → host → web resolver regression for a delayed click after the same Bot's rendered target changed with an identical timestamp, plus missing/stale version rejection.
+- real renderer → overlay-preload → controller → host → web resolver regression for a delayed click after the same Bot's rendered target changed with an identical timestamp, missing/stale version rejection, replaying the same button event after success (`duplicate_action`, no second stop command), and a fresh new click on the unchanged target still working.
 
 ## Reference and license note
 

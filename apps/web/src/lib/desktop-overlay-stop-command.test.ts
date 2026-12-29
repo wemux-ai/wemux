@@ -466,7 +466,12 @@ test('renderer stop click is bound to the rendered stopVersion and cannot stop a
     assert.ok(firstButton)
     assert.equal(firstButton.getAttribute('data-stop-version'), '1')
     firstButton.click()
-    assert.deepEqual(capturedActions, [{ type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 }])
+    assert.equal(capturedActions.length, 1)
+    assert.deepEqual(Object.keys(capturedActions[0]).sort(), ['actionId', 'botId', 'stopVersion', 'type'])
+    assert.equal(capturedActions[0].type, 'stop-bot')
+    assert.equal(capturedActions[0].botId, 'bot-alpha')
+    assert.equal(capturedActions[0].stopVersion, 1)
+    assert.match(String(capturedActions[0].actionId), /^stop-[a-z0-9]+-\d+$/)
     assert.equal(JSON.stringify(capturedActions).includes('stopTargetKey'), false)
     assert.equal(JSON.stringify(capturedActions).includes('session-'), false)
     assert.equal(JSON.stringify(capturedActions).includes('secret title'), false)
@@ -484,9 +489,7 @@ test('renderer stop click is bound to the rendered stopVersion and cannot stop a
     // Replay the captured click through the real overlay preload whitelist and controller.
     const staleWhitelisted = whitelistOverlayAction(capturedActions[0])
     assert.equal(staleWhitelisted.accepted, true)
-    assert.deepEqual(staleWhitelisted.sent.map((entry) => entry.payload), [
-      { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 },
-    ])
+    assert.deepEqual(staleWhitelisted.sent.map((entry) => entry.payload), [capturedActions[0]])
     assert.deepEqual(await controller.handleAction(rendererId, staleWhitelisted.sent[0].payload), {
       ok: false,
       reason: 'stop_target_changed',
@@ -501,15 +504,22 @@ test('renderer stop click is bound to the rendered stopVersion and cannot stop a
     }, 1), { ok: false, reason: 'stop_target_changed' })
     assert.equal(harness.held.length, 0)
 
-    // Missing stopVersion is rejected by the preload and the action contract.
+    // Missing stopVersion or actionId is rejected by the preload and the action contract.
     assert.equal(whitelistOverlayAction({ type: 'stop-bot', botId: 'bot-alpha' }).accepted, false)
     assert.deepEqual(validateOverlayAction({ type: 'stop-bot', botId: 'bot-alpha' }), {
       ok: false,
       reason: 'invalid_stop_version',
     })
+    assert.equal(whitelistOverlayAction({ type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 }).accepted, false)
     assert.deepEqual(validateOverlayAction({ type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 }), {
+      ok: false,
+      reason: 'invalid_action_id',
+    })
+    assert.deepEqual(validateOverlayAction({
+      type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1, actionId: 'stop-action-1',
+    }), {
       ok: true,
-      action: { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1 },
+      action: { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 1, actionId: 'stop-action-1' },
     })
 
     // A fresh click on B carries version 2 and stops only session B through the real resolver.
@@ -517,9 +527,15 @@ test('renderer stop click is bound to the rendered stopVersion and cannot stop a
     assert.ok(freshButton)
     assert.equal(freshButton.getAttribute('data-stop-version'), '2')
     freshButton.click()
-    assert.deepEqual(capturedActions[1], { type: 'stop-bot', botId: 'bot-alpha', stopVersion: 2 })
+    assert.equal(capturedActions.length, 2)
+    assert.equal(capturedActions[1].type, 'stop-bot')
+    assert.equal(capturedActions[1].botId, 'bot-alpha')
+    assert.equal(capturedActions[1].stopVersion, 2)
+    assert.match(String(capturedActions[1].actionId), /^stop-[a-z0-9]+-\d+$/)
+    assert.notEqual(capturedActions[1].actionId, capturedActions[0].actionId)
     const freshWhitelisted = whitelistOverlayAction(capturedActions[1])
     assert.equal(freshWhitelisted.accepted, true)
+    assert.deepEqual(freshWhitelisted.sent.map((entry) => entry.payload), [capturedActions[1]])
     const pendingStop = controller.handleAction(rendererId, freshWhitelisted.sent[0].payload)
     await flushElectron()
     assert.equal(harness.held.length, 1)
@@ -534,6 +550,33 @@ test('renderer stop click is bound to the rendered stopVersion and cannot stop a
     await flush()
     assert.deepEqual(await pendingStop, { ok: true })
     assert.deepEqual(harness.stopCalls, ['session-b'])
+
+    // Replaying the same button event after the first response succeeds must not issue a second stop.
+    assert.deepEqual(await controller.handleAction(rendererId, freshWhitelisted.sent[0].payload), {
+      ok: false,
+      reason: 'duplicate_action',
+    })
+    await flushElectron()
+    assert.equal(harness.held.length, 1)
+    assert.deepEqual(harness.stopCalls, ['session-b'])
+
+    // A real new click on the same unchanged snapshot gets a fresh actionId and is still allowed.
+    const newClickButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-alpha"]')
+    assert.ok(newClickButton)
+    assert.equal(newClickButton.getAttribute('data-stop-version'), '2')
+    newClickButton.click()
+    assert.equal(capturedActions.length, 3)
+    assert.notEqual(capturedActions[2].actionId, capturedActions[1].actionId)
+    const newClickWhitelisted = whitelistOverlayAction(capturedActions[2])
+    assert.equal(newClickWhitelisted.accepted, true)
+    const secondStop = controller.handleAction(rendererId, newClickWhitelisted.sent[0].payload)
+    await flushElectron()
+    assert.equal(harness.held.length, 2)
+    harness.deliverHeld(1)
+    await flush()
+    await flush()
+    assert.deepEqual(await secondStop, { ok: true })
+    assert.deepEqual(harness.stopCalls, ['session-b', 'session-b'])
   } finally {
     app.destroy()
     unsubscribeHost()

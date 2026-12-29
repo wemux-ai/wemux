@@ -1,15 +1,18 @@
 // [INPUT]: Injected Electron window/screen callbacks, shared preference store, trusted host callbacks, and sanitized bot snapshots.
 // [OUTPUT]: Shared overlay window lifecycle: display reconciliation, collapsed/expanded bounds, click-through + keyboard focus, strict action routing, trusted stop/open-chat delegation, and closable persistence.
 // [POS]: Electron-free base controller for DynamicIslandController and AgentDockController; real Electron objects are injected by desktop-overlays.mjs.
-// [PROTOCOL]: Never call network/stop/approval APIs here; only host.openMainChat(botId) and host.stopBot(botId, clickedState, stopVersion) are delegated. The clicked display version and state bind stop to the rendered active target without carrying session ids, stop keys, or content.
+// [PROTOCOL]: Never call network/stop/approval APIs here; only host.openMainChat(botId) and host.stopBot(botId, clickedState, stopVersion) are delegated. The clicked display version and state bind stop to the rendered active target without carrying session ids, stop keys, or content. Stop action ids are consumed once so replaying the same button event after a response cannot issue a second stop; a failed stop is retried only by a new click with a fresh action id.
 
 import {
   OVERLAY_CHANNELS,
   normalizeOverlayNotice,
+  normalizeStopActionId,
   sanitizeOverlaySnapshot,
   validateOverlayAction,
 } from './overlay-contract.mjs'
 import { rectsEqual, resolveTargetDisplays } from './overlay-geometry.mjs'
+
+const MAX_SEEN_STOP_ACTIONS = 256
 
 export class OverlayWindowController {
   constructor(options = {}) {
@@ -57,6 +60,7 @@ export class OverlayWindowController {
     this.mode = 'collapsed'
     this.snapshot = sanitizeOverlaySnapshot({ bots: [] }, { nowMs: this.now() })
     this.pendingStops = new Set()
+    this.seenStopActionIds = new Set()
     this.interactive = false
     this.keyboard = false
     this.previousFocus = null
@@ -423,7 +427,7 @@ export class OverlayWindowController {
       case 'open-chat':
         return this.handleOpenChat(action.botId)
       case 'stop-bot':
-        return this.handleStopBot(action.botId, action.stopVersion)
+        return this.handleStopBot(action.botId, action.stopVersion, action.actionId)
       default:
         return { ok: false, reason: 'unsupported_action' }
     }
@@ -456,8 +460,18 @@ export class OverlayWindowController {
     }
   }
 
-  async handleStopBot(botId, stopVersion) {
+  async handleStopBot(botId, stopVersion, actionId) {
     if (!this.allowStop) return { ok: false, reason: 'unsupported_action' }
+    const normalizedActionId = normalizeStopActionId(actionId)
+    if (!normalizedActionId) return { ok: false, reason: 'invalid_action_id' }
+    if (this.seenStopActionIds.has(normalizedActionId)) {
+      return { ok: false, reason: 'duplicate_action' }
+    }
+    this.seenStopActionIds.add(normalizedActionId)
+    if (this.seenStopActionIds.size > MAX_SEEN_STOP_ACTIONS) {
+      const oldest = this.seenStopActionIds.values().next().value
+      this.seenStopActionIds.delete(oldest)
+    }
     const bot = this.findBot(botId)
     if (!bot) return { ok: false, reason: 'unknown_bot' }
     if (!bot.canStop || (bot.status !== 'running' && bot.status !== 'waiting')) {
@@ -510,6 +524,7 @@ export class OverlayWindowController {
     this.disposed = true
     this.destroyWindow()
     this.pendingStops.clear()
+    this.seenStopActionIds.clear()
     this.previousFocus = null
     this.mode = 'collapsed'
   }

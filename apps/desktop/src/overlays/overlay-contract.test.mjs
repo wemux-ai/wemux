@@ -198,12 +198,13 @@ test('action allowlist accepts only overlay actions and never approval/rejection
     type: 'stop-bot',
     botId: 'bot-1',
     stopVersion: 4,
+    actionId: 'stop-action-1',
     approve: true,
     stopTargetKey: '0123456789abcdef',
     sessionId: 'secret',
   }), {
     ok: true,
-    action: { type: 'stop-bot', botId: 'bot-1', stopVersion: 4 },
+    action: { type: 'stop-bot', botId: 'bot-1', stopVersion: 4, actionId: 'stop-action-1' },
   })
   assert.deepEqual(validateOverlayAction({ type: 'set-expanded', expanded: true }), {
     ok: true,
@@ -224,6 +225,10 @@ test('action allowlist accepts only overlay actions and never approval/rejection
     { type: 'stop-bot', botId: 'bot-1', stopVersion: '4' },
     { type: 'stop-bot', botId: 'bot-1', stopVersion: 1.5 },
     { type: 'stop-bot', botId: 'bot-1', stopVersion: Number.MAX_SAFE_INTEGER + 1 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 4 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 4, actionId: 'short' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 4, actionId: 12345678 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 4, actionId: 'bad id with spaces' },
     { type: 'open-chat' },
     { type: 'set-expanded', expanded: 'yes' },
     { type: 'unknown' },

@@ -221,13 +221,13 @@ test('stop delegates once to the trusted host, exposes pending state, and report
   controller.setSnapshot(runningSnapshot())
   await controller.handleAction(id, { type: 'set-expanded', expanded: true })
 
-  const first = controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+  const first = controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-action-1' })
   assert.deepEqual(calls, ['bot-1'])
   assert.deepEqual(clickedStates, [{ status: 'running', updatedAt: NOW - 1000 }])
   assert.deepEqual(clickedVersions, [1])
   const pendingLayout = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.layout).at(-1).payload
   assert.deepEqual(pendingLayout.pendingStopIds, ['bot-1'])
-  const duplicate = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+  const duplicate = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-action-2' })
   assert.deepEqual(duplicate, { ok: false, reason: 'stop_pending' })
   assert.deepEqual(calls, ['bot-1'])
   resolveStop({ ok: true })
@@ -235,19 +235,23 @@ test('stop delegates once to the trusted host, exposes pending state, and report
   const clearedLayout = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.layout).at(-1).payload
   assert.deepEqual(clearedLayout.pendingStopIds, [])
 
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' }), {
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', actionId: 'stop-action-3' }), {
     ok: false,
     reason: 'invalid_stop_version',
   })
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 999 }), {
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }), {
+    ok: false,
+    reason: 'invalid_action_id',
+  })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 999, actionId: 'stop-action-4' }), {
     ok: false,
     reason: 'stop_target_changed',
   })
   assert.equal(win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.notice).at(-1).payload.code, 'stop_unavailable')
 
-  const completed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-3', stopVersion: 3 })
+  const completed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-3', stopVersion: 3, actionId: 'stop-action-5' })
   assert.deepEqual(completed, { ok: false, reason: 'stop_unavailable' })
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'missing', stopVersion: 1 }), { ok: false, reason: 'unknown_bot' })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'missing', stopVersion: 1, actionId: 'stop-action-6' }), { ok: false, reason: 'unknown_bot' })
   assert.deepEqual(calls, ['bot-1'])
 })
 
@@ -264,12 +268,12 @@ test('stop rejects a stale rendered version after the same Bot changes target, w
       { id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: NOW - 1000, canStop: true, stopVersion: 9 },
     ],
   }))
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }), {
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-stale-1' }), {
     ok: false,
     reason: 'stop_target_changed',
   })
   assert.deepEqual(calls, [])
-  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 9 }), { ok: true })
+  assert.deepEqual(await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 9, actionId: 'stop-fresh-1' }), { ok: true })
   assert.equal(calls.length, 1)
   assert.equal(calls[0][2], 9)
 })
@@ -282,7 +286,7 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   const win = controller.getWindow()
   const id = controller.getRendererId()
   controller.setSnapshot(runningSnapshot())
-  const failed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+  const failed = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-fail-1' })
   assert.deepEqual(failed, { ok: false, reason: 'stop_failed' })
   const notice = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.notice).at(-1).payload
   assert.deepEqual(notice, { code: 'stop_failed' })
@@ -292,7 +296,7 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   throwing.controller.enable()
   await flush()
   throwing.controller.setSnapshot(runningSnapshot())
-  const result = await throwing.controller.handleAction(throwing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+  const result = await throwing.controller.handleAction(throwing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-throw-1' })
   assert.deepEqual(result, { ok: false, reason: 'stop_failed' })
   assert.equal(JSON.stringify(throwing.controller.getWindow().webContents.sent).includes('secret stack'), false)
 
@@ -300,8 +304,54 @@ test('stop failure and host exceptions produce fixed notices without raw error t
   missing.controller.enable()
   await flush()
   missing.controller.setSnapshot(runningSnapshot())
-  const unavailable = await missing.controller.handleAction(missing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1 })
+  const unavailable = await missing.controller.handleAction(missing.controller.getRendererId(), { type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-missing-1' })
   assert.deepEqual(unavailable, { ok: false, reason: 'stop_unavailable' })
+})
+
+test('stop action ids are consumed once: replay is rejected after failure or success while new clicks still work', async () => {
+  let failNext = true
+  const calls = []
+  const host = {
+    stopBot: async (...args) => {
+      calls.push(args)
+      if (failNext) {
+        failNext = false
+        return { ok: false }
+      }
+      return { ok: true }
+    },
+  }
+  const { controller } = createHarness({ host })
+  controller.enable()
+  await flush()
+  const id = controller.getRendererId()
+  controller.setSnapshot(runningSnapshot())
+
+  const failed = await controller.handleAction(id, {
+    type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-retry-1',
+  })
+  assert.deepEqual(failed, { ok: false, reason: 'stop_failed' })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(await controller.handleAction(id, {
+    type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-retry-1',
+  }), { ok: false, reason: 'duplicate_action' })
+  assert.equal(calls.length, 1)
+
+  const retried = await controller.handleAction(id, {
+    type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-retry-2',
+  })
+  assert.deepEqual(retried, { ok: true })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(await controller.handleAction(id, {
+    type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-retry-2',
+  }), { ok: false, reason: 'duplicate_action' })
+  assert.equal(calls.length, 2)
+
+  const newClick = await controller.handleAction(id, {
+    type: 'stop-bot', botId: 'bot-1', stopVersion: 1, actionId: 'stop-retry-3',
+  })
+  assert.deepEqual(newClick, { ok: true })
+  assert.equal(calls.length, 3)
 })
 
 test('open-chat delegates only botId, collapses on success, and never accepts approval actions', async () => {

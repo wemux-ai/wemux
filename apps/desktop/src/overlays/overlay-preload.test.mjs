@@ -91,7 +91,7 @@ test('preload action allowlist rejects approval and unknown actions while whitel
   const bridge = exposed[0].api
   for (const action of [
     { type: 'open-chat', botId: 'bot-1', sessionId: 'secret' },
-    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, stopTargetKey: '0123456789abcdef', sessionId: 'secret', content: 'secret content' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, actionId: 'stop-action-1', stopTargetKey: '0123456789abcdef', sessionId: 'secret', content: 'secret content' },
     { type: 'set-expanded', expanded: true, extra: true },
     { type: 'collapse', extra: true },
     { type: 'dismiss', extra: true },
@@ -102,7 +102,7 @@ test('preload action allowlist rejects approval and unknown actions while whitel
   assert.deepEqual(sent.map((entry) => entry.channel), Array(5).fill('wemux:overlay:action'))
   assert.deepEqual(JSON.parse(JSON.stringify(sent.map((entry) => entry.payload))), [
     { type: 'open-chat', botId: 'bot-1' },
-    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, actionId: 'stop-action-1' },
     { type: 'set-expanded', expanded: true },
     { type: 'collapse' },
     { type: 'dismiss' },
@@ -117,6 +117,10 @@ test('preload action allowlist rejects approval and unknown actions while whitel
     { type: 'stop-bot', botId: 'bot-1', stopVersion: 0 },
     { type: 'stop-bot', botId: 'bot-1', stopVersion: '7' },
     { type: 'stop-bot', botId: 'bot-1', stopVersion: 1.5 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7 },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, actionId: 'short' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, actionId: 'bad id' },
+    { type: 'stop-bot', botId: 'bot-1', stopVersion: 7, actionId: 12345678 },
     { type: 'open-chat', botId: '  ' },
     { type: 'set-expanded', expanded: 'yes' },
     null,

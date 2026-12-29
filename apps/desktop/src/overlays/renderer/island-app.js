@@ -1,7 +1,7 @@
 // [INPUT]: A DOM document and the narrow window.__WEMUX_OVERLAY__ bridge (state/layout/notice in, actions/interactive out).
-// [OUTPUT]: Accessible compact status pill and expandable island panel: status counts, Bot rows, open-main-chat, trusted stop button carrying the rendered stopVersion, close/collapse, keyboard focus trap, pointer click-through signaling.
+// [OUTPUT]: Accessible compact status pill and expandable island panel: status counts, Bot rows, open-main-chat, trusted stop button carrying the rendered stopVersion and a fresh per-click actionId, close/collapse, keyboard focus trap, pointer click-through signaling.
 // [POS]: Classic-script UMD renderer for island.html; no network, no Node, no HTML string injection, no approval controls.
-// [PROTOCOL]: Only send actions in overlay-contract.mjs; stop-bot always carries the rendered display stopVersion and never a session id, stop key, message text, or approval code.
+// [PROTOCOL]: Only send actions in overlay-contract.mjs; stop-bot always carries the rendered display stopVersion and a unique per-click actionId, never a session id, stop key, message text, or approval code.
 
 (function (root, factory) {
   const view = root.WemuxOverlayView || (typeof require === 'function' ? require('./overlay-view-model.js') : null)
@@ -42,6 +42,9 @@
     let lastMode = 'collapsed'
     let interactive = false
     let destroyed = false
+    const mountNonce = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10) || '0'}`
+    let stopActionSequence = 0
+    const nextStopActionId = () => `stop-${mountNonce}-${++stopActionSequence}`
 
     const send = (action) => {
       if (destroyed) return false
@@ -262,7 +265,7 @@
         const botId = target.getAttribute('data-bot-id')
         const stopVersion = Number(target.getAttribute('data-stop-version'))
         if (botId && Number.isSafeInteger(stopVersion) && stopVersion > 0) {
-          send({ type: 'stop-bot', botId, stopVersion })
+          send({ type: 'stop-bot', botId, stopVersion, actionId: nextStopActionId() })
         }
       }
     }

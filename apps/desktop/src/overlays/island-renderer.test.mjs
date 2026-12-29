@@ -128,7 +128,7 @@ test('stop button delegates the rendered stopVersion to the trusted host, shows 
   assert.equal(root.querySelector('.island-bot-row[data-bot-id="bot-1"]').querySelector('.island-bot-status').textContent, '已完成')
 })
 
-test('renderer stop action carries only botId and the rendered stopVersion', async () => {
+test('renderer stop action carries botId, the rendered stopVersion, and a fresh actionId per click', async () => {
   const { controller, root, bridge } = await createInteraction({ expanded: true })
   const captured = []
   bridge.sendAction = (action) => {
@@ -138,7 +138,16 @@ test('renderer stop action carries only botId and the rendered stopVersion', asy
   const stopButton = root.querySelector('[data-action="stop-bot"][data-bot-id="bot-1"]')
   assert.ok(stopButton)
   stopButton.click()
-  assert.deepEqual(captured, [{ type: 'stop-bot', botId: 'bot-1', stopVersion: 1 }])
+  stopButton.click()
+  assert.equal(captured.length, 2)
+  for (const action of captured) {
+    assert.deepEqual(Object.keys(action).sort(), ['actionId', 'botId', 'stopVersion', 'type'])
+    assert.equal(action.type, 'stop-bot')
+    assert.equal(action.botId, 'bot-1')
+    assert.equal(action.stopVersion, 1)
+    assert.match(action.actionId, /^stop-[a-z0-9]+-\d+$/)
+  }
+  assert.notEqual(captured[0].actionId, captured[1].actionId)
   assert.equal(JSON.stringify(captured).includes('stopTargetKey'), false)
   assert.equal(JSON.stringify(captured).includes('session'), false)
   assert.ok(controller)
