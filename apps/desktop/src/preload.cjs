@@ -9,8 +9,12 @@ const deepLinkListeners = new Set()
 const updateListeners = new Set()
 const remoteFallbackListeners = new Set()
 const overlayCommandListeners = new Set()
+const seenOverlayCommandIds = new Set()
 const pendingDeepLinks = []
 const OVERLAY_COMMAND_TYPES = new Set(['open-chat', 'stop-bot'])
+const STOP_STATUSES = new Set(['running', 'waiting'])
+const STOP_TARGET_KEY_PATTERN = /^[a-f0-9]{16}$/
+const MAX_SEEN_OVERLAY_COMMANDS = 256
 let pendingRemoteFallback = null
 
 ipcRenderer.on('wemux:deep-link', (_event, urls) => {
@@ -43,11 +47,44 @@ const normalizeOverlayCommand = (payload) => {
   if (typeof payload.id !== 'string' || !payload.id.trim()) return null
   if (!OVERLAY_COMMAND_TYPES.has(payload.type)) return null
   if (typeof payload.botId !== 'string' || !payload.botId.trim()) return null
-  return {
+  const command = {
     id: payload.id,
     type: payload.type,
     botId: payload.botId,
   }
+  if (payload.type === 'stop-bot') {
+    // Keep only the whitelisted stop binding fields. Missing or malformed
+    // fields stay absent so the web resolver rejects the command.
+    if (typeof payload.expiresAt === 'number' && Number.isFinite(payload.expiresAt) && payload.expiresAt > 0) {
+      command.expiresAt = payload.expiresAt
+    }
+    if (
+      isPlainObject(payload.expected)
+      && STOP_STATUSES.has(payload.expected.status)
+      && typeof payload.expected.updatedAt === 'number'
+      && Number.isFinite(payload.expected.updatedAt)
+      && payload.expected.updatedAt > 0
+    ) {
+      command.expected = {
+        status: payload.expected.status,
+        updatedAt: payload.expected.updatedAt,
+      }
+    }
+    if (typeof payload.stopTargetKey === 'string' && STOP_TARGET_KEY_PATTERN.test(payload.stopTargetKey)) {
+      command.stopTargetKey = payload.stopTargetKey
+    }
+  }
+  return command
+}
+
+const rememberOverlayCommand = (id) => {
+  if (seenOverlayCommandIds.has(id)) return false
+  seenOverlayCommandIds.add(id)
+  if (seenOverlayCommandIds.size > MAX_SEEN_OVERLAY_COMMANDS) {
+    const oldest = seenOverlayCommandIds.values().next().value
+    seenOverlayCommandIds.delete(oldest)
+  }
+  return true
 }
 
 const sendOverlayCommandResult = (id, result) => {
@@ -70,6 +107,10 @@ const dispatchOverlayCommand = (command) => {
 ipcRenderer.on('wemux:overlay-command', (_event, payload) => {
   const command = normalizeOverlayCommand(payload)
   if (!command) return
+  if (!rememberOverlayCommand(command.id)) {
+    sendOverlayCommandResult(command.id, { ok: false, error: 'duplicate_command' })
+    return
+  }
   if (overlayCommandListeners.size === 0) {
     // Never replay a command after the web bridge appears. A timed-out stop
     // must not be applied later to a different active task.

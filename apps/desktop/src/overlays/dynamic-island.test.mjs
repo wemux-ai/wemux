@@ -111,6 +111,7 @@ test('snapshot updates are sanitized before reaching the island renderer', async
       currentStep: 'secret step',
       approvalCode: '123456',
       sessionId: 'session-secret',
+      stopTargetKey: '0123456789abcdef',
     }],
   })
   const stateMessage = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.state).at(-1)
@@ -120,7 +121,7 @@ test('snapshot updates are sanitized before reaching the island renderer', async
   assert.equal(stateMessage.payload.bots[0].status, 'running')
   assert.equal(stateMessage.payload.bots[0].name, 'Alpha [link]')
   const serialized = JSON.stringify(stateMessage.payload)
-  for (const secret of ['secret step', '123456', 'session-secret', 'secret.example']) {
+  for (const secret of ['secret step', '123456', 'session-secret', 'secret.example', '0123456789abcdef']) {
     assert.equal(serialized.includes(secret), false)
   }
 })
@@ -200,9 +201,11 @@ test('blur collapses an expanded island and pointer interaction toggles click-th
 test('stop delegates once to the trusted host, exposes pending state, and reports fixed failures', async () => {
   let resolveStop
   const calls = []
+  const clickedStates = []
   const host = {
-    stopBot: (botId) => {
+    stopBot: (botId, clickedState) => {
       calls.push(botId)
+      clickedStates.push(clickedState)
       return new Promise((resolve) => { resolveStop = resolve })
     },
   }
@@ -216,6 +219,7 @@ test('stop delegates once to the trusted host, exposes pending state, and report
 
   const first = controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' })
   assert.deepEqual(calls, ['bot-1'])
+  assert.deepEqual(clickedStates, [{ status: 'running', updatedAt: NOW - 1000 }])
   const pendingLayout = win.webContents.sent.filter((message) => message.channel === OVERLAY_CHANNELS.layout).at(-1).payload
   assert.deepEqual(pendingLayout.pendingStopIds, ['bot-1'])
   const duplicate = await controller.handleAction(id, { type: 'stop-bot', botId: 'bot-1' })

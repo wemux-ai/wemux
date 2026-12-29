@@ -61,6 +61,16 @@ test('desktop preload exposes the narrow overlay bridge only to the main frame',
   assert.equal(subframe.exposed.length, 0)
 })
 
+const stopCommand = (id, overrides = {}) => ({
+  id,
+  type: 'stop-bot',
+  botId: 'bot-1',
+  expiresAt: Date.now() + 5_000,
+  expected: { status: 'running', updatedAt: 1 },
+  stopTargetKey: '0123456789abcdef',
+  ...overrides,
+})
+
 test('overlay bridge publishes plain snapshots and never replays commands without a listener', async () => {
   const { exposed, sent, ipcRenderer } = loadPreload()
   const bridge = exposed[0].api.overlay
@@ -71,7 +81,7 @@ test('overlay bridge publishes plain snapshots and never replays commands withou
   assert.equal(bridge.publishSnapshot(snapshot), true)
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ channel: 'wemux:overlay-snapshot', payload: snapshot }])
 
-  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-1', type: 'stop-bot', botId: 'bot-1' })
+  ipcRenderer.emit('wemux:overlay-command', stopCommand('cmd-1'))
   ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-2', type: 'approve', botId: 'bot-1' })
   ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-3', type: 'stop-bot', botId: '' })
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [
@@ -94,10 +104,41 @@ test('overlay bridge publishes plain snapshots and never replays commands withou
     channel: 'wemux:overlay-command-result',
     payload: { id: 'cmd-4', ok: true },
   })
-  unsubscribe()
-  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-5', type: 'stop-bot', botId: 'bot-2' })
+
+  const bounded = stopCommand('cmd-6', { sessionId: 'session-secret', content: 'secret content' })
+  ipcRenderer.emit('wemux:overlay-command', bounded)
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(received.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(received.at(-1))), {
+    id: 'cmd-6',
+    type: 'stop-bot',
+    botId: 'bot-1',
+    expiresAt: bounded.expiresAt,
+    expected: { status: 'running', updatedAt: 1 },
+    stopTargetKey: '0123456789abcdef',
+  })
+  assert.equal(JSON.stringify(received).includes('session-secret'), false)
+  assert.equal(JSON.stringify(received).includes('secret content'), false)
+
+  ipcRenderer.emit('wemux:overlay-command', bounded)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(received.length, 2)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    channel: 'wemux:overlay-command-result',
+    payload: { id: 'cmd-6', ok: false, error: 'duplicate_command' },
+  })
+
+  ipcRenderer.emit('wemux:overlay-command', stopCommand('cmd-1'))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(received.length, 2)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    channel: 'wemux:overlay-command-result',
+    payload: { id: 'cmd-1', ok: false, error: 'duplicate_command' },
+  })
+
+  unsubscribe()
+  ipcRenderer.emit('wemux:overlay-command', stopCommand('cmd-5', { botId: 'bot-2' }))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(received.length, 2)
   assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
     channel: 'wemux:overlay-command-result',
     payload: { id: 'cmd-5', ok: false, error: 'no_listener' },

@@ -1,7 +1,7 @@
 // [INPUT]: Injected Electron window/screen callbacks, shared preference store, trusted host callbacks, and sanitized bot snapshots.
 // [OUTPUT]: Shared overlay window lifecycle: display reconciliation, collapsed/expanded bounds, click-through + keyboard focus, strict action routing, trusted stop/open-chat delegation, and closable persistence.
 // [POS]: Electron-free base controller for DynamicIslandController and AgentDockController; real Electron objects are injected by desktop-overlays.mjs.
-// [PROTOCOL]: Never call network/stop/approval APIs here; only host.openMainChat(botId) and host.stopBot(botId) are delegated.
+// [PROTOCOL]: Never call network/stop/approval APIs here; only host.openMainChat(botId) and host.stopBot(botId, clickedState) are delegated. The clicked state binds stop to the rendered active target without carrying session ids or content.
 
 import {
   OVERLAY_CHANNELS,
@@ -473,7 +473,7 @@ export class OverlayWindowController {
     this.pendingStops.add(botId)
     this.sendLayout()
     try {
-      const result = await stopBot(botId)
+      const result = await stopBot(botId, { status: bot.status, updatedAt: bot.updatedAt })
       if (!result || result.ok !== true) {
         this.sendNotice('stop_failed')
         return { ok: false, reason: 'stop_failed' }

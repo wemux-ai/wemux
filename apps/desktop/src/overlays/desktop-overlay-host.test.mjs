@@ -3,6 +3,9 @@ import test from 'node:test'
 import { createDesktopOverlayHost, OVERLAY_BRIDGE_CHANNELS } from './desktop-overlay-host.mjs'
 import { createFakeIpcMain, flush } from './fake-electron.mjs'
 
+const NOW = 1_800_000_000_000
+const TARGET_KEY = '0123456789abcdef'
+
 const createMainWindow = (id = 1) => {
   const sent = []
   const webContents = {
@@ -18,6 +21,29 @@ const createMainWindow = (id = 1) => {
     isDestroyed() { return this.destroyed },
   }
 }
+
+const runningSnapshot = (overrides = {}) => ({
+  locale: 'zh',
+  bots: [
+    {
+      id: 'bot-1',
+      name: 'Alpha',
+      status: 'running',
+      updatedAt: NOW - 1000,
+      canStop: true,
+      stopTargetKey: TARGET_KEY,
+      ...overrides,
+    },
+    {
+      id: 'bot-2',
+      name: 'Beta',
+      status: 'waiting',
+      updatedAt: NOW - 2000,
+      canStop: true,
+      stopTargetKey: 'fedcba9876543210',
+    },
+  ],
+})
 
 const setup = ({
   mainWindow = createMainWindow(),
@@ -35,9 +61,12 @@ const setup = ({
     showMainWindow: () => { showCount += 1 },
     logger: { warn() {} },
     commandTimeoutMs,
-    now: () => 1_800_000_000_000,
+    now: () => NOW,
   })
-  return { ipcMain, host, mainWindow, getShowCount: () => showCount }
+  const publishSnapshot = (snapshot = runningSnapshot()) => {
+    ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, snapshot)
+  }
+  return { ipcMain, host, mainWindow, publishSnapshot, getShowCount: () => showCount }
 }
 
 test('overlay bridge channels are narrow and contain no approval or arbitrary invoke channel', () => {
@@ -46,19 +75,42 @@ test('overlay bridge channels are narrow and contain no approval or arbitrary in
   assert.equal(JSON.stringify(OVERLAY_BRIDGE_CHANNELS).includes('reject'), false)
 })
 
-test('snapshots are forwarded only from the authorized local main frame', () => {
-  const { ipcMain, host, mainWindow } = setup()
+test('snapshots are forwarded sanitized only from the authorized local main frame', () => {
+  const { ipcMain, host, mainWindow, publishSnapshot } = setup()
   const received = []
   const unsubscribe = host.host.subscribe((snapshot) => received.push(snapshot))
-  const snapshot = { locale: 'zh', bots: [{ id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: 1, canStop: true }] }
+  const snapshot = {
+    locale: 'zh',
+    bots: [{
+      id: 'bot-1',
+      name: 'Alpha',
+      status: 'running',
+      updatedAt: NOW - 1000,
+      canStop: true,
+      stopTargetKey: TARGET_KEY,
+      sessionId: 'session-secret',
+      content: 'secret content',
+    }],
+  }
 
   ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: { id: 999 } }, snapshot)
   ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, null)
-  ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, snapshot)
-  assert.deepEqual(received, [snapshot])
+  publishSnapshot(snapshot)
+  assert.equal(received.length, 1)
+  assert.deepEqual(received[0].bots, [{
+    id: 'bot-1',
+    name: 'Alpha',
+    status: 'running',
+    updatedAt: NOW - 1000,
+    canStop: true,
+  }])
+  const serialized = JSON.stringify(received[0])
+  for (const hidden of [TARGET_KEY, 'session-secret', 'secret content']) {
+    assert.equal(serialized.includes(hidden), false)
+  }
 
   unsubscribe()
-  ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.snapshot, { sender: mainWindow.webContents }, snapshot)
+  publishSnapshot(snapshot)
   assert.equal(received.length, 1)
   host.dispose()
 })
@@ -70,8 +122,11 @@ test('openMainChat shows the main window, sends only open-chat, and resolves the
   assert.equal(mainWindow.webContents.sent.length, 1)
   const message = mainWindow.webContents.sent[0]
   assert.equal(message.channel, OVERLAY_BRIDGE_CHANNELS.command)
-  assert.equal(message.payload.type, 'open-chat')
-  assert.equal(message.payload.botId, 'bot-1')
+  assert.deepEqual(message.payload, {
+    id: message.payload.id,
+    type: 'open-chat',
+    botId: 'bot-1',
+  })
   assert.equal(typeof message.payload.id, 'string')
 
   ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.commandResult, { sender: { id: 999 } }, { id: message.payload.id, ok: true })
@@ -80,19 +135,76 @@ test('openMainChat shows the main window, sends only open-chat, and resolves the
   host.dispose()
 })
 
-test('stopBot sends only stop-bot without showing the main window and normalizes failures', async () => {
-  const { ipcMain, host, mainWindow, getShowCount } = setup()
+test('stopBot sends only the bounded stop command without showing the main window and normalizes failures', async () => {
+  const { ipcMain, host, mainWindow, publishSnapshot, getShowCount } = setup()
+  publishSnapshot()
   const pending = host.host.stopBot('bot-2')
   assert.equal(getShowCount(), 0)
   const message = mainWindow.webContents.sent[0]
-  assert.equal(message.payload.type, 'stop-bot')
-  assert.equal(message.payload.botId, 'bot-2')
+  assert.equal(message.channel, OVERLAY_BRIDGE_CHANNELS.command)
+  assert.deepEqual(message.payload, {
+    id: message.payload.id,
+    type: 'stop-bot',
+    botId: 'bot-2',
+    expiresAt: NOW + 50,
+    expected: { status: 'waiting', updatedAt: NOW - 2000 },
+    stopTargetKey: 'fedcba9876543210',
+  })
+  for (const forbidden of ['sessionId', 'content', 'title', 'message']) {
+    assert.equal(Object.hasOwn(message.payload, forbidden), false)
+  }
   ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.commandResult, { sender: mainWindow.webContents }, {
     id: message.payload.id,
     ok: false,
     error: 'stop_failed',
   })
   assert.deepEqual(await pending, { ok: false, error: 'stop_failed' })
+  host.dispose()
+})
+
+test('stopBot fails closed when the clicked state, active status, or target key cannot be confirmed', async () => {
+  const { host, mainWindow, publishSnapshot } = setup()
+  assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'stop_unavailable' })
+  assert.equal(mainWindow.webContents.sent.length, 0)
+
+  publishSnapshot()
+  assert.deepEqual(await host.host.stopBot('bot-1', {
+    status: 'running',
+    updatedAt: NOW - 999,
+  }), { ok: false, reason: 'stop_target_changed' })
+  assert.deepEqual(await host.host.stopBot('bot-1', {
+    status: 'waiting',
+    updatedAt: NOW - 1000,
+  }), { ok: false, reason: 'stop_target_changed' })
+  assert.deepEqual(await host.host.stopBot('bot-1', { status: 'idle', updatedAt: NOW - 1000 }), {
+    ok: false,
+    reason: 'invalid_stop_target',
+  })
+  assert.equal(mainWindow.webContents.sent.length, 0)
+
+  publishSnapshot(runningSnapshot({ status: 'completed', canStop: false }))
+  assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'stop_unavailable' })
+
+  publishSnapshot(runningSnapshot({ stopTargetKey: undefined }))
+  assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'stop_unavailable' })
+
+  publishSnapshot(runningSnapshot({ updatedAt: 0 }))
+  assert.deepEqual(await host.host.stopBot('bot-1'), { ok: false, reason: 'stop_unavailable' })
+  assert.equal(mainWindow.webContents.sent.length, 0)
+  host.dispose()
+})
+
+test('stopBot accepts the exact clicked state captured by the overlay controller', async () => {
+  const { ipcMain, host, mainWindow, publishSnapshot } = setup()
+  publishSnapshot()
+  const pending = host.host.stopBot('bot-1', { status: 'running', updatedAt: NOW - 1000 })
+  const message = mainWindow.webContents.sent[0]
+  assert.equal(message.payload.expected.updatedAt, NOW - 1000)
+  ipcMain.emit(OVERLAY_BRIDGE_CHANNELS.commandResult, { sender: mainWindow.webContents }, {
+    id: message.payload.id,
+    ok: true,
+  })
+  assert.deepEqual(await pending, { ok: true })
   host.dispose()
 })
 
@@ -108,6 +220,7 @@ test('commands fail closed for invalid bot ids, remote frontends, missing window
     remote.host.dispose()
 
     const local = setup({ commandTimeoutMs: 5 })
+    local.publishSnapshot()
     assert.deepEqual(await local.host.host.openMainChat('bad id with spaces'), { ok: false, reason: 'invalid_bot_id' })
     assert.deepEqual(await local.host.host.stopBot(''), { ok: false, reason: 'invalid_bot_id' })
     assert.deepEqual(await local.host.host.openMainChat('bot-1'), { ok: false, reason: 'timeout' })
@@ -122,7 +235,8 @@ test('commands fail closed for invalid bot ids, remote frontends, missing window
 test('dispose removes bridge listeners and resolves pending commands as disposed', async () => {
   const keepAlive = setTimeout(() => {}, 1_000)
   try {
-    const { ipcMain, host, mainWindow } = setup({ commandTimeoutMs: 1_000 })
+    const { ipcMain, host, mainWindow, publishSnapshot } = setup({ commandTimeoutMs: 1_000 })
+    publishSnapshot()
     const pending = host.host.stopBot('bot-1')
     assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.snapshot), 1)
     assert.equal(ipcMain.listenerCount(OVERLAY_BRIDGE_CHANNELS.commandResult), 1)

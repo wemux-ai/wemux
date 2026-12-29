@@ -79,7 +79,8 @@ test('snapshot includes enabled Bots as idle, merges sessions by priority, and d
   assert.equal(JSON.stringify(snapshot).includes('secret title'), false)
   assert.equal(JSON.stringify(snapshot).includes('session-'), false)
   for (const bot of snapshot.bots) {
-    assert.deepEqual(Object.keys(bot).sort(), ['canStop', 'id', 'name', 'status', 'updatedAt'])
+    assert.deepEqual(Object.keys(bot).sort(), ['canStop', 'id', 'name', 'status', 'stopTargetKey', 'updatedAt'])
+    assert.match(bot.stopTargetKey ?? '', /^[a-f0-9]{16}$/)
   }
 })
 
@@ -93,6 +94,7 @@ test('snapshot keeps idle Bots reachable and caps the list', () => {
   })
   assert.equal(snapshot.bots.length, 24)
   assert.equal(snapshot.bots.every((bot) => bot.status === 'idle' && bot.canStop === false), true)
+  assert.equal(snapshot.bots.every((bot) => bot.stopTargetKey === undefined), true)
 })
 
 test('findActiveMainChatSessionForBot prefers the selected active session and ignores idle sessions', () => {
@@ -127,21 +129,54 @@ test('findActiveMainChatSessionForBot prefers the selected active session and ig
   }), null)
 })
 
+const NOW_MS = Date.parse('2026-12-29T10:06:00.000Z')
+
+const stopCommandFor = (
+  sessions: readonly MainChatSession[],
+  overrides: Record<string, unknown> = {},
+  {
+    selectedMainChatSessionId,
+    nowMs = NOW_MS,
+    primaryAgentId = 'bot-primary',
+  }: { selectedMainChatSessionId?: string; nowMs?: number; primaryAgentId?: string } = {},
+) => {
+  const snapshot = buildDesktopOverlaySnapshot({
+    locale: 'zh',
+    agents: [],
+    primaryAgentId,
+    mainChatSessions: sessions,
+    selectedMainChatSessionId,
+    nowMs,
+  })
+  const bot = snapshot.bots.find((candidate) => candidate.id === 'bot-alpha')
+  assert.ok(bot?.stopTargetKey, 'active Bot must expose an opaque stop target key')
+  return {
+    id: 'cmd-stop',
+    type: 'stop-bot',
+    botId: 'bot-alpha',
+    expiresAt: nowMs + 5_000,
+    expected: { status: bot.status, updatedAt: bot.updatedAt },
+    stopTargetKey: bot.stopTargetKey,
+    ...overrides,
+  }
+}
+
 test('overlay commands resolve only open-chat and stop-bot through existing main-chat sessions', () => {
   const sessions = [
     session({ id: 'active', customAgentId: 'bot-alpha', agentRunningStatus: 'executing' }),
   ]
+  const stopCommand = stopCommandFor(sessions)
   assert.deepEqual(resolveDesktopOverlayCommand(
     { id: 'cmd-1', type: 'open-chat', botId: 'bot-alpha' },
     { mainChatSessions: sessions, primaryAgentId: 'bot-primary' },
   ), { ok: true, action: 'open-chat', botId: 'bot-alpha' })
   assert.deepEqual(resolveDesktopOverlayCommand(
-    { id: 'cmd-2', type: 'stop-bot', botId: 'bot-alpha' },
-    { mainChatSessions: sessions, primaryAgentId: 'bot-primary' },
+    stopCommand,
+    { mainChatSessions: sessions, primaryAgentId: 'bot-primary', nowMs: NOW_MS },
   ), { ok: true, action: 'stop-bot', botId: 'bot-alpha', sessionId: 'active' })
   assert.deepEqual(resolveDesktopOverlayCommand(
-    { id: 'cmd-3', type: 'stop-bot', botId: 'bot-beta' },
-    { mainChatSessions: sessions, primaryAgentId: 'bot-primary' },
+    { ...stopCommand, id: 'cmd-3', botId: 'bot-beta' },
+    { mainChatSessions: sessions, primaryAgentId: 'bot-primary', nowMs: NOW_MS },
   ), { ok: false, error: 'no_active_session' })
   for (const type of ['approve', 'reject', 'respond', 'permission', 'unknown']) {
     assert.deepEqual(resolveDesktopOverlayCommand(
@@ -151,6 +186,121 @@ test('overlay commands resolve only open-chat and stop-bot through existing main
   }
   assert.deepEqual(resolveDesktopOverlayCommand(null, { mainChatSessions: sessions }), { ok: false, error: 'invalid_command' })
   assert.deepEqual(resolveDesktopOverlayCommand({ type: 'open-chat', botId: '  ' }, { mainChatSessions: sessions }), { ok: false, error: 'invalid_bot_id' })
+})
+
+test('stop commands expire at the deadline and require deadline, clicked state, and target key', () => {
+  const sessions = [session({ id: 'active', customAgentId: 'bot-alpha', agentRunningStatus: 'executing' })]
+  const command = stopCommandFor(sessions)
+  const context = { mainChatSessions: sessions, primaryAgentId: 'bot-primary', nowMs: NOW_MS }
+  assert.deepEqual(resolveDesktopOverlayCommand({ ...command, id: 'at-deadline' }, {
+    ...context,
+    nowMs: command.expiresAt,
+  }), { ok: false, error: 'command_expired' })
+  assert.deepEqual(resolveDesktopOverlayCommand({ ...command, id: 'late' }, {
+    ...context,
+    nowMs: command.expiresAt + 1,
+  }), { ok: false, error: 'command_expired' })
+  for (const invalid of [
+    { expiresAt: undefined },
+    { expiresAt: Number.NaN },
+    { expected: undefined },
+    { expected: { status: 'idle', updatedAt: command.expected.updatedAt } },
+    { expected: { status: 'running', updatedAt: 0 } },
+    { stopTargetKey: undefined },
+    { stopTargetKey: 'session-active' },
+    { id: '' },
+  ]) {
+    assert.deepEqual(resolveDesktopOverlayCommand({ ...command, ...invalid }, context), {
+      ok: false,
+      error: 'invalid_command',
+    })
+  }
+})
+
+test('stop commands reject a changed target within the deadline instead of stopping the new session', () => {
+  const first = session({
+    id: 'session-a',
+    customAgentId: 'bot-alpha',
+    agentRunningStatus: 'executing',
+    updatedAt: '2026-12-29T10:05:00.000Z',
+  })
+  const command = stopCommandFor([first])
+  const replacement = session({
+    id: 'session-b',
+    customAgentId: 'bot-alpha',
+    agentRunningStatus: 'executing',
+    updatedAt: '2026-12-29T10:05:00.000Z',
+  })
+  assert.deepEqual(resolveDesktopOverlayCommand(command, {
+    mainChatSessions: [replacement],
+    primaryAgentId: 'bot-primary',
+    nowMs: NOW_MS + 100,
+  }), { ok: false, error: 'stop_target_changed' })
+
+  const waiting = session({
+    id: 'session-a',
+    customAgentId: 'bot-alpha',
+    agentRunningStatus: 'waiting',
+    updatedAt: '2026-12-29T10:05:00.000Z',
+  })
+  assert.deepEqual(resolveDesktopOverlayCommand(command, {
+    mainChatSessions: [waiting],
+    primaryAgentId: 'bot-primary',
+    nowMs: NOW_MS + 100,
+  }), { ok: false, error: 'stop_target_changed' })
+})
+
+test('stop commands bind the clicked session even when selection changes and timestamps collide', () => {
+  const first = session({
+    id: 'session-a',
+    customAgentId: 'bot-alpha',
+    agentRunningStatus: 'executing',
+    updatedAt: '2026-12-29T10:05:00.000Z',
+  })
+  const second = session({
+    id: 'session-b',
+    customAgentId: 'bot-alpha',
+    agentRunningStatus: 'executing',
+    updatedAt: '2026-12-29T10:05:00.000Z',
+  })
+  const command = stopCommandFor([first, second], {}, { selectedMainChatSessionId: 'session-a' })
+  assert.deepEqual(resolveDesktopOverlayCommand(command, {
+    mainChatSessions: [first, second],
+    primaryAgentId: 'bot-primary',
+    selectedMainChatSessionId: 'session-b',
+    nowMs: NOW_MS + 100,
+  }), { ok: true, action: 'stop-bot', botId: 'bot-alpha', sessionId: 'session-a' })
+
+  const selectedSecond = stopCommandFor([first, second], { id: 'cmd-stop-second' }, {
+    selectedMainChatSessionId: 'session-b',
+  })
+  assert.deepEqual(resolveDesktopOverlayCommand(selectedSecond, {
+    mainChatSessions: [first, second],
+    primaryAgentId: 'bot-primary',
+    selectedMainChatSessionId: 'session-a',
+    nowMs: NOW_MS + 100,
+  }), { ok: true, action: 'stop-bot', botId: 'bot-alpha', sessionId: 'session-b' })
+})
+
+test('stop commands reject duplicate ids before execution, including duplicates of rejected commands', () => {
+  const sessions = [session({ id: 'active', customAgentId: 'bot-alpha', agentRunningStatus: 'executing' })]
+  const command = stopCommandFor(sessions)
+  const seenCommandIds = new Set<string>()
+  const context = { mainChatSessions: sessions, primaryAgentId: 'bot-primary', nowMs: NOW_MS, seenCommandIds }
+  assert.deepEqual(resolveDesktopOverlayCommand(command, context), {
+    ok: true,
+    action: 'stop-bot',
+    botId: 'bot-alpha',
+    sessionId: 'active',
+  })
+  assert.deepEqual(resolveDesktopOverlayCommand(command, context), { ok: false, error: 'duplicate_command' })
+
+  const expired = { ...command, id: 'expired-once', expiresAt: NOW_MS }
+  assert.deepEqual(resolveDesktopOverlayCommand(expired, context), { ok: false, error: 'command_expired' })
+  assert.deepEqual(resolveDesktopOverlayCommand({ ...expired, expiresAt: NOW_MS + 5_000 }, context), {
+    ok: false,
+    error: 'duplicate_command',
+  })
 })
 
 test('main chat route builder targets the existing chat page with an encoded agentId', () => {

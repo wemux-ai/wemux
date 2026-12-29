@@ -46,6 +46,12 @@ export type NativeOverlayCommand = {
   id: string
   type: 'open-chat' | 'stop-bot'
   botId: string
+  expiresAt?: number
+  expected?: {
+    status: 'running' | 'waiting'
+    updatedAt: number
+  }
+  stopTargetKey?: string
 }
 
 export type NativeOverlayCommandResult = {

@@ -1,9 +1,9 @@
 // [INPUT]: Electron ipcMain, the trusted local main window, sender authorization, and overlay host callbacks.
-// [OUTPUT]: Narrow main-window overlay bridge: accepts sanitized snapshots only from the authorized local main frame, forwards open-chat/stop-bot commands to the web app, and resolves their results with timeouts.
+// [OUTPUT]: Narrow main-window overlay bridge: accepts sanitized snapshots only from the authorized local main frame, forwards open-chat/stop-bot commands to the web app, binds stop commands to the clicked active state and target key with a deadline, and resolves their results with timeouts.
 // [POS]: Main-process host adapter between desktop-overlays.mjs and the local web app; remote frontends have no preload bridge and are rejected here as well.
-// [PROTOCOL]: Only open-chat and stop-bot commands exist. Never add approval, rejection, permission, or arbitrary command channels.
+// [PROTOCOL]: Only open-chat and stop-bot commands exist. Stop commands carry expiresAt, expected {status, updatedAt}, and an opaque stopTargetKey; never session ids, messages, or approval/arbitrary command channels.
 
-import { isPlainOverlayObject, sanitizeBotId } from './overlay-contract.mjs'
+import { isPlainOverlayObject, sanitizeBotId, sanitizeOverlaySnapshot } from './overlay-contract.mjs'
 
 export const OVERLAY_BRIDGE_CHANNELS = Object.freeze({
   snapshot: 'wemux:overlay-snapshot',
@@ -15,6 +15,8 @@ export const OVERLAY_BRIDGE_COMMAND_TYPES = Object.freeze(['open-chat', 'stop-bo
 
 const DEFAULT_COMMAND_TIMEOUT_MS = 5_000
 const MAX_ERROR_LENGTH = 80
+const STOP_TARGET_KEY_PATTERN = /^[a-f0-9]{16}$/
+const STOP_STATUSES = new Set(['running', 'waiting'])
 
 const normalizeResult = (payload) => {
   const result = { ok: payload?.ok === true }
@@ -22,6 +24,24 @@ const normalizeResult = (payload) => {
     result.error = payload.error.trim().slice(0, MAX_ERROR_LENGTH)
   }
   return result
+}
+
+const normalizeStopTargetKey = (value) => (
+  typeof value === 'string' && STOP_TARGET_KEY_PATTERN.test(value) ? value : ''
+)
+
+const normalizeExpectedStopState = (value) => {
+  if (!isPlainOverlayObject(value)) return null
+  if (!STOP_STATUSES.has(value.status)) return null
+  if (typeof value.updatedAt !== 'number' || !Number.isFinite(value.updatedAt) || value.updatedAt <= 0) return null
+  return { status: value.status, updatedAt: Math.floor(value.updatedAt) }
+}
+
+const findStoppableBot = (snapshot, botId) => {
+  const bot = snapshot.bots.find((candidate) => candidate.id === botId)
+  if (!bot || bot.canStop !== true || !STOP_STATUSES.has(bot.status)) return null
+  if (!Number.isFinite(bot.updatedAt) || bot.updatedAt <= 0) return null
+  return bot
 }
 
 export const createDesktopOverlayHost = ({
@@ -37,8 +57,13 @@ export const createDesktopOverlayHost = ({
 } = {}) => {
   if (!ipcMain) throw new Error('ipcMain is required')
 
+  const timeoutMs = Number.isFinite(commandTimeoutMs) && commandTimeoutMs > 0
+    ? commandTimeoutMs
+    : DEFAULT_COMMAND_TIMEOUT_MS
   const subscribers = new Set()
   const pendingCommands = new Map()
+  let latestSnapshot = sanitizeOverlaySnapshot({ bots: [] }, { nowMs: now() })
+  let latestStopTargetKeys = new Map()
   let commandCounter = 0
   let disposed = false
 
@@ -56,9 +81,22 @@ export const createDesktopOverlayHost = ({
       return
     }
     if (!isPlainOverlayObject(rawSnapshot)) return
+    const snapshot = sanitizeOverlaySnapshot(rawSnapshot, { nowMs: now() })
+    const stopTargetKeys = new Map()
+    if (Array.isArray(rawSnapshot.bots)) {
+      for (const rawBot of rawSnapshot.bots) {
+        if (!isPlainOverlayObject(rawBot)) continue
+        const botId = sanitizeBotId(rawBot.id)
+        const stopTargetKey = normalizeStopTargetKey(rawBot.stopTargetKey)
+        if (botId && stopTargetKey) stopTargetKeys.set(botId, stopTargetKey)
+      }
+    }
+    latestSnapshot = snapshot
+    latestStopTargetKeys = stopTargetKeys
+    // Forward only the public overlay contract; the opaque stop binding stays in main.
     for (const publish of [...subscribers]) {
       try {
-        publish(rawSnapshot)
+        publish(snapshot)
       } catch (error) {
         logger?.warn?.('[desktop-overlay-host] snapshot subscriber failed', error?.code || error?.name || 'error')
       }
@@ -79,10 +117,13 @@ export const createDesktopOverlayHost = ({
   ipcMain.on(OVERLAY_BRIDGE_CHANNELS.snapshot, onSnapshot)
   ipcMain.on(OVERLAY_BRIDGE_CHANNELS.commandResult, onCommandResult)
 
-  const sendCommand = (type, botId, { showWindow = false } = {}) => {
+  const sendCommand = (type, botId, { showWindow = false, expected = null, stopTargetKey = '' } = {}) => {
     if (disposed) return Promise.resolve({ ok: false, reason: 'disposed' })
     if (!OVERLAY_BRIDGE_COMMAND_TYPES.includes(type)) {
       return Promise.resolve({ ok: false, reason: 'unsupported_command' })
+    }
+    if (type === 'stop-bot' && (!expected || !stopTargetKey)) {
+      return Promise.resolve({ ok: false, reason: 'stop_unavailable' })
     }
     if (!isLocalFrontend()) {
       return Promise.resolve({ ok: false, reason: 'local_frontend_required' })
@@ -102,18 +143,25 @@ export const createDesktopOverlayHost = ({
     if (!webContents || webContents.isDestroyed?.()) {
       return Promise.resolve({ ok: false, reason: 'main_window_unavailable' })
     }
+    const issuedAt = now()
     const id = typeof createCommandId === 'function'
       ? String(createCommandId(type, botId))
-      : `overlay-${++commandCounter}-${now()}`
+      : `overlay-${++commandCounter}-${issuedAt}`
+    const payload = { id, type, botId }
+    if (type === 'stop-bot') {
+      payload.expiresAt = Math.floor(issuedAt + timeoutMs)
+      payload.expected = { status: expected.status, updatedAt: expected.updatedAt }
+      payload.stopTargetKey = stopTargetKey
+    }
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pendingCommands.delete(id)
         resolve({ ok: false, reason: 'timeout' })
-      }, commandTimeoutMs)
+      }, timeoutMs)
       timer.unref?.()
       pendingCommands.set(id, { resolve, timer, webContentsId: webContents.id })
       try {
-        webContents.send(OVERLAY_BRIDGE_CHANNELS.command, { id, type, botId })
+        webContents.send(OVERLAY_BRIDGE_CHANNELS.command, payload)
       } catch (error) {
         pendingCommands.delete(id)
         clearTimeout(timer)
@@ -130,14 +178,29 @@ export const createDesktopOverlayHost = ({
       return () => subscribers.delete(publish)
     },
     openMainChat(botId) {
+      if (disposed) return Promise.resolve({ ok: false, reason: 'disposed' })
       const id = sanitizeBotId(botId)
       if (!id) return Promise.resolve({ ok: false, reason: 'invalid_bot_id' })
       return sendCommand('open-chat', id, { showWindow: true })
     },
-    stopBot(botId) {
+    stopBot(botId, expectedState = null) {
+      if (disposed) return Promise.resolve({ ok: false, reason: 'disposed' })
       const id = sanitizeBotId(botId)
       if (!id) return Promise.resolve({ ok: false, reason: 'invalid_bot_id' })
-      return sendCommand('stop-bot', id, { showWindow: false })
+      const bot = findStoppableBot(latestSnapshot, id)
+      const stopTargetKey = latestStopTargetKeys.get(id) ?? ''
+      if (!bot || !stopTargetKey) {
+        return Promise.resolve({ ok: false, reason: 'stop_unavailable' })
+      }
+      const expected = { status: bot.status, updatedAt: bot.updatedAt }
+      if (expectedState !== null) {
+        const clicked = normalizeExpectedStopState(expectedState)
+        if (!clicked) return Promise.resolve({ ok: false, reason: 'invalid_stop_target' })
+        if (clicked.status !== expected.status || clicked.updatedAt !== expected.updatedAt) {
+          return Promise.resolve({ ok: false, reason: 'stop_target_changed' })
+        }
+      }
+      return sendCommand('stop-bot', id, { showWindow: false, expected, stopTargetKey })
     },
   }
 
@@ -152,6 +215,8 @@ export const createDesktopOverlayHost = ({
     }
     pendingCommands.clear()
     subscribers.clear()
+    latestSnapshot = sanitizeOverlaySnapshot({ bots: [] }, { nowMs: now() })
+    latestStopTargetKeys = new Map()
   }
 
   return {

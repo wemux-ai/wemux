@@ -1,7 +1,7 @@
 // [INPUT]: AppState main-chat sessions, Bot catalog, language, and the desktop preload overlay bridge.
 // [OUTPUT]: Headless bridge that publishes sanitized Bot snapshots to the macOS overlays and executes open-chat/stop-bot commands through existing web entries.
 // [POS]: Mounted once inside AppProvider; no UI, no approval actions, no direct network calls beyond the existing stopMainChatSession API method.
-// [PROTOCOL]: Keep snapshot fields limited to id/name/status/updatedAt/canStop/locale; never send messages, prompts, titles, paths, tokens, or session ids.
+// [PROTOCOL]: Keep overlay snapshot fields limited to id/name/status/updatedAt/canStop/locale plus the opaque stopTargetKey consumed by main; never send messages, prompts, titles, paths, tokens, or raw session ids. Stop execution validates deadline, clicked target key, and current state before calling the API, and never retries a consumed command id.
 
 import { useEffect, useRef, useState } from 'react'
 import { AGENT_SIDEBAR_REFRESH_EVENT } from '../lib/agent-sidebar-store'
@@ -27,6 +27,7 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
   const catalogRef = useRef(catalog)
   catalogRef.current = catalog
   const lastSnapshotRef = useRef('')
+  const seenStopCommandIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     let cancelled = false
@@ -53,6 +54,7 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
       agents: catalog.agents,
       primaryAgentId: catalog.primaryAgentId,
       mainChatSessions: state.mainChatSessions,
+      selectedMainChatSessionId: state.selectedMainChatSessionId,
     })
     const serialized = JSON.stringify(snapshot)
     if (serialized === lastSnapshotRef.current) return
@@ -68,6 +70,8 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
         mainChatSessions: stateRef.current.mainChatSessions,
         primaryAgentId: catalogRef.current.primaryAgentId,
         selectedMainChatSessionId: stateRef.current.selectedMainChatSessionId,
+        nowMs: Date.now(),
+        seenCommandIds: seenStopCommandIdsRef.current,
       })
       if (!resolved.ok) return { ok: false, error: resolved.error }
       if (resolved.action === 'open-chat') {
@@ -75,6 +79,8 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
         return { ok: true }
       }
       try {
+        // Once this request is issued it cannot be revoked by a later expiry,
+        // timeout, or duplicate. The resolver rejects those before reaching here.
         const response = await api.stopMainChatSession(resolved.sessionId)
         setState(response.state)
         return { ok: true }
