@@ -4,6 +4,11 @@
 // [PROTOCOL]: Keep worker code out of this module; worker event bridges only feed attachSource().
 
 export { createAgentCursorOverlay } from './controller.mjs'
+export { createWorkerAgentCursorBridge } from './worker-bridge.mjs'
+export {
+  buildWorkerActionEventsUrl,
+  sanitizeWorkerActionEvent,
+} from './worker-event-source.mjs'
 export {
   AGENT_CURSOR_CHANNEL,
   AGENT_CURSOR_DEFAULTS,
