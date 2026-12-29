@@ -90,6 +90,8 @@ test('idle rail controls are transparent; only the current destination gets the 
   assert.ok(activeMatch)
   assert.match(activeMatch[1], /bg-white\/\[0\.1\]/)
   assert.match(activeMatch[1], /text-zinc-50/)
+  assert.match(activeMatch[1], /hover:bg-white\/\[0\.12\]/)
+  assert.match(activeMatch[1], /hover:text-zinc-100/, 'selected hover keeps the original #187 hover text color')
 
   // Bot entry mirrors the ordinary nav states instead of a permanently lit tile.
   const botBlock = railSource.slice(railSource.indexOf('data-testid="sidebar-rail-bot-entry"'), railSource.indexOf('<AppSidebarWorkspaceSwitcher'))

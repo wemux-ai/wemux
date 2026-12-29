@@ -59,7 +59,7 @@ type RailUser = AuthUser | null
 // items; only the single current destination receives the selected surface.
 const railTargetBaseClassName = 'relative shrink-0 rounded-xl transition-colors duration-150'
 const railIdleClassName = 'text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 aria-expanded:bg-white/[0.07] aria-expanded:text-zinc-100 data-[state=open]:bg-white/[0.07] data-[state=open]:text-zinc-100'
-const railActiveClassName = 'bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12] hover:text-zinc-50 aria-expanded:bg-white/[0.12] aria-expanded:text-zinc-50 data-[state=open]:bg-white/[0.12] data-[state=open]:text-zinc-50'
+const railActiveClassName = 'bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12] hover:text-zinc-100 aria-expanded:bg-white/[0.12] aria-expanded:text-zinc-50 data-[state=open]:bg-white/[0.12] data-[state=open]:text-zinc-50'
 
 function SidebarFeatureBadge({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation()
