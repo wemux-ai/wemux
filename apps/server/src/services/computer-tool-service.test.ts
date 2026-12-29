@@ -947,6 +947,270 @@ test('feature gate, executor mismatch, permission scope and rate limits produce 
   }
 })
 
+const sensitiveTargetWindow: ComputerWindowInfo = {
+  ...targetTestWindow,
+  appName: '1Password',
+  bundleId: 'com.1password.1password',
+  title: 'Vault',
+}
+
+const startWindowApproval = async (
+  harness: Awaited<ReturnType<typeof createHarness>>,
+  tool: 'computer.read_window' | 'computer.act_window',
+  sessionId: string,
+) => {
+  harness.adapter.listWindows = async () => [sensitiveTargetWindow]
+  const pending = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool,
+    args: tool === 'computer.read_window'
+      ? { windowId: '4242' }
+      : { windowId: '4242', snapshotId: 'snap-approved', ref: 'e2', action: 'press' },
+    sessionId,
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const approval = harness.approvalNotifierRecords.at(-1)
+  assert.ok(approval)
+  assert.equal(approval.tool, tool)
+  assert.equal(approval.reason, 'sensitive_app_requires_approval')
+  return { pending, approval }
+}
+
+const activeBindingId = async (harness: Awaited<ReturnType<typeof createHarness>>) => {
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  assert.ok(binding.ok && binding.value.binding)
+  return binding.ok && binding.value.binding ? binding.value.binding.id : ''
+}
+
+const rebindToSecondComputer = async (harness: Awaited<ReturnType<typeof createHarness>>) => {
+  const revoked = await harness.bindings.revokeBinding('user-a', 'computer-1', await activeBindingId(harness))
+  assert.equal(revoked.ok, true)
+  await harness.store.createOrUpdateComputer({
+    id: 'computer-2',
+    ownerUserId: 'user-a',
+    name: 'Second Mac',
+    platform: 'macos',
+    approvalStatus: 'approved',
+    approvalAttempts: 0,
+    accessPolicy: { allowRemoteDesktop: true, allowAgentControl: true },
+    leaseEpoch: 0,
+    createdAt: '2026-12-18T00:00:00.000Z',
+    updatedAt: '2026-12-18T00:00:00.000Z',
+  })
+  const created = await harness.bindings.createBinding('user-a', 'computer-2', { agentId: 'bot-a', permissions })
+  assert.equal(created.ok, true)
+}
+
+test('post-approval read_window rechecks latest permissions, binding, computer and target with zero execution on stale approval', async () => {
+  // Permission tightened while waiting: windowInfo disabled.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.read_window', 'session-read-revoke-perm')
+    await harness.bindings.updateBinding('user-a', 'computer-1', await activeBindingId(harness), { permissions: { windowInfo: false } })
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /permission_denied/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 0)
+  }
+
+  // Target app added to deniedApps while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.read_window', 'session-read-revoke-app')
+    await harness.bindings.updateBinding('user-a', 'computer-1', await activeBindingId(harness), { permissions: { deniedApps: ['1password'] } })
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /app_denied/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 0)
+  }
+
+  // Binding revoked while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.read_window', 'session-read-revoke-binding')
+    const revoked = await harness.bindings.revokeBinding('user-a', 'computer-1', await activeBindingId(harness))
+    assert.equal(revoked.ok, true)
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) assert.equal(output.error.code, 'permission_denied')
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 0)
+  }
+
+  // Bot switched to another computer while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.read_window', 'session-read-rebind')
+    await rebindToSecondComputer(harness)
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /绑定或电脑已变更/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 0)
+  }
+
+  // Target window swapped / disappeared / list failed while waiting.
+  for (const stage of ['changed_app', 'missing', 'failed_list'] as const) {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.read_window', `session-read-target-${stage}`)
+    if (stage === 'changed_app') {
+      harness.adapter.listWindows = async () => [{ ...sensitiveTargetWindow, appName: 'Notes', bundleId: 'com.apple.Notes', title: 'Scratch' }]
+    } else if (stage === 'missing') {
+      harness.adapter.listWindows = async () => []
+    } else {
+      harness.adapter.listWindows = async () => { throw new Error('window enumeration failed') }
+    }
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      if (stage === 'changed_app') {
+        assert.equal(output.error.code, 'permission_denied')
+        assert.match(output.error.message, /目标窗口已变更/)
+      } else if (stage === 'missing') {
+        assert.equal(output.error.code, 'window_not_found')
+      } else {
+        assert.equal(output.error.code, 'action_failed')
+      }
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 0)
+  }
+})
+
+test('post-approval act_window rechecks latest permissions, binding, computer and target with zero execution on stale approval', async () => {
+  // Permission tightened while waiting: input disabled.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.act_window', 'session-act-revoke-perm')
+    await harness.bindings.updateBinding('user-a', 'computer-1', await activeBindingId(harness), { permissions: { input: false } })
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /permission_denied/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.act_window').length, 0)
+  }
+
+  // Target app added to deniedApps while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.act_window', 'session-act-revoke-app')
+    await harness.bindings.updateBinding('user-a', 'computer-1', await activeBindingId(harness), { permissions: { deniedApps: ['1password'] } })
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /app_denied/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.act_window').length, 0)
+  }
+
+  // Binding revoked while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.act_window', 'session-act-revoke-binding')
+    const revoked = await harness.bindings.revokeBinding('user-a', 'computer-1', await activeBindingId(harness))
+    assert.equal(revoked.ok, true)
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) assert.equal(output.error.code, 'permission_denied')
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.act_window').length, 0)
+  }
+
+  // Bot switched to another computer while waiting.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.act_window', 'session-act-rebind')
+    await rebindToSecondComputer(harness)
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /绑定或电脑已变更/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.act_window').length, 0)
+  }
+
+  // Target window swapped while waiting: must not execute the approved snapshot against another app.
+  {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, 'computer.act_window', 'session-act-target-changed')
+    harness.adapter.listWindows = async () => [{ ...sensitiveTargetWindow, appName: 'Notes', bundleId: 'com.apple.Notes', title: 'Scratch' }]
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, false)
+    if (!output.ok) {
+      assert.equal(output.error.code, 'permission_denied')
+      assert.match(output.error.message, /目标窗口已变更/)
+    }
+    assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.act_window').length, 0)
+  }
+})
+
+test('normal window approval executes exactly once with freshly re-evaluated permissions and target', async () => {
+  for (const tool of ['computer.read_window', 'computer.act_window'] as const) {
+    const harness = await createHarness({ windows: [targetTestWindow] })
+    const { pending, approval } = await startWindowApproval(harness, tool, `session-normal-${tool}`)
+    let listCalls = 1
+    const baseListWindows = harness.adapter.listWindows!
+    harness.adapter.listWindows = async (computerId) => {
+      listCalls += 1
+      return baseListWindows(computerId)
+    }
+    assert.equal(harness.approvalNotifierRecords.length, 1)
+    // Update unrelated permissions while waiting; the fresh policy must be used for dispatch.
+    const updated = await harness.bindings.updateBinding('user-a', 'computer-1', await activeBindingId(harness), {
+      permissions: { deniedApps: ['notes'] },
+    })
+    assert.equal(updated.ok, true)
+    const resolved = await harness.approvals.resolveApproval({ approvalId: approval.approvalId, decision: 'approve', userId: 'user-a' })
+    assert.equal(resolved.ok, true)
+    const output = await pending
+    assert.equal(output.ok, true)
+    const calls = harness.adapter.calls.filter((call) => call.call.tool === tool)
+    assert.equal(calls.length, 1)
+    assert.ok(listCalls >= 2)
+    assert.deepEqual(calls[0]?.call.targetPolicy, {
+      deniedApps: ['notes'],
+      sensitiveActions: 'ask',
+      sensitiveApprovalGranted: true,
+    })
+    assert.equal(harness.approvalNotifierRecords.length, 1)
+    const audits = await harness.state.audits
+    const actionAudits = audits.filter((audit) => audit.eventType === 'computer.action' && audit.metadata?.tool === tool)
+    assert.equal(actionAudits.length, 1)
+    assert.equal(actionAudits[0]?.metadata?.outcome, 'ok')
+  }
+})
+
 const auditContainsSecret = (audit: { metadata?: Record<string, unknown> }, secret: string) => (
   JSON.stringify(audit.metadata ?? {}).includes(secret)
 )
