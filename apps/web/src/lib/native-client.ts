@@ -187,6 +187,15 @@ export const pickNativeDirectory = () => isDesktopNativeClient()
   ? invokeNativeShell<string | null>('select_directory')
   : Promise.resolve(null)
 
+/** 在桌面端打开本地路径所在目录；浏览器或移动端返回 false。 */
+export const revealNativePath = (targetPath: string) => {
+  const trimmed = targetPath.trim()
+  if (!trimmed || !isDesktopNativeClient()) {
+    return Promise.resolve(false)
+  }
+  return invokeNativeShell<boolean>('show_item_in_folder', { path: trimmed }).then((result) => result === true)
+}
+
 /** 查询桌面端开机自启动状态（非桌面端返回 null） */
 export const getAutostartEnabled = () => isDesktopNativeClient()
   ? invokeNative<boolean>('autostart_is_enabled')
