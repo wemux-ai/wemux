@@ -27,7 +27,7 @@ Derived from `apps/mobile/app.config.cjs`, `apps/mobile/package.json`,
 | Deployment target | iOS `16.4` (Podfile), `LSMinimumSystemVersion=12.0` | `arm64` required |
 | Official WebView URL | `https://wemux.ai/chat` (release) | Debug default is `http://127.0.0.1:15173/chat` unless `EXPO_PUBLIC_WEMUX_APP_URL` is set |
 | App Transport Security | `NSAllowsArbitraryLoads=false`, `NSAllowsLocalNetworking=true` | HTTPS works; local HTTP is allowed for development |
-| Permissions | `NSMicrophoneUsageDescription` only | Used for meeting recording (`expo-av`); no camera/photo/location/tracking usage strings |
+| Permissions | `NSMicrophoneUsageDescription` only | Used for meeting recording (`expo-audio`); no camera/photo/location/tracking usage strings |
 | Entitlements | `aps-environment=development` | Added by `expo-notifications` plugin; required for push capability, must match the distribution profile |
 | Associated Domains / Universal Links | None | No `com.apple.developer.associated-domains`; `wemux.ai` AASA endpoints return 404 |
 | Updates | `expo-updates` installed; `EXUpdatesEnabled=false` | No `updates` config or EAS project ID in repo |
@@ -212,7 +212,7 @@ xcrun simctl openurl booted 'wemux://chat'
 
 - Current `Info.plist` has microphone usage text for meeting recording.
   Web page code uses `navigator.mediaDevices.getUserMedia({ audio: true })` as
-  a browser fallback; iOS native recording uses `expo-av`. No camera use was
+  a browser fallback; iOS native recording uses `expo-audio`. No camera use was
   found in current web source, so no camera usage string is present.
 - The web UI has file inputs for CSV/image uploads. Verify WKWebView file
   picking on simulator; if camera capture or photo-library access is exposed,
