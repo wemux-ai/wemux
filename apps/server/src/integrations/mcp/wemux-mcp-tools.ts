@@ -7,6 +7,7 @@ import { registerWemuxMcpTaskTools } from './wemux-mcp-task-tools'
 import { registerWemuxMcpWorkspaceSessionTools } from './wemux-mcp-workspace-session-tools'
 import { registerWemuxMcpAgentRuntimeTools } from './wemux-mcp-agent-runtime-tools'
 import { registerWemuxMcpDriveTools } from './wemux-mcp-drive-tools'
+import { registerWemuxMcpFileTransferTools } from './wemux-mcp-file-transfer-tools'
 import { registerWemuxMcpBaseTools } from './wemux-mcp-base-tools'
 import { registerWemuxMcpDocTools } from './wemux-mcp-doc-tools'
 import { registerWemuxMcpSheetTools } from './wemux-mcp-sheet-tools'
@@ -23,6 +24,7 @@ export const registerWemuxMcpTools = (server: McpServer, ctx: WemuxMcpContext) =
   registerWemuxMcpWorkspaceSessionTools(server, ctx)
   registerWemuxMcpAgentRuntimeTools(server, ctx)
   registerWemuxMcpDriveTools(server, ctx)
+  registerWemuxMcpFileTransferTools(server, ctx)
   registerWemuxMcpBaseTools(server, ctx)
   registerWemuxMcpDocTools(server, ctx)
   registerWemuxMcpSheetTools(server, ctx)

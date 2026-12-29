@@ -141,6 +141,23 @@ export const downloadObject = async (key: string) => {
   return new Uint8Array(await response.arrayBuffer())
 }
 
+export const createPresignedObjectUrl = async (params: {
+  key: string
+  method: 'GET' | 'PUT'
+  expiresSeconds?: number
+  contentType?: string
+}) => {
+  const { config, client } = getClient()
+  const url = new URL(buildObjectUrl(config.endpoint, config.bucket, resolveObjectStorageKey(config.keyPrefix, params.key)))
+  url.searchParams.set('X-Amz-Expires', String(params.expiresSeconds ?? 300))
+  const signed = await client.sign(url.toString(), {
+    method: params.method,
+    headers: params.contentType ? { 'Content-Type': params.contentType } : undefined,
+    aws: { signQuery: true },
+  })
+  return signed.url
+}
+
 export const deleteObject = async (key: string) => {
   const { config, client } = getClient()
   const response = await client.fetch(

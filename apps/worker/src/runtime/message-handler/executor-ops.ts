@@ -45,6 +45,7 @@ import { verifyGitSshCredential } from '../git-ssh-verifier'
 import { cleanupLocalTaskWorktree, ensureLocalTaskWorktree } from '../local-worktree'
 import { remapManagedProjectPath } from '../managed-workspace-path'
 import { remoteCodeManager } from '../remote-code-manager'
+import { handleFileTransferRequest } from '../../file-transfer/runtime'
 import { getWorkingDirectoryMode } from './shared'
 import type { ControlPlaneMessageHandlerParams } from './types'
 
@@ -310,6 +311,20 @@ export const handleExecutorOpsMessage = (
     void writeExecutorFileContent(rootPath, filePath, message.content).then((result) => {
       params.send({
         type: 'executor.file-write.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        result,
+        at: new Date().toISOString(),
+      })
+    })
+    return true
+  }
+
+  if (message.type === 'executor.file-transfer.request') {
+    refreshConfig()
+    void handleFileTransferRequest(message).then((result) => {
+      params.send({
+        type: 'executor.file-transfer.response',
         executorId: config.executorId!,
         requestId: message.requestId,
         result,

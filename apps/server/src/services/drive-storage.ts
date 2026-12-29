@@ -5,7 +5,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { randomUUID } from 'node:crypto'
-import { deleteObject, downloadObject, streamObject, uploadObject } from './object-storage'
+import { createPresignedObjectUrl, deleteObject, downloadObject, streamObject, uploadObject } from './object-storage'
 
 const DRIVE_PREFIX = 'drive'
 
@@ -26,3 +26,15 @@ export const streamDriveObject = (key: string) => streamObject(key)
 export const downloadDriveObject = async (key: string) => downloadObject(key)
 
 export const deleteDriveObject = async (key: string) => deleteObject(key)
+
+export const createDrivePresignedUploadUrl = (key: string, contentType: string, expiresSeconds = 300) => (
+  createPresignedObjectUrl({ key, method: 'PUT', contentType, expiresSeconds })
+)
+
+export const createDrivePresignedDownloadUrl = (key: string, expiresSeconds = 300) => (
+  createPresignedObjectUrl({ key, method: 'GET', expiresSeconds })
+)
+
+export const buildTransferObjectKey = (userId: string, transferId: string) => (
+  `transfers/user-${userId.slice(0, 12)}/${transferId}`
+)

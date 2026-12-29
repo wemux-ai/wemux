@@ -199,8 +199,20 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
       taskId: z.string().min(1).optional(),
       request: z.string().trim().min(1).max(4000),
       replyExpected: z.boolean().optional().default(true),
+      attachments: z.array(z.object({
+        id: z.string().optional(),
+        url: z.string().optional(),
+        filename: z.string().min(1),
+        contentType: z.string().optional(),
+        kind: z.enum(['file', 'drive', 'transfer']).optional(),
+        driveFileId: z.string().optional(),
+        driveWorkspaceId: z.string().nullable().optional(),
+        sizeBytes: z.number().nonnegative().optional(),
+        sha256: z.string().optional(),
+        transferId: z.string().optional(),
+      })).optional(),
     },
-  }, async ({ targetAgentId, taskId, request, replyExpected }) => {
+  }, async ({ targetAgentId, taskId, request, replyExpected, attachments }) => {
     requireUsableAgent(ctx, targetAgentId)
     const sourceAgentId = ctx.runtimeAgentId
     if (!sourceAgentId) throw new McpError(ErrorCode.InvalidParams, 'A2A handoff 只能由正在运行的 Bot 发起。')
@@ -228,7 +240,12 @@ export const registerWemuxMcpAgentRuntimeTools = (server: McpServer, ctx: WemuxM
       scope: {
         ...(task ? { projectId: task.projectId, taskId: task.id } : {}),
       },
-      payload: { title: task?.title ?? 'Bot handoff', request, replyExpected },
+      payload: {
+        title: task?.title ?? 'Bot handoff',
+        request,
+        replyExpected,
+        ...(attachments?.length ? { attachments } : {}),
+      },
       conversationKey: task ? `task:${task.id}` : `agent-handoff:${traceId}`,
       sourceInboxItemId: sourceItem?.id,
       traceId,

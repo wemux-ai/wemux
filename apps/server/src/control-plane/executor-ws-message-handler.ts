@@ -60,6 +60,7 @@ import {
   pendingGitFileDiffs,
   pendingGitChanges,
   pendingHttpProbes,
+  pendingFileTransferRequests,
   pendingPatVerifications,
   pendingSshVerifications,
   pendingRepoBranches,
@@ -558,6 +559,8 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           maxConcurrency: message.maxConcurrency,
           localServerPort: message.localServerPort,
           localServerInstanceId: message.localServerInstanceId,
+          transferListenPort: message.transferListenPort,
+          transferLanCandidates: message.transferLanCandidates,
           previewExposureMode: message.previewExposureMode,
           previewIngressPort: message.previewIngressPort,
           previewIngressBaseUrl: message.previewIngressBaseUrl,
@@ -615,6 +618,8 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           status: 'online',
           localServerPort: message.localServerPort,
           localServerInstanceId: message.localServerInstanceId,
+          transferListenPort: message.transferListenPort,
+          transferLanCandidates: message.transferLanCandidates,
           previewExposureMode: message.previewExposureMode,
           previewIngressPort: message.previewIngressPort,
           previewIngressBaseUrl: message.previewIngressBaseUrl,
@@ -1575,6 +1580,21 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
 
         clearTimeout(pending.timer)
         pendingHttpProbes.delete(message.requestId)
+        pending.resolve(message.result)
+        return
+      }
+      case 'executor.file-transfer.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingFileTransferRequests.get(message.requestId)
+        if (!pending || pending.executorId !== message.executorId) {
+          return
+        }
+
+        clearTimeout(pending.timer)
+        pendingFileTransferRequests.delete(message.requestId)
         pending.resolve(message.result)
         return
       }

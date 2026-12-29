@@ -5,6 +5,11 @@ import type { TaskChatAttachment } from '../task-chat-attachment'
 import type { WorkspaceDesktopSandboxRequest, WorkspaceDesktopSandboxResult } from './desktop-sandbox'
 import type { WorkspaceRemoteCodeRequest, WorkspaceRemoteCodeResult } from './remote-code'
 import type { PreviewTunnelClientStatus } from './preview'
+import type {
+  FileTransferLanCandidate,
+  FileTransferMode,
+  FileTransferOpResult,
+} from '../file-transfer'
 import type { WorkerMeshEnrollmentConfig, WorkerMeshStatus } from './mesh'
 import type {
   ComputerAccessPolicy,
@@ -124,6 +129,8 @@ export type ExecutorToControlPlaneMessage =
       maxConcurrency: number
       localServerPort?: number
       localServerInstanceId?: string
+      transferListenPort?: number
+      transferLanCandidates?: FileTransferLanCandidate[]
       previewExposureMode?: 'private' | 'public-ingress'
       previewIngressPort?: number
       previewIngressBaseUrl?: string
@@ -151,6 +158,8 @@ export type ExecutorToControlPlaneMessage =
       intakePaused?: boolean
       localServerPort?: number
       localServerInstanceId?: string
+      transferListenPort?: number
+      transferLanCandidates?: FileTransferLanCandidate[]
       previewExposureMode?: 'private' | 'public-ingress'
       previewIngressPort?: number
       previewIngressBaseUrl?: string
@@ -576,6 +585,13 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       requestId: string
       result: ExecutorHttpProbeResult
+      at: string
+    }
+  | {
+      type: 'executor.file-transfer.response'
+      executorId: string
+      requestId: string
+      result: FileTransferOpResult
       at: string
     }
   | {
@@ -1062,6 +1078,23 @@ export type ControlPlaneToExecutorMessage =
       requestId: string
       url: string
       timeoutMs?: number
+      at: string
+    }
+  | {
+      type: 'executor.file-transfer.request'
+      requestId: string
+      action: 'stat' | 'prepare' | 'pull' | 'relay-upload' | 'relay-download' | 'revoke'
+      transferId?: string
+      sourcePath?: string
+      targetPath?: string
+      token?: string
+      lanCandidates?: FileTransferLanCandidate[]
+      expectedSizeBytes?: number
+      expectedSha256?: string
+      uploadUrl?: string
+      downloadUrl?: string
+      contentType?: string
+      mode?: FileTransferMode
       at: string
     }
   | {
