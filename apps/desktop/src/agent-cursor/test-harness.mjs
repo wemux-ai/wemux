@@ -155,19 +155,67 @@ export const buildWorkerEvent = (overrides = {}) => {
   return { ...base, ...rest }
 }
 
-/** Real loopback HTTP SSE server fixture: `ready {v:1,seq}` first, then broadcast `computer.action` frames, no replay. */
-export const startWorkerSseServer = async () => {
+const singleHeader = (headers, name) => {
+  const value = headers[name]
+  if (value === undefined) return { present: false, value: '' }
+  if (Array.isArray(value)) return value.length === 1 ? { present: true, value: value[0] } : { present: true, invalid: true }
+  return typeof value === 'string' ? { present: true, value } : { present: true, invalid: true }
+}
+
+/** Mirror the worker trusted-subscriber gate: loopback Host, Accept SSE, no browser origin/fetch metadata. */
+const authorizeSseRequest = (request, localPort) => {
+  if (request.method !== 'GET') return { allowed: false, status: 405, code: 'method_not_allowed' }
+  const remote = request.socket.remoteAddress ?? ''
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) return { allowed: false, status: 403, code: 'non_loopback_remote' }
+  const host = singleHeader(request.headers, 'host')
+  const allowedHosts = new Set([`127.0.0.1:${localPort}`, `localhost:${localPort}`, `[::1]:${localPort}`])
+  if (!host.present || host.invalid || !allowedHosts.has(host.value.trim().toLowerCase())) {
+    return { allowed: false, status: 403, code: 'invalid_host' }
+  }
+  if (singleHeader(request.headers, 'origin').present) return { allowed: false, status: 403, code: 'forbidden_origin' }
+  if (singleHeader(request.headers, 'referer').present) return { allowed: false, status: 403, code: 'forbidden_referer' }
+  for (const header of ['sec-fetch-site', 'sec-fetch-dest', 'sec-fetch-user']) {
+    if (singleHeader(request.headers, header).present) return { allowed: false, status: 403, code: 'forbidden_fetch_metadata' }
+  }
+  const mode = singleHeader(request.headers, 'sec-fetch-mode')
+  if (mode.present && (mode.invalid || mode.value.trim().toLowerCase() !== 'cors')) {
+    return { allowed: false, status: 403, code: 'forbidden_fetch_metadata' }
+  }
+  const accept = singleHeader(request.headers, 'accept')
+  const acceptsSse = accept.present && !accept.invalid
+    && accept.value.split(',').map((entry) => entry.split(';', 1)[0]?.trim().toLowerCase()).includes('text/event-stream')
+  if (!acceptsSse) return { allowed: false, status: 406, code: 'unsupported_accept' }
+  return { allowed: true }
+}
+
+/** Real loopback HTTP SSE server fixture with worker-shaped trusted-subscriber auth and no replay. */
+export const startWorkerSseServer = async ({ authRejected = false, authRejectedStatus = 403 } = {}) => {
   const clients = new Set()
   const requests = []
   let seq = 0
+  let port = 0
   let connections = 0
+  let rejectSubscriptions = authRejected
+  let rejectStatus = authRejectedStatus
   const server = http.createServer((request, response) => {
+    const auth = authorizeSseRequest(request, port)
     requests.push({
       method: request.method,
       url: request.url,
       headers: { ...request.headers },
       remoteAddress: request.socket.remoteAddress,
+      auth: auth.allowed ? 'accepted' : auth.code,
     })
+    if (!auth.allowed) {
+      response.writeHead(auth.status, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ message: auth.code, code: auth.code }))
+      return
+    }
+    if (rejectSubscriptions) {
+      response.writeHead(rejectStatus, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ message: 'auth rejected by fixture', code: 'forbidden_origin' }))
+      return
+    }
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
     if (request.method !== 'GET' || url.pathname !== '/api/host/action-events') {
       response.writeHead(404, { 'Content-Type': 'application/json' })
@@ -189,7 +237,7 @@ export const startWorkerSseServer = async () => {
     response.once('error', cleanup)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const port = server.address().port
+  port = server.address().port
 
   const write = (text) => {
     for (const response of [...clients]) {
@@ -216,6 +264,10 @@ export const startWorkerSseServer = async () => {
     },
     setSeq(value) {
       seq = value
+    },
+    setAuthRejected(value, status = 403) {
+      rejectSubscriptions = value === true
+      rejectStatus = status
     },
     publish(draft = {}) {
       let eventSeq

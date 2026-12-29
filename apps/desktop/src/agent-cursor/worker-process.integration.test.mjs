@@ -130,6 +130,7 @@ test('isolated fake worker process over real loopback SSE drives the real overla
     await waitFor(() => overlay.getFrames().length === 0 && bridge.getStatus().attached === false, { label: 'hide after worker process exit' })
     assert.equal(fixture.stderr, '')
 
+    assert.equal(fixture.lines.some((line) => line.startsWith('REJECTED ')), false, 'fixture worker trusted-subscriber gate accepted every request')
     bridge.setPort(null)
     const connectionsAfterStop = bridge.getStatus().connections
     await delay(60)

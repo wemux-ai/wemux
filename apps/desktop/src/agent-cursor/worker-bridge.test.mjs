@@ -63,8 +63,15 @@ test('worker SSE drives desktop-logical overlays without rescaling, strips text,
     assert.equal(server.requests.length, 1)
     assert.equal(server.requests[0].method, 'GET')
     assert.equal(server.requests[0].url, '/api/host/action-events')
+    assert.equal(server.requests[0].auth, 'accepted', 'trusted-subscriber fixture accepted the request shape')
+    assert.equal(server.requests[0].headers.host, `127.0.0.1:${server.port}`)
     assert.equal(server.requests[0].headers.accept, 'text/event-stream')
+    assert.ok([undefined, 'cors'].includes(server.requests[0].headers['sec-fetch-mode']), 'only Node fetch default cors mode is allowed')
     assert.equal(server.requests[0].headers.origin, undefined, 'main process must not send a web Origin')
+    assert.equal(server.requests[0].headers.referer, undefined)
+    assert.equal(server.requests[0].headers['sec-fetch-site'], undefined)
+    assert.equal(server.requests[0].headers['sec-fetch-dest'], undefined)
+    assert.equal(server.requests[0].headers['sec-fetch-user'], undefined)
     assert.equal(server.requests[0].headers.cookie, undefined)
     assert.equal(server.requests[0].headers.authorization, undefined)
     assert.equal(overlay.getFrames().length, 0, 'ready must not draw or replay clicks')
@@ -422,6 +429,62 @@ test('a silent worker stream retracts the resting cursor after liveness timeout 
       point: { space: 'desktop-logical', x: 65, y: 75, displayId: '1' },
     })
     await waitFor(() => overlay.getFrames()[0]?.cursor?.x === 65, { label: 'fresh event after liveness retract' })
+  } finally {
+    bridge.dispose()
+    await server.close()
+  }
+})
+
+test('worker auth rejection hides, never downgrades or auto-retries, and only resumes on a fresh trusted probe', async () => {
+  const { overlay, windows } = createTestOverlay()
+  const { bridge, scheduler } = createBridge(overlay)
+  const server = await startWorkerSseServer({ authRejected: true, authRejectedStatus: 403 })
+  try {
+    assert.equal(bridge.setPort(server.port), true)
+    await waitFor(() => bridge.getStatus().lastError === 'auth-rejected', { label: '403 auth rejection classified' })
+    assert.equal(bridge.getStatus().attached, false)
+    assert.equal(bridge.getStatus().connected, false)
+    assert.equal(server.requests.length, 1)
+    assert.equal(server.requests[0].auth, 'accepted', 'bridge request shape itself matched the worker gate')
+    assert.equal(server.connections, 0)
+    assert.equal(overlay.getFrames().length, 0)
+    assert.equal(windows().length, 0)
+    assert.equal(scheduler.size, 0, 'auth rejection must not schedule an automatic retry')
+    await delay(40)
+    assert.equal(server.requests.length, 1, 'no silent fallback request or downgrade attempt')
+
+    // 406 Accept rejection behaves the same way: stay hidden, no automatic retry.
+    server.setAuthRejected(true, 406)
+    assert.equal(bridge.setPort(server.port), true, 'a fresh trusted probe may attempt again')
+    await waitFor(() => bridge.getStatus().lastError === 'auth-rejected' && server.requests.length === 2, { label: '406 auth rejection classified' })
+    assert.equal(scheduler.size, 0)
+    assert.equal(server.connections, 0)
+    assert.equal(overlay.getFrames().length, 0)
+    await delay(40)
+    assert.equal(server.requests.length, 2)
+
+    // Once the worker accepts the exact same trusted request again, events draw normally.
+    server.setAuthRejected(false)
+    assert.equal(bridge.setPort(server.port), true)
+    await waitFor(() => bridge.getStatus().connected && bridge.getStatus().attached && server.connections === 1, { label: 'recovered after auth restored' })
+    assert.equal(server.requests.length, 3)
+    for (const request of server.requests) {
+      assert.equal(request.method, 'GET')
+      assert.equal(request.url, '/api/host/action-events')
+      assert.equal(request.headers.host, `127.0.0.1:${server.port}`)
+      assert.equal(request.headers.accept, 'text/event-stream')
+      assert.equal(request.headers.origin, undefined)
+      assert.equal(request.headers.referer, undefined)
+      assert.equal(request.headers.cookie, undefined)
+      assert.equal(request.headers.authorization, undefined)
+      assert.equal(request.auth, 'accepted')
+    }
+    server.publish({
+      kind: 'cursor',
+      sessionId: 'run-auth-recovered',
+      point: { space: 'desktop-logical', x: 88, y: 99, displayId: '1' },
+    })
+    await waitFor(() => overlay.getFrames()[0]?.cursor?.x === 88, { label: 'draws after auth restored' })
   } finally {
     bridge.dispose()
     await server.close()

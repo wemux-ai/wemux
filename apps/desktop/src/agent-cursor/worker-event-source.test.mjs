@@ -241,7 +241,7 @@ test('openWorkerActionEventStream uses manual redirects, validates the response,
   assert.equal(calls[0].url, 'http://127.0.0.1:48121/api/host/action-events')
   assert.equal(calls[0].options.method, 'GET')
   assert.equal(calls[0].options.redirect, 'manual')
-  assert.equal(calls[0].options.headers.Accept, 'text/event-stream')
+  assert.deepEqual(calls[0].options.headers, { Accept: 'text/event-stream' }, 'only Node fetch trusted-subscriber headers are requested')
   assert.deepEqual(readies, [{ v: 1, seq: 4 }])
   assert.deepEqual(events.map((event) => [event.seq, event.kind, event.point]), [[5, 'cursor', { space: 'desktop-logical', x: -625, y: 15, displayId: '2' }]])
   assert.equal(JSON.stringify(events).includes('hidden'), false)
@@ -260,6 +260,10 @@ test('openWorkerActionEventStream refuses redirects, non-SSE, wrong status, URL 
   await expectCode(async () => fakeSseResponse(readyFrame(), { redirected: true }), 'redirect-refused')
   await expectCode(async () => fakeSseResponse(readyFrame(), { type: 'opaqueredirect' }), 'redirect-refused')
   await expectCode(async () => new Response('no', { status: 404, headers: { 'content-type': 'application/json' } }), 'http-status')
+  for (const status of [401, 403, 405, 406]) {
+    await expectCode(async () => new Response('{"code":"forbidden_origin"}', { status, headers: { 'content-type': 'application/json' } }), 'auth-rejected')
+  }
+  await expectCode(async () => new Response('no', { status: 500, headers: { 'content-type': 'application/json' } }), 'http-status')
   await expectCode(async () => fakeSseResponse('{"ok":true}', { headers: { 'content-type': 'application/json' } }), 'invalid-content-type')
   await expectCode(async () => fakeSseResponse(readyFrame(), { url: 'http://127.0.0.1:48121/api/status' }), 'url-drift')
   const neverCalled = async () => {

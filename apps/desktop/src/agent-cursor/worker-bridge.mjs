@@ -1,7 +1,7 @@
 // [INPUT]: Overlay controller, worker port resolved by trusted main-process probing, and loopback SSE events.
-// [OUTPUT]: Managed source lifecycle for attachSource/detachSource: hides immediately on stream loss, reconnects with a fresh ready baseline, never skips sequence gaps.
+// [OUTPUT]: Managed source lifecycle for attachSource/detachSource: hides immediately on stream loss, treats worker auth rejection as terminal without downgrade/retry until a new trusted probe, reconnects otherwise with a fresh ready baseline, never skips sequence gaps.
 // [POS]: Desktop main-process bridge between the local worker action SSE stream and the Agent cursor overlay controller.
-// [PROTOCOL]: No renderer input, no worker writes, no re-scaling, no authority stamping; update README.md when reconnect/sequence rules change.
+// [PROTOCOL]: No renderer input, no worker writes, no re-scaling, no authority stamping, no auth downgrade; update README.md when reconnect/sequence rules change.
 
 import { openWorkerActionEventStream } from './worker-event-source.mjs'
 
@@ -105,7 +105,9 @@ export const createWorkerAgentCursorBridge = (options = {}) => {
     detach(reason === 'aborted' ? 'source-aborted' : `worker-${reason}`)
     if (disposed) return
     if (reason !== 'aborted') noteError(reason)
-    if (reason === 'attach-failed') return
+    // Auth rejection is fail-closed: never downgrade the request shape or hammer the worker.
+    // Stay hidden and idle until the next trusted worker probe calls setPort() again or the port changes.
+    if (reason === 'attach-failed' || reason === 'auth-rejected') return
     if (desiredPort === thisRun.port) scheduleReconnect(thisRun.port)
   }
 

@@ -6,9 +6,34 @@ import http from 'node:http'
 import readline from 'node:readline'
 
 let seq = 0
+let port = 0
 let connections = 0
 let closed = false
 const clients = new Set()
+
+const has = (headers, name) => Object.prototype.hasOwnProperty.call(headers, name)
+
+/** Fixture-side mirror of the worker trusted-subscriber auth gate (Host, Accept, no browser metadata). */
+const authorizeSubscription = (request) => {
+  if (request.method !== 'GET') return { status: 405, code: 'method_not_allowed' }
+  const headers = request.headers
+  const host = typeof headers.host === 'string' ? headers.host.trim().toLowerCase() : ''
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`])
+  if (!allowedHosts.has(host)) return { status: 403, code: 'invalid_host' }
+  if (has(headers, 'origin')) return { status: 403, code: 'forbidden_origin' }
+  if (has(headers, 'referer')) return { status: 403, code: 'forbidden_referer' }
+  if (has(headers, 'sec-fetch-site') || has(headers, 'sec-fetch-dest') || has(headers, 'sec-fetch-user')) {
+    return { status: 403, code: 'forbidden_fetch_metadata' }
+  }
+  if (has(headers, 'sec-fetch-mode') && headers['sec-fetch-mode'].trim().toLowerCase() !== 'cors') {
+    return { status: 403, code: 'forbidden_fetch_metadata' }
+  }
+  const accept = typeof headers.accept === 'string' ? headers.accept : ''
+  if (!accept.split(',').map((entry) => entry.split(';', 1)[0]?.trim().toLowerCase()).includes('text/event-stream')) {
+    return { status: 406, code: 'unsupported_accept' }
+  }
+  return null
+}
 
 const write = (text) => {
   for (const response of [...clients]) {
@@ -22,9 +47,16 @@ const write = (text) => {
 
 const server = http.createServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-  if (request.method !== 'GET' || url.pathname !== '/api/host/action-events') {
+  if (url.pathname !== '/api/host/action-events') {
     response.writeHead(404, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ message: 'not found' }))
+    return
+  }
+  const denial = authorizeSubscription(request)
+  if (denial) {
+    process.stdout.write(`REJECTED ${denial.code}\n`)
+    response.writeHead(denial.status, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify({ message: denial.code, code: denial.code }))
     return
   }
   response.writeHead(200, {
@@ -55,7 +87,8 @@ const shutdown = () => {
 }
 
 server.listen(0, '127.0.0.1', () => {
-  process.stdout.write(`PORT ${server.address().port}\n`)
+  port = server.address().port
+  process.stdout.write(`PORT ${port}\n`)
 })
 
 const input = readline.createInterface({ input: process.stdin })

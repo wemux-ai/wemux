@@ -1,5 +1,5 @@
 // [INPUT]: Validated loopback worker port, trusted Node fetch, and an AbortSignal; worker SSE bytes from GET /api/host/action-events.
-// [OUTPUT]: Ready baseline and sanitized Agent Cursor v1 events; rejects redirects, non-SSE responses, URL drift, non-monotonic sequences, and text-bearing fields.
+// [OUTPUT]: Ready baseline and sanitized Agent Cursor v1 events; rejects redirects, auth failures (403/405/406 without downgrade), non-SSE responses, URL drift, non-monotonic sequences, and text-bearing fields.
 // [POS]: Desktop main-process transport boundary between the local worker action stream and the overlay event gate (never renderer/web input).
 // [PROTOCOL]: Update README.md when the worker SSE wire contract changes.
 
@@ -16,6 +16,8 @@ const MAX_SSE_LINE = 8 * 1024
 const MAX_SSE_BUFFER = 32 * 1024
 const MAX_DATA_LINES = 256
 const WIRE_KINDS = new Set(['cursor', 'click', 'idle', 'stop'])
+// Worker trusted-subscriber gate answers 403 (host/origin/fetch metadata), 405 (method) or 406 (accept).
+const AUTH_REJECTED_STATUSES = new Set([401, 403, 405, 406])
 
 export class WorkerStreamError extends Error {
   constructor(code) {
@@ -215,6 +217,7 @@ const verifyResponse = (response, expectedUrl) => {
   if (Number.isInteger(response.status) && response.status >= 300 && response.status < 400) {
     throw new WorkerStreamError('redirect-refused')
   }
+  if (AUTH_REJECTED_STATUSES.has(response.status)) throw new WorkerStreamError('auth-rejected')
   if (response.status !== 200) throw new WorkerStreamError('http-status')
   if (response.url && response.url !== expectedUrl) throw new WorkerStreamError('url-drift')
   const contentType = typeof response.headers?.get === 'function' ? response.headers.get('content-type') ?? '' : ''
@@ -241,6 +244,8 @@ export const openWorkerActionEventStream = async ({
 
   let response
   try {
+    // Trusted subscriber shape: literal loopback IP, Host auto-set by Node fetch to 127.0.0.1:<port>,
+    // Accept text/event-stream, Node's single Sec-Fetch-Mode: cors, and no Origin/Referer/cookies/auth.
     response = await fetchFn(url, {
       method: 'GET',
       headers: { Accept: 'text/event-stream' },
