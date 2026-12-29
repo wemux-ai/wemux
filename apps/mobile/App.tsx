@@ -1,12 +1,12 @@
-// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/injected-bridge, src/native-bridge
-// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, deep links and update events
+// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/deep-link-delivery, src/injected-bridge, src/native-bridge
+// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, single-delivery deep links and update events
 // [POS]: Mobile native entry shell; owns the WebView container and bridge wiring, not product UI or control-plane state
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import { StatusBar } from 'expo-status-bar'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   BackHandler,
@@ -18,6 +18,7 @@ import {
 } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
 import { resolveMobileAppUrl } from './src/app-url'
+import { createDeepLinkDelivery } from './src/deep-link-delivery'
 import { buildInjectedNativeBridge } from './src/injected-bridge'
 import { handleMobileBridgeRequest, type MobileBridgeRequest } from './src/native-bridge'
 
@@ -43,39 +44,32 @@ true;
 
 export default function App() {
   const webViewRef = useRef<WebView>(null)
-  const pendingDeepLinks = useRef<string[]>([])
-  const [webReady, setWebReady] = useState(false)
   const [canGoBack, setCanGoBack] = useState(false)
   const [loadError, setLoadError] = useState('')
   const injectedBridge = useMemo(
     () => buildInjectedNativeBridge(Platform.OS),
     [],
   )
-
-  const injectDeepLinks = useCallback((urls: string[]) => {
-    if (!webReady || !webViewRef.current) {
-      pendingDeepLinks.current.push(...urls)
-      return
-    }
-    webViewRef.current.injectJavaScript(`
+  const [deepLinkDelivery] = useState(() =>
+    createDeepLinkDelivery({
+      getInitialURL: () => Linking.getInitialURL(),
+      addUrlListener: (listener) => {
+        const subscription = Linking.addEventListener('url', ({ url }) => listener(url))
+        return () => subscription.remove()
+      },
+      inject: (urls) => {
+        webViewRef.current?.injectJavaScript(`
 window.__WEMUX_MOBILE_DISPATCH_DEEP_LINK__?.(${JSON.stringify(urls)});
 true;
 `)
-  }, [webReady])
+      },
+    }),
+  )
 
   useEffect(() => {
-    void Linking.getInitialURL().then((url) => {
-      if (url) injectDeepLinks([url])
-    })
-    const subscription = Linking.addEventListener('url', ({ url }) => injectDeepLinks([url]))
-    return () => subscription.remove()
-  }, [injectDeepLinks])
-
-  useEffect(() => {
-    if (!webReady || pendingDeepLinks.current.length === 0) return
-    const urls = pendingDeepLinks.current.splice(0)
-    injectDeepLinks(urls)
-  }, [injectDeepLinks, webReady])
+    deepLinkDelivery.start()
+    return () => deepLinkDelivery.stop()
+  }, [deepLinkDelivery])
 
   useEffect(() => {
     if (Platform.OS !== 'android') return
@@ -100,7 +94,7 @@ true;
 
     const response = await handleMobileBridgeRequest(
       request,
-      () => pendingDeepLinks.current.splice(0),
+      () => deepLinkDelivery.takePending(),
     )
     webViewRef.current?.injectJavaScript(serializeInjectedEvent('wemux-mobile-response', response))
     if (request.command === 'install_update' && !response.error) {
@@ -126,8 +120,11 @@ true;
         injectedJavaScriptBeforeContentLoaded={injectedBridge}
         onMessage={(event) => void handleBridgeMessage(event)}
         onNavigationStateChange={handleNavigationChange}
-        onLoadStart={() => setLoadError('')}
-        onLoadEnd={() => setWebReady(true)}
+        onLoadStart={() => {
+          setLoadError('')
+          deepLinkDelivery.setWebReady(false)
+        }}
+        onLoadEnd={() => deepLinkDelivery.setWebReady(true)}
         onError={(event) => setLoadError(event.nativeEvent.description || 'Unable to load Wemux')}
         onHttpError={(event) => setLoadError(`HTTP ${event.nativeEvent.statusCode}`)}
         onContentProcessDidTerminate={() => webViewRef.current?.reload()}
