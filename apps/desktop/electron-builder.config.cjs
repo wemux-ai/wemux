@@ -52,6 +52,7 @@ module.exports = {
     'src/local-worker.mjs',
     'src/computer-host.mjs',
     'src/overlays/**',
+    'src/windows-app-identity.mjs',
     'src/preload.cjs',
     'package.json',
   ],
