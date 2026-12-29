@@ -85,6 +85,7 @@ import {
 import {
   AGENT_CURSOR_PARTITION,
   createAgentCursorOverlay,
+  createWorkerAgentCursorBridge,
 } from './agent-cursor/index.mjs'
 
 const { autoUpdater } = updater
@@ -179,6 +180,7 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow = null
 let tray = null
 let agentCursorOverlay = null
+let agentCursorWorkerBridge = null
 let isQuitting = false
 let quitFlowInProgress = false
 let quitFinalizing = false
@@ -680,6 +682,7 @@ const probeWorkerStatus = async () => {
     startedBy: probe.running ? workerTrayStatus.startedBy ?? null : null,
     checkedAtMs: Date.now(),
   }
+  agentCursorWorkerBridge?.setPort(workerTrayStatus.running ? workerTrayStatus.port : null)
   return workerTrayStatus
 }
 
@@ -2452,6 +2455,8 @@ const finalizeQuit = async () => {
   } catch (error) {
     console.warn('[desktop] failed to finalize local node on exit', error)
   }
+  agentCursorWorkerBridge?.dispose()
+  agentCursorWorkerBridge = null
   agentCursorOverlay?.dispose()
   agentCursorOverlay = null
   desktopUpdateController.stop()
@@ -2593,6 +2598,8 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', (event) => {
     if (quitFinalizing || isQuitting) {
       isQuitting = true
+      agentCursorWorkerBridge?.dispose()
+      agentCursorWorkerBridge = null
       agentCursorOverlay?.dispose()
       agentCursorOverlay = null
       desktopUpdateController.stop()
@@ -2628,8 +2635,8 @@ if (!gotSingleInstanceLock) {
       if (app.isPackaged) registerAppProtocol()
       registerIpc()
       configureUpdater()
-      // Agent cursor overlays stay inert (no windows, no timers) until an authorized local worker
-      // bridge attaches through agentCursorOverlay.attachSource({ subscribe(listener) { ... } }).
+      // Agent cursor overlays only follow the trusted local worker SSE stream (loopback read-only);
+      // no windows appear until the worker emits authoritative native actions.
       agentCursorOverlay = createAgentCursorOverlay({
         app,
         screen,
@@ -2637,6 +2644,8 @@ if (!gotSingleInstanceLock) {
         overlaySession: session.fromPartition(AGENT_CURSOR_PARTITION),
       })
       agentCursorOverlay.start()
+      agentCursorWorkerBridge = createWorkerAgentCursorBridge({ overlay: agentCursorOverlay })
+      agentCursorWorkerBridge.setPort(workerTrayStatus.running ? workerTrayStatus.port : null)
 
       const devUrl = process.env.WEMUX_DESKTOP_DEV_URL || DEFAULT_DEV_WEB_URL
       localWebTarget = resolveLocalWebTarget({ isPackaged: app.isPackaged, devUrl })
