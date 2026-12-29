@@ -97,23 +97,6 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends $packages \
   && rm -rf /var/lib/apt/lists/*
 
-# boxlite-cli is required by the boxlite-cli managed cloud provider even when
-# boxes run on a remote BoxLite REST host (the CLI is the control-plane client).
-ARG BOXLITE_CLI_VERSION=0.17.3
-RUN case "$(uname -m)" in \
-      x86_64|amd64) boxlite_arch=x86_64 ;; \
-      aarch64|arm64) boxlite_arch=aarch64 ;; \
-      *) echo "unsupported BoxLite CLI architecture: $(uname -m)" >&2; exit 1 ;; \
-    esac \
-  && mkdir -p /tmp/boxlite-cli \
-  && curl -fsSL --retry 3 --retry-delay 2 \
-      "https://github.com/boxlite-ai/boxlite/releases/download/v${BOXLITE_CLI_VERSION}/boxlite-cli-v${BOXLITE_CLI_VERSION}-${boxlite_arch}-unknown-linux-gnu.tar.gz" \
-      -o /tmp/boxlite.tar.gz \
-  && tar -xzf /tmp/boxlite.tar.gz -C /tmp/boxlite-cli \
-  && install -m 0755 "$(find /tmp/boxlite-cli -type f -name boxlite | head -n 1)" /usr/local/bin/boxlite \
-  && rm -rf /tmp/boxlite-cli /tmp/boxlite.tar.gz \
-  && boxlite --version
-
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist-server ./dist-server
 COPY --from=build /app/apps/web/.output ./apps/web/.output

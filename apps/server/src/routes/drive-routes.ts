@@ -130,7 +130,7 @@ const resolveDriveQuotaCheck = async (scope: DriveScope, fileSizeBytes: number, 
 
 const buildCloudFilesPrefix = (workspaceId: string) => `workspaces/${workspaceId}`
 
-/** 个人域云节点文件根：用户私人 Agent 的执行前缀（与挂载 resolveCfSandboxDrivePrefix 一致） */
+/** 个人域云节点文件根：用户私人 Agent 的执行前缀 */
 const buildPersonalCloudFilesPrefix = (userId: string) => `users/${userId}/agents`
 
 /** 规范化云节点文件路径：拒绝 `..`/空段/绝对路径；返回 <base 前缀>/<path> 或空串（无效） */

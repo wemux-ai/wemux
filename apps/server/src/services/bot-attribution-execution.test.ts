@@ -138,14 +138,14 @@ const createHarness = async (options: HarnessOptions = {}) => {
       const existing = executors.get('cloud-exec-1') ?? createExecutor({
         executorId: 'cloud-exec-1',
         machineId: 'managed-cloud:user:user-a',
-        machineName: 'BoxLite',
-        name: 'BoxLite',
+        machineName: 'Hosted Cloud',
+        name: 'Hosted Cloud',
         executorSource: 'managed-cloud',
         managedBy: 'wemux',
         status: 'online',
       })
       executors.set('cloud-exec-1', existing)
-      return { ok: true, executorId: 'cloud-exec-1', displayName: 'BoxLite', executor: existing }
+      return { ok: true, executorId: 'cloud-exec-1', displayName: 'Hosted Cloud', executor: existing }
     },
     async startManagedExecutor({ executorId }) {
       const existing = executors.get(executorId)

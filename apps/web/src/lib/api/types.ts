@@ -291,6 +291,7 @@ export type ManagedCloudExecutorPayload = {
   autoStart?: boolean
 }
 
+// 兼容旧服务端/扩展响应：旧 provider/host 值仍被类型接受，由展示层归并为通用宿主标签。
 export type ManagedCloudRuntimeStatus = {
   providerName: 'disabled' | 'unsafe-local-process' | 'docker-cli' | 'boxlite-cli' | 'ascii-box-cli' | 'ascii-box-sdk' | 'cloudflare-sandbox'
   isolationMode: 'disabled' | 'host-process' | 'container'

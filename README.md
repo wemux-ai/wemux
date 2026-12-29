@@ -24,7 +24,7 @@ We are building toward the **AI-native organization OS** — one shared place wh
 
 **Open source** — Apache-2.0 licensed (see [LICENSE](LICENSE)), fully self-hostable, community driven. Star us on [GitHub](https://github.com/wemux-ai/wemux), open an [issue](https://github.com/wemux-ai/wemux/issues), or join the discussion. Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-> **Note** — This repository contains the open-source community edition of Wemux. Some platform capabilities — hosted model gateway, usage-based billing, hosted cloud-node pool, and partner systems — are operated as separate commercial services and are **not part of this repository**. **Self-hosted cloud nodes are open source** (bring your own Docker/BoxLite hosts — see [SELF-HOSTING.md § 七](docs/SELF-HOSTING.md)). Everything in this repo is free to use under Apache-2.0. See [Open source vs hosted](#open-source-vs-hosted-services) for the full breakdown.
+> **Note** — This repository contains the open-source community edition of Wemux. Some platform capabilities — hosted model gateway, usage-based billing, hosted cloud-node pool, and partner systems — are operated as separate commercial services and are **not part of this repository**. **Self-hosted cloud nodes are open source** (bring your own Docker hosts — see [SELF-HOSTING.md § 七](docs/SELF-HOSTING.md)). Everything in this repo is free to use under Apache-2.0. See [Open source vs hosted](#open-source-vs-hosted-services) for the full breakdown.
 
 ## Contents
 
@@ -94,7 +94,7 @@ This repository is the self-hostable **community edition**: everything in the le
 | Admin console (users / feedback / ops) | ✅ | billing, credits, gateways, cloud-nodes, partners panels |
 | Native clients (Electron desktop + React Native Android/iOS) | ✅ | — |
 | Hosted model gateway (official model catalog) | — | ✅ |
-| Managed cloud nodes (hosted sandbox workers) | **self-hosted runtime included** (docker-cli / boxlite / ascii-box / CF sandbox) | hosted pool |
+| Managed cloud nodes (hosted sandbox workers) | **self-hosted runtime included** (docker-cli / ascii-box; local OpenSandbox dev environment in [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)) | hosted pool |
 | Subscription / usage billing, credits & payments | — | ✅ |
 | Partner (合作商) systems | — | ✅ |
 

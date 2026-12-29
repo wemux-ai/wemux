@@ -530,9 +530,9 @@ export function ExecutorDetailDialog({
                       <InfoField
                         label={tr(language, '隔离落点', 'Isolation Placement')}
                         value={managedRuntimeHostMode === 'remote-docker-host'
+                          || managedRuntimeHostMode === 'remote-boxlite-host'
+                          || managedRuntimeHostMode === 'remote-cloudflare-sandbox'
                           ? tr(language, '远程运行宿主', 'Remote runtime host')
-                          : managedRuntimeHostMode === 'remote-boxlite-host'
-                          ? tr(language, '远程 BoxLite 宿主', 'Remote BoxLite host')
                           : managedRuntimeHostMode === 'control-plane-host'
                           ? tr(language, '控制面宿主机', 'Control-plane host')
                           : '-'}

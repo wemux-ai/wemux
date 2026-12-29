@@ -245,3 +245,31 @@ test('normalizeManagedCloudConfig accepts ascii box sdk provider settings', () =
   assert.equal(config.asciiBoxTtlSeconds, '3600')
   assert.equal(config.asciiBoxBootstrapCommand, 'pnpm start:worker')
 })
+
+test('normalizeManagedCloudConfig keeps legacy cloudflare sandbox config readable', () => {
+  const config = normalizeManagedCloudConfig({
+    runtimeProvider: 'cloudflare-sandbox',
+    cfSandbox: {
+      gatewayUrl: ' https://sandbox.example ',
+      apiKey: ' local-placeholder ',
+      instanceType: ' large-1 ',
+      workspaceHome: ' /srv/worker ',
+      keepAliveSeconds: ' 1200 ',
+      mountDrive: true,
+      driveMountPath: ' /drive ',
+      bootstrapCommand: ' wemux-worker daemon ',
+    },
+  })
+
+  assert.equal(config.runtimeProvider, 'cloudflare-sandbox')
+  assert.deepEqual(config.cfSandbox, {
+    gatewayUrl: 'https://sandbox.example',
+    apiKey: 'local-placeholder',
+    instanceType: 'large-1',
+    workspaceHome: '/srv/worker',
+    keepAliveSeconds: '1200',
+    mountDrive: true,
+    driveMountPath: '/drive',
+    bootstrapCommand: 'wemux-worker daemon',
+  })
+})

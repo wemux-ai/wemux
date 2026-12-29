@@ -183,14 +183,14 @@ const createHarness = async (matrixCase: MatrixCase) => {
       const existing = executors.get('cloud-exec-1') ?? createExecutor({
         executorId: 'cloud-exec-1',
         machineId: 'managed-cloud:user:user-a',
-        machineName: 'BoxLite',
-        name: 'BoxLite',
+        machineName: 'Hosted Cloud',
+        name: 'Hosted Cloud',
         executorSource: 'managed-cloud',
         managedBy: 'wemux',
         status: 'online',
       })
       executors.set('cloud-exec-1', existing)
-      return { ok: true, executorId: 'cloud-exec-1', displayName: 'BoxLite', executor: existing }
+      return { ok: true, executorId: 'cloud-exec-1', displayName: 'Hosted Cloud', executor: existing }
     },
     async startManagedExecutor({ executorId }) {
       cloudCalls.startManagedExecutor += 1
@@ -452,7 +452,7 @@ test('A2 explicit offline executor fails closed with node_offline and never fall
   assert.equal(harness.cloudCalls.startManagedExecutor, 0)
 })
 
-test('A2 resolveAgentDispatchReadiness ensures BoxLite headless worker for inbox/cron when cloud provider is available and fails closed for offline bound computer', async () => {
+test('A2 resolveAgentDispatchReadiness ensures hosted cloud headless worker for inbox/cron when cloud provider is available and fails closed for offline bound computer', async () => {
   const cloudReady = await createHarness(CASES[1])
   const ready = await resolveAgentDispatchReadiness('bot-a', 'user-a', undefined, {
     getAgent: () => cloudReady.agent,

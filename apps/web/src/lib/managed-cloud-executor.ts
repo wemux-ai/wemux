@@ -3,20 +3,27 @@ import type { ExecutorRecord } from '@shared/types'
 import type { ManagedCloudRuntimeStatus } from './api'
 import { isManagedCloudDevOnlyEnabled } from './runtime-config'
 
+const resolveManagedCloudMachineName = (runtime: ManagedCloudRuntimeStatus | null): string => {
+  if (runtime?.isolationMode !== 'container') {
+    return 'Hosted Cloud'
+  }
+  if (runtime.poolSize > 1) {
+    return 'Hosted Cloud · Remote Container Pool'
+  }
+  if (runtime.hostMode === 'control-plane-host' || runtime.hostMode === 'none') {
+    return 'Hosted Cloud · Local Docker Runtime'
+  }
+  const providerLabel = runtime.providerName === 'ascii-box-cli' || runtime.providerName === 'ascii-box-sdk'
+    ? 'ASCII Box'
+    : ''
+  return providerLabel
+    ? `Hosted Cloud · Remote ${providerLabel} Host`
+    : 'Hosted Cloud · Remote Container Host'
+}
+
 export const createManagedCloudExecutorOption = (runtime: ManagedCloudRuntimeStatus | null): ExecutorRecord => {
   const timestamp = new Date().toISOString()
-  const boxRuntimeLabel = runtime?.providerName === 'ascii-box-cli' || runtime?.providerName === 'ascii-box-sdk' ? 'ASCII Box' : 'BoxLite'
-  const machineName = runtime?.isolationMode === 'container'
-    ? (runtime.poolSize > 1
-        ? 'Hosted Cloud · Remote Container Pool'
-        : runtime.hostMode === 'remote-cloudflare-sandbox'
-          ? 'Hosted Cloud · Cloudflare Sandbox'
-          : runtime.hostMode === 'remote-docker-host'
-            ? 'Hosted Cloud · Remote Container Host'
-            : runtime.hostMode === 'remote-boxlite-host'
-              ? `Hosted Cloud · Remote ${boxRuntimeLabel} Host`
-            : 'Hosted Cloud · Local Docker Runtime')
-    : 'Hosted Cloud'
+  const machineName = resolveManagedCloudMachineName(runtime)
 
   return {
     executorId: MANAGED_CLOUD_AUTO_EXECUTOR_ID,

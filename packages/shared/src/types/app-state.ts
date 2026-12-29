@@ -73,6 +73,7 @@ export interface ManagedCloudBoxliteTargetConfig {
   workerHomeInContainer?: string
 }
 
+/** 存量兼容：旧 Cloudflare Sandbox 配置字段继续保留，避免已持久化配置反序列化丢失。 */
 export interface ManagedCloudCfSandboxConfig {
   gatewayUrl: string
   apiKey: string
@@ -85,6 +86,7 @@ export interface ManagedCloudCfSandboxConfig {
 }
 
 export interface ManagedCloudConfig {
+  // 兼容旧配置/扩展响应：boxlite-cli / cloudflare-sandbox 保留在联合类型中，不再是推荐底座。
   runtimeProvider: 'disabled' | 'unsafe-local-process' | 'docker-cli' | 'boxlite-cli' | 'ascii-box-cli' | 'ascii-box-sdk' | 'cloudflare-sandbox'
   idleAutoStopMinutes: string
   allowLocalDocker: boolean
