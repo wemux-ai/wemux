@@ -1,9 +1,13 @@
-// [INPUT]: Turnstile token
-// [OUTPUT]: 校验结果
-// [POS]: Turnstile 校验服务
-// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+// [INPUT]: Turnstile token and the caller Origin/Referer.
+// [OUTPUT]: Widget enablement, request-origin enforcement, cookie helpers, and siteverify results.
+// [POS]: Turnstile verification service. HTTPS web logins stay protected; bundled desktop custom-protocol origins skip the widget because Cloudflare hostname checks cannot succeed there.
+// [PROTOCOL]: Update this header when Turnstile verification or origin policy changes, then check apps/server/AGENTS.md.
 
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import {
+  resolveTurnstileClientOrigin,
+  shouldEnforceTurnstileForClientOrigin,
+} from '@shared/turnstile-origin'
 
 import { resolveBetterAuthSecret } from './auth-secrets'
 
@@ -60,6 +64,16 @@ export const isTurnstileLoginEnabled = () => {
   return Boolean(resolveTurnstileSiteKey())
     && Boolean(resolveTurnstileSecretKey())
     && Boolean(resolveTurnstileCookieSecret())
+}
+
+export const shouldEnforceTurnstileForRequest = (params: {
+  origin?: string | null
+  referer?: string | null
+}) => {
+  return shouldEnforceTurnstileForClientOrigin({
+    turnstileEnabled: isTurnstileLoginEnabled(),
+    origin: resolveTurnstileClientOrigin(params),
+  })
 }
 
 export const turnstileLoginCookieName = TURNSTILE_COOKIE_NAME
