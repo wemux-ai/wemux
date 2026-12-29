@@ -406,13 +406,11 @@ export function LoginPage() {
                 </p>
               ) : null}
             </div>
-            <div className="flex items-center gap-3">
-              <div className="h-px flex-1 bg-zinc-800" />
-              <span className="shrink-0 text-[11px] text-zinc-500">
-                {tr('或使用邮箱登录', 'or continue with email')}
-              </span>
-              <div className="h-px flex-1 bg-zinc-800" />
-            </div>
+            <div
+              data-testid="login-method-divider"
+              role="separator"
+              className="h-px bg-zinc-800"
+            />
             {isTurnstileVisible ? (
               <TurnstilePanel
                 message={turnstileMessage}
