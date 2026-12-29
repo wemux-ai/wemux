@@ -24,6 +24,7 @@ import { formatExecutorLatency } from '../../lib/executor-latency'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn, formatDate } from '../../lib/utils'
 import { api, type CollaborationWorkspace, type WorkerDoctorPayload } from '../../lib/api'
+import { resolveManagedCloudLifecycleStateForDisplay } from '../../lib/managed-cloud-executor'
 import type { DistributedTask, ExecutorRecord, ProjectBinding } from '@shared/types'
 
 const ACTIVE_DISTRIBUTED_TASK_STATUSES = new Set(['assigned', 'preparing', 'executing', 'syncing_back'])
@@ -410,6 +411,7 @@ export function ExecutorDetailDialog({
   const managedRuntimeTarget = readExecutorManagedRuntimeLabel(executor.labels, MANAGED_RUNTIME_TARGET_LABEL_PREFIX)
   const managedRuntimeHostMode = readExecutorManagedRuntimeLabel(executor.labels, MANAGED_RUNTIME_HOST_MODE_LABEL_PREFIX)
   const managedCloudLifecycle = executor.managedCloudLifecycle
+  const managedCloudLifecycleState = resolveManagedCloudLifecycleStateForDisplay(executor)
   const executorPublicIp = getExecutorPublicIp(executor)
   const executorRegionLabel = getExecutorRegionLabel(executor)
   const networkType = resolveExecutorNetworkType(executor)
@@ -565,11 +567,11 @@ export function ExecutorDetailDialog({
                     {executor.executorSource === 'managed-cloud' ? (
                       <InfoField
                         label={tr(language, '托管生命周期', 'Managed Lifecycle')}
-                        value={managedCloudLifecycle?.state === 'active'
+                        value={managedCloudLifecycleState === 'active'
                           ? tr(language, '运行中', 'Active')
-                          : managedCloudLifecycle?.state === 'auto-stopped'
+                          : managedCloudLifecycleState === 'auto-stopped'
                             ? tr(language, '自动停止', 'Auto-stopped')
-                            : managedCloudLifecycle?.state === 'stopped'
+                            : managedCloudLifecycleState === 'stopped'
                               ? tr(language, '已停止', 'Stopped')
                               : '-'}
                       />

@@ -30,6 +30,7 @@ import { getGitCredentialById, normalizeGitCredentialHost } from '../services/gi
 import { getGitHubAppInstallationById, getGitHubAppInstallationForUser, isGitHubAppInstallationAccessibleToUser } from '../services/github-app-installation-store'
 import { hasInvalidManagedScopePlaceholder, resolveDefaultLocalProjectRootPath, resolveManagedPath } from '../services/local-project-root'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { ensureManagedCloudExecutor } from '../services/managed-cloud-lifecycle'
 import { botPlacementService } from '../services/bot-placement-service'
 import { saveProjectGitCredentialBinding, saveProjectGitHubAppInstallationBinding } from '../services/project-git-binding-store'
 import { deleteProjectRootDirectory } from '../services/project-delete-service'
@@ -431,7 +432,7 @@ const resolveProjectBranchExecutorId = async (params: {
     userId: params.userId,
   })
 
-  const result = await getManagedCloudGate().ensureExecutor({
+  const result = await ensureManagedCloudExecutor({
     config: params.state.config,
     ownerUserId: params.userId,
     workspaceId: params.project.workspaceId?.trim() || undefined,

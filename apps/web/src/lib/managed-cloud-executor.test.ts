@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ExecutorRecord } from '@shared/types'
 import type { ManagedCloudRuntimeStatus } from './api'
-import { buildExecutorOptionsWithManagedCloud, createManagedCloudExecutorOption } from './managed-cloud-executor'
+import {
+  buildExecutorOptionsWithManagedCloud,
+  createManagedCloudExecutorOption,
+  resolveManagedCloudLifecycleStateForDisplay,
+} from './managed-cloud-executor'
 
 const createExecutor = (overrides: Partial<ExecutorRecord> = {}): ExecutorRecord => ({
   executorId: 'executor-1',
@@ -89,4 +93,15 @@ test('maps legacy boxlite and cloudflare sandbox host modes to generic remote ho
   assert.equal(legacyCloudflare.machineName, 'Hosted Cloud · Remote Container Host')
   assert.doesNotMatch(legacyBox.machineName, /boxlite|cloudflare/i)
   assert.doesNotMatch(legacyCloudflare.machineName, /boxlite|cloudflare|sandbox/i)
+})
+
+test('P0-3 online managed cloud executors are not displayed as stopped', () => {
+  assert.equal(resolveManagedCloudLifecycleStateForDisplay({
+    status: 'online',
+    managedCloudLifecycle: { state: 'stopped' },
+  }), 'active')
+  assert.equal(resolveManagedCloudLifecycleStateForDisplay({
+    status: 'offline',
+    managedCloudLifecycle: { state: 'auto-stopped' },
+  }), 'auto-stopped')
 })

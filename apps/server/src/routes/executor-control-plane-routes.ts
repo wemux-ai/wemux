@@ -24,6 +24,11 @@ import { computerRegistryService } from '../services/computer-registry-service'
 import { uploadObject } from '../services/object-storage'
 import { resolveExecutorConnectionRoute } from '../services/executor-connection-route'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import {
+  ensureManagedCloudExecutor,
+  ManagedCloudStopError,
+  stopManagedCloudExecutor,
+} from '../services/managed-cloud-lifecycle'
 import { recordTaskObservation } from '../services/task-observation-service'
 import { getPrimaryAgentMcpServers } from '../services/primary-agent-mcp'
 import { resolveUserFeatureFlags } from '../services/user-experimental-settings-service'
@@ -452,7 +457,7 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
         userId,
         billingPlan: billingPolicy.plan,
       })
-      const result = await getManagedCloudGate().ensureExecutor({
+      const result = await ensureManagedCloudExecutor({
         config: state.config,
         ownerUserId: userId,
         workspaceId,
@@ -788,14 +793,18 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
       return c.json({ message: '该工作站仍有运行中任务，暂时不能删除。' }, 409)
     }
 
-    cleanupDeletedExecutorReferences(executorId)
-
     if (getManagedCloudGate().isManagedExecutor(executor)) {
-      await getManagedCloudGate().stopExecutor({
-        config: loadState().config,
-        executorId,
-        cleanup: true,
-      })
+      try {
+        await stopManagedCloudExecutor({
+          config: loadState().config,
+          executorId,
+          cleanup: true,
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '托管云节点容器删除失败，节点尚未回收。'
+        const status = error instanceof ManagedCloudStopError ? error.statusCode : 409
+        return c.json({ message }, status)
+      }
     } else {
       executorWsService.dispatchTask(executorId, {
         type: 'executor.unpair',
@@ -804,6 +813,8 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
         at: new Date().toISOString(),
       })
     }
+
+    cleanupDeletedExecutorReferences(executorId)
 
     const deletedExecutor = executorRegistry.deleteExecutor(executorId)
     if (!deletedExecutor) {
@@ -853,10 +864,16 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
     }
 
     if (getManagedCloudGate().isManagedExecutor(executor)) {
-      await getManagedCloudGate().stopExecutor({
-        config: loadState().config,
-        executorId,
-      })
+      try {
+        await stopManagedCloudExecutor({
+          config: loadState().config,
+          executorId,
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '托管云节点停止失败，容器仍在运行。'
+        const status = error instanceof ManagedCloudStopError ? error.statusCode : 409
+        return c.json({ message }, status)
+      }
       recordAdminOperationAudit({
         actorUserId: userId,
         eventType: 'admin.executor.shutdown',

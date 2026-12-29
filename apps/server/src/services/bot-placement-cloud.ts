@@ -6,6 +6,7 @@
 import type { AppState, ExecutorDescriptor } from '@shared/types'
 import type { PlacementErrorCode } from '@shared/bot-placement'
 import { getManagedCloudGate } from './gate/managed-cloud-gate'
+import { ensureManagedCloudExecutor, startManagedCloudExecutor } from './managed-cloud-lifecycle'
 
 export const BOT_PLACEMENT_SERVICE_ERROR_MESSAGES = {
   bot_not_found: 'BOT 不存在或不属于当前账号。',
@@ -146,7 +147,7 @@ export const createDefaultBotPlacementCloudAdapter = (): BotPlacementCloudAdapte
       const usage = await ensureUsage(state, ownerUserId)
       if (!usage.ok) return usage
       try {
-        const result = await getManagedCloudGate().ensureExecutor({
+        const result = await ensureManagedCloudExecutor({
           config: state.config,
           ownerUserId,
           workspaceId,
@@ -177,7 +178,7 @@ export const createDefaultBotPlacementCloudAdapter = (): BotPlacementCloudAdapte
       const usage = await ensureUsage(state, ownerUserId)
       if (!usage.ok) return usage
       try {
-        const started = await getManagedCloudGate().startExecutor({
+        const started = await startManagedCloudExecutor({
           config: state.config,
           executorId,
           workspaceId,

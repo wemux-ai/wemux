@@ -63,6 +63,21 @@ export const isManagedCloudExecutorRecord = (executor?: ExecutorRecord | null) =
   return Boolean(executor && (executor.executorSource === 'managed-cloud' || executor.managedBy === 'vibemux'))
 }
 
+/** 节点仍在线时，不得把托管生命周期展示成已停止/已回收。 */
+export const resolveManagedCloudLifecycleStateForDisplay = (executor?: {
+  status?: string | null
+  managedCloudLifecycle?: { state?: string | null } | null
+} | null) => {
+  const state = executor?.managedCloudLifecycle?.state
+  if (!state) {
+    return undefined
+  }
+  if (executor?.status === 'online' && state !== 'active') {
+    return 'active'
+  }
+  return state
+}
+
 /**
  * 托管云节点按需拉起：空闲自动停止后用户一用即恢复。
  * 展示层把托管云节点视为“有效在线”，避免用户误以为节点不可用。
