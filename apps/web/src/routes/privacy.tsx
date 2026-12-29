@@ -13,7 +13,7 @@ const seoPage = requireIndexedMarketingPage('/privacy')
 
 const sections: Array<{ body: ReactNode; title: string }> = [
   {
-    body: 'Wemux is an AI delivery platform that helps users route tasks into workers, coordinate execution, and review outputs. To operate the service we may process account details, workspace metadata, task content, execution logs, repository connection details, and service usage records.',
+    body: 'Wemux is an AI-Native Operating System for organizations that helps teams coordinate AI agents across real machines, repositories, and persistent workflows. To operate the service we may process account details, workspace metadata, task content, execution logs, repository connection details, and service usage records.',
     title: '1. Scope',
   },
   {
@@ -88,7 +88,7 @@ export const Route = createFileRoute('/privacy')({
 function PrivacyRoute() {
   return (
     <MarketingPageLayout
-      description="This policy explains, at a public high level, how Wemux processes account, workspace, execution, and billing-adjacent data while operating the AI delivery platform."
+      description="This policy explains, at a public high level, how Wemux processes account, workspace, execution, and billing-adjacent data while operating the AI-Native Operating System for organizations."
       eyebrow="Privacy Policy"
       title="How Wemux handles platform data."
     >

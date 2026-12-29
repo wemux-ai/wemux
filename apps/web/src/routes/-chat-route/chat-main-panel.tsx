@@ -1,5 +1,6 @@
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, Pin, PinOff, Send, Share2, Smile, Square, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUp, Bot, CornerDownLeft, Globe, ImagePlus, Loader2, Lock, MoreHorizontal, PanelRightClose, PanelRightOpen, Pin, PinOff, Send, Settings, Share2, Smile, Square, Trash2, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
 import { ChatComposer } from '../../components/chat/chat-composer'
 import { ChatComposerOverlay } from '../../components/chat/chat-composer-overlay'
@@ -29,6 +30,9 @@ type ChatMainPanelProps = {
   isMobile: boolean
   language: Language
   onBackToList?: () => void
+  rightSidebarOpen?: boolean
+  onToggleRightSidebar?: () => void
+  onOpenRightSidebar?: () => void
 }
 
 export function ChatMainPanel({
@@ -36,8 +40,12 @@ export function ChatMainPanel({
   isMobile,
   language,
   onBackToList,
+  rightSidebarOpen = false,
+  onToggleRightSidebar,
+  onOpenRightSidebar,
 }: ChatMainPanelProps) {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const clearTaskProposalRef = useRef(controller.clearTaskProposal)
 
   // 悬浮输入区高度 → 消息区底部内边距（飞书式：输入框浮在会话上方）
@@ -162,7 +170,7 @@ export function ChatMainPanel({
   const assistantLabel = controller.selectedChatAgent?.name
     || controller.activeCustomAgent?.name
     || controller.primaryAgentSummary?.name
-    || text(language, 'Agent', 'Agent')
+    || text(language, 'Bot', 'Bot')
   const assistantAvatarUrl = controller.selectedChatAgent?.avatarUrl || ''
   const assistantAvatarFallback = getAgentInitials(assistantLabel)
   const userAvatarUrl = user?.avatarUrl?.trim() || undefined
@@ -182,7 +190,7 @@ export function ChatMainPanel({
       ? text(language, '你', 'You')
       : target.authorName || assistantLabel
   }, [assistantLabel, controller.messages, controller.replyToMessageId, language])
-  const canDeleteActiveSession = controller.mainChatSessions.length > 1
+  const canDeleteActiveSession = false
   const assistantAvatarByAgentId = useMemo(() => {
     const pairs = controller.chatAgents.map((agent) => [agent.id, agent.avatarUrl?.trim() || ''] as const)
     return new Map(pairs)
@@ -328,6 +336,7 @@ export function ChatMainPanel({
                 loading={false}
                 onConfirm={() => clearTaskProposalRef.current(sourceMessage.id)}
                 onCancel={() => clearTaskProposalRef.current(sourceMessage.id)}
+                onOpenInSidebar={onOpenRightSidebar}
               />
             )
           })() : null
@@ -365,6 +374,7 @@ export function ChatMainPanel({
     controller.messages,
     language,
     messageById,
+    onOpenRightSidebar,
     reactionsOverrides,
     resolveHistoricalAssistantAvatar,
     toggleMainChatReaction,
@@ -413,7 +423,29 @@ export function ChatMainPanel({
 
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
             {controller.isStreaming ? <Loader2 className="size-3 animate-spin text-zinc-500" /> : null}
-            {controller.activeSession ? (
+            {onToggleRightSidebar ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onToggleRightSidebar}
+                className={cn(
+                  'size-7 rounded-md border bg-zinc-950 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200',
+                  rightSidebarOpen
+                    ? 'border-zinc-700 text-zinc-200'
+                    : 'border-zinc-800',
+                )}
+                aria-label={rightSidebarOpen
+                  ? text(language, '关闭右侧栏', 'Close right sidebar')
+                  : text(language, '打开右侧栏', 'Open right sidebar')}
+                title={rightSidebarOpen
+                  ? text(language, '关闭右侧栏', 'Close right sidebar')
+                  : text(language, '打开右侧栏', 'Open right sidebar')}
+              >
+                {rightSidebarOpen ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
+              </Button>
+            ) : null}
+            {controller.activeSession || controller.selectedChatAgent?.id ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -428,6 +460,24 @@ export function ChatMainPanel({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44">
+                  {controller.selectedChatAgent?.id ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        const agentId = controller.selectedChatAgent?.id
+                        if (!agentId) return
+                        void navigate({
+                          to: '/agents' as never,
+                          params: {} as never,
+                          search: { agentId } as never,
+                        })
+                      }}
+                    >
+                      <Settings />
+                      {text(language, 'Bot 设置', 'Bot settings')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {controller.activeSession ? (
+                    <>
                   <DropdownMenuItem
                     onSelect={() => void controller.handleToggleSessionPinned(controller.activeSession!.id, !activeSessionPinned)}
                   >
@@ -446,6 +496,8 @@ export function ChatMainPanel({
                     <Share2 />
                     {text(language, '分享', 'Share')}
                   </DropdownMenuItem>
+                    </>
+                  ) : null}
                   {controller.activeSession?.ownerUserId === user?.id && controller.activeSession.ownerUserId ? (
                     <DropdownMenuItem
                       onSelect={() => {
@@ -535,22 +587,22 @@ export function ChatMainPanel({
                   </div>
                   <p className="mt-4 text-sm font-medium text-zinc-300">
                     {assistantLabel}{' '}
-                    {text(language, '还没有选中会话', 'has no selected session')}
+                    {text(language, '还没有打开对话', 'has no open conversation')}
                   </p>
                   <p className="mt-2 text-sm text-zinc-600">
                     {controller.selectedChatAgent?.kind === 'loading'
                       ? text(
                         language,
-                        '正在同步这个 Agent 的配置，稍后就会显示出来。',
-                        'This agent configuration is still syncing and will appear shortly.',
+                        '正在同步这个 Bot 的配置，稍后就会显示出来。',
+                        'This bot configuration is still syncing and will appear shortly.',
                       )
-                      : controller.selectedChatAgent?.canCreateSession
+                      : controller.busy || controller.selectedChatAgent?.canCreateSession
                         ? text(
                           language,
-                          '从左侧新建会话后即可开始与这个 Agent 对话。',
-                          'Create a session on the left to start chatting with this Agent.',
+                          '正在打开与这个 Bot 的默认对话…',
+                          'Opening the default conversation with this bot...',
                         )
-                        : text(language, '这个 Agent 已不可用，只能查看已有会话。', 'This agent is unavailable, so only existing sessions can be viewed.')}
+                        : text(language, '这个 Bot 已不可用，只能查看已有会话。', 'This bot is unavailable, so only existing sessions can be viewed.')}
                   </p>
                 </div>
               )
@@ -612,6 +664,7 @@ export function ChatMainPanel({
                       mobileHeaderLayout={isMobile}
                       hideProcessBehindLog
                       mentionTargets={mentionTargets}
+                      onRespondToInteraction={controller.respondToInteraction}
                     />
                   </>
                 )}
@@ -621,6 +674,40 @@ export function ChatMainPanel({
       </ChatViewport>
 
       <ChatComposerOverlay onHeightChange={setComposerAreaHeight}>
+        {!controller.executorUnavailableNotice
+          && !controller.isStreaming
+          && Boolean(controller.activeSession)
+          && controller.executors.length === 0
+          && !controller.effectiveExecutorId ? (
+            <div className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
+              {text(
+                language,
+                '未检测到本地执行节点。可直接发送尝试官方云节点，或先连接电脑 / 执行节点：',
+                'No local executor detected. Send to try Hosted Cloud, or connect a computer / executor first:',
+              )}
+              {' '}
+              <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '连接电脑', 'Connect computer')}
+              </Link>
+              {' · '}
+              <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '执行节点', 'Execution')}
+              </Link>
+            </div>
+          ) : null}
+        {controller.executorUnavailableNotice ? (
+          <div className="mb-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200" role="alert">
+            <p>{controller.executorUnavailableNotice}</p>
+            <p className="mt-0.5 flex flex-wrap gap-3">
+              <Link to={'/computers' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '连接到电脑', 'Connect a computer')}
+              </Link>
+              <Link to={'/execution' as never} className="text-sky-300 underline underline-offset-2 hover:text-sky-200">
+                {text(language, '执行节点 / 官方云节点', 'Execution / Hosted Cloud')}
+              </Link>
+            </p>
+          </div>
+        ) : null}
         <div className={cn(controller.messageQueue.length > 0 && 'mb-2.5')}>
             <AgentChatQueue
               queue={controller.messageQueue}
@@ -643,7 +730,7 @@ export function ChatMainPanel({
             onMentionQueryChange={setMentionQuery}
             mentionOptions={[...memberMentionOptions, ...mainChatConversationOptions, ...scopeConversationOptions, ...workspaceMentionOptions, ...driveMentionOptions]}
             mentionTitle={text(language, '提及', 'Mentions')}
-            mentionHintText={text(language, '输入 @ 选择成员、Agent、会话、工作区或文档', 'Type @ to mention a member, agent, session, workspace, or document.')}
+            mentionHintText={text(language, '输入 @ 选择成员、Bot、会话、工作区或文档', 'Type @ to mention a member, bot, session, workspace, or document.')}
             mentionEmptyText={text(language, '没有匹配的成员、会话或文档。', 'No matching members, sessions, or documents.')}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.items)

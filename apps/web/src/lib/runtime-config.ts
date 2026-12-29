@@ -234,7 +234,7 @@ export const clearCustomServerUrl = (): void => {
 export const getApiBaseUrl = () => {
   // Native 客户端优先使用登录页保存的服务器地址，默认官方 wemux.ai。
   // 浏览器网页（云托管/自托管站点）保持同源相对路径，不受影响。
-  if (isNativeClient() && !import.meta.env.DEV) {
+  if (isNativeClient() && !import.meta.env?.DEV) {
     return getCustomServerUrl() || DEFAULT_SERVER_URL
   }
   const envBaseUrl = getEnvValue('VITE_API_BASE_URL')

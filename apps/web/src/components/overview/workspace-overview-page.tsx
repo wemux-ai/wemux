@@ -107,7 +107,7 @@ export function WorkspaceOverviewPage() {
             </button>
           ))}
         </div>
-        <span className="ml-auto text-[11px] text-zinc-600">谁在忙 · 谁待跟进 · 刚干完什么 · Agent 完成率</span>
+        <span className="ml-auto text-[11px] text-zinc-600">谁在忙 · 谁待跟进 · 刚干完什么 · Bot 完成率</span>
       </div>
 
       {loading ? (
@@ -134,7 +134,7 @@ export function WorkspaceOverviewPage() {
         <>
           <div className="flex shrink-0 items-center gap-6 border-b border-zinc-900 px-4 py-2.5">
             <StatItem label="成员" value={stats.members} />
-            <StatItem label="Agent" value={stats.agents} />
+            <StatItem label="Bot" value={stats.agents} />
             <StatItem label="在办" value={stats.inProgress} />
             <StatItem label="待跟进" value={stats.attention} />
             <StatItem label="动态" value={stats.recent} />
@@ -157,7 +157,7 @@ export function WorkspaceOverviewPage() {
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-600" />
               <Input
                 className="h-7 rounded-lg pl-8 text-xs"
-                placeholder="搜索成员或 Agent…"
+                placeholder="搜索成员或 Bot…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -168,7 +168,7 @@ export function WorkspaceOverviewPage() {
             {members.length === 0 && agents.length === 0 ? (
               <div className="flex h-full items-center justify-center p-6">
                 <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/70 px-6 py-8 text-center text-xs text-zinc-500">
-                  {normalizedQuery ? '没有匹配的成员或 Agent。' : '该组织暂无成员或 Agent 数据。'}
+                  {normalizedQuery ? '没有匹配的成员或 Bot。' : '该组织暂无成员或 Bot 数据。'}
                 </div>
               </div>
             ) : (
@@ -195,7 +195,7 @@ export function WorkspaceOverviewPage() {
                 {agents.length > 0 && (
                   <div>
                     <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                      Agent · {agents.length}
+                      Bot · {agents.length}
                     </div>
                     <div>
                       {agents.map((agent) => (

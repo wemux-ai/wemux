@@ -50,3 +50,5 @@ Wemux is built for teams that already know chat is not enough. Its value is not 
 - persistent continuation
 
 That is how AI coding starts becoming operational instead of conversational.
+
+That operating layer is what we call an [AI-native organization OS](/blog/what-is-an-ai-native-organization-os). For a concrete view of how teams run tasks, agents, workers, and review in one place, see [AI-native organization OS in practice](/use-cases/ai-native-organization-os).

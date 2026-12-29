@@ -31,7 +31,11 @@ import type {
   ExecutorGitWorkingTreeDiffResult,
   ExecutorGitStatusResult,
   ExecutorHttpProbeResult,
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
   ExecutorWorktreeStartPointMode,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeProgress,
   ExecutorSkillScanResult,
   ExecutorTerminalRequestMode,
   ExecutorTerminalResult,
@@ -69,6 +73,7 @@ import {
   pendingAgentWorkdirDownloads,
   pendingAgentWorkdirReads,
   pendingAgentWorkdirRequests,
+  pendingComputerRequests,
   pendingDesktopSandboxRequests,
   pendingRemoteCodeRequests,
   pendingConfigExports,
@@ -103,6 +108,8 @@ import {
   pendingTerminalSessionCreates,
   pendingTerminalSessionLists,
   pendingTelemetryRequests,
+  pendingRuntimeEnvironmentProbes,
+  pendingRuntimeEnvironmentUpgrades,
   pendingTerminalRequests,
   pendingWorktreeCleanups,
   pendingWorktreeEnsures,
@@ -233,6 +240,60 @@ const requestDoctorOnLocalNode = (executorId: string, timeoutMs = 20000) => {
       requestId,
       at: new Date().toISOString(),
     }),
+  })
+}
+
+const requestRuntimeEnvironmentsOnLocalNode = (executorId: string, timeoutMs = 15000) => {
+  return requestOnLocalExecutor<ExecutorRuntimeEnvironmentsSnapshot>({
+    executorId,
+    pending: pendingRuntimeEnvironmentProbes,
+    timeoutMs,
+    offlineMessage: '执行器当前未在线，无法读取运行环境。',
+    timeoutMessage: '执行器运行环境探测超时，请稍后重试。',
+    buildMessage: (requestId) => ({
+      type: 'executor.runtime-environments.request',
+      requestId,
+      at: new Date().toISOString(),
+    }),
+  })
+}
+
+const requestRuntimeEnvironmentUpgradeOnLocalNode = (
+  executorId: string,
+  payload: {
+    upgradeId: string
+    environmentId: RuntimeEnvironmentId
+    onProgress?: (progress: RuntimeEnvironmentUpgradeProgress) => void
+  },
+  timeoutMs = 15 * 60 * 1000,
+) => {
+  const socket = executorRegistry.getSocket(executorId)
+  if (!socket || !isSocketOpen(socket)) {
+    return Promise.reject(new Error('执行器当前未在线，无法升级运行环境。'))
+  }
+
+  const requestId = crypto.randomUUID()
+  return new Promise<ExecutorRuntimeEnvironmentUpgradeResult>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingRuntimeEnvironmentUpgrades.delete(requestId)
+      reject(new Error('执行器运行环境升级超时，请稍后重试。'))
+    }, timeoutMs)
+    pendingRuntimeEnvironmentUpgrades.set(requestId, {
+      executorId,
+      upgradeId: payload.upgradeId,
+      environmentId: payload.environmentId,
+      resolve,
+      reject,
+      timer,
+      onProgress: payload.onProgress,
+    })
+    send(socket, {
+      type: 'executor.runtime-environment.upgrade.request',
+      requestId,
+      upgradeId: payload.upgradeId,
+      environmentId: payload.environmentId,
+      at: new Date().toISOString(),
+    })
   })
 }
 
@@ -586,11 +647,61 @@ export const executorWsRequests = {
     throw new Error('执行器当前未在线，无法执行自检。')
   },
 
+  async requestRuntimeEnvironments(executorId: string, timeoutMs = 15000) {
+    const target = await resolveExecutorRequestTarget(executorId)
+    if (target.mode === 'local') {
+      return requestRuntimeEnvironmentsOnLocalNode(executorId, timeoutMs)
+    }
+    if (target.mode === 'remote') {
+      return forwardExecutorClusterRequest<ExecutorRuntimeEnvironmentsSnapshot>({
+        executorId,
+        target,
+        request: {
+          operation: 'runtime-environments',
+          timeoutMs,
+        },
+      })
+    }
+
+    throw new Error('执行器当前未在线，无法读取运行环境。')
+  },
+
+  async requestRuntimeEnvironmentUpgrade(
+    executorId: string,
+    payload: {
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
+      onProgress?: (progress: RuntimeEnvironmentUpgradeProgress) => void
+    },
+    timeoutMs = 15 * 60 * 1000,
+  ) {
+    const target = await resolveExecutorRequestTarget(executorId)
+    if (target.mode === 'local') {
+      return requestRuntimeEnvironmentUpgradeOnLocalNode(executorId, payload, timeoutMs)
+    }
+    if (target.mode === 'remote') {
+      return forwardExecutorClusterRequest<ExecutorRuntimeEnvironmentUpgradeResult>({
+        executorId,
+        target,
+        request: {
+          operation: 'runtime-environment-upgrade',
+          upgradeId: payload.upgradeId,
+          environmentId: payload.environmentId,
+          timeoutMs,
+        },
+      })
+    }
+
+    throw new Error('执行器当前未在线，无法升级运行环境。')
+  },
+
   requestRepoProbeOnLocalNode,
   requestPatVerificationOnLocalNode,
   requestSshVerificationOnLocalNode,
   requestTelemetryOnLocalNode,
   requestDoctorOnLocalNode,
+  requestRuntimeEnvironmentsOnLocalNode,
+  requestRuntimeEnvironmentUpgradeOnLocalNode,
   requestTerminalSessionListOnLocalNode,
   requestTerminalSessionCreateOnLocalNode,
   requestTerminalLocalAttachTicketOnLocalNode,
@@ -626,8 +737,8 @@ export const executorWsRequests = {
       executorId,
       pending: pendingAgentSessionLists,
       timeoutMs,
-      offlineMessage: '执行器当前未在线，无法读取本地 Agent 会话。',
-      timeoutMessage: '执行器读取本地 Agent 会话超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法读取本地 Bot 会话。',
+      timeoutMessage: '执行器读取本地 Bot 会话超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent-sessions.list.request',
         requestId,
@@ -648,8 +759,8 @@ export const executorWsRequests = {
       executorId,
       pending: pendingAgentSessionReads,
       timeoutMs,
-      offlineMessage: '执行器当前未在线，无法读取本地 Agent 会话详情。',
-      timeoutMessage: '执行器读取本地 Agent 会话详情超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法读取本地 Bot 会话详情。',
+      timeoutMessage: '执行器读取本地 Bot 会话详情超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent-sessions.read.request',
         requestId,
@@ -1143,6 +1254,7 @@ export const executorWsRequests = {
       sessionId?: string
       workspaceId?: string
     }
+    computer?: import('@shared/types').ExecutorComputerContext
     title: string
     prompt: string
     attachments?: import('@shared/task-chat-attachment').TaskChatAttachment[]
@@ -1172,6 +1284,7 @@ export const executorWsRequests = {
       continuationScope?: import('../routes/project-main-chat-session').MainChatContinuationScope
     }
     onEvent?: (event: ExecutorAgentPromptEvent) => void
+    onRequestStarted?: (requestId: string) => void
     signal?: AbortSignal
     timeoutMs?: number
   }) {
@@ -1209,6 +1322,7 @@ export const executorWsRequests = {
         createdAt: new Date().toISOString(),
       })
     }
+    payload.onRequestStarted?.(requestId)
     console.log('[executor-agent] request', JSON.stringify({
       executorId,
       requestId,
@@ -1315,6 +1429,7 @@ export const executorWsRequests = {
         resumeSessionId: payload.resumeSessionId,
         cwd: payload.cwd,
         agentWorkdir: payload.agentWorkdir,
+        computer: payload.computer,
         title: payload.title,
         prompt: payload.prompt,
         attachments: payload.attachments,
@@ -1328,6 +1443,27 @@ export const executorWsRequests = {
         at: new Date().toISOString(),
       })
     })
+  },
+
+  /** 将主聊天里的「同意 / 拒绝」回传给正在等待的 worker prompt。 */
+  sendAgentPromptInteractionResponse(executorId: string, payload: {
+    requestId: string
+    interactionId: string
+    decision: 'approve' | 'reject'
+  }) {
+    const socket = executorRegistry.getSocket(executorId)
+    if (!socket || !isSocketOpen(socket)) {
+      return false
+    }
+
+    send(socket, {
+      type: 'executor.agent.prompt.interaction.response',
+      requestId: payload.requestId,
+      interactionId: payload.interactionId,
+      decision: payload.decision,
+      at: new Date().toISOString(),
+    })
+    return true
   },
 
   requestDirectoryBrowse(executorId: string, rootPath: string, directoryPath?: string, timeoutMs = 15000) {
@@ -1389,8 +1525,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirResult>({
       executorId, pending: pendingAgentWorkdirRequests, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法访问 Agent 工作目录。',
-      timeoutMessage: '执行器 Agent 工作目录请求超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法访问 Bot 工作目录。',
+      timeoutMessage: '执行器 Bot 工作目录请求超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.request',
         requestId,
@@ -1415,8 +1551,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirDownloadResult>({
       executorId, pending: pendingAgentWorkdirDownloads, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法下载 Agent 工作目录文件。',
-      timeoutMessage: '执行器 Agent 工作目录下载超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法下载 Bot 工作目录文件。',
+      timeoutMessage: '执行器 Bot 工作目录下载超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.download.request',
         requestId,
@@ -1439,8 +1575,8 @@ export const executorWsRequests = {
   ) {
     return requestOnLocalExecutor<ExecutorAgentWorkdirReadResult>({
       executorId, pending: pendingAgentWorkdirReads, timeoutMs,
-      offlineMessage: '执行器当前未在线，无法预览 Agent 工作目录文件。',
-      timeoutMessage: '执行器 Agent 工作目录文件预览超时，请稍后重试。',
+      offlineMessage: '执行器当前未在线，无法预览 Bot 工作目录文件。',
+      timeoutMessage: '执行器 Bot 工作目录文件预览超时，请稍后重试。',
       buildMessage: (requestId) => ({
         type: 'executor.agent.workdir.read.request',
         requestId,
@@ -1681,6 +1817,37 @@ export const executorWsRequests = {
         type: 'executor.desktop-sandbox.request',
         requestId,
         request: payload.request,
+        at: new Date().toISOString(),
+      }),
+    })
+  },
+
+  requestComputerTool(executorId: string, payload: {
+    call: import('@shared/types').ComputerToolCallContext
+    leaseId?: string
+    leaseGeneration?: number
+    leaseEpoch?: number
+    timeoutMs?: number
+  }) {
+    const timeoutMs = payload.timeoutMs ?? payload.call.timeoutMs ?? 15_000
+    return requestOnLocalExecutor<import('./executor-ws-service-state').PendingComputerRequestResult>({
+      executorId,
+      pending: pendingComputerRequests,
+      timeoutMs: Math.max(1_000, timeoutMs + 1_000),
+      offlineMessage: '电脑当前离线，无法执行电脑操作。',
+      timeoutMessage: '电脑操作超时，请稍后重试。',
+      buildMessage: (requestId) => ({
+        type: 'executor.computer.request',
+        executorId,
+        requestId,
+        call: {
+          ...payload.call,
+          requestId,
+          at: new Date().toISOString(),
+        },
+        leaseId: payload.leaseId,
+        leaseGeneration: payload.leaseGeneration,
+        leaseEpoch: payload.leaseEpoch,
         at: new Date().toISOString(),
       }),
     })

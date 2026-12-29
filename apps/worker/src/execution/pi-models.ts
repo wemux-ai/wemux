@@ -56,7 +56,32 @@ const resolvePiDefaultModel = (config: WorkerConfig) => {
 const createPiModelRegistry = (agentDir: string) => {
   const authStorage = AuthStorage.create(path.join(agentDir, 'auth.json'))
   const registry = ModelRegistry.create(authStorage, path.join(agentDir, 'models.json'))
-  return registry.getAvailable()
+  return {
+    authStorage,
+    models: registry.getAvailable(),
+  }
+}
+
+const resolvePiProviderApiToken = async (
+  authStorage: ReturnType<typeof AuthStorage.create>,
+  providerId: string,
+  cache: Map<string, string>,
+) => {
+  if (cache.has(providerId)) {
+    return cache.get(providerId) ?? ''
+  }
+
+  const storedCredential = authStorage.get(providerId)
+  if (storedCredential?.type === 'oauth') {
+    cache.set(providerId, '')
+    return ''
+  }
+
+  const apiToken = storedCredential?.type === 'api_key' && storedCredential.key.startsWith('!')
+    ? ''
+    : (await authStorage.getApiKey(providerId).catch(() => undefined))?.trim() || ''
+  cache.set(providerId, apiToken)
+  return apiToken
 }
 
 const parseCanonicalExecutionModel = (value: string) => {
@@ -97,7 +122,7 @@ export const listWorkerAvailablePiModels = (config = loadWorkerConfig()): {
   const models: ExecutionModelOption[] = []
 
   try {
-    for (const model of createPiModelRegistry(agentDir)) {
+    for (const model of createPiModelRegistry(agentDir).models) {
       models.push(buildPiExecutionModelOption(model.provider, model.id, defaultModel))
     }
   } catch (error) {
@@ -132,23 +157,33 @@ export const listWorkerAvailablePiModels = (config = loadWorkerConfig()): {
   }
 }
 
-export const resolvePiModelBindings = (config = loadWorkerConfig()): ResolvedModelImportBinding[] => {
+export const resolvePiModelBindings = async (config = loadWorkerConfig()): Promise<ResolvedModelImportBinding[]> => {
   const agentDir = resolvePiAgentDir(config)
   const defaultModel = resolvePiDefaultModel(config)
   const configuredDefault = config.agentSettings?.Pi?.defaultModel?.trim() || ''
   const bindings: ResolvedModelImportBinding[] = []
+  const registry = (() => {
+    try {
+      return createPiModelRegistry(agentDir)
+    } catch {
+      // 本地 Pi 配置不可读时，仍保留控制面配置的默认模型。
+      return null
+    }
+  })()
+  const authStorage = registry?.authStorage ?? AuthStorage.create(path.join(agentDir, 'auth.json'))
+  const apiTokenCache = new Map<string, string>()
 
-  try {
-    for (const model of createPiModelRegistry(agentDir)) {
+  if (registry) {
+    for (const model of registry.models) {
+      const apiToken = await resolvePiProviderApiToken(authStorage, model.provider, apiTokenCache)
       bindings.push({
         providerId: model.provider,
         modelId: model.id,
         label: `Pi · ${model.provider}/${model.id}`,
         ...(model.baseUrl?.trim() ? { baseUrl: model.baseUrl.trim() } : {}),
+        ...(apiToken ? { apiToken } : {}),
       })
     }
-  } catch {
-    // 本地 Pi 配置不可读时，仍保留控制面配置的默认模型。
   }
 
   if (
@@ -157,10 +192,12 @@ export const resolvePiModelBindings = (config = loadWorkerConfig()): ResolvedMod
   ) {
     const parsed = parseCanonicalExecutionModel(configuredDefault)
     if (parsed) {
+      const apiToken = await resolvePiProviderApiToken(authStorage, parsed.providerId, apiTokenCache)
       bindings.push({
         providerId: parsed.providerId,
         modelId: parsed.modelId,
         label: `Pi · ${configuredDefault}`,
+        ...(apiToken ? { apiToken } : {}),
       })
     }
   }

@@ -194,3 +194,42 @@ export const normalizeMainChatSessionState = <T extends Pick<AppState, 'mainChat
     mainChatSessions: [...sortedSessions],
   } as T
 }
+
+
+export const pickDefaultMainChatSessionForAgent = <
+  T extends Pick<MainChatSession, 'customAgentId' | 'pinnedAt' | 'updatedAt'>,
+>(
+  sessions: readonly T[],
+  agentId: string,
+): T | null => {
+  const normalizedAgentId = agentId.trim()
+  if (!normalizedAgentId) {
+    return null
+  }
+
+  const matches = sessions.filter((session) => {
+    return (session.customAgentId?.trim() || '') === normalizedAgentId
+  })
+  if (matches.length === 0) {
+    return null
+  }
+
+  return [...matches].sort((left, right) => {
+    const leftPinnedAt = normalizePinnedAt(left.pinnedAt)
+    const rightPinnedAt = normalizePinnedAt(right.pinnedAt)
+    const leftPinned = Boolean(leftPinnedAt)
+    const rightPinned = Boolean(rightPinnedAt)
+    if (leftPinned !== rightPinned) {
+      return leftPinned ? -1 : 1
+    }
+
+    if (leftPinned && rightPinned && leftPinnedAt && rightPinnedAt) {
+      const pinnedCompare = rightPinnedAt.localeCompare(leftPinnedAt)
+      if (pinnedCompare !== 0) {
+        return pinnedCompare
+      }
+    }
+
+    return (right.updatedAt || '').localeCompare(left.updatedAt || '')
+  })[0] ?? null
+}

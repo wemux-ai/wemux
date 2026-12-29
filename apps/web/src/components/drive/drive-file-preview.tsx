@@ -1,5 +1,5 @@
 // [INPUT]: DriveFileRecord + 当前 scope
-// [OUTPUT]: 内嵌只读预览面板（图片/视频直出、Markdown 渲染、HTML sandbox iframe、代码高亮、其他下载提示）
+// [OUTPUT]: 内嵌只读预览面板（图片/视频直出、Markdown 渲染、HTML sandbox iframe、代码高亮、其他下载提示；支持 embedded 窄容器模式）
 // [POS]: Drive 三栏布局的第三栏；HTML 走 sandbox iframe（禁脚本）防 XSS；代码/文本走 files/file-content-view 共享渲染层
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -60,10 +60,13 @@ export function DriveFilePreview({
   file,
   workspaceId,
   onClose,
+  embedded = false,
 }: {
   file: DriveFileRecord
   workspaceId: string | null
   onClose: () => void
+  /** 嵌入侧栏等窄容器：隐藏自带标题栏与 Markdown 大纲，只保留正文预览 */
+  embedded?: boolean
 }) {
   const [url, setUrl] = useState<string | null>(null)
   const [text, setText] = useState<string | null>(null)
@@ -109,33 +112,35 @@ export function DriveFilePreview({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-900 px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-xs font-medium text-zinc-200">{file.name}</span>
-          <span className="shrink-0 text-[11px] text-zinc-600">{formatSize(file.sizeBytes)}</span>
-          {file.version ? <span className="shrink-0 text-[11px] text-zinc-600">v{file.version}</span> : null}
+      {!embedded ? (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-zinc-900 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-xs font-medium text-zinc-200">{file.name}</span>
+            <span className="shrink-0 text-[11px] text-zinc-600">{formatSize(file.sizeBytes)}</span>
+            {file.version ? <span className="shrink-0 text-[11px] text-zinc-600">v{file.version}</span> : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 rounded-md text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+              title="下载"
+              onClick={() => downloadDriveFile(workspaceId, file.id, file.name)}
+            >
+              <Download className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-6 w-6 rounded-md text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
+              title="关闭"
+              onClick={onClose}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6 rounded-md text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
-            title="下载"
-            onClick={() => downloadDriveFile(workspaceId, file.id, file.name)}
-          >
-            <Download className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6 rounded-md text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200"
-            title="关闭"
-            onClick={onClose}
-          >
-            <X className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-auto">
         {loading ? (
           <div className="flex items-center justify-center py-16 text-sm text-zinc-500">
@@ -150,8 +155,8 @@ export function DriveFilePreview({
           <iframe sandbox="" srcDoc={text} title={file.name} className="h-full min-h-[60vh] w-full border-0 bg-white" />
         ) : isMarkdown(file) && text ? (
           <div className="flex h-full min-h-0">
-            <MarkdownToc text={text} />
-            <article className="markdown-body prose prose-sm max-w-none flex-1 p-6 prose-invert prose-headings:text-zinc-50 prose-p:text-zinc-300 prose-li:text-zinc-300 prose-strong:text-zinc-100 prose-blockquote:text-zinc-400 prose-code:text-zinc-100 prose-pre:border prose-pre:border-zinc-800 prose-pre:bg-zinc-950/70">
+            {!embedded ? <MarkdownToc text={text} /> : null}
+            <article className={`markdown-body prose prose-sm max-w-none flex-1 prose-invert prose-headings:text-zinc-50 prose-p:text-zinc-300 prose-li:text-zinc-300 prose-strong:text-zinc-100 prose-blockquote:text-zinc-400 prose-code:text-zinc-100 prose-pre:border prose-pre:border-zinc-800 prose-pre:bg-zinc-950/70 ${embedded ? 'p-4' : 'p-6'}`}>
               <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{text}</ReactMarkdown>
             </article>
           </div>

@@ -120,7 +120,7 @@ export function ApiTokensPanel() {
   return (
     <div className="space-y-5">
       <p className="max-w-2xl text-xs leading-5 text-zinc-500">
-        创建和管理个人访问令牌，用于外部 Agent（如 Hermes、OpenClaw）通过 MCP 协议访问 Wemux。
+        创建和管理个人访问令牌，用于外部 Bot（如 Hermes、OpenClaw）通过 MCP 协议访问 Wemux。
       </p>
 
       {createdToken && (
@@ -176,7 +176,7 @@ export function ApiTokensPanel() {
           <div className="mb-4 flex items-center justify-between gap-3 border-b border-zinc-800 pb-3">
             <div>
               <h3 className="text-sm font-semibold text-zinc-100">创建新令牌</h3>
-              <p className="mt-1 text-xs text-zinc-500">为连接到 Wemux 的外部 Agent 命名此令牌。</p>
+              <p className="mt-1 text-xs text-zinc-500">为连接到 Wemux 的外部 Bot 命名此令牌。</p>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -186,7 +186,7 @@ export function ApiTokensPanel() {
               </label>
               <Input
                 id="token-name"
-                placeholder="例如：Hermes Agent、OpenClaw CI"
+                placeholder="例如：Hermes Bot、OpenClaw CI"
                 value={newTokenName}
                 onChange={(e) => setNewTokenName(e.target.value)}
                 className="h-9 border-zinc-800 bg-zinc-950 text-sm text-zinc-100 placeholder:text-zinc-600 focus-visible:border-zinc-700"
@@ -243,7 +243,7 @@ export function ApiTokensPanel() {
           </div>
           <h3 className="mt-3 text-sm font-semibold text-zinc-100">还没有 API 令牌</h3>
           <p className="mt-1.5 max-w-md text-xs leading-5 text-zinc-500">
-            创建令牌以允许外部 Agent 通过 MCP 访问 Wemux
+            创建令牌以允许外部 Bot 通过 MCP 访问 Wemux
           </p>
         </div>
       ) : (
@@ -299,7 +299,7 @@ export function ApiTokensPanel() {
       <div className="space-y-2 pt-1">
         <h4 className="text-sm font-semibold text-zinc-100">使用方法</h4>
         <p className="text-xs text-zinc-500">
-          在外部 Agent 的 MCP 配置中使用令牌：
+          在外部 Bot 的 MCP 配置中使用令牌：
         </p>
         <pre className="overflow-x-auto border border-zinc-800 bg-zinc-950 p-3 text-xs leading-5 text-zinc-300">
 {`{

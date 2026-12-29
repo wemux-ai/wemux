@@ -10,6 +10,7 @@ import {
   sortMainChatSessions,
   summarizeMainChatSession,
   summarizeMainChatSessionsInState,
+  pickDefaultMainChatSessionForAgent,
 } from './main-chat-session'
 
 const createSession = (overrides: Partial<MainChatSession>): MainChatSession => ({
@@ -192,4 +193,57 @@ test('isMainChatSessionVisibleInWorkspace filters sessions by workspace and keep
   assert.equal(isMainChatSessionVisibleInWorkspace(legacySession, undefined), true)
   // 无 workspace 上下文 → 不过滤
   assert.equal(isMainChatSessionVisibleInWorkspace(workspaceSession, undefined), true)
+})
+
+test('pickDefaultMainChatSessionForAgent prefers pinned then latest updatedAt', () => {
+  const sessions = [
+    createSession({
+      id: 'session-old',
+      customAgentId: 'agent-1',
+      updatedAt: '2026-05-01T00:00:00.000Z',
+    }),
+    createSession({
+      id: 'session-new',
+      customAgentId: 'agent-1',
+      updatedAt: '2026-05-09T00:00:00.000Z',
+    }),
+    createSession({
+      id: 'session-other',
+      customAgentId: 'agent-2',
+      pinnedAt: '2026-05-10T00:00:00.000Z',
+      updatedAt: '2026-05-10T00:00:00.000Z',
+    }),
+    createSession({
+      id: 'session-pinned',
+      customAgentId: 'agent-1',
+      pinnedAt: '2026-05-08T00:00:00.000Z',
+      updatedAt: '2026-05-02T00:00:00.000Z',
+    }),
+  ]
+
+  assert.equal(pickDefaultMainChatSessionForAgent(sessions, 'agent-1')?.id, 'session-pinned')
+  assert.equal(pickDefaultMainChatSessionForAgent(sessions, 'agent-2')?.id, 'session-other')
+  assert.equal(pickDefaultMainChatSessionForAgent(sessions, 'agent-missing'), null)
+})
+
+test('pickDefaultMainChatSessionForAgent falls back to latest updatedAt when none are pinned', () => {
+  const sessions = [
+    createSession({
+      id: 'session-old',
+      customAgentId: 'agent-9',
+      updatedAt: '2026-05-01T00:00:00.000Z',
+    }),
+    createSession({
+      id: 'session-mid',
+      customAgentId: 'agent-9',
+      updatedAt: '2026-05-03T00:00:00.000Z',
+    }),
+    createSession({
+      id: 'session-new',
+      customAgentId: 'agent-9',
+      updatedAt: '2026-05-04T00:00:00.000Z',
+    }),
+  ]
+
+  assert.equal(pickDefaultMainChatSessionForAgent(sessions, 'agent-9')?.id, 'session-new')
 })

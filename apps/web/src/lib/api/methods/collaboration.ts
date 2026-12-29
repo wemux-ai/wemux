@@ -1,3 +1,4 @@
+import type { RuntimePlacementTarget, WorkspaceRuntimeTargetResponse } from '@shared/runtime-placement'
 import type { ExecutorRecord, DriveFileRecord, ConversationRecord, ConversationMessageRecord } from '@shared/types'
 import type {
   CollaborationWorkspace,
@@ -81,6 +82,19 @@ export const collaborationMethods = {
       method: 'DELETE',
     }),
   listCollaborationWorkspaces: () => request<{ workspaces: CollaborationWorkspace[] }>('/api/collab/workspaces'),
+  getWorkspaceRuntimeTarget: (workspaceId: string, options?: { thisComputerId?: string }) => {
+    const search = new URLSearchParams()
+    if (options?.thisComputerId?.trim()) {
+      search.set('thisComputerId', options.thisComputerId.trim())
+    }
+    const suffix = search.toString() ? `?${search.toString()}` : ''
+    return request<WorkspaceRuntimeTargetResponse>(`/api/collab/workspaces/${encodeURIComponent(workspaceId)}/runtime-target${suffix}`)
+  },
+  updateWorkspaceRuntimeTarget: (workspaceId: string, target: RuntimePlacementTarget | null) =>
+    request<WorkspaceRuntimeTargetResponse>(`/api/collab/workspaces/${encodeURIComponent(workspaceId)}/runtime-target`, {
+      method: 'PUT',
+      body: JSON.stringify({ target }),
+    }),
   getCollaborationWorkspaceMembers: (workspaceId: string) =>
     request<{ members: TeamMember[] }>(`/api/collab/workspaces/${workspaceId}/members`),
   getWorkspaceChatGroupOptions: (workspaceId: string) =>

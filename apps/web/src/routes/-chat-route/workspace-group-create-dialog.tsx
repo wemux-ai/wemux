@@ -162,12 +162,12 @@ export function WorkspaceGroupCreateDialog(props: WorkspaceGroupCreateDialogProp
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">{text(language, '协作 Agent', 'Agent Members')}</p>
+                <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">{text(language, '协作 Bot', 'Bot Members')}</p>
                 <span className="text-[11px] text-zinc-600">{draft.agentMemberIds.length} {text(language, '已选', 'selected')}</span>
               </div>
               <div className="grid max-h-64 gap-1.5 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900/40 p-2">
                 {options.agents.length === 0 ? (
-                  <p className="px-2 py-4 text-center text-xs text-zinc-600">{text(language, '暂无可用 Agent', 'No agents available')}</p>
+                  <p className="px-2 py-4 text-center text-xs text-zinc-600">{text(language, '暂无可用 Bot', 'No bots available')}</p>
                 ) : options.agents.map((agent) => {
                   const checked = draft.agentMemberIds.includes(agent.id)
                   return (

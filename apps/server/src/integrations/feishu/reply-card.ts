@@ -190,10 +190,10 @@ export const createFeishuReplyCardUpdater = (params: {
         if (event.currentStep.startsWith('Agent 系统正在调用工具：')) return
         state = {
           ...state,
-          status: event.status === 'executing' ? 'running' : event.status,
+          status: event.status === 'executing' || event.status === 'waiting' ? 'running' : event.status,
           currentStep: event.currentStep,
         }
-      } else {
+      } else if (event.type === 'tool') {
         const item: FeishuReplyTimelineItem = {
           id: event.toolCall.id,
           operation: resolveToolOperation(event.toolCall.name),
@@ -218,7 +218,7 @@ export const createFeishuReplyCardUpdater = (params: {
       state = {
         status,
         content,
-        currentStep: status === 'error' ? '请稍后重试，或检查 Agent 与执行节点配置。' : undefined,
+        currentStep: status === 'error' ? '请稍后重试，或检查 Bot 与执行节点配置。' : undefined,
         timeline: state.timeline?.map((item) => item.status === 'running'
           ? { ...item, status: status === 'complete' ? 'complete' as const : 'error' as const }
           : item),

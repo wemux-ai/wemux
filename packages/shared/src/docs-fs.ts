@@ -119,7 +119,7 @@ export async function collectDocsStaticIndex(contentDir: string): Promise<DocsSt
   targets.push({
     path: '/docs',
     title: 'wemux Docs',
-    description: 'wemux documentation: an AI coding delivery platform that orchestrates work across real repositories, workers, branches, logs, and review flows.',
+    description: 'wemux documentation: the AI-Native Operating System for your organization, orchestrating work across real repositories, workers, branches, logs, and review flows.',
     index: false,
   })
 
@@ -133,8 +133,8 @@ export async function collectDocsStaticIndex(contentDir: string): Promise<DocsSt
       path: buildDocsLandingUrl(locale),
       title: zh ? 'wemux 文档' : 'wemux Docs',
       description: zh
-        ? 'wemux（AI 编程交付平台）文档：协调真实仓库、Worker、分支、日志与审核流程。'
-        : 'wemux documentation: an AI coding delivery platform that orchestrates work across real repositories, workers, branches, logs, and review flows.',
+        ? 'wemux（AI 原生组织操作系统）文档：协调真实仓库、Worker、分支、日志与审核流程。'
+        : 'wemux documentation: the AI-Native Operating System for your organization, orchestrating work across real repositories, workers, branches, logs, and review flows.',
       index: true,
     })
 

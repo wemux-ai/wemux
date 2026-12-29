@@ -79,7 +79,7 @@ export const streamAgentAvatar = async (agentId: string, filename: string) => {
     return response
   }
 
-  return new Response(JSON.stringify({ message: 'Agent 头像不存在' }), {
+  return new Response(JSON.stringify({ message: 'Bot 头像不存在' }), {
     status: 404,
     headers: { 'Content-Type': 'application/json' },
   })

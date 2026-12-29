@@ -34,6 +34,7 @@ export interface WorkerRuntimeState {
   daemonMode: 'idle' | 'starting' | 'running' | 'unpaired' | 'disconnected'
   paired: boolean
   connected: boolean
+  intakePaused?: boolean
   localConsole?: {
     enabled: boolean
     port?: number
@@ -61,8 +62,16 @@ const runtimeState: WorkerRuntimeState = {
   daemonMode: 'idle',
   paired: false,
   connected: false,
+  intakePaused: false,
   runningTaskIds: [],
   queuedTaskIds: [],
+}
+
+export const isWorkerIntakePaused = () => runtimeState.intakePaused === true
+
+export const setWorkerIntakePaused = (paused: boolean) => {
+  runtimeState.intakePaused = paused === true
+  return runtimeState.intakePaused
 }
 
 const cloneRouteSelectionState = (routeSelection?: WorkerRouteSelectionRuntimeState) => {
@@ -106,6 +115,12 @@ export const sanitizeWorkerConfig = (config: WorkerConfig): WorkerConfig => ({
     ...server,
     target: server.target?.trim() ? '[redacted]' : server.target,
   })),
+  hostComputer: config.hostComputer
+    ? {
+        ...config.hostComputer,
+        approvalCode: config.hostComputer.approvalCode ? '[redacted]' : undefined,
+      }
+    : undefined,
 })
 
 export const getSafeWorkerRuntimeState = () => {

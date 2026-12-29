@@ -3,9 +3,86 @@
 // [POS]: 营销结构化数据
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { buildPageUrl } from './site-seo-config'
+import { buildPageUrl, siteLogoUrl, siteOgImageUrl, siteOrganizationSameAs } from './site-seo-config'
+import { marketingFaqItems } from './marketing-faq'
 import type { MarketingContentCollection, MarketingContentEntry } from './marketing-content'
 import type { MarketingTopic } from './marketing-topics'
+
+export const marketingOrganizationSameAs = siteOrganizationSameAs
+
+export function buildMarketingOrganizationStructuredData() {
+  return {
+    '@type': 'Organization',
+    logo: siteLogoUrl,
+    name: 'Wemux',
+    sameAs: [...marketingOrganizationSameAs],
+    url: buildPageUrl('/'),
+  }
+}
+
+type MarketingSoftwareApplicationOptions = {
+  description: string
+  operatingSystem?: string
+  softwareVersion?: string
+  url?: string
+}
+
+export function buildMarketingSoftwareApplicationStructuredData({
+  description,
+  operatingSystem = 'Web, macOS, Linux',
+  softwareVersion,
+  url = buildPageUrl('/'),
+}: MarketingSoftwareApplicationOptions) {
+  return {
+    '@type': 'SoftwareApplication',
+    applicationCategory: 'DeveloperApplication',
+    description,
+    image: siteOgImageUrl,
+    name: 'Wemux',
+    offers: {
+      '@type': 'Offer',
+      availability: 'https://schema.org/InStock',
+      price: '0',
+      priceCurrency: 'USD',
+    },
+    operatingSystem,
+    url,
+    ...(softwareVersion ? { softwareVersion } : {}),
+  }
+}
+
+export function buildMarketingHomeStructuredData(description: string) {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildMarketingOrganizationStructuredData(),
+      buildMarketingSoftwareApplicationStructuredData({ description }),
+    ],
+  }
+}
+
+export function buildMarketingFaqStructuredData() {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'FAQPage',
+        mainEntity: marketingFaqItems.map((item) => ({
+          '@type': 'Question',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.answer,
+          },
+          name: item.question,
+        })),
+      },
+      buildBreadcrumbList([
+        { item: buildPageUrl('/'), name: 'Home' },
+        { item: buildPageUrl('/faq'), name: 'FAQ' },
+      ]),
+    ],
+  }
+}
 
 type MarketingStructuredDataDocument = Pick<
   MarketingContentEntry,
@@ -165,8 +242,8 @@ export function buildMarketingTopicDirectoryStructuredData(topics: MarketingTopi
     '@graph': [
       {
         '@type': 'CollectionPage',
-        description: 'Topic clusters that connect wemux blog posts, use cases, and compare pages into reusable SEO hubs.',
-        name: 'wemux SEO Topics',
+        description: 'Browse wemux guides, comparisons, and use cases on AI-native organization OS, agent orchestration, remote handoff, and persistent AI coding.',
+        name: 'Topics — AI-Native Organization & Multi-Agent Workflows',
         url: buildPageUrl('/topics'),
         mainEntity: {
           '@type': 'ItemList',

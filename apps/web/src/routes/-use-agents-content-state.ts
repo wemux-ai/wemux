@@ -31,6 +31,7 @@ import {
   type AgentWorkdirSummary,
 } from '../lib/api'
 import { useApp } from '../lib/app-provider'
+import { BUILT_IN_AGENT_AVATARS } from '../lib/agent-avatar'
 import { notifyAgentSidebarRefresh } from '../lib/custom-agent/helpers'
 import { loadCollaborationWorkspaces } from '../lib/collaboration-workspaces-data'
 import { COLLABORATION_WORKSPACE_CHANGE_EVENT, getStoredCollaborationWorkspaceId } from '../lib/collaboration-workspace'
@@ -86,6 +87,8 @@ export const useAgentsContentState = ({
   const { state, settingsDraft, setSettingsDraft, runMutation } = useApp()
   const { confirm } = useAppDialog()
   const [agents, setAgents] = useState<AgentRecord[]>([])
+  // Owner-wide Main Bot id reported by /api/agents (not workspace-filtered).
+  const [primaryAgentId, setPrimaryAgentId] = useState<string | undefined>(undefined)
   const [collaborationWorkspaces, setCollaborationWorkspaces] = useState<CollaborationWorkspace[]>([])
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState(() => getStoredCollaborationWorkspaceId())
   const [availableSkills, setAvailableSkills] = useState<SkillRecord[]>([])
@@ -113,6 +116,8 @@ export const useAgentsContentState = ({
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [createDraft, setCreateDraft] = useState<CustomAgentDraft>(() => createCustomAgentDraft())
+  const [createError, setCreateError] = useState('')
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => requestedTab ?? 'chat')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<AgentRegistryStatusFilter>('all')
@@ -143,6 +148,8 @@ export const useAgentsContentState = ({
   const consumedCreateTokenRef = useRef('')
   const previousRequestedAgentIdRef = useRef<string | undefined>(undefined)
   const previousRequestedTabRef = useRef<SettingsTab | undefined>(undefined)
+  // 进入创建前选中的 Bot，取消创建时回到它。
+  const agentBeforeCreateRef = useRef('')
 
   const registry = useMemo(() => {
     return agents
@@ -360,6 +367,7 @@ export const useAgentsContentState = ({
       }
 
       const nextAgents = agentsResult.value.agents
+      setPrimaryAgentId(agentsResult.value.primaryAgentId)
       const nextSkills = skillsResult.status === 'fulfilled' ? filterEnabledSkills(skillsResult.value.skills) : []
       const nextRegistry = nextAgents.filter((agent) => agent.type.trim().toLowerCase() !== 'main')
       const selectedFromMemory = preferredAgentId || consumeSelectedAgentId()
@@ -374,9 +382,10 @@ export const useAgentsContentState = ({
       setCreating(!nextSelected)
       if (!nextSelected) {
         setActiveTab('overview')
+        setDraft((current) => (current.avatarUrl.trim() ? current : { ...current, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }))
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '加载 Agent 列表失败')
+      toast.error(error instanceof Error ? error.message : '加载 Bot 列表失败')
     } finally {
       setLoading(false)
     }
@@ -407,7 +416,7 @@ export const useAgentsContentState = ({
       setTelegramWebhookInfo(channelResponse.telegramWebhookInfo)
       setWorkdirSummary(workdirResponse.workdir)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '加载 Agent 活动失败')
+      toast.error(error instanceof Error ? error.message : '加载 Bot 活动失败')
       setTasks([])
       setHeartbeats([])
       setChannelWebhookUrls({ telegram: '', feishu: '', wecom: '', whatsapp: '' })
@@ -443,7 +452,7 @@ export const useAgentsContentState = ({
         toast.success(responseMessage)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '加载 Agent 工作目录失败')
+      toast.error(error instanceof Error ? error.message : '加载 Bot 工作目录失败')
     } finally {
       setBusy(false)
     }
@@ -479,12 +488,8 @@ export const useAgentsContentState = ({
   }, [templateLibrary])
 
   useEffect(() => {
+    // 创建是浮在当前页面上的弹窗，不要把背后正在看的 Bot 草稿清掉。
     if (creating) {
-      setDraft((current) => (current.name || current.avatarUrl || current.instructions || current.skills.length > 0 || current.mcpServers.length > 0) ? current : createCustomAgentDraft())
-      setTasks([])
-      setHeartbeats([])
-      setWorkdirSummary(null)
-      setWorkdirFiles([])
       return
     }
 
@@ -511,26 +516,32 @@ export const useAgentsContentState = ({
   }, [selectedAgentId, selectedAgentWorkdirExecutorId])
 
   const startCreate = (seed?: CustomAgentDraft) => {
+    if (selectedAgentId) {
+      agentBeforeCreateRef.current = selectedAgentId
+    }
+    setCreateError('')
     setCreating(true)
-    setSelectedAgentId('')
-    persistSelectedAgentId('')
-    notifyAgentSidebarRefresh()
     const workspaceId = currentWorkspaceId.trim()
-    const baseDraft = seed ?? createCustomAgentDraft()
-    setDraft(workspaceId && !baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean).includes(workspaceId)
+    const seededDraft = seed ?? createCustomAgentDraft()
+    // 创建弹窗默认预览第一张内置头像，创建时也用它。
+    const baseDraft = seededDraft.avatarUrl.trim()
+      ? seededDraft
+      : { ...seededDraft, avatarUrl: BUILT_IN_AGENT_AVATARS[0].url }
+    setCreateDraft(workspaceId && !baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean).includes(workspaceId)
       ? {
           ...baseDraft,
           workspaceIdsText: [workspaceId, ...baseDraft.workspaceIdsText.split('\n').map((item) => item.trim()).filter(Boolean)].join('\n'),
         }
       : baseDraft)
-    setTasks([])
-    setHeartbeats([])
-    setWorkdirSummary(null)
-    setWorkdirFiles([])
-    setActiveTab('overview')
+  }
+
+  const cancelCreate = () => {
+    setCreateError('')
+    setCreating(false)
   }
 
   const selectAgent = (agentId: string) => {
+    setCreateError('')
     setCreating(false)
     setSelectedAgentId(agentId)
     setSelectedTemplateLibraryId('')
@@ -587,27 +598,31 @@ export const useAgentsContentState = ({
     startCreate()
   }, [createToken])
 
-  const saveAgent = async (nextDraft = draft) => {
+  const saveAgent = async (nextDraft = creating ? createDraft : draft) => {
     const nextValidation = validateCustomAgentDraft(nextDraft)
     if (nextValidation.errors.length > 0) {
+      if (creating) {
+        setCreateError(nextValidation.errors[0])
+      }
       toast.error(nextValidation.errors[0])
       return
     }
 
+    setCreateError('')
     setSaving(true)
     try {
       const payload = {
         name: nextDraft.name.trim(),
         type: 'custom',
         endpoint: nextDraft.endpoint.trim() || undefined,
-        config: buildCustomAgentConfig(nextDraft, selectedAgent?.config),
+        config: buildCustomAgentConfig(nextDraft, creating ? undefined : selectedAgent?.config),
         workspaceId: currentWorkspaceId.trim() || undefined,
       }
 
       if (creating || !selectedAgent) {
         const response = await api.createAgent(payload)
         const profile = parseCustomAgentProfile(response.agent)
-        let channelWarning = response.syncStatus?.warnings?.[0] || ''
+        let channelWarning = response.mindInitError || response.syncStatus?.warnings?.[0] || ''
         try {
           const channelResponse = await api.updateAgentChannel(response.agent.id, {
             channels: profile.channels as unknown as Record<string, unknown>,
@@ -623,7 +638,7 @@ export const useAgentsContentState = ({
         if (channelWarning) {
           toast.warning(channelWarning)
         } else {
-          toast.success('Agent 已创建')
+          toast.success('Bot 已创建')
         }
       } else {
         const response = await api.updateAgent(selectedAgent.id, payload)
@@ -643,11 +658,15 @@ export const useAgentsContentState = ({
         if (channelWarning) {
           toast.warning(channelWarning)
         } else {
-          toast.success('Agent 已保存')
+          toast.success('Bot 已保存')
         }
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '保存 Agent 失败')
+      const message = error instanceof Error ? error.message : '保存 Bot 失败'
+      if (creating) {
+        setCreateError(message)
+      }
+      toast.error(message)
     } finally {
       setSaving(false)
     }
@@ -658,9 +677,9 @@ export const useAgentsContentState = ({
       return
     }
     const confirmed = await confirm({
-      title: `确认删除 Agent「${selectedAgent.name}」？`,
-      description: '这不会删除已有工作区记录，但会移除该 Agent 的主聊天会话；它将不再可被 @ 或委派。',
-      confirmText: '删除 Agent',
+      title: `确认删除 Bot「${selectedAgent.name}」？`,
+      description: '这不会删除已有工作区记录，但会移除该 Bot 的主聊天会话；它将不再可被 @ 或委派。',
+      confirmText: '删除 Bot',
       cancelText: '取消',
       tone: 'danger',
     })
@@ -674,9 +693,9 @@ export const useAgentsContentState = ({
       await loadAgents()
       invalidateProjectAssigneeCatalog()
       notifyAgentSidebarRefresh()
-      toast.success('Agent 已删除')
+      toast.success('Bot 已删除')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '删除 Agent 失败')
+      toast.error(error instanceof Error ? error.message : '删除 Bot 失败')
     } finally {
       setDeleting(false)
     }
@@ -721,9 +740,9 @@ export const useAgentsContentState = ({
       anchor.download = `${safeName}.agent.json`
       anchor.click()
       window.URL.revokeObjectURL(url)
-      toast.success('Agent 已导出')
+      toast.success('Bot 已导出')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '导出 Agent 失败')
+      toast.error(error instanceof Error ? error.message : '导出 Bot 失败')
     } finally {
       setExporting(false)
     }
@@ -731,11 +750,11 @@ export const useAgentsContentState = ({
 
   const openTemplateExportDialog = () => {
     if (!selectedAgent && !draft.name.trim() && !draft.instructions.trim()) {
-      toast.error('请先选择一个 Agent，或至少先写一些模板内容。')
+      toast.error('请先选择一个 Bot，或至少先写一些模板内容。')
       return
     }
 
-    const baseName = selectedAgent?.name ?? (draft.name.trim() || 'Agent')
+    const baseName = selectedAgent?.name ?? (draft.name.trim() || 'Bot')
     setTemplateExportDraft({
       templateName: `${baseName} Template`,
       templateSummary: draft.summary.trim(),
@@ -835,7 +854,7 @@ export const useAgentsContentState = ({
       const parsed = parseCustomAgentPortablePackage(JSON.parse(raw) as Record<string, unknown>)
       setPendingPortablePackage(parsed)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '导入 Agent 失败')
+      toast.error(error instanceof Error ? error.message : '导入 Bot 失败')
     } finally {
       event.target.value = ''
     }
@@ -855,10 +874,10 @@ export const useAgentsContentState = ({
       invalidateProjectAssigneeCatalog()
       notifyAgentSidebarRefresh()
       toast.success(response.imported.renamed
-        ? `Agent 已导入，名称冲突时自动重命名为「${response.imported.importedName}」`
-        : `Agent「${response.imported.importedName}」已导入`)
+        ? `Bot 已导入，名称冲突时自动重命名为「${response.imported.importedName}」`
+        : `Bot「${response.imported.importedName}」已导入`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '导入 Agent 失败')
+      toast.error(error instanceof Error ? error.message : '导入 Bot 失败')
     } finally {
       setImporting(false)
     }
@@ -922,7 +941,7 @@ export const useAgentsContentState = ({
 
   const uploadAgentAvatar = async (file: File) => {
     if (!selectedAgent) {
-      toast.error('请先保存 Agent，再上传头像。')
+      toast.error('请先保存 Bot，再上传头像。')
       return
     }
 
@@ -933,9 +952,9 @@ export const useAgentsContentState = ({
       setDraft((current) => ({ ...current, avatarUrl: response.avatarUrl }))
       invalidateProjectAssigneeCatalog()
       notifyAgentSidebarRefresh()
-      toast.success(response.message || 'Agent 头像已更新')
+      toast.success(response.message || 'Bot 头像已更新')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Agent 头像上传失败')
+      toast.error(error instanceof Error ? error.message : 'Bot 头像上传失败')
     } finally {
       setAvatarBusy(false)
     }
@@ -956,7 +975,7 @@ export const useAgentsContentState = ({
     if (existingSkill) {
       addSkillFromCatalog(existingSkill)
       setManualSkillName('')
-      toast.success('已复用现有全局 Skill，并挂载到当前 Agent')
+      toast.success('已复用现有全局 Skill，并挂载到当前 Bot')
       return
     }
 
@@ -982,7 +1001,7 @@ export const useAgentsContentState = ({
         })],
       }))
       setManualSkillName('')
-      toast.success('Skill 已创建到全局能力库，并挂载到当前 Agent')
+      toast.success('Skill 已创建到全局能力库，并挂载到当前 Bot')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '创建全局 Skill 失败')
     }
@@ -1029,7 +1048,7 @@ export const useAgentsContentState = ({
       addMcpFromGlobal(existingServer)
       setManualMcpName('')
       setManualMcpTarget('')
-      toast.success('已复用现有全局 MCP，并挂载到当前 Agent')
+      toast.success('已复用现有全局 MCP，并挂载到当前 Bot')
       return
     }
 
@@ -1062,7 +1081,7 @@ export const useAgentsContentState = ({
     }))
     setManualMcpName('')
     setManualMcpTarget('')
-    toast.success('MCP 已写入全局 Registry，并挂载到当前 Agent')
+    toast.success('MCP 已写入全局 Registry，并挂载到当前 Bot')
   }
 
   const addMcpFromGlobal = (server: typeof state.config.mcpServers[number]) => {
@@ -1197,9 +1216,9 @@ export const useAgentsContentState = ({
     try {
       const response = await api.cleanupAgentWorkdir(selectedAgentId, selectedAgentWorkdirExecutorId || undefined, currentWorkspaceId || undefined)
       setWorkdirSummary(response.workdir)
-      toast.success(response.message || '已清理 Agent 工作目录临时文件')
+      toast.success(response.message || '已清理 Bot 工作目录临时文件')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '清理 Agent 工作目录失败')
+      toast.error(error instanceof Error ? error.message : '清理 Bot 工作目录失败')
     } finally {
       setWorkdirRefreshing(false)
     }
@@ -1219,7 +1238,7 @@ export const useAgentsContentState = ({
       anchor.click()
       window.URL.revokeObjectURL(url)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '下载 Agent 工作目录文件失败')
+      toast.error(error instanceof Error ? error.message : '下载 Bot 工作目录文件失败')
     }
   }
 
@@ -1228,7 +1247,7 @@ export const useAgentsContentState = ({
       return {
         ok: false,
         relativePath,
-        message: '当前没有选中的 Agent。',
+        message: '当前没有选中的 Bot。',
       }
     }
 
@@ -1257,7 +1276,7 @@ export const useAgentsContentState = ({
       setWorkdirFiles(response.files)
       toast.success(response.message || '文件已删除')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '删除 Agent 工作目录文件失败')
+      toast.error(error instanceof Error ? error.message : '删除 Bot 工作目录文件失败')
     }
   }
 
@@ -1279,6 +1298,9 @@ export const useAgentsContentState = ({
     channelWebhookUrls,
     confirmImportAgent,
     creating,
+    createDraft,
+    createError,
+    setCreateError,
     deleteAgent,
     deleting,
     deleteTemplateLibraryEntry,
@@ -1310,6 +1332,7 @@ export const useAgentsContentState = ({
     pendingPackageName,
     pendingPortablePackage,
     pendingPrimarySummary,
+    primaryAgentId,
     toggleProjectId,
     toggleWorkspaceId,
     query,
@@ -1351,6 +1374,8 @@ export const useAgentsContentState = ({
     setTemplateExportTargetId,
     setTemplateQuery,
     skillQuery,
+    cancelCreate,
+    setCreateDraft,
     startCreate,
     state,
     statusFilter,

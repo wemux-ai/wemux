@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveAgentTypeForRuntimeId } from '@shared/agent-type'
 import { readCustomAgentConfig } from '@shared/custom-agent'
-import { isMainChatSessionVisibleInWorkspace } from '@shared/main-chat-session'
+import { isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import type { SkillRecord } from '@shared/skill'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { toast } from 'sonner'
 import { useApp } from '../../lib/app-provider'
 import { useAuth } from '../../lib/auth-context'
@@ -16,6 +17,9 @@ import { insertSkillMentionToken } from '../../lib/skill-mentions'
 import { useSmoothAutoScroll } from '../../lib/use-smooth-auto-scroll'
 import { useConversationUnreadState } from '../../lib/use-conversation-unread-state'
 import { useAvailableSkills } from '../../lib/use-available-skills'
+import { isElectronDesktopClient, invokeNativeShell } from '../../lib/native-client'
+import { readLocalWorkerExecutorId } from '../../lib/browser-local-network-access'
+import { DESKTOP_LOCAL_NODE_ONLINE_EVENT } from '../../lib/desktop-local-node'
 import { formatExecutionModelLabel, formatExecutionModelProviderLabel } from '../../lib/utils'
 import { useRealtimeMainChat, type MainChatWsEvent } from '../../lib/realtime/useRealtime'
 import { chatMessagesToChatBubbleMessages } from '../../components/chat/main-chat-transcript-turns'
@@ -33,6 +37,7 @@ import {
 } from '../../lib/chat-sidebar-cache'
 import {
   appendStatusTimelineEntry,
+  applyStateSelection,
   buildMainChatTranscriptTurns,
   buildMessagesFromState,
   createWelcomeMessage,
@@ -46,6 +51,7 @@ import {
   resolveHistoricalAgentName,
   text,
   upsertAssistantTimelineEntry,
+  upsertInteractionTimelineEntry,
   upsertThinkingTimelineEntry,
   upsertToolTimelineEntry,
 } from './chat-route-helpers'
@@ -132,7 +138,10 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const hydratedMainChatSessionIdRef = useRef<string | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamStatus, setStreamStatus] = useState(text(language, '等待输入', 'Waiting for input'))
+  const [executorUnavailableNotice, setExecutorUnavailableNotice] = useState('')
   const [executors, setExecutors] = useState<ExecutorRecord[]>([])
+  const [localWorkerExecutorId, setLocalWorkerExecutorId] = useState('')
+  const isDesktopClient = isElectronDesktopClient()
   const [modelOptions, setModelOptions] = useState<ExecutionModelOption[]>([])
   const [defaultModel, setDefaultModel] = useState('')
   const [modelMessage, setModelMessage] = useState('')
@@ -216,7 +225,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       return {
         id: agent.id,
         name: agent.name,
-        role: profile.role || profile.category || text(language, '自定义 Agent', 'Custom Agent'),
+        role: profile.role || profile.category || text(language, '自定义 Bot', 'Custom Bot'),
         kind: 'custom' as const,
         status: agent.status,
         avatarUrl: profile.avatarUrl,
@@ -231,7 +240,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       return {
         id: agentId,
         name: agent?.name || resolveHistoricalAgentName(mainChatSessions, agentId),
-        role: profile?.role || text(language, '外部 Agent', 'External Agent'),
+        role: profile?.role || text(language, '外部 Bot', 'External Bot'),
         kind: 'unavailable' as const,
         status: (agent?.status ?? 'unknown') as ChatAgentListItem['status'],
         avatarUrl: profile?.avatarUrl || '',
@@ -244,7 +253,18 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   }, [availableAgents, enabledCustomAgents, language, mainChatSessions])
   const selectedChatAgent = chatAgents.find((agent) => agent.id === selectedChatAgentId) ?? chatAgents[0]
   const selectedAgentSessions = useMemo(() => {
-    return mainChatSessions.filter((session) => getSessionAgentId(session) === selectedChatAgent?.id)
+    const agentId = selectedChatAgent?.id || ''
+    const matched = mainChatSessions.filter((session) => getSessionAgentId(session) === agentId)
+    if (!agentId || matched.length <= 1) {
+      return matched
+    }
+
+    const preferred = pickDefaultMainChatSessionForAgent(matched, agentId)
+    if (!preferred) {
+      return matched
+    }
+
+    return [preferred, ...matched.filter((session) => session.id !== preferred.id)]
   }, [mainChatSessions, selectedChatAgent?.id])
   const hasExactSelectedAgentSession = selectedAgentSessions.some((session) => {
     return session.id === state.selectedMainChatSessionId
@@ -397,6 +417,31 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     })
   }
 
+  const upsertInteractionEntry = (interaction: ChatTimelineInteraction) => {
+    setTimelineEntries((previous) => {
+      const existing = previous.find((entry) => {
+        return entry.kind === 'interaction' && entry.interaction.id === interaction.id
+      })
+      return upsertInteractionTimelineEntry(
+        previous,
+        interaction,
+        existing?.timelineOrder ?? nextTimelineOrder(),
+      )
+    })
+  }
+
+  const respondToInteraction = async (interactionId: string, decision: 'approve' | 'reject') => {
+    const sessionId = activeSession?.id
+    if (!sessionId) {
+      return
+    }
+
+    const response = await api.respondMainChatInteraction(sessionId, interactionId, decision)
+    if (response.interaction) {
+      upsertInteractionEntry(response.interaction)
+    }
+  }
+
   const upsertAssistantEntry = (updater: (current: string) => string) => {
     const assistantMessageId = streamingAssistantIdRef.current
     if (!assistantMessageId) {
@@ -465,7 +510,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       applyAgentCatalog(response.agents)
     } catch (error) {
       if (!cachedAgents) {
-        toast.error(error instanceof Error ? error.message : text(language, 'Agent 配置加载失败', 'Failed to load agent config'))
+        toast.error(error instanceof Error ? error.message : text(language, 'Bot 配置加载失败', 'Failed to load bot config'))
       }
     } finally {
       setConfigLoading(false)
@@ -548,6 +593,56 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       }
     }
   }, [language])
+
+  // 桌面端：先确保本机 worker 被拉起，再探测它当前的 executorId。
+  // 探测失败保持为空，让 server/用户看到真实的离线状态，而不是静默退回云节点。
+  useEffect(() => {
+    if (!isDesktopClient) {
+      return
+    }
+
+    let cancelled = false
+    let refreshTimer: number | null = null
+    const probeLocalWorker = async () => {
+      const ensured = await invokeNativeShell<{ executorId?: string }>('ensure_local_worker')
+      if (!cancelled && ensured?.executorId?.trim()) {
+        setLocalWorkerExecutorId(ensured.executorId.trim())
+      }
+
+      const probedExecutorId = await readLocalWorkerExecutorId().catch(() => undefined)
+      if (!cancelled && probedExecutorId?.trim()) {
+        setLocalWorkerExecutorId(probedExecutorId.trim())
+      }
+    }
+
+    const handleLocalNodeOnline = (event: Event) => {
+      const executorId = (event as CustomEvent<{ executorId?: string }>).detail?.executorId?.trim()
+      if (executorId) {
+        setLocalWorkerExecutorId(executorId)
+      }
+      void api.listExecutors()
+        .then((response) => {
+          if (!cancelled) {
+            setExecutors(response.executors)
+          }
+        })
+        .catch(() => {})
+    }
+
+    void probeLocalWorker()
+    window.addEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, handleLocalNodeOnline)
+    refreshTimer = window.setInterval(() => {
+      void probeLocalWorker()
+    }, 15_000)
+
+    return () => {
+      cancelled = true
+      window.removeEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, handleLocalNodeOnline)
+      if (refreshTimer !== null) {
+        window.clearInterval(refreshTimer)
+      }
+    }
+  }, [isDesktopClient])
 
   useEffect(() => {
     let cancelled = false
@@ -660,6 +755,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   // 内容一律回退到 HTTP 游标读取；正在本标签流式发送时跳过避免打断乐观 UI。
   useRealtimeMainChat(activeSession?.id, {
     onEvent: useCallback((event: MainChatWsEvent) => {
+      // 交互状态不参与增量去重：其它标签页点了同意/拒绝也必须同步回来。
+      if (event.type === 'interaction' && event.payload.interaction) {
+        upsertInteractionEntry(event.payload.interaction as ChatTimelineInteraction)
+        return
+      }
+
       // 本地流式中：SSE 已驱动增量，WS 增量跳过避免重复。
       if (isStreamingRef.current) {
         return
@@ -713,6 +814,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       appendStatusEntry,
       loadMainChatSessionHistory,
       upsertAssistantEntry,
+      upsertInteractionEntry,
       upsertStreamingAssistant,
       upsertThinkingEntry,
       upsertToolEntry,
@@ -837,10 +939,10 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const hasUnavailableSelectedModel = Boolean(selectedModel) && !visibleSelectedModel
   const modelDisabled = busy || isStreaming || modelLoading || modelSaving || !activeSession || !effectiveExecutorId
   const agentDisabled = busy || isStreaming || configLoading || !activeSession
-  const agentSummary = activeCustomAgent?.name || selectedChatAgent?.name || primaryAgentSummary?.name || text(language, 'Agent', 'Agent')
+  const agentSummary = activeCustomAgent?.name || selectedChatAgent?.name || primaryAgentSummary?.name || text(language, 'Bot', 'Bot')
   const agentMeta = configLoading
     ? text(language, '保存中', 'Saving')
-    : text(language, `${chatAgents.length} 个 Agent`, `${chatAgents.length} agents`)
+    : text(language, `${chatAgents.length} 个 Bot`, `${chatAgents.length} bots`)
   const modelSummary = visibleSelectedModel
     ? formatExecutionModelLabel(visibleSelectedModel)
     : visibleDefaultModel
@@ -857,7 +959,9 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     text(language, '总结最近会话里的关键决策和下一步。', 'Summarize key decisions and next steps from recent conversations.'),
   ]
   const composerLockedReason = !activeSession
-    ? text(language, '请先为当前 Agent 创建或选择会话。', 'Create or select a session for the current agent first.')
+    ? (busy
+      ? text(language, '正在打开默认会话…', 'Opening the default session...')
+      : text(language, '正在准备与这个 Bot 的对话…', 'Preparing this bot conversation...'))
     : ''
   const hasPendingImages = images.length > 0
   const sendDisabled = isStreaming ? false : busy || isUploading || (!chatInput.trim() && !hasPendingImages)
@@ -1007,6 +1111,8 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     enabledCustomAgents,
     agentDefaultExecutorId,
     effectiveExecutorId,
+    executorUnavailableNotice,
+    setExecutorUnavailableNotice,
     executors,
     globalMcpServers,
     groupedModelOptions,
@@ -1020,10 +1126,12 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     isStreaming,
     isUploading,
     isResolvingSessionSelection,
+    isDesktopClient,
     loadPrimaryAgent,
     loadOlderTranscriptTurns,
     loadingOlderMessages,
     loadingOlderTranscriptTurns,
+    localWorkerExecutorId,
     mainChatSessions,
     mainChatUnread,
     mentionSkills,
@@ -1103,9 +1211,11 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     clearSessionActivity,
     markSessionActivity,
     upsertAssistantEntry,
+    upsertInteractionEntry,
     upsertThinkingEntry,
     upsertStreamingAssistant,
     upsertToolEntry,
+    respondToInteraction,
   }
 }
 

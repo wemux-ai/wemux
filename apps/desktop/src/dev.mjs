@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import electronPath from 'electron'
+import { prepareNamedDevElectronApp } from './dev-electron-app.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -121,10 +122,15 @@ try {
     waitForUrl('web dev server', webUrl, webProcess),
   ])
 
-  console.log(`[desktop] launching Electron at ${webUrl}`)
-  const electronProcess = spawn(electronPath, ['.'], {
+  const launcher = prepareNamedDevElectronApp({ electronPath, desktopRoot })
+  console.log(`[desktop] launching Electron at ${webUrl}${launcher.appBundlePath ? ` (${launcher.appBundlePath})` : ''}`)
+  const electronProcess = spawn(launcher.executablePath, ['.'], {
     cwd: desktopRoot,
-    env: { ...process.env, WEMUX_DESKTOP_DEV_URL: webUrl },
+    env: {
+      ...process.env,
+      WEMUX_DESKTOP_DEV_URL: webUrl,
+      WEMUX_DEV_NODE_PATH: process.env.WEMUX_DEV_NODE_PATH || process.execPath,
+    },
     stdio: 'inherit',
     detached: !isWindows,
   })

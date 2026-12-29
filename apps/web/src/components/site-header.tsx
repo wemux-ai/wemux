@@ -35,6 +35,7 @@ export function SiteHeader() {
 
   const routeTitles: Record<string, string> = {
     "/dashboard": t("nav.dashboard"),
+    "/drive": t("nav.drive"),
     "/automations": t("nav.automations"),
     "/changelog": t("nav.changelog"),
     "/execution": t("nav.workstationManagement"),
@@ -49,6 +50,9 @@ export function SiteHeader() {
     "/chat": t("nav.projectManagerAgent"),
     "/settings": t("nav.settings"),
     "/agents": t("nav.agents"),
+    "/integrations": t("nav.integrations"),
+    "/review": t("nav.reviews"),
+    "/actions": t("nav.actions"),
   }
 
   const title = kanbanProjectName

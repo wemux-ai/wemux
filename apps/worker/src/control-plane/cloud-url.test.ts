@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolvePreviewTunnelWsUrl, toPreviewTunnelWsUrl } from './cloud-url'
+import {
+  resolveComputerDesktopTunnelWsUrl,
+  resolvePreviewTunnelWsUrl,
+  toComputerDesktopTunnelWsUrl,
+  toPreviewTunnelWsUrl,
+} from './cloud-url'
 
 test('toPreviewTunnelWsUrl builds a preview tunnel websocket from cloud url', () => {
   assert.equal(
@@ -60,5 +65,44 @@ test('resolvePreviewTunnelWsUrl falls back when the server-provided url is inval
       tunnelUrl: 'not-a-url',
     }),
     'ws://127.0.0.1:18989/api/preview-tunnels/ws',
+  )
+})
+
+test('toComputerDesktopTunnelWsUrl builds a host tunnel websocket from cloud url', () => {
+  assert.equal(
+    toComputerDesktopTunnelWsUrl('http://127.0.0.1:18989'),
+    'ws://127.0.0.1:18989/api/computer-desktop/tunnels/ws',
+  )
+  assert.equal(
+    toComputerDesktopTunnelWsUrl('https://wemux.xyz/'),
+    'wss://wemux.xyz/api/computer-desktop/tunnels/ws',
+  )
+})
+
+test('resolveComputerDesktopTunnelWsUrl follows worker cloud url and fallback rules', () => {
+  assert.equal(
+    resolveComputerDesktopTunnelWsUrl({
+      cloudUrl: 'http://host.docker.internal:18989',
+      tunnelUrl: 'ws://127.0.0.1:18989/api/computer-desktop/tunnels/ws',
+    }),
+    'ws://host.docker.internal:18989/api/computer-desktop/tunnels/ws',
+  )
+  assert.equal(
+    resolveComputerDesktopTunnelWsUrl({
+      cloudUrl: 'http://127.0.0.1:18989',
+      tunnelUrl: 'wss://wemux.xyz/api/computer-desktop/tunnels/ws',
+    }),
+    'wss://wemux.xyz/api/computer-desktop/tunnels/ws',
+  )
+  assert.equal(
+    resolveComputerDesktopTunnelWsUrl({
+      cloudUrl: 'http://127.0.0.1:18989',
+      tunnelUrl: 'not-a-url',
+    }),
+    'ws://127.0.0.1:18989/api/computer-desktop/tunnels/ws',
+  )
+  assert.equal(
+    resolveComputerDesktopTunnelWsUrl({ cloudUrl: 'http://127.0.0.1:18989' }),
+    'ws://127.0.0.1:18989/api/computer-desktop/tunnels/ws',
   )
 })

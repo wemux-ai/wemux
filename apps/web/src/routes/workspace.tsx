@@ -1999,6 +1999,15 @@ function WorkspaceRoute() {
             revisingTurnId={revisingTurnId}
             onAssignExecutor={async (taskId, executorNodeId, targetWorkspaceId, targetWorkspaceSessionId) => {
               const workspaceId = targetWorkspaceId || currentWorkspace.id
+              const switchConfirmed = await confirm({
+                title: language === 'zh' ? '切换运行电脑' : 'Switch runtime computer',
+                description: language === 'zh'
+                  ? '将在新电脑上重新准备目录/分支；旧电脑上未提交的改动、stash 和未推送提交不会自动迁移。有运行中或排队中的任务时会被拒绝。'
+                  : 'The directory/branch will be prepared on the new computer. Uncommitted changes, stashes, and unpushed commits on the old computer are not migrated. Running or queued tasks will block the switch.',
+                confirmText: language === 'zh' ? '切换' : 'Switch',
+                cancelText: t('common.cancel'),
+              })
+              if (!switchConfirmed) return undefined
               const requestId = executorSwitchRequestIdRef.current + 1
               executorSwitchRequestIdRef.current = requestId
               try {

@@ -43,6 +43,13 @@ async function collectEntryIssues(entry: MarketingContentEntry) {
   const markdownPath = buildMarkdownPath(entry)
   const imagePath = buildImagePath(entry)
 
+  if (entry.path !== `/${entry.collection}/${entry.slug}`) {
+    issues.push({
+      severity: 'error',
+      message: `${entry.path}: path must match /${entry.collection}/${entry.slug} so the marketing content manifest maps it`,
+    })
+  }
+
   if (!(await pathExists(markdownPath))) {
     issues.push({
       severity: 'error',

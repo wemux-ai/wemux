@@ -22,6 +22,7 @@ import { getWorkerVersion } from '../../core/app-root'
 import { buildExecutorTelemetrySnapshot } from '../executor-resource-snapshot'
 import { previewIngressController } from '../../preview-ingress/controller'
 import { loadWorkerMeshRuntimeConfig, startWorkerMeshRuntime } from '../mesh-runtime-manager'
+import { stopHostRuntime } from '../../host/host-manager'
 import type { ControlPlaneMessageHandlerParams } from './types'
 
 const logWorkerConfigSync = (stage: string, payload: Record<string, unknown>) => {
@@ -169,6 +170,9 @@ export const handleConfigSyncMessage = (
       config,
       executorId: config.executorId,
     })
+    if (config.featureFlags?.hostComputer !== true) {
+      void stopHostRuntime('feature_flag_disabled', { notify: true, status: 'closed' })
+    }
     logWorkerConfigSync('control-plane.ready', buildConfigSyncDebugPayload(config))
     return true
   }
@@ -193,12 +197,16 @@ export const handleConfigSyncMessage = (
     })
     params.setConfig(config)
     updateWorkerRuntimeState({ config })
+    if (config.featureFlags?.hostComputer !== true) {
+      void stopHostRuntime('feature_flag_disabled', { notify: true, status: 'closed' })
+    }
     logWorkerConfigSync('config.sync', buildConfigSyncDebugPayload(config))
     return true
   }
 
   if (message.type === 'executor.unpair') {
     const reason = message.reason || 'This worker was removed from the control plane.'
+    void stopHostRuntime('unpaired', { notify: false })
     const next = clearWorkerPairing()
     params.setConfig(next)
     updateWorkerRuntimeState({
@@ -223,7 +231,7 @@ export const handleConfigSyncMessage = (
   if (message.type === 'config.export.request') {
     config = loadWorkerConfig()
     params.setConfig(config)
-    void listWorkerAvailableModels(message.agentType).then((modelSnapshot: Awaited<ReturnType<typeof listWorkerAvailableModels>>) => {
+    void listWorkerAvailableModels(message.agentType).then(async (modelSnapshot: Awaited<ReturnType<typeof listWorkerAvailableModels>>) => {
       const localOpencodeConfigContent = getWorkerLocalOpencodeConfigContent()
       const localCodexConfigContent = getWorkerLocalCodexConfigContent()
       const localCodexAuthContent = getWorkerLocalCodexAuthContent()
@@ -247,7 +255,7 @@ export const handleConfigSyncMessage = (
         agentSettings: config.agentSettings,
         availableModels: modelSnapshot.models,
         resolvedModelBindings: message.includeResolvedModelBindings
-          ? resolveExportedModelBindings({
+          ? await resolveExportedModelBindings({
               config: exportConfig,
               agentType: message.agentType,
               availableModels: modelSnapshot.models,

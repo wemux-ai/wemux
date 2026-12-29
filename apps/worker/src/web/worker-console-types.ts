@@ -37,6 +37,7 @@ export type WorkerRuntimeState = {
   daemonMode: 'idle' | 'starting' | 'running' | 'unpaired' | 'disconnected'
   paired: boolean
   connected: boolean
+  intakePaused?: boolean
   executorId?: string
   effectiveCloudUrl?: string
   routeSelection?: {

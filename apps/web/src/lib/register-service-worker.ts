@@ -102,7 +102,7 @@ const registerBuildVersionUpdateCheck = (options: RegisterServiceWorkerOptions) 
 export function registerServiceWorker(options: RegisterServiceWorkerOptions = {}) {
   if (isNativeClient()) return
 
-  if (import.meta.env.DEV) {
+  if (import.meta.env?.DEV) {
     if ('serviceWorker' in navigator) {
       void navigator.serviceWorker.getRegistrations().then((registrations) => {
         void Promise.all(registrations.map((registration) => registration.unregister()))

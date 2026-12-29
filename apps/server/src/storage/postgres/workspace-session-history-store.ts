@@ -15,6 +15,7 @@ import {
 import { sanitizeToolCallForPersistence, sanitizeToolCallsForPersistence } from '@shared/tool-call-persistence'
 import type { ModelTokenUsage, WorkspaceSessionPendingRevision } from '@shared/types'
 import type { AgentRunningStatus, WorkspaceSessionRuntimeStatus, ToolCall } from '@shared/types'
+import { applyWorkspaceInteractionDecisionsToHistoryEvents } from '../../services/workspace-interaction-decisions'
 import {
   publishWorkspaceSessionHistoryEvent,
   publishWorkspaceSessionHistoryRuntime,
@@ -847,6 +848,42 @@ export const persistWorkspaceSessionTurnHistory = async (input: PersistWorkspace
   }
 }
 
+export const updateWorkspaceSessionInteractionStatus = async (input: {
+  sessionId: string
+  interactionId: string
+  status: Extract<WorkspaceSessionEventRecord, { kind: 'interaction' }>['payload']['interaction']['status']
+}) => {
+  const interactionId = input.interactionId.trim()
+  if (!interactionId || input.status === 'pending') {
+    return []
+  }
+
+  await ensurePostgresReady()
+  const rows = await getDrizzleDb()
+    .update(workspaceSessionHistoryEvents)
+    .set({
+      payloadJson: sql`jsonb_set(
+        ${workspaceSessionHistoryEvents.payloadJson},
+        '{interaction,status}',
+        to_jsonb(${input.status}::text)
+      )`,
+    })
+    .where(and(
+      eq(workspaceSessionHistoryEvents.sessionId, input.sessionId),
+      eq(workspaceSessionHistoryEvents.kind, 'interaction'),
+      sql`${workspaceSessionHistoryEvents.payloadJson}->'interaction'->>'id' = ${interactionId}`,
+      sql`${workspaceSessionHistoryEvents.payloadJson}->'interaction'->>'status' = 'pending'`,
+    ))
+    .returning()
+
+  const updatedEvents = rows
+    .map(mapEventRow)
+    .filter((event): event is Extract<WorkspaceSessionEventRecord, { kind: 'interaction' }> => {
+      return event.kind === 'interaction'
+    })
+  return cloneJson(updatedEvents)
+}
+
 export const getWorkspaceSessionRuntimeSnapshot = async (sessionId: string) => {
   await ensurePostgresReady()
   const rows = await getDrizzleDb()
@@ -1174,6 +1211,8 @@ export const listWorkspaceSessionEvents = async (params: {
       }
     }
   }
+
+  events = applyWorkspaceInteractionDecisionsToHistoryEvents(params.sessionId, events)
 
   const firstSeq = events[0]?.sessionSeq
   const lastSeq = events.at(-1)?.sessionSeq

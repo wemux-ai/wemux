@@ -7,6 +7,16 @@ import type { WorkspaceRemoteCodeRequest, WorkspaceRemoteCodeResult } from './re
 import type { PreviewTunnelClientStatus } from './preview'
 import type { WorkerMeshEnrollmentConfig, WorkerMeshStatus } from './mesh'
 import type {
+  ComputerAccessPolicy,
+  ComputerActionEvent,
+  ComputerHostCapabilities,
+  ComputerToolCallContext,
+  ComputerToolError,
+  ComputerToolResult,
+  ExecutorComputerContext,
+} from './computer'
+import type { DesktopSessionConfig } from './computer-desktop'
+import type {
   ExecutorGitBaselineDiffResult,
   ExecutorGitBaselineSnapshotResult,
   ExecutorGitCommitResult,
@@ -69,6 +79,12 @@ import type {
   WorkerDoctorPayload,
 } from './executor'
 import type { DistributedTask } from './task-domain'
+import type {
+  ExecutorRuntimeEnvironmentsSnapshot,
+  ExecutorRuntimeEnvironmentUpgradeResult,
+  RuntimeEnvironmentId,
+  RuntimeEnvironmentUpgradeProgress,
+} from '../executor-runtime-environments'
 import type { RuntimeEnvironmentExecutionPayload } from '../runtime-environment'
 import type { WorkspaceTerminalSessionDescriptor, WorkspaceTerminalSessionScope, WorkspaceTerminalSessionSnapshot } from '../workspace-terminal'
 
@@ -122,6 +138,7 @@ export type ExecutorToControlPlaneMessage =
       runningTaskIds?: string[]
       queuedTaskIds?: string[]
       terminalSessions?: WorkspaceTerminalSessionDescriptor[]
+      host?: ComputerHostCapabilities
     }
   | {
       type: 'executor.heartbeat'
@@ -142,6 +159,40 @@ export type ExecutorToControlPlaneMessage =
       telemetry?: ExecutorTelemetrySnapshot
       mesh?: WorkerMeshStatus
       terminalSessions?: WorkspaceTerminalSessionDescriptor[]
+      host?: ComputerHostCapabilities
+    }
+  | {
+      type: 'computer.host.capabilities'
+      executorId: string
+      computerId?: string
+      capabilities: ComputerHostCapabilities
+      at: string
+    }
+  | {
+      type: 'executor.computer.response'
+      executorId: string
+      requestId: string
+      ok: boolean
+      actionId: string
+      result?: ComputerToolResult
+      error?: ComputerToolError
+      actionEvents?: ComputerActionEvent[]
+      at: string
+    }
+  | {
+      type: 'executor.computer.event'
+      executorId: string
+      computerId: string
+      events: ComputerActionEvent[]
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.status'
+      executorId: string
+      sessionId: string
+      status: 'connecting' | 'open' | 'closed' | 'error'
+      message?: string
+      at: string
     }
   | {
       type: 'executor.latency.pong'
@@ -237,6 +288,30 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       requestId: string
       doctor: WorkerDoctorPayload
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environments.response'
+      executorId: string
+      requestId: string
+      snapshot: ExecutorRuntimeEnvironmentsSnapshot
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.progress'
+      executorId: string
+      requestId: string
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
+      progress: RuntimeEnvironmentUpgradeProgress
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.response'
+      executorId: string
+      requestId: string
+      upgradeId: string
+      result: ExecutorRuntimeEnvironmentUpgradeResult
       at: string
     }
   | {
@@ -667,6 +742,18 @@ export type ControlPlaneToExecutorMessage =
       at: string
     }
   | {
+      type: 'executor.runtime-environments.request'
+      requestId: string
+      at: string
+    }
+  | {
+      type: 'executor.runtime-environment.upgrade.request'
+      requestId: string
+      upgradeId: string
+      environmentId: RuntimeEnvironmentId
+      at: string
+    }
+  | {
       type: 'executor.repo-branches.request'
       requestId: string
       localPath: string
@@ -852,6 +939,7 @@ export type ControlPlaneToExecutorMessage =
         sessionId?: string
         workspaceId?: string
       }
+      computer?: ExecutorComputerContext
       title: string
       prompt: string
       attachments?: TaskChatAttachment[]
@@ -870,6 +958,13 @@ export type ControlPlaneToExecutorMessage =
       requestId: string
       reason?: import('./executor').ExecutorAgentPromptAbortReason
       message?: string
+      at: string
+    }
+  | {
+      type: 'executor.agent.prompt.interaction.response'
+      requestId: string
+      interactionId: string
+      decision: 'approve' | 'reject'
       at: string
     }
   | {
@@ -1066,6 +1161,61 @@ export type ControlPlaneToExecutorMessage =
   | {
       type: 'preview.ingress.unregister'
       previewSessionId: string
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.open'
+      sessionId: string
+      computerId: string
+      tunnelUrl: string
+      tunnelToken: string
+      resume: boolean
+      config: DesktopSessionConfig
+      at: string
+    }
+  | {
+      type: 'computer.desktop.session.close'
+      sessionId: string
+      reason: 'viewer_left' | 'owner_closed' | 'computer_revoked' | 'superseded' | 'error'
+      at: string
+    }
+  | {
+      type: 'computer.approval.updated'
+      computerId: string
+      approvalStatus: 'pending_approval' | 'approved' | 'rejected' | 'revoked'
+      accessPolicy?: ComputerAccessPolicy
+      at: string
+    }
+  | {
+      type: 'computer.host.capabilities.request'
+      requestId: string
+      at: string
+    }
+  | {
+      type: 'executor.host-control.lease.state'
+      computerId: string
+      surface: 'pointer'
+      status: 'free' | 'controlled' | 'yielded'
+      leaseId?: string
+      generation?: number
+      epoch?: number
+      holder?: {
+        actorType: 'human' | 'bot'
+        actorId: string
+        actorName?: string
+      }
+      reason?: string
+      expiresAt?: string
+      at: string
+    }
+  | {
+      type: 'executor.computer.request'
+      executorId: string
+      requestId: string
+      call: ComputerToolCallContext
+      leaseId?: string
+      leaseGeneration?: number
+      leaseEpoch?: number
       at: string
     }
   | {

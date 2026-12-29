@@ -1,0 +1,111 @@
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+// [INPUT]: Core Drizzle migrations folder plus isolated temporary Postgres databases.
+// [OUTPUT]: Verifies A3 attribution columns/indexes apply on an empty DB and upgrade an existing 0000-0010 DB without data loss.
+// [POS]: Migration regression guard for A3; skips cleanly when Postgres is unavailable.
+
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { Pool } from 'pg'
+
+import { validateMigrationJournalIntegrity } from './db'
+import {
+  createOldMigrationsFolder,
+  resolveTestDbUrl,
+  runTestMigrations,
+  withTempDatabase,
+} from './migration-database.test-helper'
+
+const migrationsFolder = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'drizzle-core',
+)
+
+const expectedAddedColumns: Record<string, string[]> = {
+  audit_logs: ['bot_id', 'owner_user_id', 'placement_json'],
+  tasks: ['bot_id', 'placement_json'],
+  task_runs: ['placement_json'],
+  workspace_sessions: ['placement_json'],
+  usage_events: ['bot_id', 'placement_json'],
+  agent_task_runs: ['placement_json'],
+}
+
+const assertA3Schema = async (pool: Pool) => {
+  for (const [tableName, expectedColumns] of Object.entries(expectedAddedColumns)) {
+    const result = await pool.query<{ column_name: string }>(`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = $1
+    `, [tableName])
+    const columns = new Set(result.rows.map((row) => row.column_name))
+    for (const column of expectedColumns) {
+      assert.equal(columns.has(column), true, `${tableName}.${column} should exist`)
+    }
+  }
+  const indexes = await pool.query<{ tablename: string; indexname: string }>(`
+    SELECT tablename, indexname FROM pg_indexes WHERE schemaname = 'public'
+  `)
+  const indexKeys = new Set(indexes.rows.map((row) => `${row.tablename}:${row.indexname}`))
+  assert.ok(indexKeys.has('audit_logs:audit_logs_owner_bot_created_idx'))
+  assert.ok(indexKeys.has('tasks:tasks_bot_updated_idx'))
+  assert.ok(indexKeys.has('usage_events:usage_events_bot_created_idx'))
+}
+
+test('A3 migration journal integrity passes', () => {
+  assert.doesNotThrow(() => validateMigrationJournalIntegrity(migrationsFolder))
+})
+
+test('A3 attribution columns apply to an empty database', async (t) => {
+  await withTempDatabase(t, resolveTestDbUrl(), 'a3_empty', async (database) => {
+    await runTestMigrations(database.connectionString, migrationsFolder)
+    const pool = database.createPool()
+    try {
+      await assertA3Schema(pool)
+    } finally {
+      await pool.end().catch(() => undefined)
+    }
+  })
+})
+
+test('A3 migration upgrades an existing 0000-0010 database without losing data', async (t) => {
+  await withTempDatabase(t, resolveTestDbUrl(), 'a3_old', async (database) => {
+    const oldMigrations = createOldMigrationsFolder(migrationsFolder, 10)
+    try {
+      await runTestMigrations(database.connectionString, oldMigrations)
+      const pool = database.createPool()
+      try {
+        const before = await pool.query<{ column_name: string }>(`
+          SELECT column_name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'audit_logs' AND column_name = 'bot_id'
+        `)
+        assert.equal(before.rows.length, 0)
+        await pool.query(`
+          INSERT INTO agents (id, name, type, status, config_json, created_at, updated_at)
+          VALUES ('a3-legacy-bot', 'Legacy Bot', 'custom', 'offline', '{}'::jsonb, $1, $1)
+        `, ['2026-12-20T00:00:00.000Z'])
+        await pool.query(`
+          INSERT INTO audit_logs (id, event_type, actor_type, created_at, payload_json)
+          VALUES ('a3-legacy-audit', 'task.created', 'user', $1, '{}'::jsonb)
+        `, ['2026-12-20T00:00:00.000Z'])
+      } finally {
+        await pool.end().catch(() => undefined)
+      }
+      await runTestMigrations(database.connectionString, migrationsFolder)
+      const verifyPool = database.createPool()
+      try {
+        await assertA3Schema(verifyPool)
+        const agentRows = await verifyPool.query<{ id: string }>(`SELECT id FROM agents WHERE id = 'a3-legacy-bot'`)
+        assert.equal(agentRows.rows[0]?.id, 'a3-legacy-bot')
+        const auditRows = await verifyPool.query<{ id: string; bot_id: string | null }>(`SELECT id, bot_id FROM audit_logs WHERE id = 'a3-legacy-audit'`)
+        assert.equal(auditRows.rows[0]?.id, 'a3-legacy-audit')
+        assert.equal(auditRows.rows[0]?.bot_id, null)
+      } finally {
+        await verifyPool.end().catch(() => undefined)
+      }
+    } finally {
+      fs.rmSync(oldMigrations, { recursive: true, force: true })
+    }
+  })
+})

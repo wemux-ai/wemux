@@ -61,7 +61,7 @@ const describeComment = (comment: Task['comments'][number]) => {
 const toCommentActor = (comment: Task['comments'][number]): TaskTimelineActor => ({
   type: comment.authorType === 'agent' ? 'agent' : comment.authorType === 'system' ? 'system' : 'user',
   id: comment.authorId,
-  name: comment.authorName || (comment.authorType === 'agent' ? 'Agent' : '团队成员'),
+  name: comment.authorName || (comment.authorType === 'agent' ? 'Bot' : '团队成员'),
   avatarUrl: comment.authorAvatarUrl,
 })
 
@@ -127,7 +127,7 @@ const hasMatchingAssignmentEntry = (task: Task, activity: TaskAgentActivityRecor
 export const describeTaskAgentActivityTrigger = (activity: TaskAgentActivityRecord) => {
   switch (activity.triggerKind) {
     case 'assignment': return '任务指派'
-    case 'mention': return '评论 @Agent'
+    case 'mention': return '评论 @Bot'
     case 'reply': return '评论回复'
     case 'assignee': return '负责人评论'
     case 'status': return '移出 Backlog'

@@ -56,6 +56,7 @@ export interface ConversationFeedProps {
   enableProcessFolding?: boolean
   hideProcessBehindLog?: boolean
   mentionTargets?: readonly ChatMentionTarget[]
+  onRespondToInteraction?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>
 }
 
 const getAuthorInitials = (name?: string, fallback = 'AI') => {
@@ -141,14 +142,44 @@ const TruncatedReplyNotice = memo(function TruncatedReplyNotice({ mobileHeaderLa
   )
 })
 
-const PendingInteractionCard = ({ entry }: { entry: Extract<ConversationTurnEntry, { kind: 'interaction' }> }) => {
+const PendingInteractionCard = ({
+  entry,
+  onRespond,
+}: {
+  entry: Extract<ConversationTurnEntry, { kind: 'interaction' }>
+  onRespond?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>
+}) => {
   const { interaction } = entry
-  const label = interaction.type === 'question'
-    ? '等待回答'
-    : interaction.type === 'permission'
-      ? '等待权限'
-      : '等待确认'
+  const { language } = useTranslation()
+  const [submitting, setSubmitting] = useState<'approve' | 'reject' | null>(null)
+  const [error, setError] = useState('')
+  const isPending = interaction.status === 'pending'
+  const label = isPending
+    ? interaction.type === 'question'
+      ? '等待回答'
+      : interaction.type === 'permission'
+        ? '等待权限'
+        : '等待确认'
+    : interaction.status === 'answered'
+      ? '已同意'
+      : '已拒绝'
   const prompt = interaction.prompt?.trim()
+
+  const respond = async (decision: 'approve' | 'reject') => {
+    if (!onRespond || submitting || !isPending) {
+      return
+    }
+
+    setSubmitting(decision)
+    setError('')
+    try {
+      await onRespond(interaction.id, decision)
+    } catch (respondError) {
+      setError(respondError instanceof Error ? respondError.message : String(respondError))
+    } finally {
+      setSubmitting(null)
+    }
+  }
 
   return (
     <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 px-3.5 py-3 text-sm text-amber-50 shadow-sm">
@@ -164,6 +195,33 @@ const PendingInteractionCard = ({ entry }: { entry: Extract<ConversationTurnEntr
           <p className="mt-2 whitespace-pre-wrap break-words font-medium leading-6 text-amber-50">{interaction.title}</p>
           {prompt && prompt !== interaction.title ? (
             <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-5 text-amber-100/75">{prompt}</p>
+          ) : null}
+          {isPending && onRespond ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void respond('approve')}
+                disabled={Boolean(submitting)}
+                className="inline-flex items-center rounded-md border border-emerald-500/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-100 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {submitting === 'approve'
+                  ? (language === 'zh' ? '提交中...' : 'Submitting...')
+                  : (language === 'zh' ? '同意' : 'Approve')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void respond('reject')}
+                disabled={Boolean(submitting)}
+                className="inline-flex items-center rounded-md border border-rose-500/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-100 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {submitting === 'reject'
+                  ? (language === 'zh' ? '提交中...' : 'Submitting...')
+                  : (language === 'zh' ? '拒绝' : 'Reject')}
+              </button>
+            </div>
+          ) : null}
+          {error ? (
+            <p className="mt-2 text-xs text-rose-200">{error}</p>
           ) : null}
         </div>
       </div>
@@ -492,6 +550,7 @@ const renderTurnEntries = (
   mobileHeaderLayout = false,
   logFooter?: ReactNode,
   mentionTargets?: readonly ChatMentionTarget[],
+  onRespondToInteraction?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>,
 ) => {
   const renderedEntries: ReactNode[] = []
   let lastAssistantIndex = -1
@@ -621,6 +680,7 @@ const renderTurnEntries = (
         mobileHeaderLayout,
         index === lastAssistantIndex ? logFooter : undefined,
         mentionTargets,
+        onRespondToInteraction,
       ),
     )
   }
@@ -658,13 +718,14 @@ const renderTurnEntry = (
   mobileHeaderLayout = false,
   logFooter?: ReactNode,
   mentionTargets?: readonly ChatMentionTarget[],
+  onRespondToInteraction?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>,
 ) => {
   if (entry.kind === 'tool') {
     return <ToolCallGroup key={entry.id} tools={[entry.tool]} changeSummary={entry.changeSummary} forceSettled={forceSettledTools} />
   }
 
   if (entry.kind === 'interaction') {
-    return <PendingInteractionCard key={entry.id} entry={entry} />
+    return <PendingInteractionCard key={entry.id} entry={entry} onRespond={onRespondToInteraction} />
   }
 
   if (entry.kind === 'change_summary') {
@@ -1011,6 +1072,7 @@ interface ConversationTurnItemProps {
   enableProcessFolding: boolean
   hideProcessBehindLog: boolean
   mentionTargets?: readonly ChatMentionTarget[]
+  onRespondToInteraction?: (interactionId: string, decision: 'approve' | 'reject') => void | Promise<void>
 }
 
 const ConversationTurnItem = memo(function ConversationTurnItem({
@@ -1031,6 +1093,7 @@ const ConversationTurnItem = memo(function ConversationTurnItem({
   enableProcessFolding,
   hideProcessBehindLog,
   mentionTargets,
+  onRespondToInteraction,
 }: ConversationTurnItemProps) {
   const processFold = useMemo(() => {
     if (hideProcessBehindLog) {
@@ -1174,6 +1237,7 @@ const ConversationTurnItem = memo(function ConversationTurnItem({
             mobileHeaderLayout,
             logFooter,
             mentionTargets,
+            onRespondToInteraction,
           )}
         </div>
       ) : null}
@@ -1240,6 +1304,7 @@ const ConversationTurnItem = memo(function ConversationTurnItem({
                 mobileHeaderLayout,
                 undefined,
                 mentionTargets,
+                onRespondToInteraction,
               )}
             </div>
           </div>
@@ -1264,6 +1329,7 @@ const ConversationTurnItem = memo(function ConversationTurnItem({
     && previous.enableProcessFolding === next.enableProcessFolding
     && previous.hideProcessBehindLog === next.hideProcessBehindLog
     && previous.mentionTargets === next.mentionTargets
+    && previous.onRespondToInteraction === next.onRespondToInteraction
     && areTurnsEqual(previous.turn, next.turn)
 })
 
@@ -1286,6 +1352,7 @@ export function ConversationFeed({
   enableProcessFolding = false,
   hideProcessBehindLog = false,
   mentionTargets,
+  onRespondToInteraction,
 }: ConversationFeedProps) {
   const { language } = useTranslation()
 
@@ -1315,6 +1382,7 @@ export function ConversationFeed({
           enableProcessFolding={enableProcessFolding}
           hideProcessBehindLog={hideProcessBehindLog}
           mentionTargets={mentionTargets}
+          onRespondToInteraction={onRespondToInteraction}
         />
       ))}
     </div>

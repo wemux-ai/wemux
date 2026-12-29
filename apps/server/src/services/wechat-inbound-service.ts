@@ -51,11 +51,11 @@ export const processWechatInboundMessage = async ({
 }): Promise<WechatInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const wechat = readCustomAgentConfig(agent.config).channels.wechat
   if (!wechat.enabled || !wechat.botToken.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用微信渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用微信渠道。' } }
   }
 
   const fromUserId = message.from_user_id?.trim() || ''
@@ -73,9 +73,9 @@ export const processWechatInboundMessage = async ({
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
-  const session = ensureAgentChannelSession({
+  const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
     ownerUserId,
@@ -86,10 +86,6 @@ export const processWechatInboundMessage = async ({
     externalUserId: fromUserId,
     externalChatId: fromUserId,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     baseUrl: wechat.baseUrl.trim() || ILINK_DEFAULT_BASE_URL,
     token: wechat.botToken.trim(),
@@ -144,7 +140,7 @@ export const processWechatInboundMessage = async ({
       }
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[wechat-ilink] Failed to generate inbound response:', error)
       const result = await sendWeixinMessage({
         ...config,

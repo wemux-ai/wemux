@@ -4,6 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { resolveNextDisplayOrder, sortWorkspacesByDisplayOrder } from '@shared/project-workspace-order'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import {
   buildWorkspaceTaskExecutionView,
   buildWorkspaceSessionTitle,
@@ -55,6 +56,7 @@ import { resolveProjectRuntimeRootPath, resolveWorkspaceRepoPath } from '../serv
 import { listProjectBindings, listWorkspaces, saveWorkspace } from '../storage/distributed-task-store'
 import { getTaskWorkspaceBinding, getWorkspaceSessionById, listTaskWorkspaceBindings, listWorkspaceSessions, loadState, saveProject, saveTask, saveTaskWorkspaceBinding, saveWorkspaceSession, saveWorkspaceSessionAndWait } from '../storage/app-state-store'
 import { resolveUserWorkspaceShareAccess } from '../services/workspace-share-service'
+import { applyWorkspaceInteractionDecisionsToTimeline } from '../services/workspace-interaction-decisions'
 import { persistWorkspaceSessionTurnHistory } from '../storage/postgres/workspace-session-history-store'
 
 type WorkingDirectoryMode = 'worktree' | 'original-dir'
@@ -1274,8 +1276,25 @@ export const persistTaskConversationTurn = async (params: {
   )
   const events = attachChangeSummaryToDeliveryEvents([
     userEvent,
-    ...collapseDuplicateAssistantEvents(params.result.conversationTimeline ?? []),
-  ], params.result)
+    ...applyWorkspaceInteractionDecisionsToTimeline(
+      params.workspaceSessionId ?? '',
+      collapseDuplicateAssistantEvents(params.result.conversationTimeline ?? []),
+    ),
+  ], params.result).map((event) => {
+    if (event.kind === 'assistant_message') {
+      const text = normalizePersistedChatContent(event.text, 'zh')
+      return text === event.text ? event : { ...event, text }
+    }
+    if (event.kind === 'error') {
+      const message = normalizeUserFacingError(event.message, { language: 'zh', mode: 'auto' }).message
+      return message === event.message ? event : { ...event, message }
+    }
+    if (event.kind === 'system_message') {
+      const message = normalizePersistedChatContent(event.message, 'zh')
+      return message === event.message ? event : { ...event, message }
+    }
+    return event
+  })
   const { conversation } = appendTaskConversationMessage({
     task: params.task,
     project: params.project,
@@ -1557,6 +1576,8 @@ export const persistTaskConversationTurn = async (params: {
           runKind: 'workspace_turn',
           runId: turnId,
           userId: params.userId,
+          botId: workspaceSession?.placement?.botId ?? workspaceSession?.customAgentId ?? params.task.botId ?? params.task.assigneeAgentId,
+          placement: workspaceSession?.placement ?? params.task.placement,
           agentName: workspaceSession?.agentType ? getServerAgentLabel(workspaceSession.agentType) : undefined,
           conversationId: conversation.id,
           workspaceId: params.workspaceId ?? workspaceId,

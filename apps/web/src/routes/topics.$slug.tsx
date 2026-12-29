@@ -4,9 +4,9 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { MarketingContentIndex } from '../components/marketing/marketing-content-page'
+import { MarketingContentIndex, MarketingMarkdown } from '../components/marketing/marketing-content-page'
 import { MarketingPageLayout, MarketingSection } from '../components/marketing/marketing-page-layout'
-import { getMarketingTopicWithDocuments } from '../lib/marketing-content'
+import { getMarketingRelatedTopics, getMarketingTopicMarkdown, getMarketingTopicWithDocuments } from '../lib/marketing-content'
 import { buildMarketingTopicStructuredData } from '../lib/marketing-content-seo'
 import { buildMarketingHead } from '../lib/marketing-site'
 
@@ -15,7 +15,7 @@ export const Route = createFileRoute('/topics/$slug')({
     const topic = getMarketingTopicWithDocuments(params.slug)
     if (!topic) {
       return buildMarketingHead({
-        description: 'The requested topic cluster could not be found.',
+        description: 'The requested topic could not be found.',
         path: '/topics',
         title: 'Topic Not Found',
       })
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/topics/$slug')({
       description: topic.description,
       path: `/topics/${topic.slug}`,
       structuredData: buildMarketingTopicStructuredData(topic),
-      title: `${topic.title} | Wemux Topic`,
+      title: `${topic.title} | wemux Topic`,
     })
   },
   component: TopicsSlugRoute,
@@ -39,29 +39,67 @@ function TopicsSlugRoute() {
     throw notFound()
   }
 
+  const markdown = getMarketingTopicMarkdown(slug)
+  const relatedTopics = getMarketingRelatedTopics(slug)
+
   return (
     <MarketingPageLayout
       description={topic.description}
       eyebrow="Topic"
       title={topic.title}
     >
+      {markdown ? (
+        <MarketingSection
+          description="How the pages in this topic fit together."
+          title="Overview"
+        >
+          <MarketingMarkdown markdown={markdown} />
+        </MarketingSection>
+      ) : (
+        <MarketingSection
+          description="Read guides, comparisons, and use cases about this topic."
+          title="About this topic"
+        >
+          <p className="text-sm leading-8 text-zinc-300">{topic.description}</p>
+        </MarketingSection>
+      )}
       <MarketingSection
-        description="Every topic hub should gather multiple page types around one search intent. That gives Wemux a cleaner pillar-and-cluster structure."
-        title="Why this topic exists"
+        description="Browse related pages and topic hubs."
+        title="Explore more"
       >
-        <p className="text-sm leading-8 text-zinc-300">{topic.description}</p>
-        <div className="mt-6 flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
+        <div className="flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
           <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/topics">
             All topics
           </a>
           <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/blog">
             Blog
           </a>
+          <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/compare">
+            Compare
+          </a>
           <a className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white" href="/use-cases">
             Use cases
           </a>
         </div>
       </MarketingSection>
+      {relatedTopics.length ? (
+        <MarketingSection
+          description="Continue with related topic hubs."
+          title="Related topics"
+        >
+          <div className="flex flex-wrap gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">
+            {relatedTopics.map((relatedTopic) => (
+              <a
+                className="border border-white/[0.12] px-4 py-3 text-zinc-300 transition hover:border-white/30 hover:text-white"
+                href={`/topics/${relatedTopic.slug}`}
+                key={relatedTopic.slug}
+              >
+                {relatedTopic.title}
+              </a>
+            ))}
+          </div>
+        </MarketingSection>
+      ) : null}
       <MarketingContentIndex collectionLabel={topic.title} documents={topic.documents} />
     </MarketingPageLayout>
   )

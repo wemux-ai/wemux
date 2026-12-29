@@ -265,7 +265,7 @@ test('buildFailedWorkspaceMessageResult keeps the raw workspace error in the tim
 test('ensureWorkspaceResultAssistantTimeline adds final output when runtime only reported status', () => {
   const result = ensureWorkspaceResultAssistantTimeline({
     ok: true,
-    output: '403 Your request was blocked.',
+    output: '模型已返回结果。',
     turnId: 'turn-pi',
     agentSessionId: 'pi-session-1',
     executionModel: 'blackai/gpt-5.4',
@@ -286,9 +286,39 @@ test('ensureWorkspaceResultAssistantTimeline adds final output when runtime only
   const assistantEvent = result.conversationTimeline?.[1]
   assert.equal(assistantEvent?.kind, 'assistant_message')
   if (assistantEvent?.kind === 'assistant_message') {
-    assert.equal(assistantEvent.text, '403 Your request was blocked.')
+    assert.equal(assistantEvent.text, '模型已返回结果。')
     assert.equal(assistantEvent.authorName, 'PI')
     assert.equal(assistantEvent.executionModel, 'blackai/gpt-5.4')
+  }
+})
+
+test('ensureWorkspaceResultAssistantTimeline normalizes raw provider errors before timeline persistence', () => {
+  const raw = 'No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key. See:\n  /opt/wemux-worker/lib/node_modules/wemux-worker/node_modules/@mariozechner/pi-coding-agent/docs/providers.md'
+  const result = ensureWorkspaceResultAssistantTimeline({
+    ok: true,
+    output: raw,
+    turnId: 'turn-pi-missing-key',
+    agentRunningStatus: 'complete',
+    currentStep: '工作区对话已完成',
+    conversationTimeline: [],
+  }, 'Pi')
+
+  const assistantEvent = result.conversationTimeline?.find((event) => event.kind === 'assistant_message')
+  assert.ok(assistantEvent?.kind === 'assistant_message')
+  if (assistantEvent?.kind === 'assistant_message') {
+    assert.equal(assistantEvent.text, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+    assert.doesNotMatch(assistantEvent.text, /\/opt\/|node_modules|providers\.md|\/login/i)
+  }
+})
+
+test('buildFailedWorkspaceMessageResult normalizes raw provider errors', () => {
+  const raw = 'No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.'
+  const result = buildFailedWorkspaceMessageResult(raw, 'turn-pi-failed')
+  assert.equal(result.output, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+  const errorEvent = result.conversationTimeline?.find((event) => event.kind === 'error')
+  assert.ok(errorEvent?.kind === 'error')
+  if (errorEvent?.kind === 'error') {
+    assert.equal(errorEvent.message, result.output)
   }
 })
 

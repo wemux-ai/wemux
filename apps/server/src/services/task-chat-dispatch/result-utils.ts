@@ -1,4 +1,5 @@
 import { markTaskExecutionFinished, markTaskExecutionStarted, syncTaskStatusFromReviewReady, touchTaskStatus } from '@shared/task-status-flow'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import { buildWorkspaceTaskExecutionView, getWorkspaceSessionRoleLabel, mergeWorkspaceSession, resolveWorkspaceSessionExecutorId } from '@shared/task-workspace'
 import type { ExecutionLog, Project, Task, TaskResultDelivery, WorkspaceSession, WorkspaceSessionRuntimeStatus } from '@shared/types'
 import type { WorkspaceDeliverySummary } from '@shared/workspace-delivery'
@@ -121,7 +122,7 @@ const hasVisibleAssistantTimelineEvent = (result: TaskMessageResult) => {
 }
 
 export const ensureWorkspaceResultAssistantTimeline = (result: TaskMessageResult, authorName?: string): TaskMessageResult => {
-  const output = result.output?.trim() || ''
+  const output = normalizePersistedChatContent(result.output?.trim() || '', 'zh')
   if (!output || hasVisibleAssistantTimelineEvent(result)) {
     return result
   }
@@ -340,7 +341,7 @@ export const applyWorkspaceMessageResult = (task: Task, session: WorkspaceSessio
 }
 
 export const buildFailedWorkspaceMessageResult = (message: string, turnId?: string): TaskMessageResult => {
-  const output = message.trim() || '工作区对话失败'
+  const output = normalizeUserFacingError(message.trim() || '工作区对话失败', { language: 'zh', mode: 'auto' }).message
   const currentStep = '工作区对话失败'
 
   if (!turnId) {
@@ -444,7 +445,7 @@ export const applyTaskMessageResult = (task: Task, result: TaskMessageResult, wo
   const replyLog: ExecutionLog = {
     id: crypto.randomUUID(),
     role: 'agent',
-    content: result.output ?? '操作失败',
+    content: normalizePersistedChatContent(result.output ?? '操作失败', 'zh'),
     createdAt: replyAt,
     workspaceId,
   }

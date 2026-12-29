@@ -61,14 +61,14 @@ export function AgentCardPopover({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const displayName = name?.trim() || 'Agent'
+  const displayName = name?.trim() || 'Bot'
   const initials = displayName.slice(0, 2).toUpperCase()
 
   const handleStartChat = () => {
     setOpen(false)
     const launched = launchAgentFromCard(agentId)
     if (!launched) {
-      toast('请在消息中心打开对话', { description: '打开「聊天」后即可与该 Agent 对话。' })
+      toast('请在消息中心打开对话', { description: '打开「聊天」后即可与该 Bot 对话。' })
     }
   }
 
@@ -82,7 +82,7 @@ export function AgentCardPopover({
         <div className="truncate text-sm font-semibold text-zinc-100">{displayName}</div>
         <div className="flex items-center gap-1 text-[11px] text-zinc-500">
           <Bot className="h-3 w-3" />
-          Agent
+          Bot
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

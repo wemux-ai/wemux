@@ -5,7 +5,7 @@
 
 import { getMarketingContentEntryByPath, listPublishedMarketingContentEntries, listPublishedMarketingContentEntriesByTopic } from './marketing-content'
 import { listMarketingTopics } from './marketing-topics'
-import { siteSeoLastUpdated } from './site-seo-config'
+import { siteSeoLastUpdated, siteSeoUpdatedAt } from './site-seo-config'
 
 export type IndexedMarketingPage = {
   changeFrequency: 'weekly'
@@ -19,16 +19,16 @@ export type IndexedMarketingPage = {
 const staticIndexedMarketingPages = [
   {
     path: '/pricing',
-    title: 'wemux Pricing for Pro and Team Workflows',
-    description: 'Public wemux pricing for Free, Pro, and Team plans, including monthly plan differences and what each tier unlocks before checkout.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Pricing — Plans for AI-Native Teams & Self-Hosting',
+    description: 'Compare wemux pricing for Free, Pro, and Team plans: what each tier unlocks, self-hosting options, and how to choose before you start.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.8,
   },
   {
     path: '/privacy',
     title: 'wemux Privacy Policy',
-    description: 'How wemux handles account data, repositories, execution logs, worker metadata, and communications for the AI delivery platform.',
+    description: 'How wemux handles account data, repositories, execution logs, worker metadata, and communications for the AI-Native Operating System for organizations.',
     lastModified: siteSeoLastUpdated,
     changeFrequency: 'weekly',
     priority: 0.6,
@@ -43,9 +43,9 @@ const staticIndexedMarketingPages = [
   },
   {
     path: '/',
-    title: 'wemux - The AI-Native Operating System for Your Organization',
-    description: 'wemux is the AI-native operating system for your organization: plan tasks on a distributed kanban board, command agent teams, route workers, track execution, and review results across teams, projects, and organizations.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux — AI-Native Organization OS for AI Agent Teams',
+    description: 'wemux is the AI-native organization OS: plan tasks, orchestrate AI agents on real machines, route workers, and review every result with humans in control.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 1.0,
   },
@@ -59,25 +59,25 @@ const staticIndexedMarketingPages = [
   },
   {
     path: '/blog',
-    title: 'wemux Blog',
-    description: 'wemux founder notes and SEO articles about AI coding delivery, persistent execution, remote handoff, and real workstation workflows.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Blog — AI-Native Organization & Agent Delivery Guides',
+    description: 'Guides and founder notes on AI-native organization OS, multi-agent orchestration, persistent AI coding, remote handoff, and real workstations.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
   {
     path: '/compare',
-    title: 'wemux Compare Pages',
-    description: 'Comparison pages that explain the gap between AI chat output and accountable AI delivery workflows.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Comparisons — AI Coding Platform vs Chat & Editors',
+    description: 'Compare wemux with Cursor, Claude Code, Codex, Copilot, Devin, Replit, and more for multi-agent delivery, worker routing, and team review.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
   {
     path: '/download',
-    title: 'Download the wemux Desktop App',
-    description: 'Download the wemux desktop client for macOS, Windows, and Linux, with version info and release notes for the current build.',
-    lastModified: siteSeoLastUpdated,
+    title: 'Download wemux Desktop App for macOS & Windows',
+    description: 'Download the wemux desktop client for macOS and Windows: manage AI agent tasks, workers, logs, and review from one console.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.8,
   },
@@ -91,17 +91,17 @@ const staticIndexedMarketingPages = [
   },
   {
     path: '/use-cases',
-    title: 'wemux Use Cases',
-    description: 'Use-case pages for AI coding delivery, multi-agent orchestration, and small engineering team workflows.',
-    lastModified: siteSeoLastUpdated,
+    title: 'wemux Use Cases — AI Agent Orchestration for Teams',
+    description: 'See how teams use wemux for AI coding delivery, multi-agent orchestration, remote handoff, and persistent execution across real machines.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
   {
     path: '/topics',
-    title: 'wemux SEO Topics',
-    description: 'Topic hubs that connect wemux blog posts, compare pages, and use cases into coherent AI coding SEO clusters.',
-    lastModified: siteSeoLastUpdated,
+    title: 'Topics — AI-Native Organization & Multi-Agent Workflows',
+    description: 'Browse wemux guides, comparisons, and use cases on AI-native organization OS, agent orchestration, remote handoff, and persistent AI coding.',
+    lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,
   },
@@ -120,8 +120,11 @@ const topicIndexedMarketingPages = listMarketingTopics().map((topic) => ({
   path: `/topics/${topic.slug}`,
   title: `${topic.title} | wemux Topic`,
   description: topic.description,
-  lastModified: listPublishedMarketingContentEntriesByTopic(topic.slug)
-    .map((entry) => entry.updatedAt)
+  lastModified: [
+    topic.updatedAt,
+    ...listPublishedMarketingContentEntriesByTopic(topic.slug).map((entry) => entry.updatedAt),
+  ]
+    .filter((value): value is string => Boolean(value))
     .sort()
     .at(-1) || siteSeoLastUpdated,
   changeFrequency: 'weekly',

@@ -28,7 +28,7 @@ const cleanExpiredSessions = () => {
 export const beginFeishuQrBinding = async (agent: AgentRecord, initiatorUserId: string) => {
   cleanExpiredSessions()
   if (readCustomAgentConfig(agent.config).channels.feishu.connectionMode === 'long-connection') {
-    throw new Error('当前 Agent 已绑定飞书。')
+    throw new Error('当前 Bot 已绑定飞书。')
   }
   const sessionId = randomUUID()
   let resolveReady: ((session: BindingSession) => void) | null = null
@@ -39,7 +39,7 @@ export const beginFeishuQrBinding = async (agent: AgentRecord, initiatorUserId: 
   void Lark.registerApp({
     source: 'vibemux',
     createOnly: true,
-    appPreset: { name: `${agent.name} - wemux`, desc: 'wemux Agent' },
+    appPreset: { name: `${agent.name} - wemux`, desc: 'wemux Bot' },
     addons: {
       events: { items: { tenant: ['im.message.receive_v1'] } },
       scopes: { tenant: ['im:message:send_as_bot', 'im:message.group_at_msg:readonly', 'im:message.p2p_msg:readonly'] },
@@ -55,7 +55,7 @@ export const beginFeishuQrBinding = async (agent: AgentRecord, initiatorUserId: 
       throw new Error('飞书绑定已取消。')
     }
     const current = agentService.getAgent(agent.id)
-    if (!current) throw new Error('Agent 不存在。')
+    if (!current) throw new Error('Bot 不存在。')
     const profile = readCustomAgentConfig(current.config)
     const updated = agentService.updateAgent(current.id, {
       name: current.name,
@@ -77,7 +77,7 @@ export const beginFeishuQrBinding = async (agent: AgentRecord, initiatorUserId: 
         },
       }),
     })
-    if (!updated) throw new Error('Agent 不存在。')
+    if (!updated) throw new Error('Bot 不存在。')
     session.status = 'success'
     session.expiresAt = Date.now() + 30 * 60_000
     syncFeishuLongConnections()

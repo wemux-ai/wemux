@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { ArrowRight, Check, Loader2, X } from 'lucide-react'
+import { ArrowRight, Check, Loader2, PanelRight, X } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { api } from '../../lib/api'
 import { useApp } from '../../lib/app-provider'
+import { useTranslation } from '../../lib/i18n/react'
 import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
 import type { TaskProposal } from '@shared/types'
@@ -13,11 +14,14 @@ interface TaskProposalCardProps {
   onCancel: () => void
   loading: boolean
   projectName?: string
+  /** 在 /chat 打开右侧栏查看任务提案 */
+  onOpenInSidebar?: () => void
 }
 
-export const TaskProposalCard = ({ proposal, onConfirm, onCancel, loading, projectName }: TaskProposalCardProps) => {
+export const TaskProposalCard = ({ proposal, onConfirm, onCancel, loading, projectName, onOpenInSidebar }: TaskProposalCardProps) => {
   const navigate = useNavigate()
   const { runMutation } = useApp()
+  const { language } = useTranslation()
   const [submitting, setSubmitting] = useState(false)
 
   const handleConfirm = async () => {
@@ -98,6 +102,17 @@ export const TaskProposalCard = ({ proposal, onConfirm, onCancel, loading, proje
           查看看板
           <ArrowRight className="size-3" />
         </Button>
+        {onOpenInSidebar ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onOpenInSidebar}
+            className="gap-1 rounded-full px-3 text-zinc-400 hover:text-zinc-200"
+          >
+            <PanelRight className="size-3" />
+            {language === 'zh' ? '在侧边栏查看' : 'Open in sidebar'}
+          </Button>
+        ) : null}
       </div>
     </div>
   )

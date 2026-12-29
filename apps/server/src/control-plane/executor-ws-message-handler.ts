@@ -22,6 +22,7 @@ import { recoverPendingWorkspacePromptResponse } from '../services/task-chat-dis
 import { recoverPendingMainChatPromptResponse } from '../services/main-chat-prompt-recovery'
 import { probeExecutorPreviewIngress } from '../services/preview-public-proxy'
 import { previewSessionService } from '../services/preview-session-service'
+import { computerRegistryService } from '../services/computer-registry-service'
 import { executorRegistry } from './executor-registry'
 import { executorWsRequests } from './executor-ws-requests'
 import {
@@ -35,6 +36,7 @@ import {
   pendingAgentWorkdirDownloads,
   pendingAgentWorkdirReads,
   pendingAgentWorkdirRequests,
+  pendingComputerRequests,
   pendingDesktopSandboxRequests,
   pendingRemoteCodeRequests,
   pendingConfigExports,
@@ -69,6 +71,8 @@ import {
   pendingTerminalSessionCreates,
   pendingTerminalSessionLists,
   pendingTelemetryRequests,
+  pendingRuntimeEnvironmentProbes,
+  pendingRuntimeEnvironmentUpgrades,
   pendingTerminalRequests,
   pendingWorktreeCleanups,
   pendingWorktreeEnsures,
@@ -472,6 +476,9 @@ export const registerExecutorMessageHandlerListeners = () => {
       : '执行器已离线，当前会话已失联。'
 
     reconcileLostWorkspaceSessionsForExecutor(executorId, normalizedReason)
+    void computerRegistryService.handleExecutorOffline(executorId, reason).catch((error) => {
+      console.error('[executor-ws] failed to handle computer executor offline', error)
+    })
     if (!reason.includes('heartbeat')) {
       syncExecutorWorkspaceSessionHeartbeats(executorId, [], [], new Date().toISOString())
     }
@@ -559,6 +566,13 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           version: message.version,
           lastSeenAt: receivedAt,
         })
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          hostCapabilities: message.host,
+          at: receivedAt,
+        }).then(() => computerRegistryService.pushApprovalState(message.executorId)).catch((error) => {
+          console.error('[executor-ws] failed to record computer heartbeat', error)
+        })
         refreshExecutorPreviewIngressHealth(message.executorId)
         reconcileExecutorReportedTasks(
           message.executorId,
@@ -580,17 +594,19 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           return
         }
 
+        // 存活性按服务端收包时间判断，避免 worker 时钟偏差或迟到包影响 45 秒判活窗口。
+        const receivedAt = new Date().toISOString()
         executorRegistry.updatePresence({
           executorId: message.executorId,
           runningTaskIds: message.runningTaskIds,
           queuedTaskIds: message.queuedTaskIds,
-          lastHeartbeatAt: message.at,
+          lastHeartbeatAt: receivedAt,
           telemetry: message.telemetry,
           mesh: message.mesh,
           projectBindings: message.projectBindings,
         })
         reconcileExecutorTerminalSessionsFromFullSnapshot(message.executorId, message.terminalSessions ?? [])
-        syncExecutorWorkspaceTerminalRuntimeSummaries(message.executorId, message.terminalSessions ?? [], message.at)
+        syncExecutorWorkspaceTerminalRuntimeSummaries(message.executorId, message.terminalSessions ?? [], receivedAt)
         refreshExecutorWorkspaceEnvironmentRuntimeSummaries(message.executorId)
         executorRegistry.updateExecutorHeartbeat(message.executorId, {
           status: 'online',
@@ -603,7 +619,14 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           previewIngressDetectedLanIp: message.previewIngressDetectedLanIp,
           sshPubkey: message.sshPubkey,
           ...getExecutorHeartbeatVersionPatch(message.version),
-          lastSeenAt: message.at,
+          lastSeenAt: receivedAt,
+        })
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          hostCapabilities: message.host,
+          at: receivedAt,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to mirror computer heartbeat', error)
         })
         refreshExecutorPreviewIngressHealth(message.executorId)
         logExecutorEvent({
@@ -613,11 +636,11 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           payload: {
             runningTaskIds: message.runningTaskIds,
             queuedTaskIds: message.queuedTaskIds,
-            at: message.at,
+            at: receivedAt,
           },
         })
-        reconcileExecutorReportedTasks(message.executorId, message.runningTaskIds, message.queuedTaskIds, message.at)
-        syncExecutorWorkspaceSessionHeartbeats(message.executorId, message.runningTaskIds, message.queuedTaskIds, message.at)
+        reconcileExecutorReportedTasks(message.executorId, message.runningTaskIds, message.queuedTaskIds, receivedAt)
+        syncExecutorWorkspaceSessionHeartbeats(message.executorId, message.runningTaskIds, message.queuedTaskIds, receivedAt)
         reconcileControlPlaneTaskQueue()
         sendExecutorLatencyProbe(message.executorId)
         return
@@ -657,6 +680,35 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         })
         refreshExecutorPreviewIngressHealth(message.executorId)
         executorRegistry.setProjectBindings(message.executorId, message.projectBindings)
+        return
+      }
+      case 'computer.host.capabilities': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void computerRegistryService.recordExecutorHeartbeat({
+          executorId: message.executorId,
+          computerId: message.computerId,
+          hostCapabilities: message.capabilities,
+          at: message.at,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to update computer host capabilities', error)
+        })
+        return
+      }
+      case 'computer.desktop.session.status': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void computerRegistryService.handleDesktopSessionStatus({
+          executorId: message.executorId,
+          sessionId: message.sessionId,
+          status: message.status,
+          message: message.message,
+          at: message.at,
+        }).catch((error) => {
+          console.error('[executor-ws] failed to update computer desktop session status', error)
+        })
         return
       }
       case 'preview.tunnel.status': {
@@ -940,6 +992,58 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         clearTimeout(pending.timer)
         pendingDoctorRequests.delete(message.requestId)
         pending.resolve(message.doctor)
+        return
+      }
+      case 'executor.runtime-environments.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentProbes.get(message.requestId)
+        if (!pending || pending.executorId !== message.executorId) {
+          return
+        }
+
+        clearTimeout(pending.timer)
+        pendingRuntimeEnvironmentProbes.delete(message.requestId)
+        pending.resolve(message.snapshot)
+        return
+      }
+      case 'executor.runtime-environment.upgrade.progress': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentUpgrades.get(message.requestId)
+        if (
+          !pending
+          || pending.executorId !== message.executorId
+          || pending.upgradeId !== message.upgradeId
+          || pending.environmentId !== message.environmentId
+        ) {
+          return
+        }
+
+        pending.onProgress?.(message.progress)
+        return
+      }
+      case 'executor.runtime-environment.upgrade.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+
+        const pending = pendingRuntimeEnvironmentUpgrades.get(message.requestId)
+        if (
+          !pending
+          || pending.executorId !== message.executorId
+          || pending.upgradeId !== message.upgradeId
+        ) {
+          return
+        }
+
+        clearTimeout(pending.timer)
+        pendingRuntimeEnvironmentUpgrades.delete(message.requestId)
+        pending.resolve(message.result)
         return
       }
       case 'executor.directory-browse.response': {
@@ -1445,6 +1549,42 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
         clearTimeout(pending.timer)
         pendingHttpProbes.delete(message.requestId)
         pending.resolve(message.result)
+        return
+      }
+      case 'executor.computer.response': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        const pending = pendingComputerRequests.get(message.requestId)
+        if (!pending || pending.executorId !== message.executorId) {
+          return
+        }
+        clearTimeout(pending.timer)
+        pendingComputerRequests.delete(message.requestId)
+        pending.resolve({
+          ok: message.ok,
+          actionId: message.actionId,
+          result: message.result,
+          error: message.error,
+          actionEvents: message.actionEvents,
+          at: message.at,
+        })
+        return
+      }
+      case 'executor.computer.event': {
+        if (!validateMessageExecutor(executorId, message.executorId)) {
+          return
+        }
+        void import('../services/computer-event-service').then(({ computerEventService }) => {
+          for (const event of message.events ?? []) {
+            computerEventService.publishActionEvent({
+              ...event,
+              computerId: event.computerId || message.computerId,
+            })
+          }
+        }).catch((error) => {
+          console.error('[executor-ws] failed to publish computer event', error)
+        })
         return
       }
       case 'executor.desktop-sandbox.response': {

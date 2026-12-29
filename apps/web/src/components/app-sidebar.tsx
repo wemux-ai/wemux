@@ -1,21 +1,18 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import { getProjectColor } from "@shared/project-color"
 import { sortProjectsByDisplayOrder } from "@shared/project-workspace-order"
+import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
-  Bot,
   BrainCircuit,
   Bug,
   CircleHelp,
   Clock3,
   Cloud,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
   FileText,
-  Github,
-  GitPullRequest,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
@@ -33,9 +30,8 @@ import {
   Search,
   Settings,
   Workflow,
-  Wrench,
 } from "lucide-react"
-import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { buildProjectPayload, createEmptyProjectDraft, projectToDraft, type ProjectFormDraft } from "../lib/project-form"
 import { useAuth } from "../lib/auth-context"
@@ -53,6 +49,7 @@ import {
   type SidebarProjectDropPosition,
 } from "./app-sidebar-project-order"
 import { partitionAgentsByScope, readCustomAgentConfig } from "@shared/custom-agent"
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { isAgentEffectivelyOnline } from "../lib/managed-cloud-executor"
 import { AGENT_SIDEBAR_REFRESH_EVENT, consumeSelectedAgentId, setSelectedAgentId } from "../lib/agent-sidebar-store"
 import { useTranslation } from "../lib/i18n/react"
@@ -61,14 +58,23 @@ import { useExperimentalSettings } from '../lib/use-experimental-settings'
 import { getAgentAvatarAccent } from "../lib/agent-avatar"
 import { isNodeVersionOutdated } from "../lib/node-version"
 import { getProjectRuntimeSummary, getProjectWorkspaceUnreadCount, type ProjectRuntimeSummary } from "../lib/runtime-status"
-import { isDevEnvironment, isReviewCenterEnabled } from "../lib/runtime-config"
+import { isDevEnvironment } from "../lib/runtime-config"
 import { isMacNativeClient } from "../lib/native-client"
-import { loadAvailableAgents } from "../lib/use-available-agents"
+import { loadAvailableAgentsCatalog } from "../lib/use-available-agents"
 import { useExecutorRuntimeData } from "../lib/use-executor-runtime-data"
 import { partitionProjectsByScope } from "../lib/project-scope"
 import { useWorkspaceScopedProjects } from "../lib/use-workspace-scoped-projects"
 import { cn } from "../lib/utils"
 import { AppSidebarWorkspaceSwitcher } from "./app-sidebar-workspace-switcher"
+import {
+  buildSidebarBotChatEntries,
+  readSidebarBotChatExpanded,
+  resolveActiveSidebarBotChat,
+  writeSidebarBotChatExpanded,
+  type SidebarBotChatEntry,
+  type SidebarBotChatSession,
+} from "./app-sidebar-bot-chat"
+import { AppSidebarBotChatSection } from "./app-sidebar-bot-chat-section"
 import { CommunityJoinDialog } from './community-join-dialog'
 import { ProjectCloneStatusBadge } from "./project-clone-status-badge"
 import { RuntimeStatusBadge } from "./runtime-status-badge"
@@ -125,7 +131,7 @@ function clampSidebarWidth(width: number) {
 }
 
 function getAgentInitials(name: string) {
-  return (name.trim() || "Agent").slice(0, 2).toUpperCase()
+  return (name.trim() || "Bot").slice(0, 2).toUpperCase()
 }
 
 function getSidebarAgentProfile(agent: AgentRecord) {
@@ -299,18 +305,18 @@ function ProjectSidebarButton({
       onDragEnd={onDragEnd}
       onClick={onClick}
       className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
+        "h-auto w-full items-center justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
         draggable && "cursor-grab active:cursor-grabbing",
         isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]"
       )}
     >
       <span
-        className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-sm"
+        className="h-3.5 w-3.5 shrink-0 rounded-sm"
         style={{ backgroundColor: color }}
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{label}</span>
-        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+        <span className="block truncate text-[13px] font-medium leading-none">{label}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 empty:hidden">
           <ProjectCloneStatusBadge project={project} compact />
           {!project.repositoryCloneStatus ? (
             <RuntimeStatusBadge
@@ -584,45 +590,16 @@ function SidebarHelpMenu({
   )
 }
 
-function SidebarExpandablePanelButton({
-  expanded,
-  icon: Icon,
-  isActive,
-  label,
-  onClick,
-}: {
-  expanded: boolean
-  icon: typeof LayoutDashboard
-  isActive: boolean
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      onClick={onClick}
-      className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-2 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
-        isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
-      )}
-    >
-      <Icon size={16} className="mt-0.5" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{label}</span>
-      </span>
-      {expanded ? <ChevronDown size={16} className="text-zinc-500" /> : <ChevronRight size={16} className="text-zinc-500" />}
-    </Button>
-  )
-}
-
 function AgentSidebarGroups({
   agents,
   currentPath,
   executors,
   language,
   selectedAgentId,
+  primaryAgentId,
   onSelectAgent,
+  onOpenSettings,
+  isMobile = false,
   t,
 }: {
   agents: AgentRecord[]
@@ -630,7 +607,10 @@ function AgentSidebarGroups({
   executors: ExecutorRecord[]
   language: string
   selectedAgentId: string
+  primaryAgentId: string
   onSelectAgent: (agentId: string) => void
+  onOpenSettings: (agentId: string) => void
+  isMobile?: boolean
   t: (key: string, options?: Record<string, unknown>) => string
 }) {
   const { workspaceAgents, privateAgents } = partitionAgentsByScope(agents)
@@ -640,9 +620,12 @@ function AgentSidebarGroups({
       agent={agent}
       currentPath={currentPath}
       selectedAgentId={selectedAgentId}
+      isPrimary={agent.id === primaryAgentId}
       onClick={onSelectAgent}
+      onOpenSettings={onOpenSettings}
       executors={executors}
       language={language}
+      isMobile={isMobile}
     />
   )
 
@@ -666,60 +649,103 @@ function SidebarAgentButton({
   agent,
   currentPath,
   selectedAgentId,
+  isPrimary = false,
   onClick,
+  onOpenSettings,
   executors,
   language,
+  isMobile = false,
 }: {
   agent: AgentRecord
   currentPath: string
   selectedAgentId: string
+  isPrimary?: boolean
   onClick: (agentId: string) => void
+  onOpenSettings: (agentId: string) => void
   executors: ExecutorRecord[]
   language: string
+  isMobile?: boolean
 }) {
   const profile = getSidebarAgentProfile(agent)
   const config = readCustomAgentConfig(agent.config)
-  const isActive = currentPath === "/agents" && selectedAgentId === agent.id
-  const runtimeExecutor = config.defaultExecutorId
-    ? executors.find((executor) => executor.executorId === config.defaultExecutorId)
+  const isActive = (currentPath === "/chat" || currentPath === "/agents") && selectedAgentId === agent.id
+  // Touch / mobile has no reliable hover: keep settings affordance visible when mobile or active.
+  const showSettingsAffordance = isMobile || isActive
+  const configuredExecutorId = config.defaultExecutorId.trim()
+  const runtimeExecutor = configuredExecutorId
+    ? executors.find((executor) => executor.executorId === configuredExecutorId)
     : undefined
   const nodeLabel = runtimeExecutor?.name
-    || config.defaultExecutorId
-    || (language === "zh" ? "云托管节点" : "Hosted Cloud")
+    || (configuredExecutorId
+      ? (isManagedCloudAutoExecutorId(configuredExecutorId)
+          ? (language === 'zh' ? '官方云节点' : 'Hosted Cloud')
+          : (language === 'zh' ? '执行节点离线' : 'Executor offline'))
+      : (language === 'zh' ? '未绑定执行节点' : 'No executor bound'))
   const agentOnline = isAgentEffectivelyOnline({
     agentStatus: agent.status,
     defaultExecutorId: config.defaultExecutorId,
     executors,
   })
+  const settingsLabel = language === 'zh'
+    ? ('Bot 设置 ' + agent.name)
+    : ('Bot settings ' + agent.name)
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      onClick={() => onClick(agent.id)}
-      className={cn(
-        "h-auto w-full justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
-        isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
-      )}
-    >
-      <span className="shrink-0">
-        <Avatar className="h-8 w-8 rounded-full border border-zinc-800 bg-zinc-900">
-          <AvatarImage src={resolveMediaUrl(profile.avatarUrl)} />
-          <AvatarFallback className={cn(
-            "rounded-full bg-gradient-to-br text-[11px] font-black text-zinc-950",
-            getAgentAvatarAccent(agent.id),
-          )}>
-            {getAgentInitials(agent.name)}
-          </AvatarFallback>
-        </Avatar>
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium">{agent.name}</span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
-          <Radio className={cn("h-3 w-3 shrink-0", agentOnline ? "text-emerald-400" : "text-zinc-600")} />
-          <span className="truncate">{nodeLabel}</span>
+    <div className="group flex items-center gap-1.5">
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => onClick(agent.id)}
+        className={cn(
+          "h-auto min-w-0 flex-1 justify-start rounded-lg px-3 py-1.5 text-left text-zinc-400 transition-colors duration-150 hover:bg-white/[0.06] hover:text-zinc-100",
+          isActive && "bg-white/[0.1] text-zinc-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:bg-white/[0.12]",
+        )}
+      >
+        <span className="shrink-0">
+          <Avatar className="h-8 w-8 rounded-full border border-zinc-800 bg-zinc-900">
+            <AvatarImage src={resolveMediaUrl(profile.avatarUrl)} />
+            <AvatarFallback className={cn(
+              "rounded-full bg-gradient-to-br text-[11px] font-black text-zinc-950",
+              getAgentAvatarAccent(agent.id),
+            )}>
+              {getAgentInitials(agent.name)}
+            </AvatarFallback>
+          </Avatar>
         </span>
-      </span>
-    </Button>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="block truncate text-[13px] font-medium">{agent.name}</span>
+            {isPrimary ? (
+              <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-px text-[10px] font-medium text-amber-300">
+                {language === 'zh' ? '主' : 'Main'}
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-500">
+            <Radio className={cn("h-3 w-3 shrink-0", agentOnline ? "text-emerald-400" : "text-zinc-600")} />
+            <span className="truncate">{nodeLabel}</span>
+          </span>
+        </span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={(event) => {
+          event.stopPropagation()
+          onOpenSettings(agent.id)
+        }}
+        className={cn(
+          "h-8 w-8 shrink-0 rounded-lg text-zinc-500 transition-opacity duration-150 hover:bg-zinc-900 hover:text-zinc-100",
+          showSettingsAffordance
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100",
+        )}
+        title={settingsLabel}
+      >
+        <Settings size={14} />
+        <span className="sr-only">{settingsLabel}</span>
+      </Button>
+    </div>
   )
 }
 
@@ -741,6 +767,8 @@ export function AppSidebar() {
   const [collaborationWorkspaces, setCollaborationWorkspaces] = useState<CollaborationWorkspace[]>([])
   const [currentWorkspaceId, setCurrentWorkspaceId] = useState('')
   const [agents, setAgents] = useState<AgentRecord[]>([])
+  // Owner-wide Main Bot id reported by /api/agents; undefined = server did not report (older server).
+  const [serverPrimaryAgentId, setServerPrimaryAgentId] = useState<string | undefined>(undefined)
   const [agentsLoading, setAgentsLoading] = useState(true)
   const [selectedAgentId, setSidebarSelectedAgentId] = useState('')
   const [sidebarWidth, setSidebarWidth] = useState(SIDEBAR_DEFAULT_WIDTH)
@@ -757,6 +785,8 @@ export function AppSidebar() {
   const [editingProjectId, setEditingProjectId] = useState('')
   const [projectDraft, setProjectDraft] = useState<ProjectFormDraft>(createEmptyProjectDraft)
   const [projectReimportBusy, setProjectReimportBusy] = useState(false)
+  const [botChatExpanded, setBotChatExpanded] = useState(true)
+  const [botChatCreatingSessionForId, setBotChatCreatingSessionForId] = useState('')
   const [communityDialogOpen, setCommunityDialogOpen] = useState(false)
   const resizeFrameRef = useRef<number | null>(null)
   const sidebarDataRequestRef = useRef(0)
@@ -775,7 +805,6 @@ export function AppSidebar() {
   const { workspaceProjects: workspaceScopedProjects, privateProjects: personalProjects, sharedWithMeProjects } = partitionProjectsByScope(visibleProjects, { currentUserId: user?.id ?? '' })
   const workspaceProjectIdSet = new Set(workspaceScopedProjects.map((project) => project.id))
   const personalProjectIdSet = new Set(personalProjects.map((project) => project.id))
-  const [githubSectionExpanded, setGithubSectionExpanded] = useState(currentPath === '/review' || currentPath === '/actions')
   const editingProject = editingProjectId ? state.projects.find((project) => project.id === editingProjectId) ?? null : null
   const visibleExecutors = executors.filter((executor) => executor.executorSource !== 'managed-cloud' && executor.managedBy !== 'vibemux')
   const onlineExecutorCount = visibleExecutors.filter((executor) => executor.status === "online").length
@@ -784,13 +813,23 @@ export function AppSidebar() {
   const updatableExecutorCount = visibleExecutors.filter((executor) => isNodeVersionOutdated(executor.version)).length
   const isInboxActive = currentPath === '/inbox' || (currentPath === '/agents' && currentSearchParams?.get('tab') === 'inbox')
   const isAutomationVisible = isDevEnvironment()
-  const reviewCenterEnabled = isReviewCenterEnabled()
   // 收件箱未读 group 数（实时 SSE 驱动）。
   const inboxBadgeCount = inboxUnreadGroups
-
-  const isReviewPageActive = currentPath === '/review' && currentSearchParams.get('mode') !== 'issues' && !currentSearchParams.get('issueId')
-  const isIssuesPageActive = currentPath === '/review' && (currentSearchParams.get('mode') === 'issues' || Boolean(currentSearchParams.get('issueId')))
-  const isGithubSectionActive = currentPath === '/review' || currentPath === '/actions'
+  const botChatEntries = useMemo(() => buildSidebarBotChatEntries({
+    agents,
+    sessions: state.mainChatSessions,
+    primaryAgentId: serverPrimaryAgentId,
+    currentUserId: user?.id,
+    workspaceId: currentWorkspaceId,
+  }), [agents, currentWorkspaceId, serverPrimaryAgentId, state.mainChatSessions, user?.id])
+  const activeBotChat = resolveActiveSidebarBotChat({
+    currentPath,
+    routeAgentId: currentSearchParams.get('agentId')?.trim() || '',
+    routeSessionId: currentSearchParams.get('sessionId')?.trim() || '',
+    selectedMainChatSessionId: state.selectedMainChatSessionId,
+    selectedSidebarAgentId: selectedAgentId,
+    sessions: state.mainChatSessions,
+  })
 
   const workItems: SidebarNavigationItem[] = [
     { label: t("nav.dashboard"), icon: LayoutDashboard, path: "/dashboard" },
@@ -805,7 +844,6 @@ export function AppSidebar() {
     ...(isAutomationVisible
       ? [{ label: t("nav.automations"), icon: Clock3, path: "/automations" }]
       : []),
-    { label: t("nav.projectManagerAgent"), icon: MessageCircle, path: "/chat", dot: chatTotalUnread > 0 },
     {
       label: t("nav.inbox"),
       icon: Inbox,
@@ -815,19 +853,6 @@ export function AppSidebar() {
       onClick: () => setMobileOpen(false),
     },
   ]
-  const githubItems: SidebarNavigationItem[] = reviewCenterEnabled
-    ? [
-        { label: t("nav.reviews"), icon: GitPullRequest, path: "/review", isActiveOverride: isReviewPageActive },
-        { label: t("nav.actions"), icon: Workflow, path: "/actions" },
-        {
-          label: t("nav.issues"),
-          icon: MessageSquare,
-          path: "/review",
-          search: { mode: 'issues' },
-          isActiveOverride: isIssuesPageActive,
-        },
-      ]
-    : []
   const systemItems: Array<{
     label: string
     icon: typeof LayoutDashboard
@@ -896,24 +921,10 @@ export function AppSidebar() {
       meta: t('sidebar.systemItems.modelsMeta'),
     },
     {
-      label: t('nav.skills'),
-      icon: Bot,
-      path: '/skills',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.skillsMeta'),
-    },
-    {
       label: t('nav.integrations'),
       icon: Plug,
       path: '/integrations',
       meta: t('sidebar.systemItems.integrationsMeta'),
-    },
-    {
-      label: t('nav.mcp'),
-      icon: Wrench,
-      path: '/mcp',
-      isAlpha: true,
-      meta: t('sidebar.systemItems.mcpMeta'),
     },
     {
       label: t('nav.feedback'),
@@ -961,15 +972,6 @@ export function AppSidebar() {
         taskId: undefined,
         createTask: undefined,
       },
-    })
-    setMobileOpen(false)
-  }
-
-  const openGitHubSection = () => {
-    setGithubSectionExpanded(true)
-    void navigate({
-      to: '/review' as never,
-      search: {} as never,
     })
     setMobileOpen(false)
   }
@@ -1213,14 +1215,12 @@ export function AppSidebar() {
   }, [currentPath, isMobile, setMobileOpen])
 
   useEffect(() => {
-    if (isGithubSectionActive) {
-      setGithubSectionExpanded(true)
-    }
-  }, [isGithubSectionActive])
-
-  useEffect(() => {
     setSidebarSelectedAgentId(consumeSelectedAgentId())
   }, [currentPath, currentSearch])
+
+  useEffect(() => {
+    setBotChatExpanded(readSidebarBotChatExpanded())
+  }, [])
 
   useEffect(() => {
     if (collaborationWorkspaces.length === 0) {
@@ -1260,22 +1260,27 @@ export function AppSidebar() {
     void refreshExecutors(options.force)
 
     setAgentsLoading(true)
-    void loadAvailableAgents({
+    void loadAvailableAgentsCatalog({
       force: options.force,
       workspaceId: currentWorkspaceId || undefined,
     })
-      .then((nextAgents) => {
+      .then(({ agents: nextAgents, primaryAgentId }) => {
         if (!sidebarAliveRef.current || requestId !== sidebarDataRequestRef.current) {
           return
         }
 
         const sidebarAgents = nextAgents.filter((agent) => agent.type.trim().toLowerCase() !== 'main')
         const storedSelectedAgentId = consumeSelectedAgentId()
-        const nextSelectedAgentId = sidebarAgents.some((agent) => agent.id === storedSelectedAgentId)
-          ? storedSelectedAgentId
+        const urlAgentId = typeof window !== 'undefined' && window.location.pathname === '/chat'
+          ? new URLSearchParams(window.location.search).get('agentId')?.trim() || ''
           : ''
+        const preferredAgentId = urlAgentId || storedSelectedAgentId
+        const nextSelectedAgentId = sidebarAgents.some((agent) => agent.id === preferredAgentId)
+          ? preferredAgentId
+          : (sidebarAgents[0]?.id || '')
 
         setAgents(sidebarAgents)
+        setServerPrimaryAgentId(primaryAgentId)
         setSidebarSelectedAgentId(nextSelectedAgentId)
       })
       .catch(() => {
@@ -1284,6 +1289,7 @@ export function AppSidebar() {
         }
 
         setAgents([])
+        setServerPrimaryAgentId(undefined)
         setSidebarSelectedAgentId('')
       })
       .finally(() => {
@@ -1345,6 +1351,56 @@ export function AppSidebar() {
       window.removeEventListener(AGENT_SIDEBAR_REFRESH_EVENT, handleAgentSidebarRefresh)
     }
   }, [loadSidebarData])
+
+  // Grok-like: 侧边栏点 Bot → 长期对话；创建仍走 /agents。
+  const openBotChat = (agentId?: string, sessionId?: string) => {
+    if (agentId) {
+      setSelectedAgentId(agentId)
+      setSidebarSelectedAgentId(agentId)
+    }
+    void navigate({
+      to: '/chat' as never,
+      params: {} as never,
+      search: (agentId ? { agentId, ...(sessionId ? { sessionId } : {}) } : {}) as never,
+    })
+    setMobileOpen(false)
+  }
+
+  const handleToggleBotChatExpanded = () => {
+    setBotChatExpanded((current) => {
+      const next = !current
+      writeSidebarBotChatExpanded(next)
+      return next
+    })
+  }
+
+  const handleSelectBotChatBot = (entry: SidebarBotChatEntry) => {
+    openBotChat(entry.id)
+  }
+
+  const handleSelectBotChatSession = (entry: SidebarBotChatEntry, session: SidebarBotChatSession) => {
+    openBotChat(session.agentId || entry.id, session.id)
+  }
+
+  const handleStartBotChatSession = async (entry: SidebarBotChatEntry) => {
+    if (!entry.canCreateSession || botChatCreatingSessionForId) {
+      return
+    }
+
+    setBotChatCreatingSessionForId(entry.id)
+    try {
+      const response = await runMutation(() => api.createCustomAgentChatSession(entry.id, {
+        workspaceId: currentWorkspaceId.trim() || undefined,
+      }))
+      if (!response) {
+        return
+      }
+      const createdSession = response.state.mainChatSessions.find((session) => session.customAgentId?.trim() === entry.id)
+      openBotChat(entry.id, createdSession?.id || response.state.selectedMainChatSessionId || undefined)
+    } finally {
+      setBotChatCreatingSessionForId('')
+    }
+  }
 
   const openAgentsPage = (agentId?: string) => {
     if (agentId) {
@@ -1561,36 +1617,6 @@ export function AppSidebar() {
                       onClick={item.onClick}
                     />
                   ))}
-                  {githubItems.length > 0 ? (
-                    <div className="mt-2.5 space-y-0.5 border-t border-zinc-900 pt-2.5">
-                      <SidebarExpandablePanelButton
-                        expanded={githubSectionExpanded}
-                        icon={Github}
-                        isActive={isGithubSectionActive}
-                        label={t('nav.github')}
-                        onClick={openGitHubSection}
-                      />
-                      {githubSectionExpanded ? (
-                        <div className="space-y-1 pl-5">
-                          {githubItems.map((item) => (
-                            <SidebarPanelLink
-                              key={getSidebarNavigationItemKey(item, 'github:')}
-                              currentPath={currentPath}
-                              icon={item.icon}
-                              badgeCount={item.badgeCount}
-                              isAlpha={item.isAlpha}
-                              label={item.label}
-                              path={item.path}
-                              meta={item.meta}
-                              search={item.search}
-                              isActiveOverride={item.isActiveOverride}
-                              onClick={item.onClick}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </SidebarSection>
 
                 <SidebarSection
@@ -1923,32 +1949,20 @@ export function AppSidebar() {
                   ) : null}
                 </SidebarSection>
 
-                <SidebarSection
-                  title={t('nav.agents')}
-                  isAlpha
-                  onAdd={openAgentCreate}
-                >
-                  {agents.length > 0 ? (
-                    <AgentSidebarGroups
-                      agents={agents}
-                      currentPath={currentPath}
-                      executors={executors}
-                      language={language}
-                      selectedAgentId={isInboxActive ? '' : selectedAgentId}
-                      onSelectAgent={openAgentsPage}
-                      t={t}
-                    />
-                  ) : agentsLoading ? (
-                    <div className="space-y-2 rounded-lg border border-zinc-900/70 bg-zinc-950/30 px-3 py-3">
-                      <div className="h-8 animate-pulse rounded-md bg-zinc-900/80" />
-                      <div className="h-8 animate-pulse rounded-md bg-zinc-900/60" />
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/40 px-3 py-3 text-xs text-zinc-500">
-                      {t('sidebar.noAgents')}
-                    </div>
-                  )}
-                </SidebarSection>
+                <AppSidebarBotChatSection
+                  entries={botChatEntries}
+                  loading={agentsLoading}
+                  expanded={botChatExpanded}
+                  activeBotId={activeBotChat.activeBotId}
+                  activeSessionId={activeBotChat.activeSessionId}
+                  hasUnread={chatTotalUnread > 0}
+                  creatingSessionBotId={botChatCreatingSessionForId}
+                  onToggleExpanded={handleToggleBotChatExpanded}
+                  onSelectBot={handleSelectBotChatBot}
+                  onSelectSession={handleSelectBotChatSession}
+                  onStartNewSession={(entry) => { void handleStartBotChatSession(entry) }}
+                  onCreateBot={openAgentCreate}
+                />
 
                 <section className="space-y-0.5 px-3">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-zinc-500">
@@ -1982,23 +1996,9 @@ export function AppSidebar() {
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}
-                    icon={Bot}
-                    label={t('nav.skills')}
-                    path="/skills"
-                    isAlpha
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
                     icon={Plug}
                     label={t('nav.integrations')}
                     path="/integrations"
-                  />
-                  <SidebarPanelLink
-                    currentPath={currentPath}
-                    icon={Wrench}
-                    label={t('nav.mcp')}
-                    path="/mcp"
-                    isAlpha
                   />
                   <SidebarPanelLink
                     currentPath={currentPath}
@@ -2088,20 +2088,6 @@ export function AppSidebar() {
                     onClick={item.onClick}
                   />
                 ))}
-                {githubItems.length > 0 ? (
-                  <>
-                    <Separator className="my-1 w-6 bg-zinc-900" />
-                    <SidebarRailLink
-                      key="rail-github"
-                      currentPath={currentPath}
-                      icon={Github}
-                      label={t('nav.github')}
-                      path="/review"
-                      isActiveOverride={isGithubSectionActive}
-                      onClick={openGitHubSection}
-                    />
-                  </>
-                ) : null}
                 <Separator className="my-1 w-6 bg-zinc-900" />
                 {systemItems.map((item) => (
                   <SidebarRailLink

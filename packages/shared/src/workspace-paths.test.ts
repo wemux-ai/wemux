@@ -8,7 +8,10 @@ import {
   generatePlaygroundSuffix,
   isManagedWorkspaceOwnedProjectPath,
   isManagedWorkspaceProjectPath,
+  buildBotComputerWorkspaceRoot,
   isManagedWorkspaceRepoPath,
+  isPathWithinScopeRoot,
+  resolvePathWithinScopeRoot,
 } from './workspace-paths'
 
 const createProject = (overrides: Partial<{ name: string; gitUrl: string }> = {}) => ({
@@ -181,4 +184,34 @@ test('generatePlaygroundSuffix always returns an alphanumeric string', () => {
   assert.match(generatePlaygroundSuffix(), /^[a-z0-9]{4}$/)
   assert.match(generatePlaygroundSuffix(6), /^[a-z0-9]{6}$/)
   assert.equal(generatePlaygroundSuffix(0), 'work')
+})
+
+test('bot computer workspace roots isolate two BOTs on the same Computer and workspace', () => {
+  const botA = buildBotComputerWorkspaceRoot('~/.wemux', 'computer-1', 'bot-a')
+  const botB = buildBotComputerWorkspaceRoot('~/.wemux', 'computer-1', 'bot-b')
+  assert.equal(botA, '~/.wemux/computers/computer-1/bots/bot-a')
+  assert.notEqual(botA, botB)
+
+  const worktreeA = buildWorkspaceWorktreePath(botA, { id: 'p', name: 'repo', gitUrl: 'https://example.com/repo.git' }, 'wt-1', 'workspace-1')
+  const worktreeB = buildWorkspaceWorktreePath(botB, { id: 'p', name: 'repo', gitUrl: 'https://example.com/repo.git' }, 'wt-1', 'workspace-1')
+  assert.equal(worktreeA, '~/.wemux/computers/computer-1/bots/bot-a/workspaces/workspace-1/worktrees/wt-1')
+  assert.equal(worktreeB, '~/.wemux/computers/computer-1/bots/bot-b/workspaces/workspace-1/worktrees/wt-1')
+  assert.equal(worktreeA.includes('/bot-b/'), false)
+})
+
+test('bot computer workspace root rejects unknown or traversal ids and preserves old root compatibility', () => {
+  assert.throws(() => buildBotComputerWorkspaceRoot('~/.wemux', 'unknown', 'bot-a'))
+  assert.throws(() => buildBotComputerWorkspaceRoot('~/.wemux', 'computer-1', '..'))
+  assert.equal(buildWorkspaceWorktreePath('~/.wemux', { id: 'p', name: 'repo', gitUrl: '' }, 'wt-1', 'workspace-1'), '~/.wemux/workspaces/workspace-1/worktrees/wt-1')
+})
+
+test('path containment rejects traversal and prefix siblings but accepts descendants', () => {
+  const root = '/home/user/.wemux/computers/c1/bots/b1'
+  assert.equal(isPathWithinScopeRoot(root, `${root}/workspaces/w1/repo`), true)
+  assert.equal(isPathWithinScopeRoot(root, root), true)
+  assert.equal(isPathWithinScopeRoot(root, `${root}-evil/workspaces/w1`), false)
+  assert.equal(isPathWithinScopeRoot(root, `${root}/../b2/workspaces/w1`), false)
+  assert.equal(isPathWithinScopeRoot(root, '/etc/passwd'), false)
+  assert.equal(resolvePathWithinScopeRoot(root, `${root}/workspaces/w1`), `${root}/workspaces/w1`)
+  assert.equal(resolvePathWithinScopeRoot(root, `${root}/../b2`), null)
 })

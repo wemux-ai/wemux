@@ -73,7 +73,7 @@ function SharedConversationRoute() {
           {messages.map((message, index) => (
             <div key={index} className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2.5">
               <div className="mb-1 text-[10px] text-zinc-500">
-                {message.authorName || (message.role === 'assistant' ? 'Agent' : message.role === 'user' ? '用户' : '系统')}
+                {message.authorName || (message.role === 'assistant' ? 'Bot' : message.role === 'user' ? '用户' : '系统')}
               </div>
               <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.content}</div>
             </div>

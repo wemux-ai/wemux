@@ -27,6 +27,7 @@ import { releaseExpiredInboxSnoozes } from './inbox-service'
 import { scanFeedbackEscalations } from './feedback-escalation-service'
 import { loadState } from '../storage/app-state-store'
 import { getManagedCloudGate } from './gate/managed-cloud-gate'
+import { computerControlLeaseService } from './computer-control-lease-service'
 import { enterpriseBackgroundServices } from '../extension-registry'
 
 const startManagedCloudStartupReconcile = () => {
@@ -65,6 +66,7 @@ export const startServerBackgroundServices = () => {
     await processDingtalkInboundMessage({ agentId, message, text })
   })
   automationService.startScheduler()
+  computerControlLeaseService.startSweeper()
   startEmbeddedEasyTierPublicNode()
   startCommunityUsageReporter()
   for (const service of enterpriseBackgroundServices) {
@@ -86,6 +88,7 @@ export const stopServerBackgroundServices = async () => {
   stopSlackSockets()
   stopDingtalkStreams()
   automationService.stopScheduler()
+  computerControlLeaseService.stopSweeper()
   stopCommunityUsageReporter()
   stopEmbeddedEasyTierPublicNode()
   for (const service of enterpriseBackgroundServices) {

@@ -231,8 +231,12 @@ const AppProviderInner = ({ children }: { children: ReactNode }) => {
     }
 
     const syncStateRoute = () => {
-      setStateScope(resolveCurrentAppStateScope())
-      setStateFocus(resolveCurrentAppStateFocus())
+      const nextScope = resolveCurrentAppStateScope()
+      const nextFocus = resolveCurrentAppStateFocus()
+      setStateScope((previous) => (previous === nextScope ? previous : nextScope))
+      setStateFocus((previous) => (
+        buildAppStateFocusKey(previous) === buildAppStateFocusKey(nextFocus) ? previous : nextFocus
+      ))
     }
     const originalPushState = window.history.pushState
     const originalReplaceState = window.history.replaceState
@@ -317,8 +321,22 @@ const AppProviderInner = ({ children }: { children: ReactNode }) => {
     }
 
     let cancelled = false
+    let pageHidden = false
     let reconnectTimer: number | null = null
     let abortController: AbortController | null = null
+    // 释放持续 SSE 连接，避免整页跳转/刷新时旧连接占用浏览器每源连接池导致新页面卡在加载态。
+    const handlePageHide = () => {
+      pageHidden = true
+      abortController?.abort()
+    }
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      pageHidden = false
+      cancelled = false
+      void connect()
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    window.addEventListener('pageshow', handlePageShow)
 
     const applyEvent = (rawEvent: string) => {
       if (cancelled) {
@@ -354,7 +372,7 @@ const AppProviderInner = ({ children }: { children: ReactNode }) => {
     }
 
     const scheduleReconnect = () => {
-      if (cancelled) {
+      if (cancelled || pageHidden) {
         return
       }
 
@@ -444,6 +462,8 @@ const AppProviderInner = ({ children }: { children: ReactNode }) => {
 
     return () => {
       cancelled = true
+      window.removeEventListener('pagehide', handlePageHide)
+      window.removeEventListener('pageshow', handlePageShow)
       if (reconnectTimer) {
         window.clearTimeout(reconnectTimer)
       }

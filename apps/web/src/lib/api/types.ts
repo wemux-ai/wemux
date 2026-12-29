@@ -1235,6 +1235,7 @@ export type MainChatStreamEvent = {
   status?: AgentRunningStatus
   currentStep?: string
   clientMessageId?: string
+  interaction?: import('@shared/timeline').ChatTimelineInteraction
 }
 
 export type AgentTaskRecord = {

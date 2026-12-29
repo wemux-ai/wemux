@@ -9,98 +9,30 @@ import { ArrowDownToLine, BadgeCheck, Check, RefreshCw, ShieldCheck } from 'luci
 import { useTranslation } from '../../lib/i18n/react'
 import { SupportEmailText } from '../marketing/marketing-page-layout'
 import type { Language } from '../../lib/i18n'
+import {
+  detectArch,
+  loadLiveDownloadsManifest,
+  parsePlatforms,
+  resolveDownloadsManifest,
+  type DesktopDownloadsManifest,
+  type PlatformInfo,
+  type R2DownloadFile,
+  type R2DownloadsManifest,
+} from './download-manifest'
 
-const DOWNLOAD_MANIFEST_URL = 'https://downloads.wemux.ai/desktop/downloads.json'
-const DOWNLOAD_BASE_URL = 'https://downloads.wemux.ai/desktop'
+export type { DesktopDownloadsManifest, R2DownloadFile, R2DownloadsManifest } from './download-manifest'
+
 const loginPath = '/login'
 
-export type R2DownloadFile = {
-  name: string
-  size: number
-  sha512: string
-}
-
-export type R2DownloadsManifest = {
-  version: string
-  generatedAt: string
-  files: R2DownloadFile[]
-}
-
-export type DesktopDownloadsManifest = R2DownloadsManifest
-
-type PlatformInfo = {
-  id: string
-  os: 'macos' | 'windows' | 'linux'
-  label: string
-  labelEn: string
-  arch: 'arm64' | 'x64'
-  file: R2DownloadFile
-  recommended: boolean
-  kind: 'dmg' | 'exe' | 'appimage'
-}
-
 const formatSize = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
-
-const detectOS = (): 'macos' | 'windows' | 'other' => {
-  const userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent.toLowerCase()
-  if (userAgent.includes('mac')) return 'macos'
-  if (userAgent.includes('win')) return 'windows'
-  return 'other'
-}
-
-// Browser user agents intentionally hide Apple Silicon details in most cases.
-// Keep the recommendation conservative so Intel users are never sent to an
-// incompatible build; both Mac variants remain explicit download choices.
-const detectArch = async (): Promise<'arm64' | 'x64' | null> => {
-  if (typeof navigator === 'undefined') return null
-  const userAgent = navigator.userAgent.toLowerCase()
-  if (userAgent.includes('arm') || userAgent.includes('aarch64')) return 'arm64'
-  if (userAgent.includes('intel') || userAgent.includes('x86_64')) return 'x64'
-  try {
-    const userAgentData = (navigator as Navigator & {
-      userAgentData?: { getHighEntropyValues: (hints: string[]) => Promise<{ architecture?: string }> }
-    }).userAgentData
-    const platform = userAgentData?.getHighEntropyValues
-      ? await userAgentData.getHighEntropyValues(['architecture'])
-      : null
-    if (platform?.architecture?.toLowerCase().includes('arm')) return 'arm64'
-    if (platform?.architecture?.toLowerCase().includes('86')) return 'x64'
-  } catch {
-    // Some browsers reject high entropy hints; leave the recommendation unset.
-  }
-  return null
-}
-
-const parsePlatforms = (manifest: R2DownloadsManifest, currentArch: 'arm64' | 'x64' | null): PlatformInfo[] => {
-  const currentOS = detectOS()
-  const arm64Dmg = manifest.files.find((file) => file.name.endsWith('-arm64.dmg'))
-  const x64Dmg = manifest.files.find((file) => file.name.endsWith('-x64.dmg'))
-  const windows = manifest.files.find((file) => file.name.endsWith('.exe'))
-  const linux = manifest.files.find((file) => file.name.endsWith('.AppImage'))
-
-  return [
-    arm64Dmg && {
-      id: 'macos-arm64', os: 'macos' as const, label: 'macOS · Apple Silicon', labelEn: 'macOS · Apple Silicon', arch: 'arm64' as const, file: arm64Dmg, recommended: currentOS === 'macos' && currentArch === 'arm64', kind: 'dmg' as const,
-    },
-    x64Dmg && {
-      id: 'macos-x64', os: 'macos' as const, label: 'macOS · Intel', labelEn: 'macOS · Intel', arch: 'x64' as const, file: x64Dmg, recommended: currentOS === 'macos' && currentArch === 'x64', kind: 'dmg' as const,
-    },
-    windows && {
-      id: 'windows-x64', os: 'windows' as const, label: 'Windows · x64', labelEn: 'Windows · x64', arch: 'x64' as const, file: windows, recommended: currentOS === 'windows', kind: 'exe' as const,
-    },
-    linux && {
-      id: 'linux-x64', os: 'linux' as const, label: 'Linux · AppImage', labelEn: 'Linux · AppImage', arch: 'x64' as const, file: linux, recommended: false, kind: 'appimage' as const,
-    },
-  ].filter(Boolean) as PlatformInfo[]
-}
 
 // 与首页一致的设计语言：纯黑底、白色主按钮、mono eyebrow、white/[0.07] 分隔线。
 const headerNav = [
   { href: '/', label: '首页', labelEn: 'Home' },
-  { href: '/#agents', label: 'Agent', labelEn: 'Agents' },
+  { href: '/#agents', label: 'Bot', labelEn: 'Bots' },
   { href: '/pricing', label: '定价', labelEn: 'Pricing' },
   { href: '/faq', label: '常见问题', labelEn: 'FAQ' },
-  { href: '/docs', label: '文档', labelEn: 'Docs' },
+  { href: '/docs/en/docs', label: '文档', labelEn: 'Docs' },
 ]
 
 function DownloadHeader({ language }: { language: Language }) {
@@ -135,7 +67,7 @@ function DownloadHeader({ language }: { language: Language }) {
 }
 
 function PlatformCard({ language, platform }: { language: Language; platform: PlatformInfo }) {
-  const url = `${DOWNLOAD_BASE_URL}/${encodeURIComponent(platform.file.name)}`
+  const url = platform.url
   const actionLabel = platform.kind === 'dmg' ? (language === 'zh' ? '下载 DMG' : 'Download DMG') : language === 'zh' ? '下载' : 'Download'
   return (
     <article className="group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-black/40 p-6">
@@ -190,12 +122,14 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
 
   useEffect(() => {
     let cancelled = false
-    fetch(DOWNLOAD_MANIFEST_URL, { cache: 'no-store' })
-      .then((response) => { if (!response.ok) throw new Error(`downloads.json ${response.status}`); return response.json() as Promise<R2DownloadsManifest> })
-      .then((next) => { if (!cancelled && next?.version && Array.isArray(next.files) && next.files.length > 0) { setManifest(next); setLive(true) } })
-      .catch(() => undefined)
+    loadLiveDownloadsManifest().then((liveManifest) => {
+      if (cancelled) return
+      const next = resolveDownloadsManifest(fallbackManifest, liveManifest)
+      setManifest(next.manifest)
+      setLive(next.live)
+    })
     return () => { cancelled = true }
-  }, [])
+  }, [fallbackManifest])
 
   useEffect(() => {
     let cancelled = false
@@ -226,8 +160,8 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
           </h1>
           <p className="mx-auto mt-7 max-w-3xl text-balance text-lg leading-8 text-zinc-300">
             {language === 'zh'
-              ? '无需等待下载，打开网页端即可创建任务、指挥 Agent 干活。桌面端已就绪，适合把整个工作流装进一个窗口。'
-              : 'No download required. Open the web app to create tasks and put Agents to work immediately. The desktop app is ready when you want everything in one window.'}
+              ? '无需等待下载，打开网页端即可创建任务、指挥 Bot 干活。桌面端已就绪，适合把整个工作流装进一个窗口。'
+              : 'No download required. Open the web app to create tasks and put Bots to work immediately. The desktop app is ready when you want everything in one window.'}
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
@@ -315,8 +249,13 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
               </p>
               <p>
                 {language === 'zh'
-                  ? '当前 macOS 包尚未完成 Developer ID 公证，首次安装可能需要在系统设置中允许打开。'
-                  : 'The current macOS artifacts are not yet notarized with Developer ID; macOS may ask you to allow the first launch.'}
+                  ? '当前 macOS 安装包已使用 Developer ID 签名并完成 Apple 公证，可直接安装打开。'
+                  : 'macOS installers are signed with Developer ID and notarized by Apple, so they open directly.'}
+              </p>
+              <p>
+                {language === 'zh'
+                  ? 'Windows 目前使用未签名安装包；如果系统弹出 SmartScreen 提示，请选择「更多信息」，然后点击「仍要运行」。'
+                  : 'Windows currently uses an unsigned installer; if SmartScreen prompts, choose "More info" and then "Run anyway".'}
               </p>
             </div>
           </div>

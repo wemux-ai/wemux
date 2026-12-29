@@ -13,7 +13,10 @@ test('buildDriveAttachmentToken generates a parseable token', () => {
 
 test('parseDriveAttachmentToken rejects a tampered signature', () => {
   const token = buildDriveAttachmentToken({ taskId: 'task-1', driveFileId: 'file-1' })
-  const tampered = `${token.slice(0, -2)}ff`
+  // Signature suffix is derived from the timestamp; avoid picking the suffix it already ends with.
+  const tamperedSuffix = token.endsWith('ff') ? '00' : 'ff'
+  const tampered = `${token.slice(0, -2)}${tamperedSuffix}`
+  assert.notEqual(tampered, token)
   assert.equal(parseDriveAttachmentToken(tampered), null)
 })
 

@@ -489,18 +489,18 @@ function KanbanRoute() {
           taskId: createdTask.id,
           createTask: undefined,
         }) })
-        toast.success(`Agent 已创建任务「${createdTask.title}」`)
+        toast.success(`Bot 已创建任务「${createdTask.title}」`)
         return
       }
       if (result.status === 'failed' || result.status === 'canceled') {
         setQuickCreateRecoveryDescription(request)
         navigate({ search: (current) => ({ ...current, createTask: '1' }) })
-        toast.error(result.failureMessage || 'Agent 创建失败，已将原始请求恢复到手动创建表单。')
+        toast.error(result.failureMessage || 'Bot 创建失败，已将原始请求恢复到手动创建表单。')
         return
       }
     }
 
-    toast.message('Agent 仍在创建任务，可稍后刷新任务列表查看结果。')
+    toast.message('Bot 仍在创建任务，可稍后刷新任务列表查看结果。')
   }
 
   const handleQuickCreateTask = async (payload: TaskQuickCreatePayload) => {
@@ -508,12 +508,12 @@ function KanbanRoute() {
     try {
       const response = await api.quickCreateTask(payload)
       void pollQuickCreateTask(response.creationRunId, payload.request).catch((error) => {
-        toast.error(error instanceof Error ? error.message : '读取 Agent 创建状态失败。')
+        toast.error(error instanceof Error ? error.message : '读取 Bot 创建状态失败。')
       })
-      toast.success('Agent 已开始创建任务。')
+      toast.success('Bot 已开始创建任务。')
       return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '启动 Agent 创建任务失败。')
+      toast.error(error instanceof Error ? error.message : '启动 Bot 创建任务失败。')
       return false
     } finally {
       setBusy(false)

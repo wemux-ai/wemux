@@ -26,7 +26,7 @@ const createWorkerConfig = (overrides?: Partial<WorkerConfig>): WorkerConfig => 
   ...overrides,
 })
 
-test('resolveExportedModelBindings ignores local Pi defaults when Vibemux has no Pi default model', () => {
+test('resolveExportedModelBindings ignores local Pi defaults when Vibemux has no Pi default model', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'vibemux-pi-export-'))
 
   try {
@@ -37,7 +37,7 @@ test('resolveExportedModelBindings ignores local Pi defaults when Vibemux has no
       defaultModel: 'M2.7-highspeed',
     }, null, 2)}\n`, 'utf8')
 
-    const bindings = resolveExportedModelBindings({
+    const bindings = await resolveExportedModelBindings({
       config: createWorkerConfig({
         piAgentDir: localPiDir,
       }),
@@ -51,7 +51,7 @@ test('resolveExportedModelBindings ignores local Pi defaults when Vibemux has no
   }
 })
 
-test('resolveExportedModelBindings uses Vibemux Pi default model without leaking local Pi directory', () => {
+test('resolveExportedModelBindings uses Vibemux Pi default model without leaking local Pi directory', async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'vibemux-pi-export-default-'))
 
   try {
@@ -59,7 +59,7 @@ test('resolveExportedModelBindings uses Vibemux Pi default model without leaking
     const localPiDir = path.join(root, 'pi-local-empty')
     mkdirSync(localPiDir, { recursive: true })
 
-    const bindings = resolveExportedModelBindings({
+    const bindings = await resolveExportedModelBindings({
       config: createWorkerConfig({
         piAgentDir: localPiDir,
         agentSettings: normalizeAgentSettings({
@@ -84,8 +84,8 @@ test('resolveExportedModelBindings uses Vibemux Pi default model without leaking
   }
 })
 
-test('resolveExportedModelBindings expands discovered Codex provider models into runtime bindings', () => {
-  const bindings = resolveExportedModelBindings({
+test('resolveExportedModelBindings expands discovered Codex provider models into runtime bindings', async () => {
+  const bindings = await resolveExportedModelBindings({
     config: createWorkerConfig({
       codexAuthContent: JSON.stringify({
         CODEXZH_API_KEY: 'provider-key',
@@ -125,8 +125,8 @@ test('resolveExportedModelBindings expands discovered Codex provider models into
   assert.equal(bindings[1]?.runtimeSettings?.defaultModel, 'gpt-5.5')
 })
 
-test('resolveExportedModelBindings reads OpenCode provider secrets from options', () => {
-  const bindings = resolveExportedModelBindings({
+test('resolveExportedModelBindings reads OpenCode provider secrets from options', async () => {
+  const bindings = await resolveExportedModelBindings({
     config: createWorkerConfig({
       opencodeConfigContent: JSON.stringify({
         provider: {
@@ -161,4 +161,69 @@ test('resolveExportedModelBindings reads OpenCode provider secrets from options'
   assert.equal(bindings[0]?.modelId, 'glm-5.2')
   assert.equal(bindings[0]?.baseUrl, 'https://ark.cn-beijing.volces.com/api/coding')
   assert.equal(bindings[0]?.apiToken, 'hs-test-key')
+})
+
+test('resolveExportedModelBindings exports Pi stored API keys for cross-node execution', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'vibemux-pi-export-auth-'))
+
+  try {
+    const localPiDir = path.join(root, 'pi-local')
+    mkdirSync(localPiDir, { recursive: true })
+    writeFileSync(path.join(localPiDir, 'auth.json'), `${JSON.stringify({
+      deepseek: {
+        type: 'api_key',
+        key: 'deepseek-test-key',
+      },
+    }, null, 2)}\n`, 'utf8')
+
+    const bindings = await resolveExportedModelBindings({
+      config: createWorkerConfig({ piAgentDir: localPiDir }),
+      agentType: 'Pi',
+      availableModels: [],
+    })
+
+    const deepseekBindings = bindings.filter((binding) => binding.providerId === 'deepseek')
+    assert.ok(deepseekBindings.length > 0)
+    for (const binding of deepseekBindings) {
+      assert.equal(binding.apiToken, 'deepseek-test-key')
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('resolveExportedModelBindings exports Pi API key for configured custom model fallback', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'vibemux-pi-export-custom-'))
+
+  try {
+    const localPiDir = path.join(root, 'pi-local')
+    mkdirSync(localPiDir, { recursive: true })
+    writeFileSync(path.join(localPiDir, 'auth.json'), `${JSON.stringify({
+      deepseek: {
+        type: 'api_key',
+        key: 'deepseek-custom-key',
+      },
+    }, null, 2)}\n`, 'utf8')
+
+    const bindings = await resolveExportedModelBindings({
+      config: createWorkerConfig({
+        piAgentDir: localPiDir,
+        agentSettings: normalizeAgentSettings({
+          Pi: {
+            _runtime: 'Pi' as const,
+            defaultModel: 'deepseek/deepseek-flash',
+            agentDir: '',
+          },
+        }),
+      }),
+      agentType: 'Pi',
+      availableModels: [],
+    })
+
+    const configured = bindings.find((binding) => binding.providerId === 'deepseek' && binding.modelId === 'deepseek-flash')
+    assert.ok(configured)
+    assert.equal(configured.apiToken, 'deepseek-custom-key')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

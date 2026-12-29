@@ -38,6 +38,8 @@ export type TaskRow = {
   creator_json: CreatorIdentity | null
   origin_type: Task['originType'] | null
   origin_id: string | null
+  bot_id: string | null
+  placement_json: unknown
   title: string
   description: string
   assignee_id: string | null
@@ -107,6 +109,7 @@ export type TaskRunRow = {
   agent_session_id: string | null
   execution_model: string | null
   usage_json: unknown
+  placement_json: unknown
   status: TaskRun['status']
   summary: string | null
   result_json: unknown
@@ -147,6 +150,7 @@ export type WorkspaceSessionRow = {
   agent_type: WorkspaceSession['agentType'] | null
   custom_agent_id: string | null
   custom_agent_name: string | null
+  placement_json: unknown
   agent_invocation_mode: WorkspaceSession['agentInvocationMode'] | null
   mounted_skill_names_json: unknown
   mounted_mcp_server_names_json: unknown

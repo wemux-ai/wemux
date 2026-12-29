@@ -3,28 +3,11 @@
 // [POS]: Agents 页
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { lazy, Suspense } from 'react'
-import { createFileRoute } from '@tanstack/react-router'
-import type { SettingsTab } from '../components/agents/custom-agent-detail-panel-shared'
+import { lazy, Suspense, useEffect } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { normalizeAgentsTab, type SettingsTab } from '../components/agents/custom-agent-detail-panel-shared'
 
 const AgentsPage = lazy(() => import('../components/agents/agents-page').then((module) => ({ default: module.AgentsPage })))
-
-const allowedAgentTabs = new Set<SettingsTab>([
-  'overview',
-  'model',
-  'advanced',
-  'runtime',
-  'skills',
-  'mcp',
-  'channels',
-  'workdir',
-  'files',
-  'mind',
-  'heartbeat',
-  'chat',
-  'inbox',
-  'activity',
-])
 
 export const Route = createFileRoute('/agents' as never)({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -41,9 +24,26 @@ function AgentsRoute() {
     tab?: string
     create?: string
   }
-  const requestedTab = search.tab && allowedAgentTabs.has(search.tab as SettingsTab)
-    ? search.tab === 'workdir' ? 'chat' : search.tab as SettingsTab
-    : undefined
+  const navigate = useNavigate()
+  const requestedTab: SettingsTab | undefined = normalizeAgentsTab(search.tab)
+
+  // Rewrite legacy/unknown `?tab=` in place so the address bar matches what is rendered.
+  useEffect(() => {
+    if (search.tab === undefined) {
+      return
+    }
+    if (requestedTab && search.tab === requestedTab) {
+      return
+    }
+    void navigate({
+      to: '/agents' as never,
+      search: ((previous: Record<string, unknown>) => ({
+        ...previous,
+        tab: requestedTab,
+      })) as never,
+      replace: true,
+    })
+  }, [navigate, requestedTab, search.tab])
 
   return (
     <Suspense fallback={null}>

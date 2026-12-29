@@ -5,9 +5,47 @@
 // [POS]: web 的最小跨壳适配面：渲染层不接触 Node.js 或原生模块
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
+import type {
+  ComputerApprovalStatus,
+  ComputerHostEnrollLocalRequest,
+  ComputerHostEnrollLocalResponse,
+  WorkerHostStatusResponse,
+} from '@shared/types'
+
+export interface NativeComputerHostResult<T = unknown> {
+  ok: boolean
+  unavailable?: boolean
+  statusCode?: number
+  error?: string
+  data?: T
+}
+
+export interface NativeComputerHostApprovalCode {
+  approvalCode?: string
+  approvalCodeExpiresAt?: string
+  approvalStatus?: ComputerApprovalStatus
+  computerId?: string
+  name?: string
+}
+
+export type NativeComputerHostPermissionTarget = 'screenRecording' | 'accessibility'
+
+type NativeComputerHostBridge = {
+  status?: () => Promise<unknown>
+  enable?: () => Promise<unknown>
+  getApprovalCode?: () => Promise<unknown>
+  rotateApprovalCode?: () => Promise<unknown>
+  unpair?: () => Promise<unknown>
+  openPermissionSettings?: (target: string) => Promise<unknown>
+  stop?: () => Promise<unknown>
+  emergencyStop?: () => Promise<unknown>
+  enroll?: (payload: ComputerHostEnrollLocalRequest) => Promise<unknown>
+}
+
 type NativeShellBridge = {
   platform: string
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
+  computerHost?: NativeComputerHostBridge
   onDeepLink: (listener: (urls: string[]) => void) => (() => void)
   onUpdate: (listener: (event: NativeUpdateEvent) => void) => (() => void)
 }
@@ -30,7 +68,11 @@ const getReactNativeMobileBridge = () => {
 const getNativeShellBridge = () => getElectronDesktopBridge() ?? getReactNativeMobileBridge()
 
 export const isElectronDesktopClient = () => Boolean(getElectronDesktopBridge())
-export const isReactNativeMobileClient = () => Boolean(getReactNativeMobileBridge())
+export const isReactNativeMobileClient = () => {
+  if (Boolean(getReactNativeMobileBridge())) return true
+  return typeof document !== 'undefined'
+    && document.documentElement.classList.contains('wemux-react-native-window')
+}
 
 export const isNativeClient = () => {
   if (typeof window === 'undefined') return false
@@ -146,19 +188,31 @@ export const setupNativeDeepLinkListener = (navigate: (route: string) => void): 
 
 // ---------- 桌面端自动更新桥 ----------
 
+export type NativeUpdateRestartDeferredReason = 'agent-tasks-running' | 'agent-status-unknown'
+
+export type NativeUpdateRestartDeferred = {
+  reason: NativeUpdateRestartDeferredReason
+  running?: number
+  queued?: number
+}
+
 /** 桌面端自动更新事件，type 区分阶段。 */
 export type NativeUpdateEvent =
-  | { type: 'available'; currentVersion?: string; version?: string; notes?: string }
+  | { type: 'available'; currentVersion?: string; version?: string; notes?: string; autoDownload?: boolean }
   | { type: 'none' }
   | { type: 'downloading'; received?: number; total?: number }
-  | { type: 'installed' }
-  | { type: 'error'; message?: string }
+  | { type: 'installed'; version?: string }
+  | ({ type: 'restart-deferred'; cause?: string } & NativeUpdateRestartDeferred)
+  | { type: 'restarting'; trigger?: string }
+  | { type: 'error'; message?: string; willRetry?: boolean }
 
 /** 待安装新版本信息（check_for_update / pending_update 返回） */
 export interface NativePendingUpdate {
   currentVersion: string
   version: string
   notes?: string
+  downloaded?: boolean
+  restartDeferred?: NativeUpdateRestartDeferred
 }
 
 /**
@@ -211,3 +265,106 @@ export const restartNativeApp = (): void => {
   }
   void invoke('restart_app')
 }
+
+// ---------- 桌面端本机 Computer Host 窄桥 ----------
+
+export const normalizeNativeComputerHostResult = <T,>(value: unknown): NativeComputerHostResult<T> => {
+  if (value && typeof value === 'object' && typeof (value as { ok?: unknown }).ok === 'boolean') {
+    return value as NativeComputerHostResult<T>
+  }
+  return { ok: false, error: 'invalid response from desktop shell' }
+}
+
+const invokeNativeComputerHost = async <T,>(
+  command: string,
+  args: Record<string, unknown> | undefined,
+  callBridge?: (host: NativeComputerHostBridge) => Promise<unknown> | undefined,
+): Promise<NativeComputerHostResult<T>> => {
+  if (!isElectronDesktopClient() || typeof window === 'undefined') {
+    return { ok: false, unavailable: true, error: 'desktop client unavailable' }
+  }
+  const bridge = getElectronDesktopBridge()
+  if (!bridge) {
+    return { ok: false, unavailable: true, error: 'desktop client unavailable' }
+  }
+  try {
+    const host = bridge.computerHost
+    const bridgeCall = host && callBridge ? callBridge(host) : undefined
+    const raw = bridgeCall ? await bridgeCall : await bridge.invoke(command, args)
+    return normalizeNativeComputerHostResult<T>(raw)
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+export const getComputerHostNativeStatus = () => invokeNativeComputerHost<WorkerHostStatusResponse>(
+  'computer_host_status',
+  undefined,
+  (host) => host.status?.(),
+)
+
+export const enableComputerHostNative = () => invokeNativeComputerHost<WorkerHostStatusResponse>(
+  'computer_host_enable',
+  undefined,
+  (host) => host.enable?.(),
+)
+
+export const getComputerHostNativeApprovalCode = () => invokeNativeComputerHost<NativeComputerHostApprovalCode>(
+  'computer_host_get_approval_code',
+  undefined,
+  (host) => host.getApprovalCode?.(),
+)
+
+export const rotateComputerHostNativeApprovalCode = () => invokeNativeComputerHost<{
+  approvalCode?: string
+  expiresAt?: string
+}>(
+  'computer_host_rotate_approval_code',
+  undefined,
+  (host) => host.rotateApprovalCode?.(),
+)
+
+export const unpairComputerHostNative = () => invokeNativeComputerHost<{
+  ok?: boolean
+  status?: WorkerHostStatusResponse
+}>(
+  'computer_host_unpair',
+  undefined,
+  (host) => host.unpair?.(),
+)
+
+export const openComputerHostPermissionSettingsNative = (target: NativeComputerHostPermissionTarget) =>
+  invokeNativeComputerHost<{ target?: string; url?: string }>(
+    'computer_host_open_permission_settings',
+    { target },
+    (host) => host.openPermissionSettings?.(target),
+  )
+
+export const stopComputerHostNative = () => invokeNativeComputerHost<{
+  ok?: boolean
+  status?: WorkerHostStatusResponse
+}>(
+  'computer_host_stop',
+  undefined,
+  (host) => host.stop?.(),
+)
+
+export const emergencyStopComputerHostNative = () => invokeNativeComputerHost<{
+  ok?: boolean
+  status?: WorkerHostStatusResponse
+  runtime?: string
+}>(
+  'computer_host_emergency_stop',
+  undefined,
+  (host) => host.emergencyStop?.(),
+)
+
+export const enrollComputerHostNative = (payload: ComputerHostEnrollLocalRequest) =>
+  invokeNativeComputerHost<ComputerHostEnrollLocalResponse>(
+    'computer_host_enroll',
+    { ...payload },
+    (host) => host.enroll?.(payload),
+  )

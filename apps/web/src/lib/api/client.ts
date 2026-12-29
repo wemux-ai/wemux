@@ -209,9 +209,17 @@ export const request = async <T>(path: string, init?: RequestInit): Promise<T> =
 
   if (!response.ok) {
     const text = await response.text()
-    const error = new Error(text ? extractErrorMessage(text) : `Request failed: ${response.status}`) as Error & { status?: number }
-    // 附加 HTTP status，供调用方精确判断（如 403 未归属/无权限）
+    const error = new Error(text ? extractErrorMessage(text) : `Request failed: ${response.status}`) as Error & { status?: number; code?: string }
+    // 附加 HTTP status / 后端错误码，供调用方精确判断（如 403 未归属/无权限）
     error.status = response.status
+    try {
+      const payload = JSON.parse(text) as { code?: unknown }
+      if (typeof payload.code === 'string' && payload.code.trim()) {
+        error.code = payload.code.trim()
+      }
+    } catch {
+      // Non-JSON error bodies only expose status/message.
+    }
     throw error
   }
 

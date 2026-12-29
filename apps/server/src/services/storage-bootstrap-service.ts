@@ -29,6 +29,8 @@ import { initWorkspaceShareStore } from '../storage/postgres/workspace-share-sto
 import { loadState, saveTaskAndWait } from '../storage/app-state-store'
 import { initBetterAuth } from './better-auth-service'
 import { previewSessionService } from './preview-session-service'
+import { computerDesktopSessionService } from './computer-desktop-session-service'
+import { computerControlLeaseService } from './computer-control-lease-service'
 import { startStorageChangeSync } from './storage-change-sync-service'
 import { normalizeLegacyTaskCommentAuthors } from './task-comment-service'
 import { migrateLegacyTaskChatQueuesFromMeta } from '../control-plane/task-chat-service'
@@ -87,6 +89,8 @@ export const bootstrapStorage = async () => {
   await initTaskChatQueueStore()
   await migrateLegacyTaskChatQueuesFromMeta()
   await previewSessionService.bootstrap()
+  await computerDesktopSessionService.closeActiveSessionsOnStartup()
+  await computerControlLeaseService.recoverServerRestart()
   recoverStaleTaskChatRuntimeAfterBootstrap()
   await startStorageChangeSync()
 

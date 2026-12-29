@@ -29,7 +29,7 @@ const projects: Project[] = [
   },
   {
     id: 'project-beta',
-    name: 'Agent Sandbox',
+    name: 'Bot Sandbox',
     gitUrl: 'git@github.com:demo/agent-sandbox.git',
     createdAt: now,
     updatedAt: now,
@@ -47,7 +47,7 @@ const messages: ChatMessage[] = [
   {
     id: crypto.randomUUID(),
     role: 'assistant',
-    content: '我是 Agent 体系入口。告诉我需求，我会帮你拆解任务、选择合适的 Agent，并把任务推进到待确认。',
+    content: '我是 Bot 体系入口。告诉我需求，我会帮你拆解任务、选择合适的 Bot，并把任务推进到待确认。',
     createdAt: now,
   },
   buildAssistantReply(seedProgressTask),

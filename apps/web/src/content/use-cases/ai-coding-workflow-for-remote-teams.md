@@ -51,3 +51,5 @@ That helps remote teams:
 - maintain a clearer human review path
 
 For remote engineering organizations, that is the workflow upgrade that matters most.
+
+It is also a core part of the broader [AI-native organization OS](/blog/what-is-an-ai-native-organization-os) story.

@@ -25,6 +25,7 @@ import { useTheme } from '../theme-provider'
 import { FieldBlock, MenuPanel, SettingsMenuList, type SettingsMenuId, type SettingsPageProps, StatCard } from './settings-page-shared'
 import { useSettingsPageState } from './use-settings-page-state'
 import { WorkspaceAdminPanel } from './workspace-admin-panel'
+import { AppBehaviorPanel } from './app-behavior-panel'
 import { getSettingsSection } from './commercial-settings-gate'
 
 export type { SettingsPageProps } from './settings-page-shared'
@@ -519,6 +520,13 @@ export function SettingsPage({
           ) : null}
 
           {activeMenu === 'workspaceOpen' ? workspaceOpenPanel : null}
+
+          {activeMenu === 'thisComputer' ? (
+            <AppBehaviorPanel
+              isMobile={isMobile}
+              onBack={isMobile ? () => setMobileView('menu') : undefined}
+            />
+          ) : null}
 
           {activeMenu === 'localNetworkAccess' ? (
             <MenuPanel

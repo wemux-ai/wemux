@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; img-src 'self' blob: data:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wemux Host Remote Spike - Viewer</title>
+    <link rel="stylesheet" href="./spike.css" />
+  </head>
+  <body class="viewer-body">
+    <div class="viewer-shell">
+      <header>
+        <h1>Host Remote Spike - Viewer</h1>
+        <div>
+          <span id="host-badge" class="badge warn">host offline</span>
+          <span id="lease-badge" class="badge warn">no control</span>
+          <span id="ws-status" class="badge warn">connecting</span>
+        </div>
+      </header>
+
+      <main class="viewer-main">
+        <div id="stage" class="stage">
+          <canvas id="canvas" tabindex="0"></canvas>
+          <div id="stage-empty" class="stage-empty">Waiting for host frames...</div>
+        </div>
+
+        <aside class="viewer-side">
+          <section class="panel">
+            <h2>Control lease</h2>
+            <dl>
+              <dt>Viewer</dt>
+              <dd id="viewer-id">-</dd>
+              <dt>Controller</dt>
+              <dd id="controller-id">none</dd>
+              <dt>Reason</dt>
+              <dd id="lease-reason">-</dd>
+            </dl>
+            <div class="actions">
+              <button id="request-control" class="primary" disabled>Request control</button>
+              <button id="release-control" disabled>Release control</button>
+            </div>
+            <p id="control-hint" class="hint toast">Waiting for session...</p>
+          </section>
+
+          <section class="panel">
+            <h2>Stream stats</h2>
+            <dl>
+              <dt>Resolution</dt>
+              <dd id="stream-resolution">-</dd>
+              <dt>FPS / frames</dt>
+              <dd id="stream-fps">0.0 / 0</dd>
+              <dt>Bitrate</dt>
+              <dd id="stream-bitrate">-</dd>
+              <dt>Dropped</dt>
+              <dd id="stream-dropped">0</dd>
+              <dt>Encode p50/p95 ms</dt>
+              <dd id="stream-encode">-</dd>
+              <dt>Render p50/p95 ms</dt>
+              <dd id="stream-render">-</dd>
+              <dt>E2E p50/p95 ms</dt>
+              <dd id="stream-e2e">-</dd>
+              <dt>RTT p50/p95 ms</dt>
+              <dd id="stream-rtt">-</dd>
+              <dt>Decode errors</dt>
+              <dd id="stream-errors">0</dd>
+            </dl>
+          </section>
+
+          <section class="panel">
+            <h2>Host status</h2>
+            <dl>
+              <dt>Capture</dt>
+              <dd id="host-capture">-</dd>
+              <dt>Permissions</dt>
+              <dd id="host-permissions">-</dd>
+              <dt>Message</dt>
+              <dd id="host-message">-</dd>
+            </dl>
+          </section>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="./viewer-renderer.js"></script>
+  </body>
+</html>

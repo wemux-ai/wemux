@@ -16,6 +16,8 @@ type AuthContextType = {
 
 const AuthContext = createContext<AuthContextType | null>(null)
 
+const AUTH_ME_TIMEOUT_MS = 10_000
+
 let pendingAuthMeRequest: Promise<{ user?: User } | null> | null = null
 
 const fetchAuthMe = (storedToken: string) => {
@@ -23,8 +25,12 @@ const fetchAuthMe = (storedToken: string) => {
     return pendingAuthMeRequest
   }
 
+  const controller = new AbortController()
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), AUTH_ME_TIMEOUT_MS)
+
   pendingAuthMeRequest = fetch(resolveApiUrl('/api/auth/me'), {
     headers: { Authorization: `Bearer ${storedToken}` },
+    signal: controller.signal,
   })
     .then(async (res) => {
       if (!res.ok) {
@@ -34,6 +40,7 @@ const fetchAuthMe = (storedToken: string) => {
       return await res.json() as { user?: User }
     })
     .finally(() => {
+      globalThis.clearTimeout(timeoutId)
       pendingAuthMeRequest = null
     })
 
@@ -100,7 +107,16 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         setToken(null)
       }
     } catch {
-      // 网络不可达时不强制登出，保留本地缓存
+      // 网络不可达/超时不强制登出：回退到本地缓存的用户，避免卡在加载态或被踢回登录页。
+      try {
+        const cachedUser = JSON.parse(storedUser) as User
+        if (cachedUser?.id) {
+          setUser(cachedUser)
+          setToken(storedToken)
+        }
+      } catch {
+        localStorage.removeItem('user')
+      }
     } finally {
       setLoading(false)
     }

@@ -111,7 +111,7 @@ export function WorkspaceGroupsView({
       {!hasAnyMember ? (
         <div className="flex h-full items-center justify-center p-6">
           <div className="rounded-xl border border-dashed border-zinc-800 bg-zinc-950/70 px-6 py-8 text-center text-xs text-zinc-500">
-            该组织暂无成员或 Agent 数据。
+            该组织暂无成员或 Bot 数据。
           </div>
         </div>
       ) : (

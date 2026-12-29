@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { Bot, Copy, Link2, Loader2, Plus, Send, Trash2, User as UserIcon } from 'lucide-react'
 import type { DriveFilePermissionRecord, DriveFileRecord, DriveFileShareRecord, DrivePermissionPrincipalType } from '@shared/types'
 import { api } from '../../lib/api'
+import { shortActorId } from '../../lib/editor-labels'
 import type { TaskSummary } from '../../lib/api/methods/tasks'
 import { Button } from '../ui/button'
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
@@ -69,7 +70,7 @@ export function DrivePermissionDialog({
   const displayName = useCallback((kind: DrivePermissionPrincipalType, id: string) => {
     if (kind === 'workspace') return id
     const options = kind === 'agent' ? agentOptions : userOptions
-    return options.find((o) => o.value === id)?.label ?? id
+    return options.find((o) => o.value === id)?.label ?? shortActorId(id)
   }, [userOptions, agentOptions])
 
   const ownerName = useMemo(() => {
@@ -175,7 +176,7 @@ export function DrivePermissionDialog({
         <div className="space-y-2 border-t border-zinc-800 px-5 pb-1 pt-3">
           <p className="text-xs font-medium text-zinc-300">添加协作者</p>
           <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
-            {([['user', '用户'], ['agent', 'Agent']] as Array<['user' | 'agent', string]>).map(([kind, label]) => (
+            {([['user', '用户'], ['agent', 'Bot']] as Array<['user' | 'agent', string]>).map(([kind, label]) => (
               <button
                 key={kind}
                 className={cn(
@@ -188,7 +189,7 @@ export function DrivePermissionDialog({
           </div>
           <div className="flex items-end gap-2">
             <div className="flex-1 space-y-1">
-              <Label className="text-[10px] text-zinc-500">{principalType === 'user' ? '选择用户' : '选择 Agent'}</Label>
+              <Label className="text-[10px] text-zinc-500">{principalType === 'user' ? '选择用户' : '选择 Bot'}</Label>
               <SearchableSelect
                 value={principalId}
                 options={principalType === 'user' ? userOptions : agentOptions}
@@ -427,11 +428,11 @@ export function DriveShareDialog({
           </div>
         )}
 
-        {/* 分享到聊天（8a：Drive 引用附件，Agent 可读原文件） */}
+        {/* 分享到聊天（8a：Drive 引用附件，Bot 可读原文件） */}
         <div className="mt-3 space-y-2 border-t border-zinc-800 pt-3">
           <p className="text-xs font-medium text-zinc-300">分享到聊天</p>
           <p className="text-[11px] text-zinc-500">
-            发送到会话（引用，不复制内容）：会话中的 Agent 可直接读取该文件。
+            发送到会话（引用，不复制内容）：会话中的 Bot 可直接读取该文件。
           </p>
           <div className="flex items-center gap-0.5 rounded-md border border-zinc-800 bg-zinc-950 p-0.5">
             {([['task', '任务'], ['main-chat', '主聊天'], ['group-chat', '群聊']] as Array<[ChatTargetKind, string]>).map(([kind, label]) => (

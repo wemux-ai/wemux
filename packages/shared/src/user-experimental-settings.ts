@@ -10,6 +10,7 @@ export type ExperimentalFeatureFlag =
   | 'railway'
   | 'brain'
   | 'meetingListening'
+  | 'hostComputer'
 
 // 注册表：UI 渲染顺序 + normalize/默认值循环的唯一数据源
 // 新增 flag 时：在这里加 key + 在 interface 加字段（两处同步）
@@ -20,7 +21,10 @@ export const EXPERIMENTAL_FEATURE_FLAG_KEYS: ExperimentalFeatureFlag[] = [
   'railway',
   'brain',
   'meetingListening',
+  'hostComputer',
 ]
+
+import { z } from 'zod'
 
 export interface UserExperimentalSettings {
   browserUse: boolean
@@ -29,7 +33,13 @@ export interface UserExperimentalSettings {
   railway: boolean
   brain: boolean
   meetingListening: boolean
+  hostComputer: boolean
 }
+
+/** PUT /api/auth/me/experimental-settings 的更新契约（从注册表生成，避免新增 flag 时漏字段）。 */
+export const experimentalSettingsUpdateSchema = z.object(
+  Object.fromEntries(EXPERIMENTAL_FEATURE_FLAG_KEYS.map((key) => [key, z.boolean().optional()])),
+) as z.ZodType<Partial<Record<ExperimentalFeatureFlag, boolean>>>
 
 export const defaultUserExperimentalSettings = (): UserExperimentalSettings =>
   Object.fromEntries(EXPERIMENTAL_FEATURE_FLAG_KEYS.map((key) => [key, false])) as unknown as UserExperimentalSettings

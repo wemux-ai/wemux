@@ -15,6 +15,7 @@ import {
   resolveCollaborationWorkspaceId,
 } from '../lib/collaboration-workspace'
 import { useTranslation } from '../lib/i18n/react'
+import { useTrustedLocalComputerIdentities } from '../lib/local-computer-identity'
 import { useExecutorRuntimeData } from '../lib/use-executor-runtime-data'
 import {
   buildWorkerRunCommand,
@@ -38,6 +39,7 @@ function ExecutionRoute() {
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
   const { state, busy, runMutation } = useApp()
+  const { identities: trustedLocalIdentities } = useTrustedLocalComputerIdentities()
   // executors/managedCloudRuntime 复用共享的 react-query 缓存和轮询，
   // 避免和 dashboard、workspaces 页面各自发起独立的 listExecutors/getManagedCloudRuntime 请求。
   const {
@@ -270,6 +272,10 @@ function ExecutionRoute() {
       onCancelTask={(taskId) => runMutation(() => api.cancelDistributedTask(taskId))}
       onRetryTask={(taskId) => runMutation(() => api.retryDistributedTask(taskId))}
       onTakeoverTask={(taskId, nodeId) => runMutation(() => api.takeoverDistributedTask(taskId, nodeId))}
+      trustedLocalIdentities={trustedLocalIdentities}
+      onRefreshExecutors={() => {
+        void refreshExecutors(true)
+      }}
     />
   )
 }

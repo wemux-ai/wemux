@@ -56,3 +56,26 @@ test('requirements are normalized into backlog by the shared creation service', 
   assert.equal(task.requirementType, 'requirement')
   assert.equal(task.status, 'backlog')
 })
+
+test('chat-style task.create defaults to todo, a kanban column status', () => {
+  const task = createTaskRecord({
+    project,
+    actingUserId: 'user-1',
+    creator,
+    description: 'Ship the landing page copy',
+  })
+  const kanbanColumnStatuses = ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'blocked']
+  assert.equal(task.status, 'todo')
+  assert.equal(kanbanColumnStatuses.includes(task.status), true)
+})
+
+test('explicit backlog status stays on the backlog kanban column', () => {
+  const task = createTaskRecord({
+    project,
+    actingUserId: 'user-1',
+    creator,
+    description: 'Park this idea',
+    status: 'backlog',
+  })
+  assert.equal(task.status, 'backlog')
+})

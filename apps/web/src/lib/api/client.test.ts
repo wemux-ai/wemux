@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { authFetch, extractErrorMessage, resolveMediaUrl, wemuxTokenStillValid } from './client'
+import { authFetch, extractErrorMessage, request, resolveMediaUrl, wemuxTokenStillValid } from './client'
 
 const createStorageMock = () => {
   const store = new Map<string, string>()
@@ -167,6 +167,28 @@ test('authFetch：携带失效 token 的 401 仍会强制登出并跳转 /login'
     assert.equal(browser.location.href, '/login')
     assert.equal(browser.sessionStorage._store.get('vibemux_auth_forced_logout'), '1')
     assert.equal(browser.localStorage.getItem('auth_token'), null)
+  } finally {
+    globalThis.fetch = originalFetch
+    browser.restore()
+  }
+})
+
+test('request attaches backend error code and status for computer approval errors', async () => {
+  const browser = installBrowserGlobals()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    code: 'computer_not_approved',
+    message: '电脑尚未通过所有者批准，不能开启远程桌面或敏感入口。',
+  }), { status: 403, headers: { 'content-type': 'application/json' } })
+  try {
+    await assert.rejects(
+      () => request('/api/computers/computer-1/desktop-sessions', { method: 'POST', body: '{}' }),
+      (error: Error & { status?: number; code?: string }) => (
+        error.status === 403
+        && error.code === 'computer_not_approved'
+        && error.message.includes('尚未通过所有者批准')
+      ),
+    )
   } finally {
     globalThis.fetch = originalFetch
     browser.restore()

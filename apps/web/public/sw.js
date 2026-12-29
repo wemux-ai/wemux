@@ -36,13 +36,13 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api') || url.pathname.startsWith('/ws')) return
 
   if (request.mode === 'navigate') {
+    // HTML 与路由/查询强相关：只做网络直取，不在线时回退到已安装的应用壳。
+    // 不能把不同深链的 HTML 统一写入 '/' 缓存键，否则刷新深链会命中错误的 SSR 文档。
     event.respondWith(
-      fetch(request)
-        .then((response) => cacheIfOk('/', response))
-        .catch(async () => {
-          const cached = await caches.match('/')
-          return cached || Response.error()
-        }),
+      fetch(request).catch(async () => {
+        const cached = await caches.match('/')
+        return cached || Response.error()
+      }),
     )
     return
   }

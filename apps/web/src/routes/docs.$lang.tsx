@@ -5,18 +5,29 @@
 
 import { createFileRoute, notFound, Outlet } from '@tanstack/react-router'
 import { buildDocsLandingUrl, isDocsLocale, type DocsLocale } from '@shared/docs-content'
+import { buildDocsAlternateHeadLinks } from '@shared/docs-seo'
+import { getDocsModel } from '../lib/docs/docs-source'
 import { buildMarketingHead } from '../lib/marketing-site'
 
 export const Route = createFileRoute('/docs/$lang')({
   head: ({ params }) => {
     const { lang } = params
     const locale: DocsLocale = isDocsLocale(lang) ? lang : 'en'
+    const path = buildDocsLandingUrl(locale)
+    const alternateLinks = isDocsLocale(lang)
+      ? buildDocsAlternateHeadLinks(path, {
+        en: getDocsModel('en'),
+        zh: getDocsModel('zh'),
+      })
+      : []
+
     return buildMarketingHead({
+      alternateLinks,
       description:
         locale === 'zh'
-          ? 'Wemux（AI 编程交付平台）文档：协调真实仓库、Worker、分支、日志与审核流程。'
-          : 'Wemux documentation: an AI coding delivery platform that orchestrates work across real repositories, workers, branches, logs, and review flows.',
-      path: buildDocsLandingUrl(locale),
+          ? 'Wemux（AI 原生组织操作系统）文档：协调真实仓库、Worker、分支、日志与审核流程。'
+          : 'Wemux documentation: the AI-Native Operating System for your organization, orchestrating work across real repositories, workers, branches, logs, and review flows.',
+      path,
       title: locale === 'zh' ? 'Wemux 文档' : 'Wemux Docs',
     })
   },

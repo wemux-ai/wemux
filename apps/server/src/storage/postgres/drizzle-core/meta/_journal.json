@@ -22,6 +22,76 @@
       "when": 1788464579595,
       "tag": "0002_motionless_marrow",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797590710607,
+      "tag": "0003_bent_thunderbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797592985649,
+      "tag": "0004_ambiguous_green_goblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797736087211,
+      "tag": "0005_computer_bot_bindings",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797858367313,
+      "tag": "0006_bot_runtime_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797931585188,
+      "tag": "0007_flaky_ultron",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797932000000,
+      "tag": "0008_t87_phase0_docs_sheets_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797933000000,
+      "tag": "0009_t87_doc_mvp",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797938000000,
+      "tag": "0010_t87_sheet_mvp",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798449450914,
+      "tag": "0011_bot_attribution_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798453478270,
+      "tag": "0012_bot_approval_requests",
+      "breakpoints": true
     }
   ]
 }

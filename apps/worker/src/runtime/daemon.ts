@@ -1,6 +1,6 @@
 /**
- * [INPUT]: Paired worker config, local runtime capabilities, control-plane messages, and task assignments.
- * [OUTPUT]: Long-lived worker daemon lifecycle, executor connection, task execution, and status reporting.
+ * [INPUT]: Paired worker config, local runtime capabilities, control-plane messages, task assignments, and local intake pause state.
+ * [OUTPUT]: Long-lived worker daemon lifecycle, executor connection, task execution, intake-paused assignment/prompt rejection, and status reporting.
  * [POS]: Primary worker runtime coordinator; local server readiness precedes control-plane connection.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,7 +14,7 @@ import { getWorkerVersion } from '../core/app-root'
 import { getWorkerHome, loadWorkerConfig } from '../core/config'
 import { getLocalWorkerConsoleUrl } from '../core/local-console'
 import { mergeWorkerRoutingLabels } from '../core/runtime-cloud-url'
-import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
+import { getWorkerRuntimeState, isWorkerIntakePaused, setWorkerIntakePaused, updateWorkerRuntimeState } from '../core/runtime-state'
 import { ensureWorkspaceLayout } from '../core/workspace'
 import { startLocalWorkerServer } from '../local-api/server'
 import { previewIngressController } from '../preview-ingress/controller'
@@ -39,6 +39,7 @@ import { getWorkerMeshStatus, loadWorkerMeshRuntimeConfig, refreshWorkerMeshRunt
 import { registerLocalTerminalDirectStore } from './local-terminal-direct'
 import { PersistentTerminalSessionStore } from './persistent-terminal-session'
 import { getWorkerSshPublicKey } from './ssh-key'
+import { buildHostReportCapabilities, buildWorkerReportedCapabilities, disposeHostRuntime, stopHostRuntime } from '../host/host-manager'
 import { openTerminalSession, runTerminalCommand, terminateAllBackgroundTerminalCommands } from './terminal-session'
 import { startTaskLifecycle } from './task-lifecycle'
 import type { WorkerConnection } from './types'
@@ -235,6 +236,7 @@ export const runWorkerDaemon = async () => {
     requestWorkerUpdateExit?.()
   }
   ensureWorkspaceLayout(config.workspaceRoot)
+  setWorkerIntakePaused(false)
   const localServer = await startLocalWorkerServer({ optional: true, rejectDuplicateExecutor: true })
   let activeLocalServerPort = localServer.port
   const localServerInstanceId = localServer.instanceId
@@ -495,6 +497,7 @@ export const runWorkerDaemon = async () => {
     terminalSessions.detachPersistentAndCloseOthers()
     await terminateAllBackgroundTerminalCommands()
     await shutdownOpencodeServers()
+    await disposeHostRuntime()
 
     connection?.socket?.close(1000, reason || `worker shutdown: ${signal}`)
     daemonController.connection?.socket?.close(1000, reason || `worker shutdown: ${signal}`)
@@ -751,7 +754,7 @@ export const runWorkerDaemon = async () => {
   const buildExecutorRegisterMessage = (): ExecutorToControlPlaneMessage => ({
     type: 'executor.register',
     executorId: config.executorId!,
-    capabilities: config.capabilities,
+    capabilities: buildWorkerReportedCapabilities(config),
     labels: config.labels,
     workspaceRoot: config.workspaceRoot,
     maxConcurrency: config.maxConcurrency,
@@ -774,6 +777,7 @@ export const runWorkerDaemon = async () => {
       executorId: config.executorId!,
       includeClosing: true,
     }),
+    host: buildHostReportCapabilities(),
   })
 
   const buildExecutorHeartbeatMessage = (at: string): ExecutorToControlPlaneMessage => ({
@@ -798,6 +802,7 @@ export const runWorkerDaemon = async () => {
       executorId: config.executorId!,
       includeClosing: true,
     }),
+    host: buildHostReportCapabilities(),
   })
 
   const scheduleReconnect = (reason: string) => {
@@ -920,6 +925,7 @@ export const runWorkerDaemon = async () => {
               terminalSessions.clearClientAttachments({ executorId: config.executorId })
             }
             controlPlaneHandler?.abortActivePrompts()
+            void stopHostRuntime('control_plane_disconnected', { notify: false })
             previewTunnelManager.closeAll('control plane websocket error')
             connection = null
             daemonController.connection = null
@@ -936,6 +942,7 @@ export const runWorkerDaemon = async () => {
               terminalSessions.clearClientAttachments({ executorId: config.executorId })
             }
             controlPlaneHandler?.abortActivePrompts()
+            void stopHostRuntime('control_plane_disconnected', { notify: false })
             previewTunnelManager.closeAll('control plane websocket closed')
             connection = null
             daemonController.connection = null
@@ -971,6 +978,7 @@ export const runWorkerDaemon = async () => {
             runningTaskIds = taskIds
           },
           isDrainingForUpdate: () => updateDrainRequested,
+          isIntakePaused: () => isWorkerIntakePaused(),
           syncRuntimeState,
           drainExecutionQueue,
           promptQueueState,

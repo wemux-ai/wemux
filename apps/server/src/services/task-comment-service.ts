@@ -405,7 +405,7 @@ export const resolveTaskCommentMentions = (params: {
         targetName: candidate.targetId,
         status: 'blocked',
         message: candidate.targetType === 'agent_group'
-          ? 'Agent group 不存在或当前用户不是群成员。'
+          ? 'Bot group 不存在或当前用户不是群成员。'
           : '@all 当前不可用。',
       })
       continue
@@ -427,7 +427,7 @@ export const resolveTaskCommentMentions = (params: {
         targetId: candidate.targetId,
         targetName: candidate.targetId,
         status: 'blocked',
-        message: access?.message || '被提及的 Agent 不存在。',
+        message: access?.message || '被提及的 Bot 不存在。',
       })
       continue
     }
@@ -449,7 +449,7 @@ export const resolveTaskCommentAgentRoute = (_task: Task, comment: TaskComment) 
   return { ids: [], triggerKind: 'none' as const }
 }
 
-export const previewTaskCommentEvent = (
+export const previewTaskCommentEvent = async (
   task: Task,
   author: TaskCommentAuthor,
   comment: TaskComment,
@@ -466,14 +466,14 @@ export const previewTaskCommentEvent = (
     if (author.type === 'agent' && author.id === agentId) continue
 
     const agent = getAgent(agentId)
-    const readiness = resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
+    const readiness = await resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
     if (!agent || !readiness.ok) {
       outcomes.push({
         targetType: 'agent',
         targetId: agentId,
         targetName: agent?.name ?? agentId,
         status: 'blocked',
-        message: readiness.ok ? '目标 Agent 不存在。' : readiness.message,
+        message: readiness.ok ? '目标 Bot 不存在。' : readiness.message,
       })
       continue
     }
@@ -542,20 +542,20 @@ export const publishTaskCommentEvent = async (
         targetId: agentId,
         targetName: getAgent(agentId)?.name ?? agentId,
         status: 'blocked',
-        message: '该 Agent 是本条评论的作者，无需再通知自己。',
+        message: '该 Bot 是本条评论的作者，无需再通知自己。',
       })
       continue
     }
 
     const agent = getAgent(agentId)
-    const readiness = resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
+    const readiness = await resolveAgentDispatchReadiness(agentId, author.type === 'user' ? author.id : undefined)
     if (!agent || !readiness.ok) {
       outcomes.push({
         targetType: 'agent',
         targetId: agentId,
         targetName: agent?.name ?? agentId,
         status: 'blocked',
-        message: readiness.ok ? '目标 Agent 不存在。' : readiness.message,
+        message: readiness.ok ? '目标 Bot 不存在。' : readiness.message,
       })
       continue
     }

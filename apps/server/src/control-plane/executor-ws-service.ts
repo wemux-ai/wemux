@@ -95,6 +95,8 @@ import {
   pendingTerminalSessionLists,
   pendingTerminalLocalAttachTickets,
   pendingTelemetryRequests,
+  pendingRuntimeEnvironmentProbes,
+  pendingRuntimeEnvironmentUpgrades,
   pendingTerminalRequests,
   pendingWorktreeCleanups,
   pendingWorktreeEnsures,
@@ -378,6 +380,18 @@ export const executorWsService = {
       clearTimeout(pending.timer)
       pending.reject(new Error('执行器已断开连接。'))
       pendingDoctorRequests.delete(requestId)
+    }
+    for (const [requestId, pending] of pendingRuntimeEnvironmentProbes.entries()) {
+      if (pending.executorId !== executorId) continue
+      clearTimeout(pending.timer)
+      pending.reject(new Error('执行器已断开连接。'))
+      pendingRuntimeEnvironmentProbes.delete(requestId)
+    }
+    for (const [requestId, pending] of pendingRuntimeEnvironmentUpgrades.entries()) {
+      if (pending.executorId !== executorId) continue
+      clearTimeout(pending.timer)
+      pending.reject(new Error('执行器已断开连接。'))
+      pendingRuntimeEnvironmentUpgrades.delete(requestId)
     }
     for (const [requestId, pending] of pendingDirectoryBrowses.entries()) {
       if (pending.executorId !== executorId) continue

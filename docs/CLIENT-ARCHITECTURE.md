@@ -58,7 +58,19 @@ cd apps/mobile/android
 
 The generated project signs with a debug keystore, which is fine for local testing. For a production-grade build, configure your own release keystore in `android/app/build.gradle`.
 
-iOS on device/simulator: open `apps/mobile/ios/Wemux.xcworkspace` in Xcode, select your own development team under Signing & Capabilities, then run the `Wemux` scheme.
+To build a standalone debug APK that embeds the JS bundle and launches without Metro, opt in to the debug bundle config plugin:
+
+```bash
+WEMUX_MOBILE_EMBED_DEBUG_BUNDLE=1 EXPO_PUBLIC_WEMUX_APP_URL=https://wemux.ai/chat \
+  pnpm --dir apps/mobile exec expo prebuild --platform android --no-install
+cd apps/mobile/android && ./gradlew :app:assembleDebug
+```
+
+`pnpm typecheck` at the repo root includes the mobile app; mobile-only checks are available as `pnpm typecheck:mobile` and `pnpm test:mobile`.
+
+GitHub Actions workflow `.github/workflows/mobile-ci.yml` runs mobile typecheck and unit tests, then prebuilds Android and runs `:app:assembleDebug` on Ubuntu with Node.js 22, pnpm 10.24.0, JDK 17, Android SDK 36, build-tools 36.0.0, NDK 27.1.12297006 and CMake 3.22.1. The meeting-listening native module fetches pinned `llama.cpp` and `moss-transcribe.cpp` revisions with CMake `FetchContent`, so the first build needs outbound GitHub access; CI caches Gradle, the CMake/NDK native build, Android SDK native packages and Expo CLI state. The workflow embeds the JS bundle into the debug APK, defaults its URL to `https://wemux.ai/chat` (overridable from `workflow_dispatch`), signs with the generated debug keystore without release secrets, and uploads the APK as a short-lived Actions artifact. It does not publish binaries to any external download site or store.
+
+iOS on device/simulator: open `apps/mobile/ios/Wemux.xcworkspace` in Xcode, select your own development team under Signing & Capabilities, then run the `Wemux` scheme. See `apps/mobile/TESTFLIGHT.md` for the iOS simulator smoke checklist and TestFlight / App Store prerequisites.
 
 ```bash
 pnpm build:mobile      # expo export: static renderer bundle into apps/mobile/dist

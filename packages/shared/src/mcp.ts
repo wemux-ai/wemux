@@ -261,6 +261,7 @@ const buildBuiltinVibemuxServer = (params: {
   executorToken?: string
   actingUserId?: string
   runtimeAgentId?: string
+  workspaceId?: string
 }) => {
   if (!params.executorToken?.trim()) {
     return null
@@ -275,6 +276,9 @@ const buildBuiltinVibemuxServer = (params: {
   }
   if (params.runtimeAgentId?.trim()) {
     headers['x-vibemux-runtime-agent'] = params.runtimeAgentId.trim()
+  }
+  if (params.workspaceId?.trim()) {
+    headers['x-wemux-workspace'] = params.workspaceId.trim()
   }
 
   return {

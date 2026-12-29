@@ -47,7 +47,7 @@ const CHANNEL_FIELDS: Record<AgentChannelKey, ChannelField[]> = {
   ],
   wecom: [
     { key: 'wecomCorpId', label: 'Corp ID', placeholder: 'ww...' },
-    { key: 'wecomAgentId', label: 'Agent ID', placeholder: '1000002' },
+    { key: 'wecomAgentId', label: 'Bot ID', placeholder: '1000002' },
     { key: 'wecomSecret', label: 'Secret', placeholder: '自建应用密钥', password: true },
     { key: 'wecomCallbackToken', label: '回调 Token', placeholder: '回调 URL 校验' },
     { key: 'wecomEncodingAesKey', label: 'EncodingAESKey', placeholder: '43 位密钥', password: true },
@@ -148,7 +148,7 @@ export function ChannelConfigDialog({ channel, open, onOpenChange, draft, onDraf
             </div>
           ) : null}
           {deepLinkError ? <p className="text-xs text-rose-300">{deepLinkError}</p> : null}
-          <p className="text-xs text-zinc-600">打开链接并点 Start，聊天即绑定到该 Agent，无需手动查 Chat ID。</p>
+          <p className="text-xs text-zinc-600">打开链接并点 Start，聊天即绑定到该 Bot，无需手动查 Chat ID。</p>
         </div>
       )
     }

@@ -14,6 +14,7 @@ import { workspacesMethods } from './methods/workspaces'
 import { modelsMethods } from './methods/models'
 import { chatMethods } from './methods/chat'
 import { executorsMethods } from './methods/executors'
+import { computersMethods } from './methods/computers'
 import { identityMethods } from './methods/identity'
 import { teamsMethods } from './methods/teams'
 import { agentsMethods } from './methods/agents'
@@ -22,6 +23,10 @@ import { feedbackMethods } from './methods/feedback'
 import { miscMethods } from './methods/misc'
 import { getCommercialApiMethods } from './commercial-api-gate'
 import { driveMethods } from './methods/drive'
+import { documentMethods } from './methods/documents'
+import { docMethods } from './methods/docs'
+import { sheetMethods } from './methods/sheets'
+import { baseMethods } from './methods/bases'
 import { overviewMethods } from './methods/overview'
 import { searchMethods } from './methods/search'
 import { profileMethods } from './methods/profiles'
@@ -54,11 +59,16 @@ export const api = {
   ...modelsMethods,
   ...chatMethods,
   ...executorsMethods,
+  ...computersMethods,
   ...identityMethods,
   ...teamsMethods,
   ...agentsMethods,
   ...skillsMethods,
   ...driveMethods,
+  ...documentMethods,
+  ...docMethods,
+  ...sheetMethods,
+  ...baseMethods,
   ...overviewMethods,
   ...searchMethods,
   ...profileMethods,

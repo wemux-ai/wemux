@@ -81,7 +81,7 @@ const shortId = (id: string) => (id.length > 10 ? id.slice(0, 8) : id)
 
 const requestJson = async <T,>(path: string): Promise<T> => {
   const response = await fetch(resolveApiUrl(path), { headers: getAuthHeaders() })
-  if (!response.ok) throw new Error(`Agent Inbox request failed: ${response.status}`)
+  if (!response.ok) throw new Error(`Bot Inbox request failed: ${response.status}`)
   return response.json() as Promise<T>
 }
 
@@ -137,7 +137,7 @@ const reasonLabel: Record<InboxItem['reason'], string> = {
   workspace_failed: '工作区失败',
   workspace_needs_input: '工作区等待输入',
   status_changed: '状态变化',
-  handoff_requested: 'Agent 交接',
+  handoff_requested: 'Bot 交接',
   handoff_returned: '交接回执',
   quick_create: '快速建任务',
   generic_event: '产品事件',
@@ -171,7 +171,7 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
           : response.groups[0]?.groupKey ?? ''
       ))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '无法读取 Agent Inbox。')
+      setError(cause instanceof Error ? cause.message : '无法读取 Bot Inbox。')
     } finally {
       if (!quiet) setLoading(false)
     }
@@ -219,9 +219,16 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
 
   useEffect(() => {
     let cancelled = false
+    let pageHidden = false
     let timer: number | undefined
     let controller: AbortController | undefined
+    const handlePageHide = () => {
+      pageHidden = true
+      controller?.abort()
+    }
+    window.addEventListener('pagehide', handlePageHide)
     const connect = async () => {
+      if (cancelled || pageHidden) return
       controller = new AbortController()
       try {
         const response = await fetch(resolveApiUrl(`/api/agents/${encodeURIComponent(agentId)}/inbox/stream`), {
@@ -243,11 +250,12 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
       } catch {
         // Reconnect below.
       }
-      if (!cancelled) timer = window.setTimeout(() => void connect(), 1_500)
+      if (!cancelled && !pageHidden) timer = window.setTimeout(() => void connect(), 1_500)
     }
     void connect()
     return () => {
       cancelled = true
+      window.removeEventListener('pagehide', handlePageHide)
       controller?.abort()
       if (timer) window.clearTimeout(timer)
     }
@@ -504,7 +512,7 @@ export function CustomAgentInboxPanel({ agentId }: { agentId: string }) {
                 {attempts.length === 0 ? (
                   <div className="flex items-center gap-2 py-3 text-xs text-zinc-600">
                     {selectedItem.kind === 'observe' ? <CircleDot className="h-4 w-4" /> : <TriangleAlert className="h-4 w-4 text-rose-500" />}
-                    {selectedItem.kind === 'observe' ? '仅知悉项目，没有唤醒 Agent。' : '没有关联执行记录，派发可能异常。'}
+                    {selectedItem.kind === 'observe' ? '仅知悉项目，没有唤醒 Bot。' : '没有关联执行记录，派发可能异常。'}
                   </div>
                 ) : (
                   <div className="space-y-1.5">

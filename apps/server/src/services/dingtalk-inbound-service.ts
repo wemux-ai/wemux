@@ -50,19 +50,19 @@ export const processDingtalkInboundMessage = async ({
 }): Promise<DingtalkInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const dingtalk = readCustomAgentConfig(agent.config).channels.dingtalk
   if (!dingtalk.enabled || !dingtalk.appKey.trim() || !dingtalk.appSecret.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用钉钉渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用钉钉渠道。' } }
   }
   if (wasHandled(agentId, message.msgId)) return { ok: true, ignored: true, reason: 'duplicate' }
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
-  const session = ensureAgentChannelSession({
+  const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
     ownerUserId,
@@ -73,10 +73,6 @@ export const processDingtalkInboundMessage = async ({
     externalUserId: message.senderStaffId,
     externalChatId: message.conversationId || message.senderStaffId,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     appKey: dingtalk.appKey.trim(),
     appSecret: dingtalk.appSecret.trim(),
@@ -99,7 +95,7 @@ export const processDingtalkInboundMessage = async ({
       if (!result.ok) console.error('[dingtalk] Failed to reply to inbound message:', result.message)
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[dingtalk] Failed to generate inbound response:', error)
       const result = await sendDingtalkOtMessage({
         ...config,

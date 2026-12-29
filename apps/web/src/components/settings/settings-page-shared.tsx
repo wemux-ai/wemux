@@ -52,7 +52,7 @@ export type SettingsPageProps = {
 }
 
 export type RuntimeTabId = 'OpenCode' | 'Codex' | 'ClaudeCode' | 'Pi'
-export type SettingsMenuId = 'profile' | 'connections' | 'security' | 'git' | 'workspace' | 'workspaceOpen' | 'runtime' | 'usage' | 'notifications' | 'localNetworkAccess' | 'desktop' | 'floatingChat' | 'apiTokens' | 'experimental' | 'appearance'
+export type SettingsMenuId = 'profile' | 'connections' | 'security' | 'git' | 'workspace' | 'workspaceOpen' | 'runtime' | 'usage' | 'notifications' | 'localNetworkAccess' | 'thisComputer' | 'desktop' | 'floatingChat' | 'apiTokens' | 'experimental' | 'appearance'
 
 export const buildRuntimeTabs = (): Array<{ id: RuntimeTabId; label: string; badgeLabel?: string }> => [
   { id: 'Pi', label: 'Pi' },
@@ -226,6 +226,7 @@ export function SettingsMenuList({
     experimental: <FlaskConical className="h-4 w-4" />,
     appearance: <Palette className="h-4 w-4" />,
     localNetworkAccess: <Network className="h-4 w-4" />,
+    thisComputer: <Monitor className="h-4 w-4" />,
     desktop: <Monitor className="h-4 w-4" />,
     floatingChat: <Bot className="h-4 w-4" />,
   }

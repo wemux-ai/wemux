@@ -189,6 +189,8 @@ export interface CustomAgentConfig {
   notes: string
   enabled: boolean
   archived: boolean
+  /** User-designated Main/primary Bot for coordination. At most one per owner. */
+  isPrimary: boolean
   canWriteFiles: boolean
   canRunCommands: boolean
   delegatePreset: CustomAgentDelegatePreset
@@ -386,6 +388,7 @@ const customAgentConfigSchema = z.object({
   notes: z.string().trim().max(4000).default(''),
   enabled: z.boolean().default(true),
   archived: z.boolean().default(false),
+  isPrimary: z.boolean().default(false),
   canWriteFiles: z.boolean().default(true),
   canRunCommands: z.boolean().default(true),
   delegatePreset: z.enum(CUSTOM_AGENT_DELEGATE_PRESETS).default('custom'),
@@ -509,7 +512,7 @@ const customAgentConfigSchema = z.object({
 })
 
 const customAgentTransferAgentSchema = z.object({
-  name: z.string().trim().max(80).default('Imported Agent'),
+  name: z.string().trim().max(80).default('Imported Bot'),
   type: z.literal('custom').default('custom'),
   endpoint: z.string().trim().max(4000).nullable().optional().transform((value) => value?.trim() || null),
   config: z.unknown().transform((value) => normalizeCustomAgentConfig(value)),
@@ -536,14 +539,14 @@ const customAgentTemplatePackageSchema = z.object({
     app: z.string().trim().min(1).default('wemux'),
   }).default({ app: 'wemux' }),
   template: z.object({
-    name: z.string().trim().max(80).default('Agent Template'),
+    name: z.string().trim().max(80).default('Bot Template'),
     summary: z.string().trim().max(240).default(''),
     description: z.string().trim().max(4000).default(''),
     category: z.enum(CUSTOM_AGENT_CATEGORIES).default('general'),
     tags: z.array(z.string()).default([]).transform((value) => normalizeStringList(value, 24, 32)),
   }),
   draft: z.object({
-    name: z.string().trim().max(80).default('Agent Copy'),
+    name: z.string().trim().max(80).default('Bot Copy'),
     endpoint: z.string().trim().max(4000).nullable().optional().transform((value) => value?.trim() || null),
     config: z.unknown().transform((value) => normalizeCustomAgentConfig(value)),
   }),
@@ -576,6 +579,7 @@ export const normalizeCustomAgentConfig = (value: unknown): CustomAgentConfig =>
     notes: toTrimmedString(record.notes, 4000),
     enabled: typeof record.enabled === 'boolean' ? record.enabled : undefined,
     archived: typeof record.archived === 'boolean' ? record.archived : undefined,
+    isPrimary: typeof record.isPrimary === 'boolean' ? record.isPrimary : undefined,
     canWriteFiles: true,
     canRunCommands: true,
     delegatePreset: record.delegatePreset,
@@ -662,8 +666,8 @@ export const createCustomAgentTemplatePackage = (
   },
 ): CustomAgentTemplatePackage => {
   const config = readCustomAgentConfig(agent.config)
-  const templateName = options?.templateName?.trim() || `${agent.name.trim() || 'Agent'} Template`
-  const draftName = options?.draftName?.trim() || `${agent.name.trim() || 'Agent'} Copy`
+  const templateName = options?.templateName?.trim() || `${agent.name.trim() || 'Bot'} Template`
+  const draftName = options?.draftName?.trim() || `${agent.name.trim() || 'Bot'} Copy`
 
   return customAgentTemplatePackageSchema.parse({
     kind: 'vibemux-custom-agent-template',
@@ -847,4 +851,31 @@ export const matchesCustomAgentScope = (
     (projectId && config.projectIds.includes(projectId))
     || workspaceIds.some((workspaceId) => config.workspaceIds.includes(workspaceId)),
   )
+}
+
+export type PrimaryAgentCandidate = {
+  id: string
+  type: string
+  createdAt: string
+  config: Record<string, unknown>
+}
+
+const comparePrimaryAgentAge = (
+  left: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+  right: Pick<PrimaryAgentCandidate, 'id' | 'createdAt'>,
+) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id)
+
+/**
+ * Resolve the user's Main Bot id. Shared by the web sidebar "主" badge and the server coordinator prompt.
+ * Saved config.customAgent.isPrimary wins (oldest marked one if several); otherwise the oldest enabled custom agent.
+ * Excludes type=main and disabled/archived agents. Callers pass the owner's agents (server: selectUserAgents).
+ */
+export const resolvePrimaryAgentId = (agents: readonly PrimaryAgentCandidate[]): string => {
+  const candidates = agents
+    .filter((agent) => agent.type.trim().toLowerCase() !== 'main')
+    .filter((agent) => isCustomAgentEnabled(readCustomAgentConfig(agent.config)))
+
+  const marked = candidates.filter((agent) => readCustomAgentConfig(agent.config).isPrimary)
+  const pool = marked.length > 0 ? marked : candidates
+  return [...pool].sort(comparePrimaryAgentAge)[0]?.id ?? ''
 }

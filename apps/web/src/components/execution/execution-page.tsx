@@ -1,15 +1,21 @@
+// [INPUT]: Execution center state, executor/workspace data, trusted local identities, and task/node actions.
+// [OUTPUT]: Workstation management page with node Mesh/detail views and embedded My Computers management.
+// [POS]: `/execution` page surface; composes node and computer management without owning worker/control-plane logic.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { useEffect, useMemo, useState } from 'react'
 import { Cloud, PauseCircle, PlayCircle, ShieldCheck, Wallet } from 'lucide-react'
 import { ExecutionLogCenter } from '../execution-log-center'
 import { ExecutionExecutorTerminalPage } from './execution-executor-terminal-page'
 import { ExecutorsTab } from './execution-executors-tab'
+import { ComputersPage } from '../computers/computers-page'
 import { BindingsTab } from './execution-bindings-tab'
 import { TabButton, type TabId } from './execution-shared'
 import { TasksTab } from './execution-tasks-tab'
 import { formatDate } from '../../lib/utils'
 import { useTranslation } from '../../lib/i18n/react'
 import { useSidebar } from '../ui/sidebar'
-import type { ClusterNode, DistributedTask, ExecutionCenter, ExecutorRecord, Project, ProjectBinding, Task } from '@shared/types'
+import type { ClusterNode, DistributedTask, ExecutionCenter, ExecutorRecord, Project, ProjectBinding, Task, TrustedLocalExecutorIdentity } from '@shared/types'
 import type { TaskGitPullRequestResult } from '@shared/task-git-ops'
 import type { CollaborationWorkspace, ManagedCloudRuntimeStatus, ManagedCloudUsageResponse } from '../../lib/api'
 import type { WorkerLocalInstallTarget, WorkerRunMode } from '../../lib/worker-connect-command'
@@ -65,6 +71,8 @@ export function ExecutionPage({
   onCancelTask,
   onRetryTask,
   onTakeoverTask,
+  trustedLocalIdentities = [],
+  onRefreshExecutors,
 }: {
   executionCenter: ExecutionCenter
   projects: Project[]
@@ -125,6 +133,8 @@ export function ExecutionPage({
   onCancelTask: (taskId: string) => void
   onRetryTask: (taskId: string) => void
   onTakeoverTask: (taskId: string, nodeId?: string) => void
+  trustedLocalIdentities?: TrustedLocalExecutorIdentity[]
+  onRefreshExecutors?: () => void | Promise<void>
 }) {
   const { t } = useTranslation()
   const { isMobile } = useSidebar()
@@ -352,7 +362,16 @@ export function ExecutionPage({
             onRefreshExecutor={onRefreshExecutor}
             onDeleteExecutor={onDeleteExecutor}
             onShutdownExecutor={onShutdownExecutor}
+            trustedLocalIdentities={trustedLocalIdentities}
           />
+          <div className="mt-6 border-t border-zinc-800/80 pt-5">
+            <ComputersPage
+              embedded
+              onComputersChanged={() => {
+                void onRefreshExecutors?.()
+              }}
+            />
+          </div>
         </div>
       )}
 

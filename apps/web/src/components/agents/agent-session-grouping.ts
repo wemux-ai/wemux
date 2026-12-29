@@ -5,6 +5,8 @@
  * [POS]: Agent 详情页会话左栏的纯逻辑层，与渲染解耦以便单测。
  */
 import type { MainChatSession } from '@shared/types'
+import { normalizePersistedChatContent } from '@shared/user-facing-error'
+import { getCurrentLanguage } from '../../lib/i18n'
 
 export type AgentSessionSourceKind = 'web' | 'feishu' | 'telegram' | 'channel'
 export type AgentSessionSourceFilter = 'all' | AgentSessionSourceKind
@@ -64,16 +66,20 @@ export const isAgentSessionEmpty = (session: MainChatSession): boolean => {
 }
 
 const resolveSessionPreview = (session: MainChatSession): string => {
+  const language = getCurrentLanguage()
   const messages = session.messages ?? []
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const content = messages[index]?.content?.trim()
+    const message = messages[index]
+    const content = message?.content?.trim()
     if (content) {
-      return content
+      return message?.role === 'assistant'
+        ? normalizePersistedChatContent(content, language)
+        : content
     }
   }
 
   // Summarized list payloads carry no messages, only the derived preview.
-  return session.latestMessagePreview?.trim() ?? ''
+  return normalizePersistedChatContent(session.latestMessagePreview?.trim() ?? '', language)
 }
 
 const matchesSessionQuery = (session: MainChatSession, normalizedQuery: string): boolean => {

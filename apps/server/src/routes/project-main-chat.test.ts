@@ -3,10 +3,24 @@ import test from 'node:test'
 import type { AppState, MainChatSession } from '@shared/types'
 import {
   buildMainChatMissingWorkingDirectoryMessage,
+  MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
+  normalizeMainChatPersistedReply,
   removeMainChatSessionsForDeletedAgent,
   resolveFallbackOnlineExecutor,
+  resolveMainChatExecutorTarget,
   validateMainChatSessionCwdOnExecutor,
 } from './project-main-chat'
+
+test('executor-unavailable message is actionable and never leaks internal runtime config', () => {
+  assert.match(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /执行节点/)
+  assert.match(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /连接电脑|官方云节点/)
+  assert.doesNotMatch(MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE, /VIBEMUX_|boxlite-cli|Managed cloud runtime provider/i)
+})
+
+test('legacy persisted executor-unavailable assistant messages normalize to the friendly hint', () => {
+  const legacy = '当前没有可用的执行节点（Managed cloud runtime provider is disabled. Set VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER=boxlite-cli and restart），请先连接一个执行器后再试。'
+  assert.equal(normalizeMainChatPersistedReply(legacy, '你好'), MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE)
+})
 
 test('resolveFallbackOnlineExecutor picks the first online executor', () => {
   const executors = [
@@ -24,6 +38,46 @@ test('resolveFallbackOnlineExecutor returns null when nothing is online', () => 
   ]
   assert.equal(resolveFallbackOnlineExecutor(executors), null)
   assert.equal(resolveFallbackOnlineExecutor([]), null)
+})
+
+test('resolveMainChatExecutorTarget prefers an explicit local executor over session cloud binding', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'local-exec',
+    isExecutorAvailable: (executorId) => executorId === 'local-exec',
+  })
+
+  assert.deepEqual(target, { kind: 'executor', executorId: 'local-exec', source: 'preferred-local' })
+})
+
+test('resolveMainChatExecutorTarget keeps a session bound to a local executor', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'local-session-exec',
+    isExecutorAvailable: (executorId) => executorId === 'local-session-exec',
+  })
+
+  assert.deepEqual(target, { kind: 'executor', executorId: 'local-session-exec', source: 'session' })
+})
+
+test('resolveMainChatExecutorTarget fails instead of falling through to cloud when the preferred local is unavailable', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'offline-local',
+    isExecutorAvailable: () => false,
+  })
+
+  assert.deepEqual(target, { kind: 'local-unavailable', executorId: 'offline-local' })
+})
+
+test('resolveMainChatExecutorTarget ignores managed cloud ids passed as local preference', () => {
+  const target = resolveMainChatExecutorTarget({
+    sessionExecutorId: 'managed-cloud:auto',
+    preferredLocalExecutorId: 'managed-cloud-node',
+    isExecutorAvailable: () => true,
+    isManagedCloudExecutorId: (executorId) => executorId === 'managed-cloud-node',
+  })
+
+  assert.deepEqual(target, { kind: 'managed-cloud-auto' })
 })
 
 test('removeMainChatSessionsForDeletedAgent clears deleted Agent sessions and selects a remaining session', () => {
@@ -86,4 +140,16 @@ test('buildMainChatMissingWorkingDirectoryMessage includes the recovery hint', (
 
   assert.match(message, /当前会话绑定的工作目录/)
   assert.match(message, /请先在该节点准备仓库/)
+})
+
+test('normalizeMainChatPersistedReply replaces raw Pi missing-key errors with friendly guidance', () => {
+  const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/wemux-worker/node_modules/@mariozechner/pi-coding-agent/docs/providers.md .../models.md'
+  const reply = normalizeMainChatPersistedReply(raw, '你好', true)
+  assert.equal(reply, '当前模型还没有配置可用的 API 密钥，请到「设置 → 模型」里配置后再重试。')
+  assert.doesNotMatch(reply, /\/opt\/|node_modules|providers\.md|\/login/i)
+})
+
+test('normalizeMainChatPersistedReply leaves normal assistant replies intact', () => {
+  const reply = '已为你检查项目结构，主要入口在 apps/web/src/routes/chat.tsx。'
+  assert.equal(normalizeMainChatPersistedReply(reply, '看看项目', true), reply)
 })

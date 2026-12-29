@@ -1,11 +1,13 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { isCustomAgentEnabled, readCustomAgentConfig } from '@shared/custom-agent'
 import { sortMainChatSessions } from '@shared/main-chat-session'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
 import type { ChatTranscriptTurn } from '../../components/chat/chat-transcript'
 import { getAgentAvatarAccent } from '../../lib/agent-avatar'
 import { getCurrentLanguage, type Language } from '../../lib/i18n'
 import type { ChatAgentStatus, ChatBubbleMessage, ChatTimelineEntry } from './chat-route-types'
 import type { AgentRecord } from '../../lib/api'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import type { AgentRunningStatus, AppState, MainChatSession, ToolCall } from '@shared/types'
 
 export const PRIMARY_CHAT_AGENT_ID = '__primary_agent__'
@@ -52,6 +54,45 @@ export const resolveEffectiveMainChatExecutorId = (
   return session?.executorId?.trim() || resolveAgentDefaultExecutorId(agent)
 }
 
+/**
+ * Desktop no longer auto-binds Bot sessions to the local worker. Binding only happens
+ * when the caller explicitly selects the local computer (or the Bot has an active bound computer).
+ */
+export const shouldBindMainChatSessionToLocalWorker = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  sessionExecutorId?: string
+  explicitLocalSelection?: boolean
+}) => {
+  const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
+  if (!params.isDesktopClient || !localWorkerExecutorId || params.explicitLocalSelection !== true) {
+    return false
+  }
+
+  return (params.sessionExecutorId?.trim() || '') !== localWorkerExecutorId
+}
+
+/**
+ * New sessions follow server-side Bot placement by default. Only an explicit executor
+ * selection is written at creation time; desktop never forces the local worker.
+ */
+export const resolveMainChatSessionCreateExecutorId = (params: {
+  isDesktopClient: boolean
+  localWorkerExecutorId?: string
+  inheritedExecutorId?: string
+  explicitExecutorId?: string
+  isExecutorVisible?: (executorId: string) => boolean
+}) => {
+  const explicitExecutorId = params.explicitExecutorId?.trim() || ''
+  if (!explicitExecutorId) {
+    return ''
+  }
+  if (params.isExecutorVisible && !params.isExecutorVisible(explicitExecutorId)) {
+    return ''
+  }
+  return explicitExecutorId
+}
+
 export const getAgentInitials = (name: string) => {
   const normalized = name.trim()
   if (!normalized) {
@@ -73,7 +114,7 @@ export const getAgentAvatarClassName = (seed: string) => {
 export const getMainChatAgentDisplayName = (
   language: Language = getCurrentLanguage(),
 ) => {
-  return text(language, 'Agent', 'Agent')
+  return text(language, 'Bot', 'Bot')
 }
 
 export const getMainChatAgentDisplaySubtitle = (
@@ -102,8 +143,8 @@ export const createWelcomeMessage = (
   role: 'assistant',
   content: text(
     language,
-    '我是 Agent。直接说需求、问进度，或者让我帮你创建任务。',
-    'I am Agent. Tell me what you need, ask for progress, or ask me to create a task.',
+    '我是 Bot。直接说需求、问进度，或者让我帮你创建任务。',
+    'I am Bot. Tell me what you need, ask for progress, or ask me to create a task.',
   ),
   createdAt: new Date().toISOString(),
   timelineOrder: 1,
@@ -267,13 +308,29 @@ export type MainChatAgentSessionDigest = {
  */
 export const getMainChatSessionPreview = (
   session: Partial<Pick<MainChatSession, 'messages' | 'latestMessagePreview'>>,
+  language: Language = getCurrentLanguage(),
 ) => {
+  const isSystemUnavailableError = (content: string) => (
+    normalizeUserFacingError(content, { language, mode: 'auto' }).category === 'executor_unavailable'
+  )
   const latestMessage = [...(session.messages ?? [])]
     .reverse()
-    .find((message) => message.role === 'assistant' || message.role === 'user')
-  return latestMessage?.content.replace(/\s+/g, ' ').trim()
-    || session.latestMessagePreview?.replace(/\s+/g, ' ').trim()
+    .find((message) => (
+      (message.role === 'assistant' || message.role === 'user')
+      && message.content.trim().length > 0
+      && !(message.role === 'assistant' && isSystemUnavailableError(message.content))
+    ))
+  const fallbackPreview = session.latestMessagePreview?.trim() || ''
+  const rawPreview = latestMessage?.content.replace(/\s+/g, ' ').trim()
+    || (fallbackPreview && !isSystemUnavailableError(fallbackPreview) ? fallbackPreview.replace(/\s+/g, ' ').trim() : '')
     || ''
+  if (!rawPreview) {
+    return ''
+  }
+  if (latestMessage && latestMessage.role !== 'assistant' && session.messages?.length) {
+    return rawPreview
+  }
+  return normalizePersistedChatContent(rawPreview, language).replace(/\s+/g, ' ').trim()
 }
 
 /**
@@ -282,6 +339,7 @@ export const getMainChatSessionPreview = (
  */
 export const buildMainChatAgentSessionDigests = (
   sessions: readonly MainChatSession[],
+  language: Language = getCurrentLanguage(),
 ): Record<string, MainChatAgentSessionDigest> => {
   const digests: Record<string, MainChatAgentSessionDigest> = {}
   const latestMsByAgentId: Record<string, number> = {}
@@ -296,7 +354,7 @@ export const buildMainChatAgentSessionDigests = (
     digests[agentId] = {
       sessionCount: (existing?.sessionCount ?? 0) + 1,
       summary: isNewer
-        ? getMainChatSessionPreview(session) || session.title.trim()
+        ? getMainChatSessionPreview(session, language) || session.title.trim()
         : existing.summary,
       updatedAt: isNewer ? timestamp : existing.updatedAt,
     }
@@ -316,6 +374,9 @@ export const buildMessagesFromSession = (
   if (session?.messages && session.messages.length > 0) {
     return session.messages.map((message, index) => ({
       ...message,
+      content: message.role === 'assistant'
+        ? normalizePersistedChatContent(message.content, language)
+        : message.content,
       // Persisted main-chat history should reopen as static content. The live
       // stream state only exists in local route state during an active reply.
       streaming: false,
@@ -341,15 +402,8 @@ export const normalizeChatErrorMessage = (
   message: string,
   language: Language = getCurrentLanguage(),
 ) => {
-  if (message.includes('does not support image input')) {
-    return text(
-      language,
-      '当前模型不支持图片输入，请移除图片后重试，或切换到支持图片的模型。',
-      'The current model does not support image input. Remove the images and retry, or switch to a model that supports images.',
-    )
-  }
-
-  return message
+  const normalized = normalizeUserFacingError(message, { language, mode: 'auto' })
+  return normalized.message
 }
 
 export const consumeLeadingUserEcho = (remainingEcho: string, incoming: string) => {
@@ -384,8 +438,8 @@ export const consumeLeadingUserEcho = (remainingEcho: string, incoming: string) 
 }
 
 const getSessionRoleLabels = (language: Language) => [
-  text(language, '协调 Agent', 'Coordinator Agent'),
-  text(language, 'Agent', 'Agent'),
+  text(language, '协调 Bot', 'Coordinator Bot'),
+  text(language, 'Bot', 'Bot'),
   text(language, '技术负责人', 'Tech Lead'),
   text(language, '需求分析师', 'Requirements Analyst'),
   text(language, '交付协调', 'Delivery Coordinator'),
@@ -524,6 +578,32 @@ export const upsertToolTimelineEntry = (
 
   return previous.map((entry, index) => {
     return index === existingIndex ? { ...entry, toolCall } : entry
+  })
+}
+
+export const upsertInteractionTimelineEntry = (
+  previous: ChatTimelineEntry[],
+  interaction: ChatTimelineInteraction,
+  timelineOrder: number,
+): ChatTimelineEntry[] => {
+  const existingIndex = previous.findIndex((entry) => {
+    return entry.kind === 'interaction' && entry.interaction.id === interaction.id
+  })
+  if (existingIndex === -1) {
+    return [
+      ...previous,
+      {
+        id: `interaction-${interaction.id}`,
+        kind: 'interaction',
+        createdAt: new Date().toISOString(),
+        timelineOrder,
+        interaction,
+      },
+    ]
+  }
+
+  return previous.map((entry, index) => {
+    return index === existingIndex ? { ...entry, interaction } : entry
   })
 }
 

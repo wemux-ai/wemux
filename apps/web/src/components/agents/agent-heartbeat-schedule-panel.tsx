@@ -188,7 +188,7 @@ export function AgentHeartbeatSchedulePanel({ agentId }: { agentId: string }) {
         title={tr(language, '定时心跳', 'Scheduled Heartbeat')}
         description={tr(
           language,
-          '按计划定时唤醒 Agent 巡检收件箱与待办。每次唤醒都会消耗模型 token，建议从低频开始（默认每天一次，间隔不低于 5 分钟）。',
+          '按计划定时唤醒 Bot 巡检收件箱与待办。每次唤醒都会消耗模型 token，建议从低频开始（默认每天一次，间隔不低于 5 分钟）。',
           'Wake the agent on a schedule to check its inbox and pending work. Every wake-up consumes model tokens; start low-frequency (daily by default, min 5-minute interval).',
         )}
       />

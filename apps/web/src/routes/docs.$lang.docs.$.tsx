@@ -11,6 +11,7 @@ import {
   type DocsLocale,
   type DocsPage,
 } from '@shared/docs-content'
+import { buildDocsAlternateHeadLinks } from '@shared/docs-seo'
 import { DocsChrome, DocsPageContent } from '../lib/docs/docs-route-shell'
 import { getDocsIndex, getDocsModel, getDocsPageBySlugs } from '../lib/docs/docs-source'
 import { DocsPrevNext, DocsToc } from '../lib/docs/docs-layout'
@@ -30,6 +31,10 @@ export const Route = createFileRoute('/docs/$lang/docs/$')({
       })
     }
     return buildMarketingHead({
+      alternateLinks: buildDocsAlternateHeadLinks(page.url, {
+        en: getDocsModel('en'),
+        zh: getDocsModel('zh'),
+      }),
       description: page.description ?? page.title,
       path: page.url,
       title: `${page.title} — Wemux Docs`,

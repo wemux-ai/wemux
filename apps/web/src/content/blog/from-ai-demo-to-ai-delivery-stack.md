@@ -50,4 +50,4 @@ Wemux sits in the part of the stack that becomes painful once a team moves past 
 - preserve logs and branch outputs
 - let humans inspect and continue the flow
 
-That framing also creates better SEO positioning. Wemux should attract teams searching for AI delivery, AI coding workflow, AI execution infrastructure, and multi-machine coding operations, not only broad “AI code generator” traffic.
+More on the operating layer: [what an AI-native organization OS is](/blog/what-is-an-ai-native-organization-os), and [how teams put it to work](/use-cases/ai-native-organization-os).

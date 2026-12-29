@@ -139,7 +139,7 @@ export const executeTaskOnWorkspace = async (params: ExecuteTaskOnWorkspaceInput
     defaults: params.state.config.workspaceExecutionDefaults,
   })
   if (!executionPreference) {
-    return { ok: false, status: 400, message: '当前工作区没有可用的执行配置。请先在模型设置中选择默认执行节点、Coding Agent 和模型。' }
+    return { ok: false, status: 400, message: '当前工作区没有可用的执行配置。请先在模型设置中选择默认执行节点、Coding Bot 和模型。' }
   }
   const selectedAgentType = executionPreference.agentType
   const requestedExecutionModel = executionPreference.executionModel
@@ -160,7 +160,7 @@ export const executeTaskOnWorkspace = async (params: ExecuteTaskOnWorkspaceInput
   }
   const executionModel = matchedExecutionModel?.id || modelsResult.defaultModel?.trim()
   if (!executionModel) {
-    return { ok: false, status: 400, message: `${selectedAgentType} 没有可验证的默认 Coding 模型。请先在工作区选择 Agent 和模型后再执行。` }
+    return { ok: false, status: 400, message: `${selectedAgentType} 没有可验证的默认 Coding 模型。请先在工作区选择 Bot 和模型后再执行。` }
   }
   const task = {
     ...params.task,
@@ -241,6 +241,7 @@ export const executeTaskOnWorkspace = async (params: ExecuteTaskOnWorkspaceInput
     returnMode,
     gitIdentityMode: params.gitIdentityMode ?? 'personal',
     status: 'queued',
+    ...(bindingState.task.placement ? { placement: bindingState.task.placement } : {}),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }

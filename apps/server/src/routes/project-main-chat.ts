@@ -8,11 +8,18 @@
 import { mergeAgentRuntimeSettings } from '@shared/agent-config'
 import { sanitizeAgentWorkdirId } from '@shared/agent-workdir'
 import { getRuntimeDescriptor } from '@shared/agent-type'
-import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
+import { isManagedCloudAutoExecutorId, isManagedCloudExecutor } from '@shared/managed-cloud'
 import { normalizeMainChatSessionState } from '@shared/main-chat-session'
 import { findMatchingAgentExecutionModelOption, resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import { normalizeAssistantReplyText } from '@shared/task-chat'
+import { normalizePersistedChatContent, normalizeUserFacingError } from '@shared/user-facing-error'
+import type { ChatTimelineInteraction } from '@shared/timeline'
 import { publishMainChatEvent } from '../services/main-chat-ws-service'
+import {
+  beginMainChatInteractionRequest,
+  clearMainChatInteractionRequest,
+  registerMainChatPendingInteraction,
+} from '../services/main-chat-interaction-registry'
 import { readAgentMindSnapshot } from '../services/agent-mind-files'
 import { recordUsageEvent } from '../services/usage-event-service'
 import { ensureTokenQuotaAccess, isTokenQuotaLimitError } from '../services/token-quota-service'
@@ -36,6 +43,9 @@ import type {
   ToolCall,
 } from '@shared/types'
 import { executorWsService } from '../control-plane/executor-ws-service'
+import { executorRegistry } from '../control-plane/executor-registry'
+import { botPlacementService } from '../services/bot-placement-service'
+import { workspaceRuntimeTargetService } from '../services/workspace-runtime-target-service'
 import { resolveMentionedConversationIdsForUser, resolveMentionedWorkspaceIds } from '../control-plane/conversation-service'
 import { listUserWorkspaces } from '../repositories/workspace'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
@@ -56,6 +66,7 @@ import {
 import { resolveTaskRuntimeCapabilitySnapshot } from '../services/custom-agent-runtime'
 import { loadAgentModelOptionsFromExecutor } from '../services/task-chat-dispatch/workspace-executor'
 import { getDefaultUserAgent } from '../repositories/agent'
+import { withMainChatStatePlacement } from '../services/bot-session-attribution'
 import { bindMainChatExecutionAbortSignal } from '../services/main-chat-runtime-state'
 import { getScopedState, publishState, withState } from './shared'
 import { resolveCustomChatAgent, type ResolvedCustomChatAgent } from './project-main-chat-agent'
@@ -81,6 +92,7 @@ import {
   type ServerAgentType,
 } from '../services/server-agent'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { resolveLocalExecutorRuntimeOverrides } from '../services/local-executor-runtime-policy'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -93,10 +105,11 @@ export type MainAgentChatResponse = {
 }
 
 export type MainChatResponseEvent =
-  | { type: 'status'; status: 'thinking' | 'executing' | 'complete' | 'error'; currentStep: string }
+  | { type: 'status'; status: 'thinking' | 'executing' | 'waiting' | 'complete' | 'error'; currentStep: string }
   | { type: 'delta'; content: string }
   | { type: 'reasoning'; partId: string; content: string }
   | { type: 'tool'; status: 'pending' | 'running' | 'completed' | 'error'; toolCall: ToolCall }
+  | { type: 'interaction'; interaction: ChatTimelineInteraction }
 
 /**
  * 无显式执行节点时的在线回退：取用户可见执行器中第一个 online 的，
@@ -116,6 +129,21 @@ export const sanitizeMainChatReply = (reply: string, userMessage: string, fallba
     ? '本次回复被系统提示词回显污染，请重试。'
     : '未生成有效回复，请重试。'
 }
+
+export const normalizeMainChatPersistedReply = (reply: string, userMessage: string, fallback = false) => {
+  const normalizedReply = normalizePersistedChatContent(reply, 'zh')
+  return sanitizeMainChatReply(normalizedReply, userMessage, fallback)
+}
+
+const normalizeMainChatErrorMessage = (raw: string) => {
+  return normalizeUserFacingError(raw, { language: 'zh', mode: 'auto' }).message
+}
+
+/** 用户可理解、可操作的执行节点不可用提示；不暴露内部配置项或运行时错误原文。 */
+export const MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE = normalizeUserFacingError(
+  'Managed cloud runtime provider is disabled',
+  { language: 'zh', mode: 'auto' },
+).message
 
 const resolveChatAgentType = (session: MainChatSession, userId: string) => {
   const customAgent = resolveCustomChatAgent(session, userId)
@@ -163,7 +191,7 @@ const resolveSessionAssistantAuthor = (session: MainChatSession, userId: string)
 
   return {
     authorType: 'agent' as const,
-    authorName: 'Agent',
+    authorName: 'Bot',
   }
 }
 
@@ -210,81 +238,269 @@ const updateMainChatSessionRuntimeState = (
   ))
 }
 
-const resolveMainChatExecutor = async (userId: string, session: MainChatSession) => {
-  let executorId = session.executorId?.trim()
-  if (!executorId) {
-    const customAgent = resolveCustomChatAgent(session, userId)
-    const agentDefaultId = customAgent?.profile.defaultExecutorId?.trim()
-    if (agentDefaultId) {
-      executorId = agentDefaultId
-    }
+const readMainChatPendingInteraction = (
+  properties: Record<string, unknown>,
+  fallbackId: string,
+): ChatTimelineInteraction | null => {
+  const interaction = properties.interaction
+  if (!interaction || typeof interaction !== 'object') {
+    return null
   }
 
-  // 未指定节点或默认官方云节点 → 优先按需分配 wemux 云节点执行；
-  // 云节点不可用（如生产环境尚未开放 / 未配置）时回退到用户可见的第一个在线执行器，
-  // 避免「会话未指定执行节点」变成死胡同（web 已不再提供手动选择入口）。
-  if (!executorId || isManagedCloudAutoExecutorId(executorId)) {
-    try {
-      getManagedCloudGate().ensureDevOnlyAccess()
-      const state = loadState()
-      await getManagedCloudGate().ensureUsageAccess({
-        state,
-        userId,
-      })
-      const result = await getManagedCloudGate().ensureExecutor({
-        config: state.config,
-        ownerUserId: userId,
-        workspaceId: session.workspaceId?.trim() || undefined,
-        projects: state.projects,
-      })
-      return {
-        ok: true as const,
-        executor: result.executor,
-      }
-    } catch (error) {
-      if (getManagedCloudGate().isUsageLimitError(error)) {
-        return {
-          ok: false as const,
-          status: 402 as const,
-          message: error instanceof Error ? error.message : '官方云节点暂不可用。',
-        }
-      }
-
-      // 云节点不可用（非开发环境未开放 / 未配置）→ 回退到用户可见的第一个在线执行器，
-      // 与渠道会话 resolveAgentChannelExecutorId 的在线回退策略保持一致。
-      const onlineExecutor = resolveFallbackOnlineExecutor(listVisibleExecutorsForUser(userId))
-      if (onlineExecutor) {
-        return {
-          ok: true as const,
-          executor: onlineExecutor,
-        }
-      }
-
-      return {
-        ok: false as const,
-        status: 503 as const,
-        message: error instanceof Error
-          ? `当前没有可用的执行节点（${error.message}），请先连接一个执行器后再试。`
-          : '当前没有可用的执行节点，请先连接一个执行器后再试。',
-      }
-    }
+  const record = interaction as Record<string, unknown>
+  const title = typeof record.title === 'string' ? record.title.trim() : ''
+  if (!title) {
+    return null
   }
 
-  const executor = listVisibleExecutorsForUser(userId).find((item) => item.executorId === executorId)
-  if (!executor) {
-    return {
-      ok: false as const,
-      status: 403 as const,
-      message: '当前主对话绑定的执行节点不可见或无权限访问。',
-    }
-  }
-
+  const type: ChatTimelineInteraction['type'] = record.type === 'approval' || record.type === 'permission'
+    ? record.type
+    : 'question'
   return {
-    ok: true as const,
-    executor,
+    id: typeof record.id === 'string' && record.id.trim() ? record.id.trim() : fallbackId,
+    type,
+    status: 'pending',
+    title,
+    prompt: typeof record.prompt === 'string' && record.prompt.trim() ? record.prompt.trim() : undefined,
+    provider: typeof record.provider === 'string' && record.provider.trim() ? record.provider.trim() : undefined,
+    toolName: typeof record.toolName === 'string' && record.toolName.trim() ? record.toolName.trim() : undefined,
   }
 }
 
+export type MainChatExecutorTarget =
+  | {
+      kind: 'executor'
+      executorId: string
+      source: 'preferred-local' | 'session' | 'agent-default'
+    }
+  | { kind: 'managed-cloud-auto' }
+  | { kind: 'local-unavailable'; executorId: string }
+
+/**
+ * 纯选择逻辑：显式本机 executor 优先；其次会话绑定 / Agent 默认执行的本地节点；
+ * 只有完全没有本地绑定或明确是 managed-cloud:auto 时才走云节点按需分配。
+ * 请求明确指定了本机 executor 但当前不可见时，返回 local-unavailable，
+ * 不允许静默改派到云节点或其他在线机器。
+ */
+export const resolveMainChatExecutorTarget = (params: {
+  sessionExecutorId?: string
+  agentDefaultExecutorId?: string
+  preferredLocalExecutorId?: string
+  isExecutorAvailable?: (executorId: string) => boolean
+  isManagedCloudExecutorId?: (executorId: string) => boolean
+}): MainChatExecutorTarget => {
+  const isAvailable = params.isExecutorAvailable ?? (() => true)
+  const isManagedCloudExecutorId = params.isManagedCloudExecutorId ?? (() => false)
+  const preferredLocalExecutorId = params.preferredLocalExecutorId?.trim() || ''
+  if (preferredLocalExecutorId && !isManagedCloudExecutorId(preferredLocalExecutorId)) {
+    if (isAvailable(preferredLocalExecutorId)) {
+      return {
+        kind: 'executor',
+        executorId: preferredLocalExecutorId,
+        source: 'preferred-local',
+      }
+    }
+
+    return {
+      kind: 'local-unavailable',
+      executorId: preferredLocalExecutorId,
+    }
+  }
+
+  const sessionExecutorId = params.sessionExecutorId?.trim() || ''
+  if (sessionExecutorId && !isManagedCloudAutoExecutorId(sessionExecutorId)) {
+    return {
+      kind: 'executor',
+      executorId: sessionExecutorId,
+      source: 'session',
+    }
+  }
+
+  const agentDefaultExecutorId = params.agentDefaultExecutorId?.trim() || ''
+  if (agentDefaultExecutorId && !isManagedCloudAutoExecutorId(agentDefaultExecutorId)) {
+    return {
+      kind: 'executor',
+      executorId: agentDefaultExecutorId,
+      source: 'agent-default',
+    }
+  }
+
+  return { kind: 'managed-cloud-auto' }
+}
+
+export const resolveMainChatExecutor = async (
+  userId: string,
+  session: MainChatSession,
+  preferredLocalExecutorId?: string,
+  options?: {
+    placementService?: import('../services/bot-placement-service').BotPlacementService
+    resolveCustomAgent?: typeof resolveCustomChatAgent
+    loadState?: typeof loadState
+    visibleExecutors?: ReturnType<typeof listVisibleExecutorsForUser>
+  },
+) => {
+  const customAgent = (options?.resolveCustomAgent ?? resolveCustomChatAgent)(session, userId)
+  const visibleExecutors = options?.visibleExecutors ?? listVisibleExecutorsForUser(userId)
+  const visibleExecutorById = new Map(visibleExecutors.map((executor) => [executor.executorId, executor]))
+  const state = (options?.loadState ?? loadState)()
+
+  if (customAgent?.agent.id) {
+    const placementService = options?.placementService ?? botPlacementService
+    const entry: import('@shared/bot-placement').BotWorkItemEntry = session.sourceChannel
+      ? 'channel'
+      : session.externalConversationId?.trim().startsWith('agent-runtime:')
+        ? 'agent-event'
+        : 'main-chat'
+    const placement = await placementService.resolveBotExecutionPlacement({
+      ownerUserId: userId,
+      botId: customAgent.agent.id,
+      workItemKind: 'chat-turn',
+      explicitExecutorId: preferredLocalExecutorId?.trim() || null,
+      sessionExecutorId: session.executorId?.trim() || null,
+      workspaceId: session.workspaceId?.trim() || null,
+      state,
+      attribution: {
+        entry,
+        workItemKind: 'chat-turn',
+        workItemId: session.id,
+        conversationId: session.id,
+        ...(session.workspaceId?.trim() ? { workspaceId: session.workspaceId.trim() } : {}),
+      },
+    })
+    if (!placement.ok) {
+      return {
+        ok: false as const,
+        status: placement.status,
+        code: placement.code,
+        message: placement.message,
+      }
+    }
+    const executor = placement.executor
+      ?? visibleExecutorById.get(placement.executorId)
+      ?? executorRegistry.getExecutor(placement.executorId)
+    if (!executor) {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        code: 'node_offline' as const,
+        message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
+      }
+    }
+    return {
+      ok: true as const,
+      executor,
+      executorId: executor.executorId,
+      computerContext: placement.computerContext,
+      placement: placement.decision,
+      placementSnapshot: placement.snapshot,
+    }
+  }
+
+  const preferredLocal = preferredLocalExecutorId?.trim() || ''
+  const preferredRecord = preferredLocal
+    ? (visibleExecutorById.get(preferredLocal) ?? executorRegistry.getExecutor(preferredLocal))
+    : undefined
+  const preferredIsCloud = Boolean(
+    isManagedCloudAutoExecutorId(preferredLocal)
+    || (preferredRecord && (
+      preferredRecord.executorSource === 'managed-cloud'
+      || preferredRecord.managedBy === 'vibemux'
+      || preferredRecord.managedBy === 'wemux'
+    ))
+  )
+  // Desktop "this computer" is a last-resort hint, not an explicit override of the org default.
+  const onlineLocalPreferenceExecutorId = preferredRecord
+    && preferredRecord.status === 'online'
+    && !preferredIsCloud
+    ? preferredLocal
+    : null
+  const sessionExecutorId = session.executorId?.trim() || ''
+  const fixedSessionExecutorId = sessionExecutorId && !isManagedCloudAutoExecutorId(sessionExecutorId)
+    ? sessionExecutorId
+    : null
+  const resolution = await workspaceRuntimeTargetService.resolveForDispatch({
+    actorUserId: userId,
+    workspaceId: session.workspaceId?.trim() || null,
+    sessionExecutorNodeId: fixedSessionExecutorId,
+    userDefaultExecutorId: state.config.workspaceExecutionDefaults.executorNodeId?.trim() || null,
+    onlineLocalPreferenceExecutorId,
+  })
+  if (!resolution.ok) {
+    const status = resolution.status === 403
+      ? 403 as const
+      : resolution.status === 503
+        ? 503 as const
+        : resolution.status === 402
+          ? 402 as const
+          : resolution.status === 404
+            ? 404 as const
+            : resolution.status === 409
+              ? 409 as const
+              : 400 as const
+    return {
+      ok: false as const,
+      status,
+      code: resolution.code,
+      message: resolution.message,
+    }
+  }
+
+  if (resolution.target.kind !== 'cloud-headless') {
+    const executor = resolution.executorNodeId
+      ? (visibleExecutorById.get(resolution.executorNodeId) ?? executorRegistry.getExecutor(resolution.executorNodeId))
+      : undefined
+    if (!executor) {
+      return {
+        ok: false as const,
+        status: 403 as const,
+        code: 'node_not_found' as const,
+        message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
+      }
+    }
+    return {
+      ok: true as const,
+      executor,
+      executorId: executor.executorId,
+      computerContext: undefined,
+    }
+  }
+
+  // 云端能力位为 available 时按需分配托管云节点；分配失败不静默改派到其他电脑。
+  try {
+    getManagedCloudGate().ensureDevOnlyAccess()
+    await getManagedCloudGate().ensureUsageAccess({
+      state,
+      userId,
+    })
+    const result = await getManagedCloudGate().ensureExecutor({
+      config: state.config,
+      ownerUserId: userId,
+      workspaceId: session.workspaceId?.trim() || undefined,
+      projects: state.projects,
+    })
+    return {
+      ok: true as const,
+      executor: result.executor,
+      executorId: result.executor.executorId as string,
+      computerContext: undefined,
+    }
+  } catch (error) {
+    if (getManagedCloudGate().isUsageLimitError(error)) {
+      return {
+        ok: false as const,
+        status: 402 as const,
+        code: 'quota_exceeded' as const,
+        message: normalizeMainChatErrorMessage(error instanceof Error ? error.message : '官方云节点暂不可用。'),
+      }
+    }
+    return {
+      ok: false as const,
+      status: 503 as const,
+      code: 'cloud_provider_disabled' as const,
+      message: MAIN_CHAT_EXECUTOR_UNAVAILABLE_MESSAGE,
+    }
+  }
+}
 export const buildMainChatMissingWorkingDirectoryMessage = (params: {
   cwd: string
   executorName: string
@@ -341,7 +557,7 @@ export const validateMainChatSessionCwdOnExecutor = async (params: {
 
 export const loadMainChatModelOptions = async (userId: string, session: MainChatSession): Promise<{
   ok: boolean
-  status?: 400 | 402 | 403 | 503
+  status?: 400 | 402 | 403 | 404 | 409 | 503
   models: ExecutionModelOption[]
   defaultModel?: string
   message?: string
@@ -655,19 +871,20 @@ export const executeMainAgentChat = async (
   const normalizedState = ensureMainChatState(state, userId)
   const assistantPatch: Partial<ChatMessage> = {
     agentRunningStatus: 'complete',
-    currentStep: 'Agent 系统对话已完成',
+    currentStep: 'Bot 系统对话已完成',
     reasoning: prepared.reasoning,
     toolCalls: prepared.toolCalls,
     usage: prepared.usage,
   }
-  const nextState = appendChatMessages(normalizedState, userId, message, prepared.output, assistantPatch, sessionId, attachments)
+  const normalizedOutput = normalizePersistedChatContent(prepared.output, 'zh')
+  const nextState = appendChatMessages(normalizedState, userId, message, normalizedOutput, assistantPatch, sessionId, attachments)
   const stateWithRuntimeSession = updateMainChatRuntimeSession(
     nextState,
     sessionId,
     prepared.continuationScope,
     prepared.sessionId,
   )
-  const response = await withState(stateWithRuntimeSession, prepared.output, userId)
+  const response = await withState(stateWithRuntimeSession, normalizedOutput, userId)
 
   // 统一 usage 事件：main chat / 直接 Agent 会话链路（fire-and-forget，不阻塞回复）。
   const targetSessionId = sessionId?.trim() || nextState.selectedMainChatSessionId
@@ -680,6 +897,8 @@ export const executeMainAgentChat = async (
       runId: assistantMessage.id,
       userId,
       agentId: author.authorId,
+      botId: targetSession.placement?.botId ?? targetSession.botId ?? targetSession.customAgentId ?? author.authorId,
+      placement: targetSession.placement,
       agentName: author.authorName,
       conversationId: targetSessionId,
       workspaceId: targetSession.workspaceId,
@@ -741,6 +960,7 @@ const buildCustomChatWorkerPrompt = (
   handoffSnapshot?: ConversationHandoffSnapshot,
   userId = '',
   mind?: { soul?: string; memory?: string },
+  isPrimary = false,
 ) => {
   const historySection = buildConversationHandoffPromptSection(handoffSnapshot)
 
@@ -751,10 +971,11 @@ const buildCustomChatWorkerPrompt = (
       customAgent.profile,
       userId,
       mind,
+      { isPrimary },
     ),
     '',
     `默认工作目录: ${workDirPath}`,
-    '这个 Agent 的自由文件工作区仅限默认工作目录。Agent 根目录下的隐藏 .system 区域属于 wemux 自己管理，不应主动读写。',
+    '这个 Bot 的自由文件工作区仅限默认工作目录。Bot 根目录下的隐藏 .system 区域属于 wemux 自己管理，不应主动读写。',
     '',
     historySection,
     `用户消息：${message.trim()}`,
@@ -772,6 +993,7 @@ export const requestMainChatExecutorReply = async (params: {
   message: string
   attachments?: TaskChatAttachment[]
   sessionId?: string
+  preferredLocalExecutorId?: string
   signal?: AbortSignal
   onEvent?: (event: MainChatResponseEvent) => void
 }) => {
@@ -782,6 +1004,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: 404 as const,
       output: '对话会话不存在。',
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -796,6 +1019,7 @@ export const requestMainChatExecutorReply = async (params: {
         ok: false as const,
         status: 429 as const,
         output: error.message,
+        ephemeral: true as const,
         reasoning: [] as string[],
         toolCalls: [] as ToolCall[],
       }
@@ -803,12 +1027,24 @@ export const requestMainChatExecutorReply = async (params: {
     throw error
   }
 
-  const executorResult = await resolveMainChatExecutor(params.userId, targetSession)
+  const executorResult = await resolveMainChatExecutor(
+    params.userId,
+    targetSession,
+    params.preferredLocalExecutorId,
+  )
+  if (executorResult.ok && executorResult.executorId) {
+    const currentExecutorId = targetSession.executorId?.trim() || ''
+    if (!currentExecutorId || isManagedCloudAutoExecutorId(currentExecutorId)) {
+      targetSession.executorId = executorResult.executorId
+    }
+  }
   if (!executorResult.ok) {
     return {
       ok: false as const,
       status: executorResult.status,
+      code: executorResult.code,
       output: executorResult.message,
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -816,13 +1052,16 @@ export const requestMainChatExecutorReply = async (params: {
 
   const customAgent = resolveCustomChatAgent(targetSession, params.userId)
   const cwd = customAgent
-    ? buildAgentWorkdirPromptPath(customAgent.agent.id)
+    ? executorResult.computerContext?.botWorkspaceRoot
+      ? `${executorResult.computerContext.botWorkspaceRoot}/agents/${sanitizeAgentWorkdirId(customAgent.agent.id)}/workdir`
+      : buildAgentWorkdirPromptPath(customAgent.agent.id)
     : targetSession.cwd?.trim() || executorResult.executor.workspaceRoot?.trim()
   if (!cwd) {
     return {
       ok: false as const,
       status: 503 as const,
       output: '当前执行节点未配置工作目录。',
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -833,6 +1072,7 @@ export const requestMainChatExecutorReply = async (params: {
   const toolCallMap = new Map<string, ToolCall>()
   let streamedAssistantText = ''
   let assistantMessageId = ''
+  let promptRequestId = ''
   const scopedProjects = getScopedState(normalizedState, params.userId).projects
   const customSkills = customAgent ? resolveSkillSelections(customAgent.profile.skills, { userId: params.userId }) : []
   const effectiveAgentType = resolveChatAgentType(targetSession, params.userId)
@@ -841,6 +1081,7 @@ export const requestMainChatExecutorReply = async (params: {
       ok: false as const,
       status: 400 as const,
       output: getUnsupportedCustomAgentRuntimeMessage(targetSession, params.userId),
+      ephemeral: true as const,
       reasoning: [] as string[],
       toolCalls: [] as ToolCall[],
     }
@@ -872,7 +1113,7 @@ export const requestMainChatExecutorReply = async (params: {
     workspaceId: targetSession.workspaceId?.trim() || undefined,
   })
   const executionModel = modelRuntime.executionModel ?? selectedExecutionModel
-  const agentSettings = modelRuntime.runtimeSettings
+  const mergedAgentSettings = modelRuntime.runtimeSettings
     ? mergeAgentRuntimeSettings(
         effectiveAgentType,
         getServerAgentSettings(normalizedState.config, effectiveAgentType),
@@ -891,6 +1132,14 @@ export const requestMainChatExecutorReply = async (params: {
       : getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined),
     opencodeConfig,
   })
+  const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
+    executor: executorResult.executor,
+    isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
+    agentType: effectiveAgentType,
+    settings: mergedAgentSettings,
+    runtimeEnv: capabilitySnapshot.runtimeEnv,
+  })
+  const agentSettings = localRuntimeOverrides.settings
   const continuationScope: MainChatContinuationScope = {
     runtimeId: effectiveAgentType,
     executorId: targetSession.executorId,
@@ -898,6 +1147,7 @@ export const requestMainChatExecutorReply = async (params: {
     executionModel,
     cwd,
   }
+  const effectiveRuntimeEnv = localRuntimeOverrides.runtimeEnv
   const basePrompt = customAgent
     ? await (async () => {
         const mind = await readAgentMindSnapshot({
@@ -905,6 +1155,9 @@ export const requestMainChatExecutorReply = async (params: {
           userId: customAgent.agent.ownerUserId ?? params.userId,
           agentId: customAgent.agent.id,
         }).catch(() => null)
+        // Align with the sidebar "主" badge: Main Bot is the *current user's* primary, not the Bot owner's.
+        // Shared Bots therefore only get coordinator tips when they are the chatting user's own Main Bot.
+        const resolvedPrimaryAgentId = getDefaultUserAgent(params.userId)?.id || ''
         return buildCustomChatWorkerPrompt(
           scopedProjects,
           params.message,
@@ -913,6 +1166,7 @@ export const requestMainChatExecutorReply = async (params: {
           handoffSnapshot,
           params.userId,
           mind ?? undefined,
+          customAgent.agent.id === resolvedPrimaryAgentId,
         )
       })()
     : buildMainChatWorkerPrompt(
@@ -929,7 +1183,7 @@ export const requestMainChatExecutorReply = async (params: {
   params.onEvent?.({
     type: 'status',
     status: 'thinking',
-    currentStep: 'Agent 系统正在分析上下文...',
+    currentStep: 'Bot 系统正在分析上下文...',
   })
 
   if (!customAgent && targetSession.cwd?.trim()) {
@@ -972,14 +1226,15 @@ export const requestMainChatExecutorReply = async (params: {
       resumeSessionId: getMainChatRuntimeSessionId(targetSession, continuationScope),
       cwd,
       agentWorkdir: customAgent ? { agentId: customAgent.agent.id, sessionId: targetSession.id, workspaceId: targetSession.workspaceId } : undefined,
-      title: customAgent ? `wemux Agent Chat · ${customAgent.agent.name}` : 'wemux Main Agent Chat',
+      computer: executorResult.computerContext,
+      title: customAgent ? `wemux Bot Chat · ${customAgent.agent.name}` : 'wemux Main Bot Chat',
       prompt,
       executionModel,
       agentSettings,
       opencodeConfig: capabilitySnapshot.opencodeConfig,
       mcpServers: capabilitySnapshot.mcpServers,
       runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-      runtimeEnv: capabilitySnapshot.runtimeEnv,
+      runtimeEnv: effectiveRuntimeEnv,
       runtimeEnvironment: targetSession.workspaceId
         ? await resolveWorkspaceRuntimeEnvironment(targetSession.workspaceId).then((value) => value?.payload).catch(() => undefined)
         : undefined,
@@ -992,14 +1247,51 @@ export const requestMainChatExecutorReply = async (params: {
         continuationScope,
       },
       signal: params.signal,
+      onRequestStarted: (requestId) => {
+        promptRequestId = requestId
+        beginMainChatInteractionRequest({
+          sessionId: targetSession.id,
+          executorId: executorResult.executor.executorId,
+          requestId,
+        })
+      },
       onEvent: (event) => {
+        if (event.type === 'interaction.pending') {
+          const interaction = readMainChatPendingInteraction(event.properties, crypto.randomUUID())
+          if (!interaction) {
+            return
+          }
+
+          registerMainChatPendingInteraction({
+            sessionId: targetSession.id,
+            interaction,
+          })
+          params.onEvent?.({ type: 'interaction', interaction })
+          params.onEvent?.({
+            type: 'status',
+            status: 'waiting',
+            currentStep: interaction.type === 'question' ? '等待用户回答' : `等待确认：${interaction.title}`,
+          })
+          return
+        }
+
+        if (event.type === 'permission.updated') {
+          const permission = event.properties as { title?: string }
+          params.onEvent?.({
+            type: 'status',
+            status: 'waiting',
+            currentStep: permission.title?.trim() ? `等待权限：${permission.title.trim()}` : '等待权限确认',
+          })
+          return
+        }
+
         if (event.type === 'session.status') {
           const statusPayload = event.properties.status as { type?: string; message?: string } | undefined
           if (statusPayload?.type === 'busy') {
             params.onEvent?.({
               type: 'status',
               status: 'executing',
-              currentStep: statusPayload.message?.trim() || 'Agent 系统正在调用工具与整理回复',
+              currentStep: statusPayload.message?.trim() || 'Bot 系统正在调用工具与整理回复',
             })
             return
           }
@@ -1008,7 +1300,7 @@ export const requestMainChatExecutorReply = async (params: {
             params.onEvent?.({
               type: 'status',
               status: 'thinking',
-              currentStep: statusPayload.message?.trim() || 'Agent 系统正在重试',
+              currentStep: statusPayload.message?.trim() || 'Bot 系统正在重试',
             })
           }
           return
@@ -1130,7 +1422,7 @@ export const requestMainChatExecutorReply = async (params: {
           params.onEvent?.({
             type: 'status',
             status: part.state.status === 'pending' || part.state.status === 'running' ? 'executing' : 'thinking',
-            currentStep: `Agent 系统正在调用工具：${part.tool}`,
+            currentStep: `Bot 系统正在调用工具：${part.tool}`,
           })
         }
       },
@@ -1139,10 +1431,11 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: result.ok,
       status: result.ok ? (200 as const) : (503 as const),
-      output: sanitizeMainChatReply(result.output, params.message, true),
+      output: normalizeMainChatPersistedReply(result.output, params.message, true),
       sessionId: result.sessionId,
       agentType: effectiveAgentType,
       continuationScope,
+      placementSnapshot: executorResult.placementSnapshot,
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
       usage: result.usage,
@@ -1154,7 +1447,7 @@ export const requestMainChatExecutorReply = async (params: {
         ok: false as const,
         aborted: true as const,
         abortReason,
-        output: error.message?.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止'),
+        output: normalizeMainChatErrorMessage(error.message?.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')),
         /**
          * 中止前已经流出去的正文。output 是状态文案（「已停止」），不是内容；
          * 两者分开返回，调用方才能把片段落库、把状态文案留给运行态字段。
@@ -1171,12 +1464,19 @@ export const requestMainChatExecutorReply = async (params: {
     return {
       ok: false as const,
       status: 503 as const,
-      output: error instanceof Error ? error.message : 'Agent 系统对话失败。',
+      output: normalizeMainChatErrorMessage(error instanceof Error ? error.message : 'Bot 系统对话失败。'),
       sessionId: undefined,
       agentType: effectiveAgentType,
       continuationScope,
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
+    }
+  } finally {
+    if (promptRequestId) {
+      clearMainChatInteractionRequest({
+        sessionId: targetSession.id,
+        requestId: promptRequestId,
+      })
     }
   }
 }
@@ -1189,6 +1489,7 @@ export const streamMainChatResponse = async (params: {
   sessionId?: string
   clientMessageId?: string
   replyToMessageId?: string
+  preferredLocalExecutorId?: string
   signal: AbortSignal
   sendEvent: (data: Record<string, unknown>) => void
 }) => {
@@ -1228,7 +1529,7 @@ export const streamMainChatResponse = async (params: {
       stateWithUserMsg,
       params.sessionId,
       'thinking',
-      'Agent 系统正在分析上下文...',
+      'Bot 系统正在分析上下文...',
     )
     await publishState(stateWithRunningSession)
 
@@ -1279,8 +1580,15 @@ export const streamMainChatResponse = async (params: {
       message: params.message,
       attachments: params.attachments,
       sessionId: params.sessionId,
+      preferredLocalExecutorId: params.preferredLocalExecutorId,
       signal: effectiveSignal,
       onEvent: (event) => {
+        if (event.type === 'interaction') {
+          params.sendEvent({ type: 'interaction', interaction: event.interaction })
+          publishMainChatEvent(resolvedSessionId, 'interaction', { interaction: event.interaction })
+          return
+        }
+
         if (event.type === 'delta') {
           params.sendEvent({ type: 'delta', content: event.content })
           publishMainChatEvent(resolvedSessionId, 'delta', { content: event.content })
@@ -1317,7 +1625,7 @@ export const streamMainChatResponse = async (params: {
       const partialOutput = streamResult.partialOutput?.trim() ?? ''
 
       if (streamResult.abortReason && streamResult.abortReason !== 'user_stop') {
-        const errorMessage = streamResult.output?.trim() || '本次回复已中止'
+        const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || '本次回复已中止')
         const stateWithAbortMessage = updateMainChatSessionRuntimeState(
           appendAssistantChatMessage(
             stateWithRunningSession,
@@ -1337,7 +1645,7 @@ export const streamMainChatResponse = async (params: {
           'idle',
           '',
         )
-        const persistedAbortResponse = await withState(stateWithAbortMessage, undefined, params.userId)
+        const persistedAbortResponse = await withState(withMainChatStatePlacement(stateWithAbortMessage, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
         params.sendEvent({
           type: 'error',
           content: errorMessage,
@@ -1373,7 +1681,7 @@ export const streamMainChatResponse = async (params: {
           )
         : stateWithRunningSession
 
-      await publishState(updateMainChatSessionRuntimeState(stateAfterUserStop, params.sessionId, 'idle', ''))
+      await publishState(withMainChatStatePlacement(updateMainChatSessionRuntimeState(stateAfterUserStop, params.sessionId, 'idle', ''), params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot))
       if (partialOutput) {
         publishMainChatEvent(resolvedSessionId, 'message_saved', {
           content: partialOutput,
@@ -1384,7 +1692,32 @@ export const streamMainChatResponse = async (params: {
     }
 
     if (!streamResult.ok) {
-      const errorMessage = streamResult.output?.trim() || 'Agent 系统对话失败'
+      const errorMessage = normalizeMainChatErrorMessage(streamResult.output?.trim() || 'Bot 系统对话失败')
+      if (streamResult.ephemeral) {
+        // 执行节点/运行时不可用属于系统条件下，不作为助手消息写入会话或侧栏预览，
+        // 只把会话运行态恢复为 idle 并通过 error 事件把可操作提示返回当前页面。
+        const stateAfterEphemeralError = updateMainChatSessionRuntimeState(
+          stateWithRunningSession,
+          params.sessionId,
+          'idle',
+          '',
+        )
+        const persistedErrorResponse = await withState(withMainChatStatePlacement(stateAfterEphemeralError, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
+        params.sendEvent({
+          type: 'error',
+          content: errorMessage,
+          code: streamResult.code,
+          state: persistedErrorResponse.state,
+          reasoning: streamResult.reasoning,
+          toolCalls: streamResult.toolCalls,
+          usage: streamResult.usage,
+          status: 'error',
+          currentStep: errorMessage,
+          ephemeral: true,
+        })
+        return { completed: false as const }
+      }
+
       const stateWithErrorMessage = updateMainChatSessionRuntimeState(
         appendAssistantChatMessage(
           stateWithRunningSession,
@@ -1404,7 +1737,7 @@ export const streamMainChatResponse = async (params: {
         'idle',
         '',
       )
-      const persistedErrorResponse = await withState(stateWithErrorMessage, undefined, params.userId)
+      const persistedErrorResponse = await withState(withMainChatStatePlacement(stateWithErrorMessage, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
       params.sendEvent({
         type: 'error',
         content: errorMessage,
@@ -1431,7 +1764,7 @@ export const streamMainChatResponse = async (params: {
         params.sessionId,
         {
           agentRunningStatus: 'complete',
-          currentStep: 'Agent 系统对话已完成',
+          currentStep: 'Bot 系统对话已完成',
           // 正常收尾也显式标注，渲染层才能区分「完整」与「未记录」，
           // 而不是把 undefined 一律当成完整回答。
           finishReason: 'end_turn',
@@ -1450,7 +1783,7 @@ export const streamMainChatResponse = async (params: {
       streamResult.continuationScope,
       streamResult.sessionId,
     )
-    const persistedResponse = await withState(stateWithRuntimeSession, undefined, params.userId)
+    const persistedResponse = await withState(withMainChatStatePlacement(stateWithRuntimeSession, params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot), undefined, params.userId)
 
     const doneEvent: Record<string, unknown> = {
       type: 'done',
@@ -1460,7 +1793,7 @@ export const streamMainChatResponse = async (params: {
       toolCalls: streamResult.toolCalls,
       usage: streamResult.usage,
       status: 'complete',
-      currentStep: 'Agent 系统对话已完成',
+      currentStep: 'Bot 系统对话已完成',
     }
     params.sendEvent(doneEvent)
     publishMainChatEvent(resolvedSessionId, 'message_saved', {
@@ -1481,7 +1814,7 @@ export const runMainChatResponse = async (params: {
   sessionId?: string
   signal?: AbortSignal
   onEvent?: (event: MainChatResponseEvent) => void
-}): Promise<{ state: AppState; message: string | undefined; taskProposal?: TaskProposal; reasoning?: string[]; toolCalls?: ToolCall[]; usage?: ModelTokenUsage; aborted?: boolean; status?: 200 | 400 | 402 | 403 | 404 | 429 | 503 }> => {
+}): Promise<{ state: AppState; message: string | undefined; taskProposal?: TaskProposal; reasoning?: string[]; toolCalls?: ToolCall[]; usage?: ModelTokenUsage; aborted?: boolean; status?: 200 | 400 | 402 | 403 | 404 | 409 | 429 | 503 }> => {
   const normalizedState = ensureMainChatState(params.state, params.userId)
   const result = await requestMainChatExecutorReply({
     state: normalizedState,
@@ -1504,7 +1837,7 @@ export const runMainChatResponse = async (params: {
     }
   }
 
-  const response = await executeMainAgentChat(normalizedState, params.userId, params.message, {
+  const response = await executeMainAgentChat(withMainChatStatePlacement(normalizedState, params.sessionId ?? normalizedState.selectedMainChatSessionId, result.placementSnapshot), params.userId, params.message, {
     output: result.output,
     sessionId: result.sessionId,
     agentType: result.agentType,

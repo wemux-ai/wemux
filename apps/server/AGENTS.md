@@ -16,9 +16,11 @@ Hono 控制面：HTTP / WebSocket / SSE、鉴权、调度、状态聚合、聊�
 
 | 成员 | 职责 |
 |------|------|
-| `routes/` | HTTP / WS 路由：项目/任务/工作区/会话/团队/设置/收件箱/自动化/计费/admin 等 |
+| `routes/` | HTTP / WS 路由：项目/任务/工作区/会话/团队/设置/收件箱/自动化/计费/admin、executor runtime-environments 探测与升级任务（权限/白名单/防重）等 |
 | `services/` | 业务服务：聊天编排、调度、收件箱（inbox-*）、自动化（automation-*）、GitHub、Agent 事件和运行时能力等 |
-| `control-plane/` | 执行器控制面：`executor-ws-service`（连接）、`executor-registry`、`scheduler`（调度）、`task-dispatch`、`task-chat-service`、`governance-service` |
+| `control-plane/` | 执行器控制面：`executor-ws-service`（连接）、`executor-registry`、`executor-cleanup`（删除引用清理）、`scheduler`（调度）、`task-dispatch`、`task-chat-service`、`governance-service` |
+| `services/computer-*.ts` + `storage/postgres/computer-store*.ts` + `storage/postgres/computer-approval-store.ts` | Computer 注册表/审批闭环（P1.1）与远程桌面/租约（P1.2）；P2 新增 BOT 绑定（`computer-binding-service`）、电脑工具编排与审批/事件（`computer-tool-service`、`computer-approval-service`、`computer-event-service`）、`executor.computer.*` 与 owner 事件 WS；A4 通过 `computer_approval_requests` 持久化待处理/已决议电脑工具审批（DB 强制每 BOT 最多 1 条 pending、原子决议/幂等、超时清理、跨实例轮询唤醒） |
+| `services/bot-placement-service.ts` + `services/bot-attribution-service.ts` + `storage/postgres/bot-policy-store.ts` + `routes/bot-routes.ts` | A1/A2/A3 BOT 契约、策略、统一执行放置与归属审计：`bot_runtime_policies` 读写、有效策略解析、`BotDto` 投影、`/api/bots` CRUD 别名、`/api/bots/:botId/placement-policy`、`/api/bots/:botId/{work-items,approvals,audit}` 投影查询，以及主聊天/渠道/工作区/任务/事件收件箱共用的 `resolveBotExecutionPlacement`（默认 `cloud-headless`、托管云 ensure/start、电脑绑定与失败即拒绝；工作项写入 `botId` + placement 快照并写 `audit_logs` 放置事件） |
 | `integrations/` | 外部集成：telegram / feishu / github / opencode / mcp / agent / coding-agent |
 | `repositories/` + `storage/` | 数据访问层；`storage/postgres`（Drizzle schema/migration）、conversation/distributed-task/execution-event/governance 等 store |
 | `lib/` | filesystem-paths、runtime-paths、system-skills |

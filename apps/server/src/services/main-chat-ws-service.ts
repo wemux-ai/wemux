@@ -15,7 +15,7 @@ export type MainChatWsSocket = {
   close: (code?: number, reason?: string) => void
 }
 
-export type MainChatWsEventType = 'delta' | 'reasoning' | 'tool' | 'status' | 'message_saved'
+export type MainChatWsEventType = 'delta' | 'reasoning' | 'tool' | 'interaction' | 'status' | 'message_saved'
 
 export interface MainChatWsEvent {
   id: string

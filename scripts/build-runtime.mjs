@@ -2,6 +2,10 @@ import path from 'node:path'
 import { access, cp, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { build } from 'esbuild'
+import { syncWebContentManifests } from './lib/web-content-manifests.mjs'
+
+// Ensure SSR-only web modules (marketing/docs) bundle the latest generated markdown manifests.
+syncWebContentManifests({ rootDir: process.cwd() })
 
 const outdir = 'dist-server'
 const drizzleCoreSourceDir = 'apps/server/src/storage/postgres/drizzle-core'
@@ -33,9 +37,10 @@ await build({
   sourcemap: true,
   logLevel: 'info',
   loader: {
-    // Vite's `?raw` imports (e.g. marketing-content.ts loading .md files)
-    // are bundled into the server entry; esbuild needs a text loader to match.
+    // Vite `?raw` imports (e.g. changelog.tsx loading CHANGELOG.md) are inlined
+    // into the server entry; esbuild needs a text loader to match.
     '.md': 'text',
+    '.mdx': 'text',
   },
 })
 

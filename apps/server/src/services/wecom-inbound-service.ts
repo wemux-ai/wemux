@@ -59,11 +59,11 @@ export const processWecomInboundMessage = async ({
 }): Promise<WecomInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const wecom = readCustomAgentConfig(agent.config).channels.wecom
   if (!wecom.enabled || !wecom.corpId.trim() || !wecom.agentId.trim() || !wecom.secret.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用企业微信渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用企业微信渠道。' } }
   }
   if (message.msgType !== 'text') return { ok: true, ignored: true, reason: 'unsupported_message_type' }
   const text = message.content?.trim() || ''
@@ -75,9 +75,9 @@ export const processWecomInboundMessage = async ({
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
-  const session = ensureAgentChannelSession({
+  const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
     ownerUserId,
@@ -88,10 +88,6 @@ export const processWecomInboundMessage = async ({
     externalUserId: message.fromUserName,
     externalChatId: message.fromUserName,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     corpId: wecom.corpId.trim(),
     agentId: wecom.agentId.trim(),
@@ -114,7 +110,7 @@ export const processWecomInboundMessage = async ({
       if (!result.ok) console.error('[wecom] Failed to reply to inbound message:', result.message)
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[wecom] Failed to generate inbound response:', error)
       const result = await sendWecomAppMessage({
         ...config,

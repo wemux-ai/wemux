@@ -1,17 +1,18 @@
 // [INPUT]: Agent ownership, external-conversation identity, main-chat state, and visible executors.
 // [OUTPUT]: One reusable external-channel main-chat session bound to a currently usable executor.
-// [POS]: Shared Telegram/Feishu session coordinator between channel transports and main-chat execution.
+// [POS]: Shared channel session coordinator; resolves Bot placement through bot-placement-service before main-chat execution.
 // [PROTOCOL]: Update this header when changing responsibilities, then check AGENTS.md.
 import type { AppState, ExecutorRecord, MainChatSession } from '@shared/types'
 import { readCustomAgentConfig } from '@shared/custom-agent'
-import { isManagedCloudAutoExecutorId, MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { listVisibleExecutorsForUser } from '../control-plane/collaboration'
 import { executorRegistry } from '../control-plane/executor-registry'
 import { getAllUsers } from '../repositories/auth'
 import type { AgentRecord } from '../repositories/agent'
-import { getAgent } from '../repositories/agent'
 import { createMainChatSession } from '../routes/project-main-chat'
 import { resolveNewMainChatSessionDefaults } from '../routes/project-main-chat-session'
+import { botPlacementService, type BotExecutionPlacementResult, type BotPlacementService } from './bot-placement-service'
+import { withMainChatSessionPlacement } from './bot-session-attribution'
 
 const trimString = (value?: string | null) => value?.trim() || undefined
 
@@ -20,18 +21,17 @@ export const resolveAgentChannelExecutorId = (
   preferredExecutorIds: Array<string | null | undefined>,
 ) => {
   const preferredIds = preferredExecutorIds.map(trimString).filter((value): value is string => Boolean(value))
-  // agent 默认官方云节点：保留 auto 标记，执行时由 resolveMainChatExecutor 按需分配云节点
-  if (preferredIds.some(isManagedCloudAutoExecutorId)) {
-    return MANAGED_CLOUD_AUTO_EXECUTOR_ID
+  // Keep an already-fixed visible node. Do not substitute another online node or cloud auto.
+  for (const executorId of preferredIds) {
+    if (isManagedCloudAutoExecutorId(executorId)) {
+      continue
+    }
+    const match = executors.find((executor) => executor.executorId === executorId)
+    if (match) {
+      return match.executorId
+    }
   }
-  const preferredExecutors = preferredIds
-    .map((executorId) => executors.find((executor) => executor.executorId === executorId))
-    .filter((executor): executor is Pick<ExecutorRecord, 'executorId' | 'status'> => Boolean(executor))
-
-  return preferredExecutors.find((executor) => executor.status === 'online')?.executorId
-    ?? executors.find((executor) => executor.status === 'online')?.executorId
-    ?? preferredExecutors[0]?.executorId
-    ?? executors[0]?.executorId
+  return undefined
 }
 
 const updateSession = (
@@ -44,6 +44,7 @@ const updateSession = (
     externalChatId?: string
     externalThreadId?: string
     executorId?: string
+    placement?: MainChatSession['placement']
   },
 ) => {
   const nextTitle = (session.messages?.length ?? 0) > 0 ? session.title : params.title
@@ -57,6 +58,7 @@ const updateSession = (
     externalChatId: trimString(params.externalChatId) || session.externalChatId,
     externalThreadId: trimString(params.externalThreadId) || session.externalThreadId,
     executorId: trimString(params.executorId),
+    ...(params.placement ? { placement: params.placement, botId: params.placement.botId } : {}),
   }
 }
 
@@ -123,7 +125,36 @@ export const findAgentChannelSession = (
   ))
 }
 
-export const ensureAgentChannelSession = (params: {
+export const resolveAgentChannelSessionPlacement = async (
+  params: {
+    ownerUserId: string
+    agentId: string
+    workspaceId?: string | null
+    existingExecutorId?: string | null
+    sourceChannel?: MainChatSession['sourceChannel']
+    sessionId?: string | null
+    externalConversationId?: string | null
+  },
+  deps?: { placementService?: BotPlacementService },
+): Promise<BotExecutionPlacementResult> => {
+  const placementService = deps?.placementService ?? botPlacementService
+  return placementService.resolveBotExecutionPlacement({
+    ownerUserId: params.ownerUserId,
+    botId: params.agentId,
+    workItemKind: 'chat-turn',
+    sessionExecutorId: params.existingExecutorId?.trim() || null,
+    workspaceId: params.workspaceId?.trim() || null,
+    attribution: {
+      entry: 'channel',
+      workItemKind: 'chat-turn',
+      ...(params.sessionId ? { workItemId: params.sessionId, conversationId: params.sessionId } : {}),
+      ...(params.externalConversationId ? { channelBindingId: params.externalConversationId } : {}),
+      ...(params.workspaceId?.trim() ? { workspaceId: params.workspaceId.trim() } : {}),
+    },
+  })
+}
+
+export const ensureAgentChannelSession = async (params: {
   state: AppState
   agentId: string
   ownerUserId: string
@@ -134,7 +165,7 @@ export const ensureAgentChannelSession = (params: {
   externalUserId?: string
   externalChatId?: string
   externalThreadId?: string
-}) => {
+}, deps?: { placementService?: BotPlacementService }) => {
   const workspaceId = params.workspaceId?.trim() || undefined
   const existingSession = findAgentChannelSession(params.state.mainChatSessions, {
     agentId: params.agentId,
@@ -147,29 +178,36 @@ export const ensureAgentChannelSession = (params: {
     selectedSessionId: params.state.selectedMainChatSessionId,
     customAgentId: params.agentId,
   })
-  const agent = getAgent(params.agentId)
-  const agentDefaultExecutorId = agent
-    ? readCustomAgentConfig(agent.config).defaultExecutorId.trim()
-    : ''
-  const executorId = resolveAgentChannelExecutorId(
-    listVisibleExecutorsForUser(params.ownerUserId),
-    [existingSession?.executorId, agentDefaultExecutorId, defaults.executorId],
-  )
+  const placement = await resolveAgentChannelSessionPlacement({
+    ownerUserId: params.ownerUserId,
+    agentId: params.agentId,
+    workspaceId,
+    existingExecutorId: existingSession?.executorId,
+    sourceChannel: params.sourceChannel,
+    sessionId: existingSession?.id,
+    externalConversationId: params.externalConversationId,
+  }, deps)
+  const executorId = placement.ok
+    ? placement.executorId
+    : existingSession?.executorId?.trim() || undefined
 
   if (existingSession) {
     const nextSession = updateSession(existingSession, {
       ...params,
       executorId,
+      placement: placement.ok ? placement.snapshot : existingSession.placement,
     })
 
     return {
       state: replaceSession(params.state, existingSession.id, nextSession),
       session: nextSession,
       executorId: nextSession.executorId,
+      placement,
     }
   }
 
-  const session: MainChatSession = createMainChatSession(params.title, {
+  const session: MainChatSession = withMainChatSessionPlacement(createMainChatSession(params.title, {
+    ownerUserId: params.ownerUserId,
     customAgentId: params.agentId,
     workspaceId,
     executionModel: defaults.executionModel,
@@ -178,7 +216,7 @@ export const ensureAgentChannelSession = (params: {
     externalUserId: params.externalUserId,
     externalChatId: params.externalChatId,
     externalThreadId: params.externalThreadId,
-  })
+  }), placement.ok ? placement.snapshot : null)
   session.executorId = executorId
 
   const selectedSessionId = params.state.selectedMainChatSessionId || session.id
@@ -192,5 +230,6 @@ export const ensureAgentChannelSession = (params: {
     },
     session,
     executorId,
+    placement,
   }
 }

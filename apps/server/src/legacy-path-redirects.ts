@@ -6,6 +6,8 @@
 //   trailing-slash normalization alive regardless of the hosting layer.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
+import { isPageFallbackCanonicalRedirectPath } from './page-fallback'
+
 const COMPARE_SLUG_REDIRECTS: ReadonlyArray<readonly [string, string]> = [
   ['/compare/vibemux-vs-cline-kanban', '/compare/wemux-vs-cline-kanban'],
   ['/compare/vibemux-vs-claude-code', '/compare/wemux-vs-claude-code'],
@@ -42,6 +44,7 @@ export const resolveLegacyPathRedirect = (requestUrl: string): string | null => 
   if (
     pathname.length > 1
     && pathname.endsWith('/')
+    && !isPageFallbackCanonicalRedirectPath(pathname)
     && !NON_CANONICAL_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix))
   ) {
     return `${pathname.slice(0, -1)}${search}`

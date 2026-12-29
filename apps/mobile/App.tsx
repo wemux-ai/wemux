@@ -1,3 +1,8 @@
+// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/injected-bridge, src/native-bridge
+// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, deep links and update events
+// [POS]: Mobile native entry shell; owns the WebView container and bridge wiring, not product UI or control-plane state
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import * as Linking from 'expo-linking'
 import * as Notifications from 'expo-notifications'
 import { StatusBar } from 'expo-status-bar'
@@ -12,6 +17,7 @@ import {
   View,
 } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
+import { resolveMobileAppUrl } from './src/app-url'
 import { buildInjectedNativeBridge } from './src/injected-bridge'
 import { handleMobileBridgeRequest, type MobileBridgeRequest } from './src/native-bridge'
 
@@ -24,13 +30,11 @@ Notifications.setNotificationHandler({
   }),
 })
 
-const defaultDevelopmentUrl = Platform.select({
-  android: 'http://10.0.2.2:15173/chat',
-  default: 'http://127.0.0.1:15173/chat',
-}) as string
-
-const appUrl = process.env.EXPO_PUBLIC_WEMUX_APP_URL
-  || (__DEV__ ? defaultDevelopmentUrl : 'https://wemux.ai/chat')
+const appUrl = resolveMobileAppUrl({
+  platform: Platform.OS,
+  dev: __DEV__,
+  configuredUrl: process.env.EXPO_PUBLIC_WEMUX_APP_URL,
+})
 
 const serializeInjectedEvent = (eventName: string, detail: unknown) => `
 window.dispatchEvent(new CustomEvent(${JSON.stringify(eventName)}, { detail: ${JSON.stringify(detail)} }));

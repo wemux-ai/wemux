@@ -30,22 +30,26 @@ import { getGitCredentialById, normalizeGitCredentialHost } from '../services/gi
 import { getGitHubAppInstallationById, getGitHubAppInstallationForUser, isGitHubAppInstallationAccessibleToUser } from '../services/github-app-installation-store'
 import { hasInvalidManagedScopePlaceholder, resolveDefaultLocalProjectRootPath, resolveManagedPath } from '../services/local-project-root'
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
+import { botPlacementService } from '../services/bot-placement-service'
 import { saveProjectGitCredentialBinding, saveProjectGitHubAppInstallationBinding } from '../services/project-git-binding-store'
 import { deleteProjectRootDirectory } from '../services/project-delete-service'
 import { autoImportProjectRuntimeEnvironment, summarizeProjectRuntimeEnvironmentImport } from '../services/project-runtime-environment-import-service'
 import { materializeProjectRuntimeEnvironmentFile } from '../services/runtime-environment-file-materialization'
 import { getProjectRuntimeEnvironmentConfigForProject } from '../services/runtime-environment-service'
 import { stopMainChatExecution } from '../services/main-chat-runtime-state'
+import { respondToMainChatInteraction } from '../services/main-chat-interaction-service'
+import { resolveMainChatInteractionDecisionStatus } from '../services/main-chat-interaction-registry'
+import { recordWorkspaceInteractionDecision } from '../services/workspace-interaction-decision-service'
 import { listActiveAgentEventTaskIds } from '../services/agent-event-runtime'
 import { resolveCustomAgentProjectAccess } from '../services/task-agent-assignment-service'
-import { deleteProject, loadState, saveProject, saveProjectAndWait, saveProjectWorkspaceAssignment, saveTask } from '../storage/app-state-store'
-import { deactivateProjectBinding, listProjectBindings, listWorkspaces, upsertProjectBinding } from '../storage/distributed-task-store'
+import { deleteProject, getWorkspaceSessionById, loadState, saveProject, saveProjectAndWait, saveProjectWorkspaceAssignment, saveTask } from '../storage/app-state-store'
+import { deactivateProjectBinding, getWorkspace, listProjectBindings, listWorkspaces, upsertProjectBinding } from '../storage/distributed-task-store'
 import { aiChatSchema, buildProjectBinding, ensureWorkspaceMember, getAuthorizedProject, getScopedState, getUserIdFromHeader, jsonError, pathSchema, publishState, taskModelSchema, withClusterState, withState } from './shared'
 import { appendMainChatDriveAttachment, appendMainChatTextMessage, clearTaskProposalFromChat, createMainChatSession, ensureMainChatState, loadMainChatModelOptions, runMainChatResponse, streamMainChatResponse, switchMainChatSession, validateMainChatModel } from './project-main-chat'
 import { buildDriveReferenceAttachment } from './drive-routes'
 import { clearMainChatLegacyRuntimeSessionIds, resolveNewMainChatSessionDefaults } from './project-main-chat-session'
 import { cloneWithExecutorSchema, createProjectRecord, mergeProjectEnvironmentTemplateUpdate, normalizeProjectEnvironmentTemplate, normalizeRecentBaseBranches, prepareClonedProject, projectBranchesQuerySchema, projectWithExecutorSchema } from './project-route-shared'
-import { resolveUserCreatorIdentity } from './task-route-support'
+import { getScopedWorkspaceForProject, resolveUserCreatorIdentity } from './task-route-support'
 import { getCommercialGate } from '../services/gate/commercial-gate'
 
 const mainChatExecutorSchema = z.object({
@@ -62,6 +66,10 @@ const mainChatTitleSchema = z.object({
 
 const mainChatPinSchema = z.object({
   pinned: z.boolean(),
+})
+
+const mainChatInteractionResponseSchema = z.object({
+  decision: z.enum(['approve', 'reject']),
 })
 
 const projectReorderSchema = z.object({
@@ -971,11 +979,14 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
       executorId: z.string().trim().optional(),
       cwd: z.string().trim().optional(),
       executionModel: z.string().trim().optional(),
+      preferLocalExecution: z.boolean().optional(),
     }).parse(await c.req.json().catch(() => ({})))
     const state = ensureMainChatState(loadState(), userId)
     const defaults = resolveNewMainChatSessionDefaults({
       sessions: state.mainChatSessions,
       selectedSessionId: state.selectedMainChatSessionId,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
     })
     const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
     if (requestedExecutorId && payload.executorId?.trim()) {
@@ -1115,6 +1126,69 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     ))
   })
 
+  app.post('/api/ai/sessions/:sessionId/interactions/:interactionId/respond', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const sessionId = c.req.param('sessionId')
+    const interactionId = c.req.param('interactionId')
+    const persistedState = loadState()
+    const state = ensureMainChatState(persistedState, userId)
+    const isMainChatSession = state.mainChatSessions.some((session) => session.id === sessionId)
+    let workspaceSessionId: string | null = null
+    if (!isMainChatSession) {
+      const workspaceSession = getWorkspaceSessionById(sessionId)
+      if (!workspaceSession || workspaceSession.status === 'archived') {
+        return jsonError(c, '会话不存在。', 404)
+      }
+
+      const workspace = getWorkspace(workspaceSession.workspaceId)
+      if (!workspace) {
+        return jsonError(c, '会话不存在。', 404)
+      }
+
+      const project = persistedState.projects.find((item) => item.id === workspace.projectId)
+      if (!project) {
+        return jsonError(c, '项目不存在。', 404)
+      }
+
+      const projectResult = getAuthorizedProject(persistedState, userId, project.id)
+      if (!projectResult.project) {
+        return jsonError(c, projectResult.message, projectResult.status)
+      }
+
+      if (!getScopedWorkspaceForProject(userId, projectResult.project, workspace.id)) {
+        return jsonError(c, '工作区不存在或无权访问。', 404)
+      }
+
+      workspaceSessionId = workspaceSession.id
+    }
+
+    const payload = mainChatInteractionResponseSchema.parse(await c.req.json().catch(() => ({})))
+    const result = await respondToMainChatInteraction({
+      sessionId,
+      interactionId,
+      decision: payload.decision,
+      userId,
+      publishInteractionEvent: !workspaceSessionId,
+    })
+    if (!result.ok) {
+      return c.json({ message: result.message }, result.status)
+    }
+
+    if (workspaceSessionId) {
+      await recordWorkspaceInteractionDecision({
+        workspaceSessionId,
+        interactionId,
+        status: resolveMainChatInteractionDecisionStatus(payload.decision),
+      })
+    }
+
+    return c.json({
+      ok: true,
+      interaction: result.interaction,
+      message: payload.decision === 'approve' ? '已同意本次操作。' : '已拒绝本次操作。',
+    })
+  })
+
   app.delete('/api/ai/sessions/:id', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const sessionId = c.req.param('id')
@@ -1242,12 +1316,33 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
     if (executorId) {
       const visibleExecutors = listVisibleExecutorsForUser(userId)
       const visibleExecutorIds = new Set(visibleExecutors.map((executor) => executor.executorId))
-      if (!visibleExecutorIds.has(executorId)) {
+      if (!visibleExecutorIds.has(executorId) && !isManagedCloudAutoExecutorId(executorId)) {
         return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
       }
       const matchedExecutor = visibleExecutors.find((executor) => executor.executorId === executorId)
-      if (!getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
+      if (matchedExecutor && !getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
         return c.json({ message: getManagedCloudGate().devOnlyMessage }, 403)
+      }
+      if (session.customAgentId?.trim()) {
+        const placement = await botPlacementService.resolveBotExecutionPlacement({
+          ownerUserId: userId,
+          botId: session.customAgentId.trim(),
+          workItemKind: 'chat-turn',
+          explicitExecutorId: executorId,
+          workspaceId: session.workspaceId?.trim() || null,
+          state,
+          ensureCloud: false,
+          attribution: {
+            entry: session.sourceChannel ? 'channel' : 'main-chat',
+            workItemKind: 'chat-turn',
+            workItemId: session.id,
+            conversationId: session.id,
+            ...(session.workspaceId?.trim() ? { workspaceId: session.workspaceId.trim() } : {}),
+          },
+        })
+        if (!placement.ok) {
+          return c.json({ code: placement.code, message: placement.message }, placement.status as 400)
+        }
       }
     }
 
@@ -1289,12 +1384,12 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
 
     const agent = getAllAgents().find((item) => item.id === customAgentId && item.ownerUserId === userId)
     if (!agent || agent.type.trim().toLowerCase() === 'main') {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const profile = readCustomAgentConfig(agent.config)
     if (!isCustomAgentEnabled(profile)) {
-      return c.json({ message: '该 Agent 已停用或归档，不能绑定到聊天会话。' }, 400)
+      return c.json({ message: '该 Bot 已停用或归档，不能绑定到聊天会话。' }, 400)
     }
 
     const nextState: AppState = {
@@ -1433,7 +1528,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
         let completed = false
 
         sendEvent({ type: 'user', content: payload.message, clientMessageId: payload.clientMessageId })
-        sendEvent({ type: 'status', content: 'Agent 系统正在分析上下文...', status: 'thinking', currentStep: 'Agent 系统正在分析上下文...' })
+        sendEvent({ type: 'status', content: 'Bot 系统正在分析上下文...', status: 'thinking', currentStep: 'Bot 系统正在分析上下文...' })
 
         try {
           const result = await streamMainChatResponse({
@@ -1444,6 +1539,7 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
             attachments: payload.attachments,
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
+            preferredLocalExecutorId: payload.preferredLocalExecutorId,
             signal: c.req.raw.signal,
             sendEvent,
           })

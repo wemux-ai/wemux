@@ -1,6 +1,6 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-// INPUT: workspace session props, state/action hooks, and workspace-level callbacks
-// OUTPUT: complete workspace-session chat surface and imperative composer handle
+// INPUT: workspace session props, state/action hooks, bound BOT custom-agent id, and workspace-level callbacks
+// OUTPUT: complete workspace-session chat surface (including the bound Computer status panel) and imperative composer handle
 // POS: composition root for a single workspace session chat
 
 import { useNavigate } from '@tanstack/react-router'
@@ -11,6 +11,7 @@ import { buildWorkspaceTaskExecutionView } from '@shared/task-workspace'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { WorkspaceSessionEventRecord } from '@shared/workspace-session-history'
 import type { Project, Task } from '@shared/types'
+import { WorkspaceSessionComputerPanel } from '../../computers/workspace-session-computer-panel'
 import { Card, CardContent } from '../../ui/card'
 import { useAppDialog } from '../../ui/app-dialog-provider'
 import { useSidebar } from '../../ui/sidebar'
@@ -26,7 +27,7 @@ import {
 } from './workspace-session-chat-context-refs'
 import { TaskChatDelegateDialog, TaskChatForkDialog, TaskChatRevisionDialog } from './workspace-session-chat-dialogs'
 import { TaskChatFooterControls } from './workspace-session-chat-footer'
-import { agentOptions } from './workspace-session-chat-helpers'
+import { agentOptions, applyTimelineInteractionUpdate } from './workspace-session-chat-helpers'
 import { TaskChatHeader, TaskChatSurface } from './workspace-session-chat-layout'
 import { useTaskChatActions } from './workspace-session-chat-actions'
 import { resolveDisplayedWorkspaceBranchName } from './workspace-session-chat-workspace-branch-state'
@@ -660,6 +661,19 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
     })
   }, [navigate])
 
+  const respondToWorkspaceInteraction = useCallback(async (interactionId: string, decision: 'approve' | 'reject') => {
+    const workspaceSessionId = props.workspaceSessionId?.trim() || props.workspaceSession?.id?.trim() || ''
+    if (!workspaceSessionId) {
+      throw new Error('当前工作区会话不可用，无法提交确认结果。')
+    }
+
+    const response = await api.respondMainChatInteraction(workspaceSessionId, interactionId, decision)
+    const updatedInteraction = response.interaction
+    if (updatedInteraction) {
+      state.setTimeline((current) => applyTimelineInteractionUpdate(current, updatedInteraction))
+    }
+  }, [props.workspaceSession?.id, props.workspaceSessionId, state.setTimeline])
+
   useEffect(() => {
     const projectId = props.project?.id?.trim() || ''
     if (!projectId) {
@@ -726,6 +740,22 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
           </div>
         </div>
       ) : null}
+      {(() => {
+        const boundBotId = state.chatSession?.runtime.customAgentId?.trim()
+          || props.workspaceSession?.customAgentId?.trim()
+          || ''
+        if (!boundBotId) {
+          return null
+        }
+        return (
+          <WorkspaceSessionComputerPanel
+            botId={boundBotId}
+            botName={state.boundCustomAgentName || props.workspaceSession?.customAgentName}
+            workspaceSessionId={props.workspaceSessionId?.trim() || props.workspaceSession?.id?.trim() || ''}
+            sessionBusy={state.isSessionBusy}
+          />
+        )
+      })()}
 
       <TaskChatSurface
         scrollRef={state.scrollRef}
@@ -783,6 +813,7 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
           } : undefined,
           revisingTurnId: props.revisingTurnId,
           onOpenTaskFromResult: handleOpenTaskFromResult,
+          onRespondToInteraction: respondToWorkspaceInteraction,
         }}
         composerProps={{
           input: state.input,

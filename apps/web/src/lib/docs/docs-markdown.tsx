@@ -12,7 +12,7 @@ import { cn } from '../utils'
 
 const docsComponents: Components = {
   h1: ({ children }) => (
-    <h1 className="scroll-m-20 text-2xl font-semibold tracking-tight text-foreground">{children}</h1>
+    <h2 className="scroll-m-20 text-2xl font-semibold tracking-tight text-foreground">{children}</h2>
   ),
   h2: ({ children }) => (
     <h2 className="mt-10 scroll-m-20 border-b border-border pb-2 text-xl font-semibold tracking-tight text-foreground first:mt-0">

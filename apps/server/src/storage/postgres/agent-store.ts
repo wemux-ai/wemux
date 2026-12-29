@@ -7,14 +7,14 @@
 import { desc, eq, sql } from 'drizzle-orm'
 
 import { BUILT_IN_AGENT_AVATAR_URLS } from '@shared/agent-avatars'
-import { isCustomAgentEnabled, readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
+import { readCustomAgentConfig, resolvePrimaryAgentId, writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord as SharedAgentRecord } from '@shared/types'
 import { nextCronTickInTimeZone, validateCron } from '../../services/automation-cron'
 import { getAgentWorkdirSummary } from '../../services/agent-workdir-service'
 import { ensurePostgresReady } from './db'
 import { getDrizzleDb, withDrizzleTransaction } from './drizzle-db'
 import { cloneJson, schedulePersistence } from './helpers'
-import { agentCrons, agentHeartbeats, agents, agentTasks, users } from './schema'
+import { agentCrons, agentHeartbeats, agents, agentTasks, botRuntimePolicies, users } from './schema'
 
 export type Agent = SharedAgentRecord
 
@@ -88,20 +88,22 @@ const hydrateAgentWorkdirFields = <T extends Omit<Agent, 'workDir' | 'workDirSta
   }
 }
 
-const INITIAL_AGENT_NAME = 'CEO Agent'
+const INITIAL_AGENT_NAME = 'CEO Bot'
+const LEGACY_INITIAL_AGENT_NAME = 'CEO Agent'
+const INITIAL_AGENT_NAMES = new Set([INITIAL_AGENT_NAME, LEGACY_INITIAL_AGENT_NAME])
 const LEGACY_SYSTEM_AGENT_MARKER_KEY = 'systemAgentKey'
 const LEGACY_SYSTEM_AGENT_MARKER = 'vibemux.system-default'
 
 /**
  * 老版本初始 CEO 模板未写入 avatarUrl（界面退回首字母渐变占位）。
- * 仅当记录仍保持默认模板身份（名字与角色均为 CEO Agent）且头像为空时才需要回填，
+ * 仅当记录仍保持默认模板身份（名字与角色均为 CEO Bot / 历史 CEO Agent）且头像为空时才需要回填，
  * 避免覆盖用户后续的个性化修改。
  */
 export const isLegacyInitialAgentMissingAvatar = (agent: Pick<AgentRecord, 'name' | 'type' | 'config'>) => {
   if (agent.type.trim().toLowerCase() !== 'custom') return false
   const profile = readCustomAgentConfig(agent.config)
   if (profile.avatarUrl.trim()) return false
-  return agent.name.trim() === INITIAL_AGENT_NAME && profile.role.trim() === INITIAL_AGENT_NAME
+  return INITIAL_AGENT_NAMES.has(agent.name.trim()) && INITIAL_AGENT_NAMES.has(profile.role.trim())
 }
 
 const removeLegacySystemAgentMarker = (config: Record<string, unknown>) => {
@@ -120,11 +122,11 @@ const createInitialUserAgent = (userId: string): Agent => {
     status: 'offline',
     endpoint: null,
     config: writeCustomAgentConfig({}, {
-      role: 'CEO Agent',
+      role: 'CEO Bot',
       // 固定使用第一个内置头像（agent-01.png），避免随机渐变占位
       avatarUrl: BUILT_IN_AGENT_AVATAR_URLS[0],
       summary: '从目标、优先级、资源和风险角度做高层判断与协调。',
-      instructions: '你是用户创建的第一个 Agent，默认采用 CEO 角色帮助用户理解目标、梳理优先级、识别风险并协调后续工作。你和用户之后创建的其他 Agent 属于同一套普通 Agent 体系；用户可以自由修改或删除你。先给结论，再给依据、风险与下一步。',
+      instructions: '你是用户创建的第一个 Bot，默认采用 CEO 角色帮助用户理解目标、梳理优先级、识别风险并协调后续工作。你和用户之后创建的其他 Bot 属于同一套普通 Bot 体系；用户可以自由修改或删除你。先给结论，再给依据、风险与下一步。',
       preferredRuntime: 'Pi',
       preferredModel: '',
       allowedModes: ['mention', 'delegate'],
@@ -134,7 +136,7 @@ const createInitialUserAgent = (userId: string): Agent => {
       tags: ['ceo', 'planning', 'coordination'],
       category: 'general',
       owner: '',
-      notes: '新用户首个 Agent 的 CEO 示例模板；创建后与普通 Agent 完全相同。',
+      notes: '新用户首个 Bot 的 CEO 示例模板；创建后与普通 Bot 完全相同。',
       enabled: true,
       archived: false,
       canWriteFiles: false,
@@ -163,7 +165,7 @@ export const resolveInitialUserAgentProvisionPlan = (
   provisionedAt = new Date().toISOString(),
 ) => {
   const normalizedUserId = userId.trim()
-  if (!normalizedUserId) throw new Error('创建初始 Agent 需要有效 userId。')
+  if (!normalizedUserId) throw new Error('创建初始 Bot 需要有效 userId。')
   const ownedAgents = catalog.filter((agent) => agent.ownerUserId === normalizedUserId)
 
   return {
@@ -206,8 +208,40 @@ const cleanupLegacySystemAgentMarkers = async () => {
 }
 
 /**
+ * 品牌统一：把仍保持默认模板身份的旧记录从「CEO Agent」更新为「CEO Bot」，
+ * 不改动用户重命名或改过角色的记录。
+ */
+const backfillLegacyInitialAgentBranding = async () => {
+  const pending = cache.agents.filter((agent) => {
+    if (agent.type.trim().toLowerCase() !== 'custom') return false
+    const profile = readCustomAgentConfig(agent.config)
+    return agent.name.trim() === LEGACY_INITIAL_AGENT_NAME && profile.role.trim() === LEGACY_INITIAL_AGENT_NAME
+  })
+  if (pending.length === 0) return
+
+  await Promise.all(pending.map(async (agent) => {
+    const profile = readCustomAgentConfig(agent.config)
+    agent.name = INITIAL_AGENT_NAME
+    agent.config = writeCustomAgentConfig(agent.config, {
+      ...profile,
+      role: INITIAL_AGENT_NAME,
+      instructions: profile.instructions
+        .replace(/第一个 Agent/g, '第一个 Bot')
+        .replace(/其他 Agent/g, '其他 Bot')
+        .replace(/普通 Agent/g, '普通 Bot'),
+      notes: profile.notes.replace(/首个 Agent/g, '首个 Bot').replace(/普通 Agent/g, '普通 Bot'),
+    })
+    agent.updatedAt = new Date().toISOString()
+    await getDrizzleDb()
+      .update(agents)
+      .set({ name: agent.name, configJson: agent.config, updatedAt: agent.updatedAt })
+      .where(eq(agents.id, agent.id))
+  }))
+}
+
+/**
  * 老版本初始 CEO 模板未写入 avatarUrl（界面退回首字母渐变占位）；
- * 按模板意图回填内置头像 agent-01.png。只回填仍保持默认模板身份（名字与角色均为 CEO Agent）的记录，
+ * 按模板意图回填内置头像 agent-01.png。只回填仍保持默认模板身份（名字与角色均为 CEO Bot / 历史 CEO Agent）的记录，
  * 避免覆盖用户后续的个性化修改。
  */
 const backfillLegacyInitialAgentAvatars = async () => {
@@ -285,6 +319,7 @@ export const refreshAgentStore = async () => {
 export const initAgentStore = async () => {
   await refreshAgentStore()
   await cleanupLegacySystemAgentMarkers()
+  await backfillLegacyInitialAgentBranding()
   await backfillLegacyInitialAgentAvatars()
 }
 
@@ -310,14 +345,14 @@ export const refreshAgentCronsStore = async () => {
 
 export const provisionInitialUserAgent = async (userId: string): Promise<Agent | null> => {
   const normalizedUserId = userId.trim()
-  if (!normalizedUserId) throw new Error('创建初始 Agent 需要有效 userId。')
+  if (!normalizedUserId) throw new Error('创建初始 Bot 需要有效 userId。')
 
   const initialAgent = await withDrizzleTransaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`agent:initial:${normalizedUserId}`}))`)
     const [user] = await tx.select({
       initialAgentProvisionedAt: users.initialAgentProvisionedAt,
     }).from(users).where(eq(users.id, normalizedUserId))
-    if (!user) throw new Error('用户不存在，无法创建初始 Agent。')
+    if (!user) throw new Error('用户不存在，无法创建初始 Bot。')
 
     const rows = await tx.select().from(agents).where(eq(agents.ownerUserId, normalizedUserId))
     const ownedAgents = rows.map((row) => hydrateAgentWorkdirFields({
@@ -505,14 +540,41 @@ export const getUserAgents = (userId: string): Agent[] => {
   return selectUserAgents(getAllAgents(), userId)
 }
 
+/** Prefer saved isPrimary; otherwise oldest enabled custom agent (stable fallback). */
+export const selectPrimaryUserAgent = (catalog: Agent[], userId: string): Agent | null => {
+  const owned = selectUserAgents(catalog, userId.trim())
+  const primaryId = resolvePrimaryAgentId(owned)
+  return primaryId ? owned.find((item) => item.id === primaryId) ?? null : null
+}
+
 export const getDefaultUserAgent = (userId: string): Agent | null => {
-  const normalizedUserId = userId.trim()
-  const agent = cache.agents
-    .filter((item) => item.ownerUserId === normalizedUserId)
-    .filter((item) => item.type.trim().toLowerCase() !== 'main')
-    .filter((item) => isCustomAgentEnabled(readCustomAgentConfig(item.config)))
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))[0]
+  const agent = selectPrimaryUserAgent(cache.agents, userId)
   return cloneJson(agent ? hydrateAgentWorkdirFields(agent) : null)
+}
+
+/** Ensure at most one primary Bot per owner. */
+export const clearOtherPrimaryAgents = (userId: string, exceptAgentId: string): void => {
+  const normalizedUserId = userId.trim()
+  const exceptId = exceptAgentId.trim()
+  for (const agent of cache.agents) {
+    if ((agent.ownerUserId || '').trim() !== normalizedUserId) continue
+    if (agent.id === exceptId) continue
+    if (agent.type.trim().toLowerCase() === 'main') continue
+    const profile = readCustomAgentConfig(agent.config)
+    if (!profile.isPrimary) continue
+    agent.config = writeCustomAgentConfig(agent.config as Record<string, unknown>, { ...profile, isPrimary: false })
+    agent.updatedAt = new Date().toISOString()
+    schedulePersistence(
+      'clear-other-primary:' + agent.id,
+      getDrizzleDb()
+        .update(agents)
+        .set({
+          configJson: agent.config,
+          updatedAt: agent.updatedAt,
+        })
+        .where(eq(agents.id, agent.id)),
+    )
+  }
 }
 
 export const deleteAgent = (id: string): boolean => {
@@ -531,6 +593,7 @@ export const deleteAgent = (id: string): boolean => {
     getDrizzleDb().delete(agentTasks).where(eq(agentTasks.agentId, id)),
     getDrizzleDb().delete(agentCrons).where(eq(agentCrons.agentId, id)),
     getDrizzleDb().delete(agentHeartbeats).where(eq(agentHeartbeats.agentId, id)),
+    getDrizzleDb().delete(botRuntimePolicies).where(eq(botRuntimePolicies.botId, id)),
   ]))
   return true
 }
@@ -569,6 +632,20 @@ export const updatePendingAgentTaskPayload = (taskId: string, payload: Record<st
   task.payload = payload
   schedulePersistence(
     'update-pending-agent-task-payload',
+    getDrizzleDb()
+      .update(agentTasks)
+      .set({ payloadJson: task.payload })
+      .where(eq(agentTasks.id, task.id)),
+  )
+  return cloneJson(task)
+}
+
+export const updateAgentTaskPayload = (taskId: string, payload: Record<string, unknown>): AgentTask | null => {
+  const task = cache.tasks.find((item) => item.id === taskId)
+  if (!task) return null
+  task.payload = payload
+  schedulePersistence(
+    'update-agent-task-payload',
     getDrizzleDb()
       .update(agentTasks)
       .set({ payloadJson: task.payload })

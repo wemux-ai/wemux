@@ -8,6 +8,7 @@ import { parseExecutionModelId, toNativeRuntimeModelId } from '@shared/model-pro
 import type { ClaudeCodeAgentSettings, ModelTokenUsage } from '@shared/types'
 import { buildAgentRuntimeEnvironment } from './agent-runtime-env'
 import { emitAgentEvent, normalizeExecutionModel, readJsonLine, resolveExecutable, shouldSpawnWithShellOnWindows, toAbortError, type WorkerAgentPromptParams, type WorkerAgentPromptResult } from './agent-runner-shared'
+import { waitForDecision } from './pending-interaction-wait'
 
 type ClaudeControlRequest =
   | {
@@ -190,6 +191,26 @@ export const shouldAllowClaudeTool = (
   return false
 }
 
+/**
+ * 非放行工具必须等用户点头，不能把「询问」降级成「立即拒绝」。
+ * 纯决策函数便于测试 wait 确实被 await。
+ */
+export const resolveClaudeToolDecision = async (params: {
+  allowed: boolean
+  waitForUserDecision?: () => Promise<'approved' | 'rejected'>
+}) => {
+  if (params.allowed) {
+    return 'allow' as const
+  }
+
+  if (!params.waitForUserDecision) {
+    return 'deny' as const
+  }
+
+  const decision = await params.waitForUserDecision()
+  return decision === 'approved' ? 'allow' as const : 'deny' as const
+}
+
 const sendClaudeMessage = (stdin: NodeJS.WritableStream, payload: ClaudeSdkRequest | ClaudeControlResponse) => {
   stdin.write(`${JSON.stringify(payload)}\n`)
 }
@@ -317,7 +338,7 @@ const runClaudeCodePromptCore = async (params: WorkerAgentPromptParams): Promise
       })
     }
 
-    const handleControlRequest = (payload: ClaudeControlRequest) => {
+    const handleControlRequest = async (payload: ClaudeControlRequest) => {
       if (payload.type !== 'control_request') {
         return
       }
@@ -333,10 +354,20 @@ const runClaudeCodePromptCore = async (params: WorkerAgentPromptParams): Promise
 
       const toolName = payload.request.tool_name
       const allowed = shouldAllowClaudeTool(effectivePermissionMode, toolName)
+      const interactionId = payload.request.tool_use_id?.trim() || payload.request_id
+      const waitForUserDecision = allowed
+        ? undefined
+        : async () => {
+            return waitForDecision({
+              requestId: params.requestId ?? '',
+              interactionId,
+              signal: params.signal,
+            })
+          }
 
       if (!allowed) {
         emitPendingInteraction({
-          id: payload.request.tool_use_id?.trim() || payload.request_id,
+          id: interactionId,
           type: 'permission',
           title: toolName,
           prompt: payload.request.input ? JSON.stringify(payload.request.input, null, 2) : undefined,
@@ -350,17 +381,31 @@ const runClaudeCodePromptCore = async (params: WorkerAgentPromptParams): Promise
         })
       }
 
+      let decision: 'allow' | 'deny'
+      try {
+        decision = await resolveClaudeToolDecision({
+          allowed,
+          waitForUserDecision,
+        })
+      } catch {
+        // 用户停止 / 连接断开时进程正在关闭，不再写入 control response。
+        if (params.signal?.aborted) {
+          return
+        }
+        decision = 'deny'
+      }
+
       sendControlResponse({
         subtype: 'success',
         request_id: payload.request_id,
-        response: allowed
+        response: decision === 'allow'
           ? {
               behavior: 'allow',
               updatedInput: payload.request.input,
             }
           : {
               behavior: 'deny',
-              message: `当前会话未启用 ${toolName} 权限。`,
+              message: allowed ? `当前会话未启用 ${toolName} 权限。` : '用户拒绝了该操作。',
               interrupt: false,
             },
       })
@@ -391,7 +436,9 @@ const runClaudeCodePromptCore = async (params: WorkerAgentPromptParams): Promise
 
       const controlRequest = readJsonLine<ClaudeControlRequest>(trimmed)
       if (controlRequest?.type === 'control_request' || controlRequest?.type === 'control_cancel_request') {
-        handleControlRequest(controlRequest)
+        void handleControlRequest(controlRequest).catch((error) => {
+          console.warn('[claude-runner] control request failed', error instanceof Error ? error.message : String(error))
+        })
         return
       }
 

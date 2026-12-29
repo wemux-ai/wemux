@@ -84,6 +84,7 @@ export const createCustomAgentDraft = (): CustomAgentDraft => ({
   visibility: 'private',
   enabled: true,
   archived: false,
+  isPrimary: false,
   canWriteFiles: true,
   canRunCommands: true,
   delegatePreset: 'custom',
@@ -173,6 +174,7 @@ const profileToDraft = (params: {
     visibility: profile.visibility,
     enabled: profile.enabled,
     archived: profile.archived,
+    isPrimary: profile.isPrimary,
     canWriteFiles: profile.canWriteFiles,
     canRunCommands: profile.canRunCommands,
     delegatePreset: profile.delegatePreset,
@@ -309,6 +311,7 @@ export const buildCustomAgentConfig = (draft: CustomAgentDraft, currentConfig?: 
     visibility: draft.visibility,
     enabled: draft.enabled,
     archived: draft.archived,
+    isPrimary: draft.isPrimary,
     canWriteFiles: draft.canWriteFiles,
     canRunCommands: draft.canRunCommands,
     delegatePreset: draft.delegatePreset,
@@ -366,7 +369,7 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
   }
 
   if (draft.wecomEnabled && (!draft.wecomCorpId.trim() || !draft.wecomAgentId.trim() || !draft.wecomSecret.trim())) {
-    errors.push('启用企业微信前需要填写 Corp ID、Agent ID 和 Secret。')
+    errors.push('启用企业微信前需要填写 Corp ID、Bot ID 和 Secret。')
   }
 
   if (draft.whatsappEnabled && (!draft.whatsappPhoneNumberId.trim() || !draft.whatsappAccessToken.trim())) {
@@ -382,11 +385,11 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
   }
 
   if (!draft.instructions.trim()) {
-    warnings.push('建议填写长期指令，否则这个 Agent 的行为边界会比较弱。')
+    warnings.push('建议填写长期指令，否则这个 Bot 的行为边界会比较弱。')
   }
 
   if (!draft.canWriteFiles && !draft.canRunCommands) {
-    warnings.push('当前同时禁止写文件和跑命令，它更像一个只读分析 Agent。')
+    warnings.push('当前同时禁止写文件和跑命令，它更像一个只读分析 Bot。')
   }
 
   if (!draft.telegramEnabled && draft.telegramBotToken.trim()) {
@@ -406,11 +409,11 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
   }
 
   if (draft.allowedDelegate && !draft.preferredModel.trim()) {
-    warnings.push(`这个 Agent 允许正式委派，但还没有设置默认模型，实际会使用 ${draft.preferredRuntime} 的默认模型。`)
+    warnings.push(`这个 Bot 允许正式委派，但还没有设置默认模型，实际会使用 ${draft.preferredRuntime} 的默认模型。`)
   }
 
   if (draft.allowedDelegate && !draft.defaultDelegatePrompt.trim()) {
-    warnings.push('这个 Agent 允许正式委派，但还没有设置默认委派说明模板，每次仍然需要手动补充任务重点。')
+    warnings.push('这个 Bot 允许正式委派，但还没有设置默认委派说明模板，每次仍然需要手动补充任务重点。')
   }
 
   if (draft.allowedDelegate && draft.delegatePreset === 'custom' && !draft.defaultDelegatePrompt.trim()) {
@@ -442,7 +445,7 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
   }
 
   if (draft.allowedDelegate && !draft.canWriteFiles && !draft.canRunCommands) {
-    warnings.push('这个 Agent 允许正式委派，但执行权限是只读，适合作为分析/评审 Agent，不适合直接交付改动。')
+    warnings.push('这个 Bot 允许正式委派，但执行权限是只读，适合作为分析/评审 Bot，不适合直接交付改动。')
   }
 
   if (!draft.allowedDelegate && (draft.defaultDelegatePrompt.trim() || draft.defaultDelegateSessionRole !== 'general')) {
@@ -450,7 +453,7 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
   }
 
   if (draft.archived && draft.enabled) {
-    warnings.push('归档中的 Agent 不会出现在可调用列表里，即使“启用 Agent”为开。')
+    warnings.push('归档中的 Bot 不会出现在可调用列表里，即使“启用 Bot”为开。')
   }
 
   return { errors, warnings }
@@ -459,7 +462,7 @@ export const validateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDr
 export const duplicateCustomAgentDraft = (draft: CustomAgentDraft): CustomAgentDraft => {
   return {
     ...draft,
-    name: draft.name.trim() ? `${draft.name.trim()} Copy` : 'Agent Copy',
+    name: draft.name.trim() ? `${draft.name.trim()} Copy` : 'Bot Copy',
     archived: false,
     enabled: true,
     skills: draft.skills.map((item) => ({ ...item, id: createId('skill') })),

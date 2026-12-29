@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, CheckCircle2, ChevronDown, FlaskConical, LoaderCircle, Mail } from 'lucide-react'
+import { ServerSelector } from '../components/auth/server-selector'
 import { TurnstileWidget } from '../components/auth/turnstile-widget'
 import { CommunityLinkList } from '../components/community-join-dialog'
 import { Button } from '../components/ui/button'
@@ -15,7 +16,7 @@ import { useAuth } from '../lib/auth-context'
 import { useTranslation } from '../lib/i18n/react'
 import { buildNoIndexHead } from '../lib/marketing-site'
 import { isMacNativeClient, isNativeClient } from '../lib/native-client'
-import { clearCustomServerUrl, DEFAULT_SERVER_URL, getCustomServerUrl, isDesktopServerLocked, resolveCanonicalLoopbackUrl, setCustomServerUrl } from '../lib/runtime-config'
+import { isDesktopServerLocked, resolveCanonicalLoopbackUrl } from '../lib/runtime-config'
 import { cn } from '../lib/utils'
 
 export const Route = createFileRoute('/login')({
@@ -78,6 +79,7 @@ export function LoginPage() {
   const [turnstileResetKey, setTurnstileResetKey] = useState(0)
   const isTurnstileEnabled = Boolean(turnstileSiteKey)
   const isMacNative = isMacNativeClient()
+  const isNativeShell = isNativeClient()
 
   const redirectAfterLogin = (response: NonNullable<GoogleBridgeResponse['user']>) => {
     window.location.href = response.onboardingCompletedAt || response.onboardingDismissedAt ? '/dashboard' : '/onboarding'
@@ -271,10 +273,10 @@ export function LoginPage() {
 
   return (
     <div className={cn(
-      'min-h-screen text-zinc-100',
+      'min-h-[100dvh] text-zinc-100',
       isMacNative
         ? 'relative bg-transparent md:grid md:grid-cols-[minmax(0,1fr)_minmax(400px,0.72fr)]'
-        : 'flex items-center justify-center bg-zinc-950 px-4 py-8',
+        : 'flex items-center justify-center overflow-y-auto bg-zinc-950 px-4 py-8',
     )}>
       {isMacNative ? <div data-native-drag-region="deep" className="fixed inset-x-0 top-0 z-50 h-11" /> : null}
 
@@ -289,7 +291,7 @@ export function LoginPage() {
               <span className="text-lg font-semibold text-zinc-100">Wemux</span>
             </div>
             <p className="mt-10 max-w-lg text-3xl font-semibold leading-tight text-zinc-50 lg:text-4xl">
-              {tr('让任务、Agent 与工作区在同一个交付界面协作。', 'Bring tasks, agents, and workspaces into one delivery surface.')}
+              {tr('让任务、Bot 与工作区在同一个交付界面协作。', 'Bring tasks, bots, and workspaces into one delivery surface.')}
             </p>
             <p className="mt-4 max-w-lg text-sm leading-6 text-zinc-400">
               {tr('从需求分派到代码、日志和评审，桌面端持续连接你的执行环境。', 'From dispatch to code, logs, and review, the desktop app stays connected to your execution environment.')}
@@ -297,7 +299,7 @@ export function LoginPage() {
             <div className="mt-8 space-y-3 text-sm text-zinc-300">
               {[
                 tr('统一查看任务与工作区状态', 'See task and workspace status together'),
-                tr('实时跟踪 Agent 执行过程', 'Track agent execution in real time'),
+                tr('实时跟踪 Bot 执行过程', 'Track bot execution in real time'),
                 tr('集中审阅代码与交付结果', 'Review code and delivery results in one place'),
               ].map((item) => (
                 <div key={item} className="flex items-center gap-2.5">
@@ -314,7 +316,7 @@ export function LoginPage() {
         'flex items-center justify-center',
         isMacNative ? 'min-h-screen overflow-y-auto bg-[#09090b] px-8 py-16 md:px-10' : 'w-full',
       )}>
-      <div className={cn('w-full space-y-5', isMacNative ? 'max-w-sm' : 'max-w-xs')}>
+      <div className={cn('w-full space-y-5', isMacNative || isNativeShell ? 'max-w-sm' : 'max-w-xs')}>
         <header className="space-y-1.5 text-center">
           <p className="text-xs font-medium text-emerald-300">
             {communityLogin
@@ -325,8 +327,8 @@ export function LoginPage() {
           <p className="text-xs leading-5 text-zinc-500">{subtitle}</p>
         </header>
 
-        {/* 桌面端客户端：服务器地址选择（自托管用户连自己的实例；商业锁定构建与浏览器网页不显示） */}
-        {isNativeClient() && !isDesktopServerLocked() ? <ServerSelector tr={tr} /> : null}
+        {/* 原生客户端（桌面端 / 移动端）：服务器地址选择（自托管用户连自己的实例；商业锁定构建与浏览器网页不显示） */}
+        {isNativeShell && !isDesktopServerLocked() ? <ServerSelector /> : null}
 
         {checkingSession ? <LoadingNotice /> : null}
         {!checkingSession ? (
@@ -398,65 +400,6 @@ export function LoginPage() {
         ) : null}
       </div>
       </main>
-    </div>
-  )
-}
-
-/**
- * 桌面端服务器地址选择（仅 Electron 客户端显示）：
- * 默认官方 wemux.ai；自托管用户填写自己部署的实例地址。
- * 切换服务器时清空旧登录态（auth_token/user），避免串号。
- */
-function ServerSelector({ tr }: { tr: (zh: string, en: string) => string }) {
-  const [url, setUrl] = useState<string>(() => getCustomServerUrl() ?? '')
-  const [message, setMessage] = useState<string>('')
-
-  const handleSave = () => {
-    const trimmed = url.trim().replace(/\/+$/, '')
-    if (trimmed && !/^https?:\/\//i.test(trimmed)) {
-      setMessage(tr('请输入以 http:// 或 https:// 开头的完整地址。', 'Enter a full URL starting with http:// or https://.'))
-      return
-    }
-    // 切换服务器：清空旧登录态，避免跨服务器串号
-    try {
-      window.localStorage.removeItem('auth_token')
-      window.localStorage.removeItem('user')
-    } catch {
-      // 忽略存储异常
-    }
-    if (trimmed) {
-      setCustomServerUrl(trimmed)
-    } else {
-      clearCustomServerUrl()
-    }
-    setMessage(tr('已保存，正在重新连接…', 'Saved, reconnecting…'))
-    window.setTimeout(() => window.location.reload(), 300)
-  }
-
-  return (
-    <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3">
-      <p className="text-xs font-medium text-zinc-300">{tr('服务器地址（桌面客户端）', 'Server address (desktop client)')}</p>
-      <p className="mt-1 text-[11px] leading-4 text-zinc-500">
-        {tr('默认连接 Wemux 官方服务。自托管用户请填写自己部署的服务器地址。', 'Defaults to the official Wemux service. Self-hosted users should enter their own server address.')}
-      </p>
-      <div className="mt-2 flex gap-2">
-        <input
-          type="text"
-          value={url}
-          placeholder={DEFAULT_SERVER_URL}
-          onChange={(event) => setUrl(event.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-emerald-400/50 focus:outline-none"
-          spellCheck={false}
-        />
-        <button
-          type="button"
-          onClick={handleSave}
-          className="h-8 shrink-0 rounded-lg bg-zinc-100 px-3 text-xs font-medium text-zinc-950 transition hover:bg-zinc-200"
-        >
-          {tr('保存并重连', 'Save & reconnect')}
-        </button>
-      </div>
-      {message ? <p className="mt-1.5 text-[11px] text-emerald-400">{message}</p> : null}
     </div>
   )
 }

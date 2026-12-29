@@ -39,12 +39,18 @@ const resolveBridgeConfig = () => {
   const executorToken = getEnv('WEMUX_MCP_EXECUTOR_TOKEN')?.trim() || config.executorToken || ''
   const actingUserId = getEnv('WEMUX_MCP_ACTING_USER')?.trim()
   const runtimeAgentId = getEnv('WEMUX_MCP_RUNTIME_AGENT')?.trim()
+  const workspaceId = (getEnv('WEMUX_MCP_WORKSPACE') || getEnv('VIBEMUX_MCP_WORKSPACE'))?.trim()
+  const workspaceSessionId = getEnv('WEMUX_MCP_WORKSPACE_SESSION')?.trim()
+  const promptRequestId = getEnv('WEMUX_MCP_PROMPT_REQUEST')?.trim()
 
   return {
     url: `${trimTrailingSlash(cloudUrl)}/mcp/executor`,
     executorToken,
     actingUserId,
     runtimeAgentId,
+    workspaceId,
+    workspaceSessionId,
+    promptRequestId,
   }
 }
 
@@ -104,6 +110,9 @@ const forwardMessage = async (rawLine: string) => {
         'x-executor-token': config.executorToken,
         ...(config.actingUserId ? { 'x-wemux-acting-user': config.actingUserId } : {}),
         ...(config.runtimeAgentId ? { 'x-wemux-runtime-agent': config.runtimeAgentId } : {}),
+        ...(config.workspaceId ? { 'x-wemux-workspace': config.workspaceId } : {}),
+        ...(config.workspaceSessionId ? { 'x-wemux-workspace-session': config.workspaceSessionId } : {}),
+        ...(config.promptRequestId ? { 'x-wemux-prompt-request': config.promptRequestId } : {}),
       },
       body: JSON.stringify(payload),
     })

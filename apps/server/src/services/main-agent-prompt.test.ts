@@ -94,3 +94,27 @@ test('placeholder soul (metadata-only) is not injected', () => {
   }, 'user-1', { soul: placeholder })
   assert.doesNotMatch(instructions, /<soul>/)
 })
+
+test('legacy non-custom main chat prompt keeps the coordinator line', () => {
+  const instructions = buildMainAgentSystemPrompt([], 'user-1')
+  assert.match(instructions, /作为主 Bot \/ 协调者/)
+})
+
+test('explicit non-primary option removes the coordinator line', () => {
+  const instructions = buildMainAgentSystemPrompt([], 'user-1', { isPrimary: false })
+  assert.doesNotMatch(instructions, /作为主 Bot \/ 协调者/)
+})
+
+test('custom Agent prompt uses the resolved primary option over the saved flag', () => {
+  const agent = { id: 'agent-1', name: 'Agent One' }
+  const profile = { role: '', summary: '', instructions: '', tags: [], owner: '', isPrimary: false }
+
+  const fallbackPrimary = buildCustomAgentSystemPrompt([], agent, profile, 'user-1', undefined, { isPrimary: true })
+  assert.match(fallbackPrimary, /作为主 Bot \/ 协调者/)
+
+  const savedFlagButNotResolved = buildCustomAgentSystemPrompt([], agent, { ...profile, isPrimary: true }, 'user-1', undefined, { isPrimary: false })
+  assert.doesNotMatch(savedFlagButNotResolved, /作为主 Bot \/ 协调者/)
+
+  const plain = buildCustomAgentSystemPrompt([], agent, profile, 'user-1')
+  assert.doesNotMatch(plain, /作为主 Bot \/ 协调者/)
+})

@@ -34,3 +34,5 @@ That is the difference between multi-agent novelty and multi-agent delivery.
 - Your team needs AI work to come back as reviewable repository changes, not just message output.
 - You want coordination rules without pretending the whole workflow should become fully autonomous.
 
+Zoom out to how the team organizes tasks, agents, workers, and review in one place: [AI-native organization OS](/blog/what-is-an-ai-native-organization-os).
+

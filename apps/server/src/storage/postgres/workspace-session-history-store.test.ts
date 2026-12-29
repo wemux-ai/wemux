@@ -16,6 +16,7 @@ import {
   listWorkspaceSessionEvents,
   listWorkspaceSessionTurns,
   persistWorkspaceSessionTurnHistory,
+  updateWorkspaceSessionInteractionStatus,
   workspaceSessionHasPersistedHistory,
 } from './workspace-session-history-store'
 
@@ -616,4 +617,91 @@ testIfPostgres('persistWorkspaceSessionTurnHistory omits tool payload bodies bef
   const runtime = await getWorkspaceSessionRuntimeSnapshot(sessionId)
   assert.ok(runtime)
   assert.equal(toolCallHasOmittedPersistenceContent(runtime?.activeToolCalls[0] ?? { args: '', result: '' }), true)
+})
+
+testIfPostgres('updateWorkspaceSessionInteractionStatus rewrites persisted pending interactions after a decision', async () => {
+  const sessionId = `workspace-history-interaction-${crypto.randomUUID()}`
+  createdSessionIds.add(sessionId)
+
+  const taskId = `task-${sessionId}`
+  const workspaceId = `workspace-${sessionId}`
+  const createdAt = new Date().toISOString()
+  const createInteractionEvent = (
+    id: string,
+    interactionId: string,
+    turnSeq: number,
+  ) => ({
+    id,
+    sessionId,
+    turnId: 'turn-1',
+    sessionSeq: 0,
+    turnSeq,
+    visibility: 'transcript' as const,
+    kind: 'interaction' as const,
+    createdAt,
+    payload: {
+      interaction: {
+        id: interactionId,
+        type: 'permission' as const,
+        status: 'pending' as const,
+        title: '执行 npm install',
+      },
+    },
+  })
+
+  await persistWorkspaceSessionTurnHistory({
+    sessionId,
+    taskId,
+    workspaceId,
+    turn: {
+      id: 'turn-1',
+      sessionId,
+      status: 'completed',
+      startedAt: createdAt,
+      finishedAt: createdAt,
+      eventCount: 3,
+    } satisfies WorkspaceSessionTurnRecord,
+    events: [
+      createInteractionEvent('event-interaction-approved', 'interaction-approved', 1),
+      createInteractionEvent('event-interaction-rejected', 'interaction-rejected', 2),
+      createInteractionEvent('event-interaction-pending', 'interaction-pending', 3),
+    ],
+    runtime: {
+      sessionId,
+      taskId,
+      workspaceId,
+      agentRunningStatus: 'complete',
+      runtimeStatus: 'completed',
+      currentStep: 'done',
+      queueStatus: 'idle',
+      activeToolCalls: [],
+      lastEventSeq: 0,
+      lastEventAt: createdAt,
+      updatedAt: createdAt,
+    } satisfies WorkspaceSessionRuntimeSnapshot,
+  })
+
+  const approved = await updateWorkspaceSessionInteractionStatus({
+    sessionId,
+    interactionId: 'interaction-approved',
+    status: 'answered',
+  })
+  const rejected = await updateWorkspaceSessionInteractionStatus({
+    sessionId,
+    interactionId: 'interaction-rejected',
+    status: 'cancelled',
+  })
+  assert.equal(approved.length, 1)
+  assert.equal(rejected.length, 1)
+
+  const page = await listWorkspaceSessionEvents({ sessionId, limit: 10 })
+  const statusById = new Map(page.events.flatMap((event) => (
+    event.kind === 'interaction'
+      ? [[event.payload.interaction.id, event.payload.interaction.status] as const]
+      : []
+  )))
+
+  assert.equal(statusById.get('interaction-approved'), 'answered')
+  assert.equal(statusById.get('interaction-rejected'), 'cancelled')
+  assert.equal(statusById.get('interaction-pending'), 'pending')
 })

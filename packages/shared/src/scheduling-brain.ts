@@ -152,7 +152,7 @@ export const pickBrainTargetAgentByRules = (params: {
   if (best && best.score >= 1) {
     return {
       targetAgentId: best.agent.id,
-      reason: `消息与 Agent「${best.agent.name}」的职责匹配度最高`,
+      reason: `消息与 Bot「${best.agent.name}」的职责匹配度最高`,
       confidence: Math.min(0.5 + best.score * 0.05, 0.9),
     }
   }
@@ -161,12 +161,12 @@ export const pickBrainTargetAgentByRules = (params: {
   if (orchestratorId && params.agents.some((agent) => agent.id === orchestratorId)) {
     return {
       targetAgentId: orchestratorId,
-      reason: '未匹配到具体 Agent，回落到群负责人',
+      reason: '未匹配到具体 Bot，回落到群负责人',
       confidence: 0.4,
     }
   }
 
-  return { reason: '群内没有可调度的 Agent', confidence: 0 }
+  return { reason: '群内没有可调度的 Bot', confidence: 0 }
 }
 
 /**

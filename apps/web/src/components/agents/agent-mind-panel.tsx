@@ -85,8 +85,13 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
     setSaving(activeFile)
     setError('')
     try {
-      await api.updateAgentMind(agentId, activeFile, active.content)
+      const wasUninitialized = !active.fileId
+      await api.updateAgentMind(agentId, activeFile, active.content.trim() ? active.content : '')
       setSavedKey(activeFile)
+      if (wasUninitialized) {
+        // 首次保存会补齐云盘记忆文件；重新读取拿到 fileId/模板内容。
+        await loadFile(activeFile)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败。')
     } finally {
@@ -112,8 +117,8 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
           icon={<Sparkles className="h-4 w-4" />}
           title={language === 'zh' ? '灵魂与记忆' : 'Soul & Memory'}
           description={language === 'zh'
-            ? '这些 markdown 文件存在你的云盘个人域（agents/<id>/mind/），每次执行都会注入 Agent 上下文。左侧选择文件，右侧编辑并保存。'
-            : 'These markdown files live in your personal Drive (agents/<id>/mind/) and are injected into the Agent context on every run. Pick a file on the left, edit and save on the right.'}
+            ? '这些 markdown 文件存在你的云盘个人域（agents/<id>/mind/），每次执行都会注入 Bot 上下文。左侧选择文件，右侧编辑并保存。'
+            : 'These markdown files live in your personal Drive (agents/<id>/mind/) and are injected into the Bot context on every run. Pick a file on the left, edit and save on the right.'}
         />
       </section>
 
@@ -187,7 +192,7 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
             <Button
               type="button"
               size="sm"
-              disabled={saving === activeFile || !active?.fileId || activeLoading}
+              disabled={saving === activeFile || !active || activeLoading}
               onClick={saveActiveFile}
               className={cn(
                 'shrink-0',
@@ -204,7 +209,9 @@ export function AgentMindPanel({ agentId }: { agentId: string }) {
                   ? (language === 'zh' ? '保存中...' : 'Saving...')
                   : savedKey === activeFile
                     ? (language === 'zh' ? '已保存' : 'Saved')
-                    : (language === 'zh' ? '保存' : 'Save')}
+                    : active?.fileId
+                      ? (language === 'zh' ? '保存' : 'Save')
+                      : (language === 'zh' ? '初始化并保存' : 'Initialize & Save')}
               </span>
             </Button>
           </div>

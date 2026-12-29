@@ -483,6 +483,7 @@ export const clearWorkerPairing = () => {
     executorToken: undefined,
     lastPairedPairingCode: undefined,
     previewProxySecret: undefined,
+    hostComputer: undefined,
   }
 
   saveWorkerConfig(next)

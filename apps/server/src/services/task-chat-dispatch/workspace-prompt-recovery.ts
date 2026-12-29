@@ -1,5 +1,6 @@
 import { syncTaskStatusFromReviewReady, touchTaskStatus } from '@shared/task-status-flow'
 import { isOpenCodeMissingTextOutput } from '@shared/opencode-message-output'
+import { normalizePersistedChatContent } from '@shared/user-facing-error'
 import { createAssistantMessageEvent, createSystemMessageEvent, createTimelineCollector, createUserMessageEvent } from '../../integrations/opencode/task-chat-stream'
 import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { ExecutorAgentPromptResult, Project, Task, WorkspaceSession } from '@shared/types'
@@ -127,7 +128,7 @@ const persistPendingWorkspacePromptRecords = async (records: PendingWorkspacePro
 
 const buildRecoveredTimeline = (record: PendingWorkspacePromptRecord, result: ExecutorAgentPromptResult, ts: string) => {
   const timeline = createTimelineCollector(record.turnId)
-  const replyText = (result.output || '').trim()
+  const replyText = normalizePersistedChatContent((result.output || '').trim(), 'zh').trim()
   const events = [
     createUserMessageEvent(
       timeline,
@@ -313,7 +314,7 @@ export const recoverPendingWorkspacePromptResponse = async (params: {
       workspaceId: record.workspaceId,
       workspaceSessionId: record.workspaceSessionId,
       role: 'assistant',
-      content: result.output,
+      content: normalizePersistedChatContent(result.output.trim(), 'zh'),
       contentType: 'json',
       externalRef: result.executionModel ? { executionModel: result.executionModel } : undefined,
     })

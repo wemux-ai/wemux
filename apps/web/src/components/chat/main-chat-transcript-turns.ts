@@ -8,6 +8,7 @@
  *        先合成进 ChatBubbleMessage[] 再调用，本模块不感知发送过程。
  */
 import type { ChatMessage } from '@shared/types'
+import { normalizePersistedChatContent } from '@shared/user-facing-error'
 import { getCurrentLanguage } from '../../lib/i18n'
 import type { ChatBubbleMessage, ChatTimelineEntry } from '../../routes/-chat-route/chat-route-types'
 import type { ChatTranscriptTurn } from './chat-transcript'
@@ -20,8 +21,12 @@ import type { ChatTranscriptTurn } from './chat-transcript'
 export const chatMessagesToChatBubbleMessages = (
   messages: ChatMessage[],
 ): ChatBubbleMessage[] => {
+  const language = getCurrentLanguage()
   return messages.map((message, index) => ({
     ...message,
+    content: message.role === 'assistant'
+      ? normalizePersistedChatContent(message.content, language)
+      : message.content,
     streaming: false,
     timelineOrder: index + 1,
   }))
@@ -113,6 +118,7 @@ export const buildMainChatTranscriptTurns = (
       const turn = ensureTurn(`turn:${message.id}`)
       const hasLiveAssistantEntry = turn.entries.some((entry) => entry.kind === 'assistant')
       if (!hasLiveAssistantEntry) {
+        const assistantText = normalizePersistedChatContent(message.content, getCurrentLanguage())
         const persistedReasoning = (message.reasoning ?? []).map((item) => item.trim()).filter(Boolean)
         const persistedToolCalls = (message.toolCalls ?? []).filter((toolCall) => !explicitToolCallIds.has(toolCall.id))
 
@@ -138,7 +144,7 @@ export const buildMainChatTranscriptTurns = (
           message: {
             id: message.id,
             role: 'assistant',
-            text: message.content,
+            text: assistantText,
             createdAt: message.createdAt,
             streaming: message.streaming,
             authorType: message.authorType,
@@ -179,8 +185,27 @@ export const buildMainChatTranscriptTurns = (
           id: item.entry.id,
           sourceId: item.entry.messageId,
           role: 'assistant',
-          text: item.entry.text,
+          text: normalizePersistedChatContent(item.entry.text, getCurrentLanguage()),
         },
+      }
+      if (existingIndex === -1) {
+        turn.entries.push(nextEntry)
+      } else {
+        turn.entries[existingIndex] = nextEntry
+      }
+      continue
+    }
+
+    if (item.entry.kind === 'interaction') {
+      const interactionEntry = item.entry
+      const existingIndex = turn.entries.findIndex((entry) => {
+        return entry.kind === 'interaction' && entry.interaction.id === interactionEntry.interaction.id
+      })
+      const nextEntry: ChatTranscriptTurn['entries'][number] = {
+        kind: 'interaction',
+        id: interactionEntry.id,
+        interaction: interactionEntry.interaction,
+        createdAt: interactionEntry.createdAt,
       }
       if (existingIndex === -1) {
         turn.entries.push(nextEntry)
@@ -213,10 +238,10 @@ export const buildMainChatTranscriptTurns = (
       const hasAssistantEntry = turn.entries.some((entry) => entry.kind === 'assistant')
       if (item.entry.status === 'error' && !hasAssistantEntry) {
         turn.error = {
-          message: item.entry.currentStep || (
+          message: normalizePersistedChatContent(item.entry.currentStep, getCurrentLanguage()) || (
             getCurrentLanguage() === 'zh'
-              ? 'Agent 系统对话失败'
-              : 'Agent system conversation failed'
+              ? 'Bot 系统对话失败'
+              : 'Bot system conversation failed'
           ),
         }
       }
@@ -265,7 +290,7 @@ export const formatMainChatTranscriptTurnsForCopy = (turns: ChatTranscriptTurn[]
       ].filter(Boolean)
       blocks.push(details.join('\n'))
     } else if (entry.kind === 'assistant' && entry.message.text.trim()) {
-      blocks.push(`[Agent]\n${entry.message.text.trim()}`)
+      blocks.push(`[Bot]\n${entry.message.text.trim()}`)
     }
   }
   return blocks

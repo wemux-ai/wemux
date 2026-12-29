@@ -24,6 +24,7 @@ import {
 } from './services/gate/commercial-gate'
 import { registerHostedModelGate } from './services/gate/hosted-model-gate'
 import { registerManagedCloudGate } from './services/gate/managed-cloud-gate'
+import { registerComputerGate } from './services/gate/computer-gate'
 
 const builtExtensionEntry = path.resolve(process.cwd(), 'dist-server/apps/server/src/enterprise/index.js')
 const sourceExtensionEntry = path.resolve(process.cwd(), 'apps/server/src/enterprise/index.ts')
@@ -70,6 +71,7 @@ export const loadCommercialServerExtension = async (): Promise<boolean> => {
         registerManagedCloudGate,
         registerHostedModelGate,
         registerAdminAnalyticsProvider,
+        registerComputerGate,
       },
     }
     await mod.activateCommercialExtension(ctx)

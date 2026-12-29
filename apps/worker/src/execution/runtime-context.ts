@@ -13,6 +13,7 @@ import { MANAGED_MODEL_RUNTIME_ENV } from '@shared/model-profile'
 import type { AgentType, ExecutorSkillPackage, WorkerConfig } from '@shared/types'
 import { getWorkspaceUserScopeDir } from '@shared/workspace-paths'
 import { getWorkerHome, getWorkerNodeDir } from '../core/config'
+import { buildWindowsRuntimeHomeEnv, buildOpencodeRuntimeEnv } from './opencode/runtime-env'
 import { resolveSelectedCodexAccountAuthPath } from '../runtime/codex-oauth/account-store'
 import { loadWorkerRuntimeConfig } from '../core/runtime-cloud-url'
 import { buildAgentRuntimeWorkerCommandEnvironment } from './agent-runtime-env'
@@ -207,17 +208,7 @@ const legacyRuntimeConfigKey = (value: string) => {
   return normalizePortablePath(value).replace(/\//g, '-')
 }
 
-export const buildWindowsRuntimeHomeEnv = (runtimeRoot: string, platform = process.platform): Record<string, string> => {
-  if (platform !== 'win32') {
-    return {}
-  }
-
-  return {
-    USERPROFILE: runtimeRoot,
-    APPDATA: path.join(runtimeRoot, 'AppData', 'Roaming'),
-    LOCALAPPDATA: path.join(runtimeRoot, 'AppData', 'Local'),
-  }
-}
+export { buildWindowsRuntimeHomeEnv }
 
 const ensureWindowsRuntimeHomeDirs = (runtimeRoot: string): Record<string, string> => {
   const env = buildWindowsRuntimeHomeEnv(runtimeRoot)
@@ -546,6 +537,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
         continue
       }
 
+      const normalizedBuiltinWorkspaceId = workspaceId?.trim()
       env[VIBEMUX_MCP_EXECUTOR_TOKEN_ENV] = config.executorToken.trim()
       env[VIBEMUX_MCP_CLOUD_URL_ENV] = config.cloudUrl.trim()
       if (runtimeActingUserId) {
@@ -553,6 +545,9 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
       }
       if (normalizedRuntimeAgentId) {
         env[VIBEMUX_MCP_RUNTIME_AGENT_ENV] = normalizedRuntimeAgentId
+      }
+      if (normalizedBuiltinWorkspaceId) {
+        env[VIBEMUX_MCP_WORKSPACE_ENV] = normalizedBuiltinWorkspaceId
       }
 
       sections.push(
@@ -565,6 +560,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
         `${VIBEMUX_MCP_CLOUD_URL_ENV} = "${escapeTomlString(config.cloudUrl.trim())}"`,
         ...(runtimeActingUserId ? [`${VIBEMUX_MCP_ACTING_USER_ENV} = "${escapeTomlString(runtimeActingUserId)}"`] : []),
         ...(normalizedRuntimeAgentId ? [`${VIBEMUX_MCP_RUNTIME_AGENT_ENV} = "${escapeTomlString(normalizedRuntimeAgentId)}"`] : []),
+        ...(normalizedBuiltinWorkspaceId ? [`${VIBEMUX_MCP_WORKSPACE_ENV} = "${escapeTomlString(normalizedBuiltinWorkspaceId)}"`] : []),
         '',
       )
       continue
@@ -850,22 +846,9 @@ const createOpenCodeRuntime = (cwd: string, actingUserId?: string) => {
   const runtimeRoot = isTaskIsolatedPath(cwd)
     ? createManagedTempRoot('opencode-home', actingUserId)
     : buildStableRuntimeBucket('opencode-home', runtimeBucketKey, actingUserId)
-  const xdgRoot = path.join(runtimeRoot, '.local')
-
-  mkdirSync(path.join(runtimeRoot, '.config'), { recursive: true })
-  mkdirSync(path.join(xdgRoot, 'share'), { recursive: true })
-  mkdirSync(path.join(xdgRoot, 'state'), { recursive: true })
-  mkdirSync(path.join(xdgRoot, 'cache'), { recursive: true })
 
   return {
-    runtimeEnv: {
-      HOME: runtimeRoot,
-      ...ensureWindowsRuntimeHomeDirs(runtimeRoot),
-      XDG_CONFIG_HOME: path.join(runtimeRoot, '.config'),
-      XDG_DATA_HOME: path.join(xdgRoot, 'share'),
-      XDG_STATE_HOME: path.join(xdgRoot, 'state'),
-      XDG_CACHE_HOME: path.join(xdgRoot, 'cache'),
-    },
+    runtimeEnv: buildOpencodeRuntimeEnv(runtimeRoot),
     cleanup: () => {
       if (isTaskIsolatedPath(cwd)) {
         rmSync(runtimeRoot, { recursive: true, force: true })

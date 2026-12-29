@@ -311,7 +311,7 @@ export function WorkspaceGroupSettingsDialog(props: WorkspaceGroupSettingsDialog
                           ) : null}
                         </span>
                         <span className="flex items-center gap-1.5 truncate text-[11px] text-zinc-500">
-                          <span>{member.memberType === 'agent' ? 'Agent' : text(language, '成员', 'Member')}</span>
+                          <span>{member.memberType === 'agent' ? 'Bot' : text(language, '成员', 'Member')}</span>
                           <span className="text-zinc-700">·</span>
                           <span>{text(language, '入群', 'Joined')} {formatDate(member.joinedAt)}</span>
                         </span>
@@ -391,14 +391,14 @@ export function WorkspaceGroupSettingsDialog(props: WorkspaceGroupSettingsDialog
                   <Input
                     value={addQuery}
                     onChange={(event) => setAddQuery(event.target.value)}
-                    aria-label={text(language, '搜索要添加的成员或 Agent', 'Search members or Agents to add')}
+                    aria-label={text(language, '搜索要添加的成员或 Bot', 'Search members or Bots to add')}
                     placeholder={text(language, '按姓名或邮箱搜索…', 'Search by name or email...')}
                     className="h-9 border-zinc-800 bg-zinc-900 pl-9 text-sm"
                   />
                 </div>
                 <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                   {filteredAvailableUsers.length === 0 && filteredAvailableAgents.length === 0 ? (
-                    <p className="py-3 text-center text-sm text-zinc-600">{text(language, '没有可添加的成员或 Agent', 'No members or Agents to add')}</p>
+                    <p className="py-3 text-center text-sm text-zinc-600">{text(language, '没有可添加的成员或 Bot', 'No members or Bots to add')}</p>
                   ) : null}
                   {filteredAvailableUsers.length > 0 ? (
                     <p className="text-[11px] text-zinc-600">{text(language, '组织成员', 'Organization members')}</p>
@@ -427,7 +427,7 @@ export function WorkspaceGroupSettingsDialog(props: WorkspaceGroupSettingsDialog
                     </div>
                   ))}
                   {filteredAvailableAgents.length > 0 ? (
-                    <p className="text-[11px] text-zinc-600">{text(language, 'Agent', 'Agents')}</p>
+                    <p className="text-[11px] text-zinc-600">{text(language, 'Bot', 'Bots')}</p>
                   ) : null}
                   {filteredAvailableAgents.map((agent) => (
                     <div key={agent.id} className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">

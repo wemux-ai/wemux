@@ -32,7 +32,7 @@ import {
 const FILTERS: Array<{ value: 'all' | TaskTimelineCategory; label: string }> = [
   { value: 'all', label: '全部' },
   { value: 'collaboration', label: '协作' },
-  { value: 'agent', label: 'Agent' },
+  { value: 'agent', label: 'Bot' },
   { value: 'workspace', label: '工作区' },
 ]
 
@@ -172,7 +172,7 @@ export function TaskTimeline({
                           <button
                             type="button"
                             title="查看本轮运行过程"
-                            aria-label={`查看 ${entry.actor?.name || 'Agent'} 本轮运行过程`}
+                            aria-label={`查看 ${entry.actor?.name || 'Bot'} 本轮运行过程`}
                             onClick={() => onOpenAgentActivity(entry.activityId!)}
                             className="flex h-6 w-6 items-center justify-center rounded text-zinc-600 hover:bg-zinc-800/70 hover:text-zinc-300"
                           >

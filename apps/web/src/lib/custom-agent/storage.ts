@@ -105,7 +105,7 @@ export const buildTemplatePackageFromDraft = (
   },
 ) => {
   return createCustomAgentTemplatePackage({
-    name: params?.agentName?.trim() || draft.name.trim() || 'Agent',
+    name: params?.agentName?.trim() || draft.name.trim() || 'Bot',
     endpoint: draft.endpoint.trim() || null,
     config: buildCustomAgentConfig(draft, params?.currentConfig),
   }, {

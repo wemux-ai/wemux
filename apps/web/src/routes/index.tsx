@@ -6,38 +6,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { requireIndexedMarketingPage } from '@shared/site-seo'
 import { LandingPage } from '../components/marketing/landing-page'
-import { buildMarketingHead, marketingSite } from '../lib/marketing-site'
+import { buildMarketingHomeStructuredData } from '../lib/marketing-content-seo'
+import { buildMarketingHead } from '../lib/marketing-site'
 
 const seoPage = requireIndexedMarketingPage('/')
 
 export const Route = createFileRoute('/')({
   head: () => {
-    const structuredData = {
-      '@context': 'https://schema.org',
-      '@graph': [
-        {
-          '@type': 'Organization',
-          name: 'Wemux',
-          url: marketingSite.homeUrl,
-          logo: marketingSite.logoUrl,
-        },
-        {
-          '@type': 'SoftwareApplication',
-          name: 'Wemux',
-          applicationCategory: 'DeveloperApplication',
-          operatingSystem: 'Web, macOS, Linux',
-          url: marketingSite.homeUrl,
-          image: marketingSite.ogImageUrl,
-          description: seoPage.description,
-          offers: {
-            '@type': 'Offer',
-            availability: 'https://schema.org/InStock',
-            price: '0',
-            priceCurrency: 'USD',
-          },
-        },
-      ],
-    }
+    const structuredData = buildMarketingHomeStructuredData(seoPage.description)
 
     return buildMarketingHead({
       description: seoPage.description,

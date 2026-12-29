@@ -35,6 +35,8 @@ That is why Codex Handoff is such an important signal. It validates a broader sh
 
 Humans go offline. Devices change. AI tasks should not.
 
+If you are evaluating how this fits a team workflow, compare [wemux vs Codex](/compare/wemux-vs-codex) and see the [Codex Handoff alternative](/compare/codex-handoff-alternative).
+
 ## FAQ
 
 ### What is AI agent handoff?

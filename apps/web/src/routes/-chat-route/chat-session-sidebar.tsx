@@ -129,8 +129,9 @@ export function ChatSessionSidebar(props: ChatSessionSidebarProps) {
   if (props.selectedTarget.kind === 'group') {
     return <GroupTargetSessions {...props} />
   }
+  // DM 已改为单会话：路由不再渲染中间列；这里防御性返回 null。
   if (props.selectedTarget.kind === 'dm') {
-    return <DmTargetSessions {...props} />
+    return null
   }
   return <AgentTargetSessions {...props} />
 }
@@ -161,7 +162,7 @@ function AgentTargetSessions({
     return {
       id: session.id,
       title: session.title || text(language, '新会话', 'New Session'),
-      preview: getMainChatSessionPreview(session)
+      preview: getMainChatSessionPreview(session, language)
         || text(language, '空会话', 'Empty session'),
       timeLabel: formatChatListTimestamp(session.updatedAt || session.createdAt, language),
       isActive,
@@ -275,10 +276,10 @@ function AgentTargetSessions({
           <p className="text-xs text-zinc-500">{text(language, '还没有会话', 'No sessions yet')}</p>
           <p className="mt-1 text-[11px] text-zinc-600">
             {controller.selectedChatAgent?.kind === 'loading'
-              ? text(language, 'Agent 列表加载中，请稍候。', 'Agent list is still loading.')
+              ? text(language, 'Bot 列表加载中，请稍候。', 'Bot list is still loading.')
               : controller.selectedChatAgent?.canCreateSession
                 ? text(language, '点击右上角 + 新建。', 'Click + in the top right to create one.')
-                : text(language, '这个 Agent 当前不可用。', 'This agent is unavailable.')}
+                : text(language, '这个 Bot 当前不可用。', 'This bot is unavailable.')}
           </p>
         </div>
       )}
@@ -286,7 +287,7 @@ function AgentTargetSessions({
   )
 }
 
-/** DM 目标：当前私聊对象的会话列表（同一对象可开多个会话），版式与 Agent 一致。 */
+/** @deprecated DM 已改为单会话；ChatSessionSidebar 对 dm 返回 null，此组件不再渲染。 */
 function DmTargetSessions({
   dmState,
   language,

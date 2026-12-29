@@ -13,7 +13,8 @@ import {
   enterpriseDevSeedInitializers,
   enterpriseLandingEntries,
 } from './extension-registry'
-import { renderShellPage, servePublicFile } from './web-shell'
+import { handlePageRequest } from './page-fallback'
+import { renderNotFoundShellPage, renderShellPage, servePublicFile } from './web-shell'
 
 await loadCommercialServerExtension()
 
@@ -44,21 +45,12 @@ const startControlPlane = async () => {
 
   app.all('/api/*', (c) => c.json({ message: '接口不存在' }, 404))
   app.all('/uploads/*', (c) => c.json({ message: '资源不存在' }, 404))
-  app.on(['GET', 'HEAD'], '*', async (c) => {
-    const publicFile = await servePublicFile(c.req.path)
-    if (publicFile) {
-      return publicFile
-    }
-
-    for (const landingEntry of enterpriseLandingEntries) {
-      const landingResponse = await landingEntry.handlePageRequest({ req: c.req.raw })
-      if (landingResponse) {
-        return landingResponse
-      }
-    }
-
-    return renderShellPage(c.req.raw)
-  })
+  app.on(['GET', 'HEAD'], '*', (c) => handlePageRequest(c.req.raw, {
+    landingEntries: enterpriseLandingEntries,
+    renderNotFoundShellPage,
+    renderShellPage,
+    servePublicFile,
+  }))
 
   const server = serve(
     {

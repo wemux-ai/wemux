@@ -869,11 +869,22 @@ const isAffirmativeAnswer = (value: string) => {
   return normalized === 'y' || normalized === 'yes' || normalized === '是'
 }
 
+export const shouldAutoInstallWorkerRuntime = (
+  options?: { autoInstall?: boolean },
+  autoInstallSetting = getEnv('WEMUX_WORKER_AUTO_INSTALL'),
+) => {
+  if (!options?.autoInstall) {
+    return false
+  }
+
+  return normalizeAutoInstallSetting(autoInstallSetting) !== false
+}
+
 export const ensureWorkerRuntimeReady = async (
   options?: InstallExecutionOptions & { autoInstall?: boolean; printProgress?: boolean; target?: WorkerRuntimeTarget },
 ): Promise<WorkerRuntimeBootstrapReport> => {
   const plan = await inspectWorkerRuntime(options?.target ?? 'base')
-  if (plan.ok || !options?.autoInstall) {
+  if (plan.ok || !shouldAutoInstallWorkerRuntime(options)) {
     return buildBootstrapReport(plan)
   }
 

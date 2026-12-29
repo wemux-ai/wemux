@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Building, Cpu, FileDown, FolderGit2, FolderOpen, Layout, RefreshCw, Terminal, Trash2, User, Users, X } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import { Bot, Building, Cpu, FileDown, FolderGit2, FolderOpen, Layout, Plus, RefreshCw, Terminal, Trash2, User, Users, X } from 'lucide-react'
 
 import { normalizeRuntimeEnvironmentConfig, type RuntimeEnvironmentConfig, type RuntimeEnvironmentSummary, validateRuntimeEnvironmentConfig } from '@shared/runtime-environment'
+import { readCustomAgentConfig } from '@shared/custom-agent'
 import { validateProjectEnvironmentPreviewPorts } from '@shared/types'
 import type { ExecutorRecord, Project } from '@shared/types'
 import { toast } from 'sonner'
-import { api, resolveMediaUrl, type GitHubAppInstallationSummary, type ProjectGitCredentialBindingResponse, type ProjectMemberCandidate, type ProjectMemberInfo } from '../lib/api'
+import { api, resolveMediaUrl, type AgentRecord, type GitHubAppInstallationSummary, type ProjectGitCredentialBindingResponse, type ProjectMemberCandidate, type ProjectMemberInfo } from '../lib/api'
 import { useAuth } from '../lib/auth-context'
 import { useTranslation } from '../lib/i18n/react'
 import { getProjectSourceDisplay, getProjectVersionControlDescription, getProjectVersionControlLabel } from '../lib/project-form'
+import { notifyAgentSidebarRefresh } from '../lib/custom-agent/helpers'
+import { invalidateAvailableAgentsCache } from '../lib/use-available-agents'
+import { buildProjectBotMembershipConfig, resolveProjectBotCatalog } from '../lib/project-bots'
 import { cn } from '../lib/utils'
 import {
   buildWorkspaceProjectRootPath,
@@ -55,7 +60,7 @@ interface ProjectEditDialogProps {
   onDelete?: (options: { projectName: string; deleteProjectDirectory: boolean }) => void | Promise<void>
 }
 
-type ProjectEditSectionId = 'overview' | 'members' | 'repository' | 'git-identity' | 'executor' | 'environment' | 'runtime-environment' | 'delete-project'
+type ProjectEditSectionId = 'overview' | 'members' | 'bots' | 'repository' | 'git-identity' | 'executor' | 'environment' | 'runtime-environment' | 'delete-project'
 const tr = (language: string, zh: string, en: string) => language === 'zh' ? zh : en
 
 const resolveProjectRepoHost = (gitUrl?: string) => {
@@ -108,6 +113,7 @@ export function ProjectEditDialog({
 }: ProjectEditDialogProps) {
   const { user } = useAuth()
   const { language, t } = useTranslation()
+  const navigate = useNavigate()
   const usesCompactLayout = useCompactSettingsDialogLayout()
   const [activeSection, setActiveSection] = useState<ProjectEditSectionId>('overview')
   const [bindingState, setBindingState] = useState<ProjectGitCredentialBindingResponse | null>(null)
@@ -130,6 +136,11 @@ export function ProjectEditDialog({
   const [projectMembersLoading, setProjectMembersLoading] = useState(false)
   const [selectedMemberCandidateId, setSelectedMemberCandidateId] = useState('')
   const [memberMutationBusy, setMemberMutationBusy] = useState(false)
+  const [projectAgents, setProjectAgents] = useState<AgentRecord[]>([])
+  const [projectPrimaryBotId, setProjectPrimaryBotId] = useState('')
+  const [projectAgentsLoading, setProjectAgentsLoading] = useState(false)
+  const [selectedBotCandidateId, setSelectedBotCandidateId] = useState('')
+  const [botMutationBusy, setBotMutationBusy] = useState(false)
   const knownWorkspaceRoots = useMemo(() => (
     [...new Set([
       workspaceRoot.trim(),
@@ -214,10 +225,13 @@ export function ProjectEditDialog({
     () => githubAppInstallations.find((item) => String(item.installationId) === selectedGitHubInstallationId) ?? null,
     [githubAppInstallations, selectedGitHubInstallationId],
   )
+  const projectId = project?.id?.trim() || ''
+  const isPersonalProject = !project?.workspaceId?.trim()
   const sections = useMemo(
     () => [
       { id: 'overview' as const, label: tr(language, '基础信息', 'Overview'), icon: Building },
       ...(project && !project.workspaceId?.trim() ? [{ id: 'members' as const, label: tr(language, '成员', 'Members'), icon: Users }] : []),
+      ...(project ? [{ id: 'bots' as const, label: tr(language, '项目 Bot', 'Project Bots'), icon: Bot }] : []),
       { id: 'repository' as const, label: tr(language, '仓库设置', 'Repository'), icon: FolderGit2 },
       { id: 'git-identity' as const, label: tr(language, '默认发布身份', 'Default Publish Identity'), icon: User },
       { id: 'executor' as const, label: tr(language, '默认节点', 'Default Executor'), icon: Cpu },
@@ -225,9 +239,19 @@ export function ProjectEditDialog({
       { id: 'runtime-environment' as const, label: tr(language, '运行环境变量', 'Runtime Environment'), icon: Terminal },
       { id: 'delete-project' as const, label: tr(language, '删除项目', 'Delete Project'), icon: Trash2 },
     ],
-    [language],
+    [language, project],
   )
   const activeSectionMeta = sections.find((section) => section.id === activeSection) ?? sections[0]
+  const projectBotCatalog = useMemo(
+    () => resolveProjectBotCatalog({
+      agents: projectAgents,
+      projectId,
+      primaryBotId: projectPrimaryBotId,
+    }),
+    [projectAgents, projectId, projectPrimaryBotId],
+  )
+  const projectMemberBots = projectBotCatalog.memberBots
+  const availableProjectBots = projectBotCatalog.availableBots
   const submitDisabled = busy || deletingProject || !draft.name.trim() || isCloning || !project
   const normalizedProjectNameInput = deleteProjectNameInput.trim()
   const deleteProjectNameMatches = !!project && normalizedProjectNameInput === project.name.trim()
@@ -293,8 +317,68 @@ export function ProjectEditDialog({
       })
   }, [open, project])
 
-  const projectId = project?.id?.trim() || ''
-  const isPersonalProject = !project?.workspaceId?.trim()
+  useEffect(() => {
+    if (!open || !projectId) {
+      setProjectAgents([])
+      setProjectPrimaryBotId('')
+      setSelectedBotCandidateId('')
+      return
+    }
+    let cancelled = false
+    setProjectAgentsLoading(true)
+    void api.listAgents()
+      .then((response) => {
+        if (cancelled) return
+        setProjectAgents(response.agents.filter((agent) => agent.type.trim().toLowerCase() !== 'main'))
+        setProjectPrimaryBotId(response.primaryAgentId?.trim() || '')
+      })
+      .catch(() => {
+        if (cancelled) return
+        setProjectAgents([])
+        setProjectPrimaryBotId('')
+      })
+      .finally(() => {
+        if (!cancelled) setProjectAgentsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, projectId])
+
+  const updateProjectBotMembership = async (agent: AgentRecord, include: boolean) => {
+    if (!projectId) return
+    setBotMutationBusy(true)
+    try {
+      const response = await api.updateAgent(agent.id, {
+        name: agent.name,
+        type: agent.type,
+        ...(agent.endpoint ? { endpoint: agent.endpoint } : {}),
+        config: buildProjectBotMembershipConfig(agent, projectId, include),
+      })
+      setProjectAgents((current) => current.map((item) => item.id === response.agent.id ? response.agent : item))
+      invalidateAvailableAgentsCache()
+      notifyAgentSidebarRefresh()
+      if (include) {
+        setSelectedBotCandidateId('')
+      }
+      toast.success(include
+        ? tr(language, `已将 ${agent.name} 加入项目 Bot`, `${agent.name} added to project Bots`)
+        : tr(language, `已将 ${agent.name} 移出项目 Bot`, `${agent.name} removed from project Bots`))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : tr(language, '更新项目 Bot 失败', 'Failed to update project Bots'))
+    } finally {
+      setBotMutationBusy(false)
+    }
+  }
+
+  const openProjectBotConfig = (agentId: string) => {
+    onOpenChange(false)
+    void navigate({
+      to: '/agents' as never,
+      params: {} as never,
+      search: { agentId, tab: 'overview' } as never,
+    })
+  }
   const projectOwnerId = projectMembers.find((member) => member.accessType === 'owner')?.userId || project?.createdById?.trim() || ''
   const canManageMembers = Boolean(projectId && isPersonalProject && user?.id && projectOwnerId === user.id)
   useEffect(() => {
@@ -673,8 +757,8 @@ export function ProjectEditDialog({
                         <p className="text-xs leading-5 text-zinc-600">
                           {tr(
                             language,
-                            '拉入的成员可以在侧边栏「共享给我」看到这个项目，查看任务、看板与工作区，并能创建任务和派发 Agent；只有你能移除成员或删除项目。',
-                            'Members you invite see this project under "Shared with me", can view tasks, board and workspaces, and can create tasks and dispatch agents; only you can remove members or delete the project.',
+                            '拉入的成员可以在侧边栏「共享给我」看到这个项目，查看任务、看板与工作区，并能创建任务和派发 Bot；只有你能移除成员或删除项目。',
+                            'Members you invite see this project under "Shared with me", can view tasks, board and workspaces, and can create tasks and dispatch bots; only you can remove members or delete the project.',
                           )}
                         </p>
                       </div>
@@ -748,6 +832,127 @@ export function ProjectEditDialog({
                         </Button>
                       </div>
                     ) : null}
+                  </div>
+                ) : null}
+
+                {activeSection === 'bots' ? (
+                  <div className="space-y-5">
+                    <div className="border border-zinc-800 bg-zinc-950/70 p-4">
+                      <div className="space-y-1">
+                        <p className="text-sm text-zinc-300">{tr(language, '项目 Bot 成员', 'Project Bot members')}</p>
+                        <p className="text-xs leading-5 text-zinc-500">
+                          {tr(
+                            language,
+                            '项目通过成员关系关联已有 Bot，不会重复创建实例。CEO Bot 保留在组织级聊天入口统一管理，不自动复制到每个项目。',
+                            'Projects associate existing Bots through membership without duplicating instances. The organization-level CEO Bot stays in the organization chat entry and is not copied into every project.',
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="border border-zinc-800 bg-zinc-950/70 p-4">
+                      {projectAgentsLoading ? (
+                        <p className="text-xs text-zinc-500">{tr(language, '加载 Bot 中…', 'Loading Bots…')}</p>
+                      ) : projectMemberBots.length === 0 ? (
+                        <p className="text-xs text-zinc-500">{tr(language, '这个项目还没有关联 Bot，可从下方添加已有 Bot。', 'No Bots are linked to this project yet. Add an existing Bot below.')}</p>
+                      ) : (
+                        <div className="space-y-3">
+                          {projectMemberBots.map((agent) => {
+                            const profile = readCustomAgentConfig(agent.config)
+                            const executorId = profile.defaultExecutorId.trim()
+                            const executor = executorId ? executors.find((item) => item.executorId === executorId) : null
+                            const bindingLabel = executor
+                              ? `${executor.name} · ${executor.status === 'online' ? tr(language, '在线', 'Online') : executor.status === 'paired' ? tr(language, '已配对', 'Paired') : tr(language, '离线', 'Offline')}`
+                              : executorId
+                                ? tr(language, '执行节点离线', 'Executor offline')
+                                : tr(language, '未绑定执行节点', 'No executor bound')
+                            return (
+                              <div key={agent.id} className="rounded-xl border border-zinc-800 bg-[#09090b] p-3">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div className="flex min-w-0 items-start gap-2.5">
+                                    <Avatar className="h-8 w-8 shrink-0">
+                                      {profile.avatarUrl ? <AvatarImage src={resolveMediaUrl(profile.avatarUrl)} alt={agent.name} /> : null}
+                                      <AvatarFallback className="bg-zinc-900 text-[11px] text-zinc-300">
+                                        {getMemberInitials(agent.name)}
+                                      </AvatarFallback>
+                                    </Avatar>
+                                    <div className="min-w-0 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <p className="truncate text-sm text-zinc-100">{agent.name}</p>
+                                        <Badge className="border border-zinc-700 bg-zinc-950 text-zinc-300">
+                                          {profile.archived ? tr(language, '已归档', 'Archived') : agent.status === 'online' ? tr(language, '在线', 'Online') : tr(language, '离线', 'Offline')}
+                                        </Badge>
+                                      </div>
+                                      <p className="text-xs text-zinc-500">
+                                        {profile.role || tr(language, '未设置角色', 'No role set')}
+                                        {' · '}
+                                        {bindingLabel}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-2">
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => openProjectBotConfig(agent.id)}
+                                      className={cn(dialogSecondaryButtonClass, 'h-7 px-2 text-xs')}
+                                    >
+                                      {tr(language, '配置', 'Configure')}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={botMutationBusy}
+                                      onClick={() => void updateProjectBotMembership(agent, false)}
+                                      className={cn(dialogSecondaryButtonClass, 'h-7 px-2 text-xs')}
+                                    >
+                                      {tr(language, '移出项目', 'Remove')}
+                                    </Button>
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 border border-zinc-800 bg-zinc-950/70 p-4">
+                      <label className="text-sm text-zinc-400">{tr(language, '添加已有 Bot', 'Add existing Bot')}</label>
+                      <SearchableSelect
+                        value={selectedBotCandidateId}
+                        options={availableProjectBots.map((agent) => {
+                          const profile = readCustomAgentConfig(agent.config)
+                          return {
+                            value: agent.id,
+                            label: agent.name,
+                            description: profile.role || tr(language, '未设置角色', 'No role set'),
+                            keywords: [profile.role, profile.summary],
+                          }
+                        })}
+                        placeholder={availableProjectBots.length > 0 ? tr(language, '选择要加入项目的 Bot', 'Select a Bot to add to this project') : tr(language, '没有可添加的 Bot', 'No Bots available to add')}
+                        searchPlaceholder={tr(language, '搜索 Bot', 'Search Bots')}
+                        emptyText={tr(language, '没有匹配的 Bot', 'No matching Bots')}
+                        onChange={setSelectedBotCandidateId}
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!selectedBotCandidateId || botMutationBusy}
+                        onClick={() => {
+                          const candidate = availableProjectBots.find((agent) => agent.id === selectedBotCandidateId)
+                          if (candidate) {
+                            void updateProjectBotMembership(candidate, true)
+                          }
+                        }}
+                        className={cn(dialogPrimaryButtonClass, 'h-7 gap-1.5 px-2 text-xs')}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {tr(language, '加入项目', 'Add to project')}
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
 

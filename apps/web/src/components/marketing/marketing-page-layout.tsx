@@ -20,6 +20,7 @@ const marketingLinks = [
   { href: '/terms', label: 'Terms' },
   { href: '/faq', label: 'FAQ' },
   { href: '/topics', label: 'Topics' },
+  { href: '/compare', label: 'Compare' },
   { href: '/compare/ai-chat-vs-ai-delivery', label: 'Chat vs Delivery' },
   { href: '/use-cases', label: 'Use Cases' },
   { href: '/docs/worker-install', label: 'Worker Install' },

@@ -1,10 +1,10 @@
-// [INPUT]: Agent 基础信息（id/状态/模型/Runtime/机器）+ 实时工作状态 + 任务/活动 API
-// [OUTPUT]: Agent 运行概览——状态卡（在线/忙碌/模型/机器）+ 活动时间线（今天/7天）+ 最近任务
+// [INPUT]: Agent 基础信息（id/状态）+ 实时工作状态 + 任务/活动 API
+// [OUTPUT]: Agent 运行概览——状态卡（在线/忙碌）+ 活动时间线（今天/7天）+ 最近任务
 // [POS]: Agent 详情页「运行概览」区块（feature）；把 Agent 实际在做什么绑定到详情页，替代纯配置观感
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useEffect, useState } from 'react'
-import { Bot, Cpu, Loader2, Monitor, Timer } from 'lucide-react'
+import { Loader2, Timer } from 'lucide-react'
 import { agentsMethods } from '../../lib/api/methods/agents'
 import { getAgentLiveStatus, useAgentLiveStatuses } from '../../lib/agent-live-status'
 import { TimelineSection } from '../profiles/user-timeline-section'
@@ -41,16 +41,10 @@ export function AgentRunOverview({
   agentId,
   name,
   status,
-  model,
-  runtime,
-  executorLabel,
 }: {
   agentId: string
   name: string
   status: 'online' | 'offline' | 'error'
-  model: string
-  runtime: string
-  executorLabel?: string
 }) {
   const liveStatuses = useAgentLiveStatuses()
   const live = getAgentLiveStatus(liveStatuses, agentId, name)
@@ -89,20 +83,6 @@ export function AgentRunOverview({
             <span className="text-zinc-500">{statusMeta.working}</span>
           )}
         </span>
-        <span className="flex items-center gap-1.5 text-zinc-400">
-          <Bot className="h-3.5 w-3.5 text-violet-400" />
-          模型：<span className="text-zinc-200">{model || '未配置'}</span>
-        </span>
-        <span className="flex items-center gap-1.5 text-zinc-400">
-          <Cpu className="h-3.5 w-3.5 text-sky-400" />
-          Runtime：<span className="text-zinc-200">{runtime}</span>
-        </span>
-        {executorLabel && (
-          <span className="flex items-center gap-1.5 text-zinc-400">
-            <Monitor className="h-3.5 w-3.5 text-emerald-400" />
-            机器：<span className="text-zinc-200">{executorLabel}</span>
-          </span>
-        )}
       </div>
 
       {/* 活动时间线（今天/7天） */}

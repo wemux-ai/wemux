@@ -41,7 +41,7 @@ export const registerWorkspaceShareRoutes = (app: Hono, requireAuth: MiddlewareH
       return jsonError(c, '目标用户不存在。', 404)
     }
     if (payload.targetType === 'agent' && !isWorkspaceShareTargetAgentValid(payload.targetId)) {
-      return jsonError(c, '目标 Agent 不存在。', 404)
+      return jsonError(c, '目标 Bot 不存在。', 404)
     }
 
     const result = await grantWorkspaceShare({

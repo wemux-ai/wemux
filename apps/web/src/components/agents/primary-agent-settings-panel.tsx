@@ -32,10 +32,8 @@ const skillPresets = [
 ]
 
 const tabs: Array<{ id: SettingsTab; icon: typeof Settings2 }> = [
+  // Grok-like primary bot: identity only in UI; skills/channels/advanced remain in draft data.
   { id: 'overview', icon: Layers3 },
-  { id: 'skills', icon: Bot },
-  { id: 'channels', icon: Radio },
-  { id: 'advanced', icon: ShieldCheck },
 ]
 
 function createId(prefix: string) {
@@ -203,7 +201,7 @@ export function PrimaryAgentSettingsPanel({
             <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#09090b] p-4">
               <SectionTitle icon={<Cpu className="h-4 w-4" />} title={t('agents.primary.sections.agentProfile')} />
               <Input value={draft.name} onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))} placeholder={t('agents.primary.placeholders.primaryAgentName')} />
-              <Input value={draft.endpoint} onChange={(event) => onChange((current) => ({ ...current, endpoint: event.target.value }))} placeholder={t('agents.primary.placeholders.endpointOptional')} />
+              <p className="text-xs leading-5 text-zinc-500">{t('agents.primary.description')}</p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <MetricCard label={t('agents.primary.sections.agentSkills')} value={t('agents.primary.count.items', { count: draft.skills.length })} helper={t('agents.primary.helpers.agentSkills')} />
                 <MetricCard label={t('agents.primary.sections.mcpAccess')} value={t('agents.primary.count.items', { count: globalMcpServers.length })} helper={t('agents.primary.helpers.systemMcpManaged')} />
@@ -248,7 +246,7 @@ export function PrimaryAgentSettingsPanel({
           </div>
         ) : null}
 
-        {activeTab === 'skills' ? (
+        {false && activeTab === 'skills' ? (
           <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
             <section className="space-y-4 rounded-lg border border-zinc-800 bg-[#09090b] p-4">
               <SectionTitle icon={<Bot className="h-4 w-4" />} title={t('agents.primary.sections.agentSkills')} />
@@ -353,7 +351,7 @@ export function PrimaryAgentSettingsPanel({
           </div>
         ) : null}
 
-        {activeTab === 'channels' ? (
+        {false && activeTab === 'channels' ? (
           <div className="space-y-4 rounded-lg border border-zinc-800 bg-[#09090b] p-4">
             <SectionTitle icon={<Radio className="h-4 w-4" />} title={t('agents.primary.sections.channelRouting')} />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -420,7 +418,7 @@ export function PrimaryAgentSettingsPanel({
           </div>
         ) : null}
 
-        {activeTab === 'advanced' ? (
+        {false && activeTab === 'advanced' ? (
           <div className="space-y-4 rounded-lg border border-zinc-800 bg-[#09090b] p-4">
             <SectionTitle icon={<ShieldCheck className="h-4 w-4" />} title={t('agents.primary.sections.advancedRawConfig')} />
             <p className="text-sm leading-6 text-zinc-400">{t('agents.primary.helpers.advancedRawConfig')}</p>

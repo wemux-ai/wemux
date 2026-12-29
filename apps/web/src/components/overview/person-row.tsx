@@ -55,7 +55,7 @@ export function PersonRow({
   const avatarUrl = kind === 'member'
     ? (person as WorkspaceOverviewMember).avatarUrl
     : (person as WorkspaceOverviewAgent).avatarUrl
-  const role = kind === 'member' ? (person as WorkspaceOverviewMember).role : 'Agent'
+  const role = kind === 'member' ? (person as WorkspaceOverviewMember).role : 'Bot'
   const healthScore = kind === 'agent' ? (person as WorkspaceOverviewAgent).healthScore : null
   const healthTitle = kind === 'agent'
     ? buildHealthTitle((person as WorkspaceOverviewAgent).healthScore, (person as WorkspaceOverviewAgent).healthSample)

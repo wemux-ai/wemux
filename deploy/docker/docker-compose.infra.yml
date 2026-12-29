@@ -1,14 +1,19 @@
+# Defaults preserve the existing shared dev infra (project `docker`,
+# wemux-* container names, ports 5434/9100/9101, docker_wemux-* volumes).
+# Override the WEMUX_INFRA_* variables to run an isolated copy alongside it.
+name: ${WEMUX_INFRA_PROJECT_NAME:-docker}
+
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: wemux-postgres
+    container_name: ${WEMUX_INFRA_CONTAINER_PREFIX:-wemux}-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: wemux
       POSTGRES_USER: wemux
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-password}
     ports:
-      - '5434:5432'
+      - '${WEMUX_INFRA_POSTGRES_PORT:-5434}:5432'
     volumes:
       - wemux-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -19,7 +24,7 @@ services:
 
   postgres-init:
     image: postgres:16-alpine
-    container_name: wemux-postgres-init
+    container_name: ${WEMUX_INFRA_CONTAINER_PREFIX:-wemux}-postgres-init
     depends_on:
       - postgres
     restart: 'no'
@@ -31,12 +36,12 @@ services:
     entrypoint: >-
       /bin/sh -c
       "until pg_isready -h postgres -U wemux -d wemux; do sleep 2; done;
-      psql -h postgres -U vibemux -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname = 'vibemux_preview'\" | grep -q 1 || psql -h postgres -U vibemux -d postgres -c \"CREATE DATABASE \\\"vibemux_preview\\\"\";
-      psql -h postgres -U vibemux -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname = 'vibemux_production'\" | grep -q 1 || psql -h postgres -U vibemux -d postgres -c \"CREATE DATABASE \\\"vibemux_production\\\"\""
+      psql -h postgres -U wemux -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname = 'wemux_preview'\" | grep -q 1 || psql -h postgres -U wemux -d postgres -c \"CREATE DATABASE \\\"wemux_preview\\\"\";
+      psql -h postgres -U wemux -d postgres -tc \"SELECT 1 FROM pg_database WHERE datname = 'wemux_production'\" | grep -q 1 || psql -h postgres -U wemux -d postgres -c \"CREATE DATABASE \\\"wemux_production\\\"\""
 
   rustfs:
     image: rustfs/rustfs:latest
-    container_name: wemux-rustfs
+    container_name: ${WEMUX_INFRA_CONTAINER_PREFIX:-wemux}-rustfs
     restart: unless-stopped
     environment:
       RUSTFS_ACCESS_KEY: wemux
@@ -44,17 +49,17 @@ services:
       RUSTFS_CONSOLE_ENABLE: 'true'
       RUSTFS_ADDRESS: 0.0.0.0:9000
       RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
-      RUSTFS_EXTERNAL_ADDRESS: 127.0.0.1:9100
+      RUSTFS_EXTERNAL_ADDRESS: 127.0.0.1:${WEMUX_INFRA_RUSTFS_PORT:-9100}
     command: ['/data']
     ports:
-      - '9100:9000'
-      - '9101:9001'
+      - '${WEMUX_INFRA_RUSTFS_PORT:-9100}:9000'
+      - '${WEMUX_INFRA_RUSTFS_CONSOLE_PORT:-9101}:9001'
     volumes:
       - wemux-rustfs-data:/data
 
   rustfs-init:
     image: minio/mc:latest
-    container_name: wemux-rustfs-init
+    container_name: ${WEMUX_INFRA_CONTAINER_PREFIX:-wemux}-rustfs-init
     depends_on:
       - rustfs
     restart: 'no'

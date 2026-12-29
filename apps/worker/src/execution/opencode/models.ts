@@ -4,8 +4,11 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { getWorkerEffectiveOpencodeConfigContent, loadWorkerConfig } from '../../core/config'
+import { isOpencodeV2Executable } from '../../core/opencode-runtime'
 import { getRootOpencodeClient } from './client'
+import { buildOpencodeModelListRuntimeEnv } from './runtime-env'
 import { getErrorText, logWorkerOpencodeDebug } from './shared'
+import { listOpencodeV2Models } from './v2-cli'
 import type { ExecutionModelOption } from '@shared/types'
 
 const buildExecutionModelOption = (
@@ -107,7 +110,18 @@ export const listWorkerAvailableModels = async () => {
   }
 
   try {
-    const client = await getRootOpencodeClient(normalizedConfig)
+    const runtimeEnv = buildOpencodeModelListRuntimeEnv()
+    if (isOpencodeV2Executable()) {
+      const result = await listOpencodeV2Models(normalizedConfig, runtimeEnv, fallbackDefaultModel)
+      if (result.models.length === 0) {
+        logWorkerOpencodeDebug('models:empty', {
+          message: result.message,
+        })
+      }
+      return result
+    }
+
+    const client = await getRootOpencodeClient(normalizedConfig, runtimeEnv)
     const response = await client.config.providers()
     const raw = 'data' in response ? response.data : response
     const defaultEntry = Object.entries((raw as { default?: Record<string, string> } | undefined)?.default ?? {}).find(([, modelId]) => Boolean(modelId))

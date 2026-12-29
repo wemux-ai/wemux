@@ -104,7 +104,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       return c.json({ message: billingAccess.message, billingAccess }, 402)
     }
 
-    const readiness = resolveAgentDispatchReadiness(payload.creatorAgentId, userId)
+    const readiness = await resolveAgentDispatchReadiness(payload.creatorAgentId, userId)
     if (!readiness.ok) {
       return c.json({ message: readiness.message }, 409)
     }
@@ -117,13 +117,13 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       assigneeAgentId: payload.creatorAgentId,
     }).ok)
     if (authorizedProjects.length === 0) {
-      return c.json({ message: '当前 Agent 没有可用于创建任务的项目。' }, 403)
+      return c.json({ message: '当前 Bot 没有可用于创建任务的项目。' }, 403)
     }
     const fixedProjectId = payload.projectSelection.mode === 'fixed'
       ? payload.projectSelection.projectId
       : undefined
     if (fixedProjectId && !authorizedProjects.some((project) => project.id === fixedProjectId)) {
-      return c.json({ message: '当前 Agent 无权在所选项目中创建任务。' }, 403)
+      return c.json({ message: '当前 Bot 无权在所选项目中创建任务。' }, 403)
     }
 
     const requestKey = payload.idempotencyKey || crypto.randomUUID()
@@ -143,7 +143,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       idempotencyKey: `task-quick-create:${userId}:${requestKey}`,
     })
     if (!dispatch) {
-      return c.json({ message: '未能创建 Agent 任务。' }, 409)
+      return c.json({ message: '未能创建 Bot 任务。' }, 409)
     }
     const run = getAgentTaskRun(dispatch.task.id)
     return c.json({
@@ -254,7 +254,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       ? 'backlog'
       : payload.status ?? 'todo'
     if (resolvedAssigneeAgentId && initialStatus !== 'backlog' && payload.assignmentStartMode === 'now') {
-      const readiness = resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }
@@ -367,7 +367,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       logs: [
         ...task.logs,
         createExecutionLog('system', initialStatus === 'backlog'
-          ? '任务已加入 Backlog，暂不启动 Agent。'
+          ? '任务已加入 Backlog，暂不启动 Bot。'
           : '任务已创建。请先选择工作区、起始分支，再启动执行。'),
       ],
     }
@@ -650,7 +650,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
     if (!agentAssignment.ok) return c.json({ message: agentAssignment.message }, agentAssignment.status)
     const resolvedAssigneeAgentId = agentAssignment.agentId
     if (resolvedAssigneeAgentId && (payload.status ?? 'todo') !== 'backlog' && payload.assignmentStartMode === 'now') {
-      const readiness = resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(resolvedAssigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }
@@ -1052,7 +1052,7 @@ export const registerTaskRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       && nextTask.status !== 'backlog'
       && nextTask.assigneeAgentId
     ) {
-      const readiness = resolveAgentDispatchReadiness(nextTask.assigneeAgentId, userId)
+      const readiness = await resolveAgentDispatchReadiness(nextTask.assigneeAgentId, userId)
       if (!readiness.ok) {
         return c.json({ message: readiness.message }, 409)
       }

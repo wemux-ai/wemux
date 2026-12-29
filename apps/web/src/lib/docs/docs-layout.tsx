@@ -213,7 +213,7 @@ export function DocsLanding({
     <div className="mx-auto flex w-full max-w-[900px] flex-1 flex-col px-6 py-16 text-center">
       <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-violet-500">Wemux docs</p>
       <h1 className="mt-3 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-        {zh ? 'AI 编程交付平台文档' : 'AI Coding Delivery Platform Docs'}
+        {zh ? 'AI 原生组织操作系统文档' : 'AI-Native Organization OS Docs'}
       </h1>
       <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-muted-foreground">
         {zh

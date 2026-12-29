@@ -7,6 +7,7 @@ export {
   saveAgentSession,
   saveApprovalRequest,
   saveAuditLog,
+  saveAuditLogAndWait,
 } from './postgres/governance-store'
 
 export type {

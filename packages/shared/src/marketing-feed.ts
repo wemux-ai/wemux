@@ -34,7 +34,7 @@ export function buildMarketingRssXml() {
     '  <channel>',
     '    <title>wemux Blog</title>',
     `    <link>${siteOrigin}/blog</link>`,
-    '    <description>Founder notes and SEO articles about AI coding delivery, persistent execution, and real workstation workflows.</description>',
+    '    <description>Guides and founder notes on AI-native organization OS, multi-agent orchestration, persistent AI coding, remote handoff, and real workstations.</description>',
     '    <language>en-us</language>',
     `    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>`,
     items,

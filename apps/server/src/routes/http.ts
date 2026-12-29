@@ -10,6 +10,10 @@ import type { MiddlewareHandler } from 'hono'
 import { hashStatePayload } from '@shared/state-payload-hash'
 import { loadState, getMeta } from '../storage/app-state-store'
 import { registerExecutorControlPlaneRoutes } from './executor-control-plane-routes'
+import { registerExecutorRuntimeEnvironmentRoutes } from './executor-runtime-environment-routes'
+import { registerComputerControlPlaneRoutes } from './computer-control-plane-routes'
+import { registerBotRoutes } from './bot-routes'
+import { registerComputerRoutes } from './computer-routes'
 import { enterpriseRouteRegistrations } from '../extension-registry'
 import { registerAuthRoutes } from './auth-routes'
 import { registerDevChatE2ERoutes } from './dev-chat-e2e-routes'
@@ -28,6 +32,10 @@ import { registerConversationShareRoutes } from './conversation-share-routes'
 import { registerCollaborationWorkspaceRoutes } from './collaboration-workspace-routes'
 import { registerConnectionRoutes } from './connection-routes'
 import { registerDriveRoutes } from './drive-routes'
+import { registerDocumentCollaborationRoutes } from './document-collaboration-routes'
+import { registerDocRoutes } from './doc-routes'
+import { registerSheetRoutes } from './sheet-routes'
+import { registerBaseMvpRoutes } from './base-mvp-routes'
 import { registerGlobalSearchRoutes } from './global-search-routes'
 import { registerProfileRoutes } from './profile-routes'
 import { registerOrgRoutes } from './org-routes'
@@ -167,13 +175,13 @@ export const createHttpApp = () => {
   app.use('/mcp', cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'Last-Event-ID', 'mcp-protocol-version', 'mcp-session-id', 'x-executor-token', 'x-wemux-acting-user', 'x-wemux-runtime-agent'],
+    allowHeaders: ['Content-Type', 'Authorization', 'Last-Event-ID', 'mcp-protocol-version', 'mcp-session-id', 'x-executor-token', 'x-wemux-acting-user', 'x-wemux-runtime-agent', 'x-wemux-workspace', 'x-wemux-workspace-session', 'x-wemux-prompt-request'],
     exposeHeaders: ['mcp-protocol-version', 'mcp-session-id'],
   }))
   app.use('/mcp/*', cors({
     origin: '*',
     allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'Last-Event-ID', 'mcp-protocol-version', 'mcp-session-id', 'x-executor-token', 'x-wemux-acting-user', 'x-wemux-runtime-agent'],
+    allowHeaders: ['Content-Type', 'Authorization', 'Last-Event-ID', 'mcp-protocol-version', 'mcp-session-id', 'x-executor-token', 'x-wemux-acting-user', 'x-wemux-runtime-agent', 'x-wemux-workspace', 'x-wemux-workspace-session', 'x-wemux-prompt-request'],
     exposeHeaders: ['mcp-protocol-version', 'mcp-session-id'],
   }))
 
@@ -275,6 +283,10 @@ export const createHttpApp = () => {
   registerCollaborationWorkspaceRoutes(app, requireAuth)
   registerConnectionRoutes(app, requireAuth)
   registerDriveRoutes(app, requireAuth)
+  registerDocumentCollaborationRoutes(app, requireAuth)
+  registerDocRoutes(app, requireAuth)
+  registerSheetRoutes(app, requireAuth)
+  registerBaseMvpRoutes(app, requireAuth)
   registerGlobalSearchRoutes(app, requireAuth)
   registerProfileRoutes(app, requireAuth)
   registerOrgRoutes(app, requireAuth)
@@ -285,6 +297,9 @@ export const createHttpApp = () => {
   registerMcpRoutes(app, requireAuth)
   registerSkillRoutes(app, requireAuth)
   registerExecutorControlPlaneRoutes(app, requireAuth)
+  registerExecutorRuntimeEnvironmentRoutes(app, requireAuth)
+  registerComputerControlPlaneRoutes(app)
+  registerComputerRoutes(app, requireAuth)
   registerProjectRoutes(app, requireAuth)
   registerProjectMemberRoutes(app, requireAuth)
   registerProjectGitBindingRoutes(app, requireAuth)
@@ -310,6 +325,7 @@ export const createHttpApp = () => {
   registerUserGitCredentialRoutes(app, requireAuth)
   registerUserGitHubAppRoutes(app, requireAuth)
   registerSystemRoutes(app, requireAuth)
+  registerBotRoutes(app, requireAuth)
   registerUsageRoutes(app, requireAuth)
   for (const registerEnterprise of enterpriseRouteRegistrations) {
     registerEnterprise(app, requireAuth)

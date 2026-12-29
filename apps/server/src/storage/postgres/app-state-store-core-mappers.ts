@@ -337,6 +337,8 @@ export const mapTaskRow = (row: TaskRow, logs: LogRow[]): Task => ({
   createdBy: row.creator_json ?? undefined,
   originType: row.origin_type ?? undefined,
   originId: row.origin_id ?? undefined,
+  botId: row.bot_id ?? undefined,
+  placement: row.placement_json && typeof row.placement_json === 'object' ? row.placement_json as Task['placement'] : undefined,
   title: row.title,
   description: row.description,
   acceptanceCriteria: row.acceptance_criteria ?? undefined,
@@ -427,6 +429,7 @@ export const mapTaskRunRow = (row: TaskRunRow): TaskRun => ({
   opencodeSessionId: row.agent_session_id ?? undefined,
   executionModel: row.execution_model ?? undefined,
   usage: normalizeModelTokenUsage(row.usage_json),
+  placement: row.placement_json && typeof row.placement_json === 'object' ? row.placement_json as TaskRun['placement'] : undefined,
   status: row.status,
   summary: row.summary ?? undefined,
   result: row.result_json && typeof row.result_json === 'object'
@@ -562,6 +565,7 @@ export const mapWorkspaceSessionRow = (row: WorkspaceSessionRow): WorkspaceSessi
     agentType,
     customAgentId: row.custom_agent_id ?? undefined,
     customAgentName: row.custom_agent_name ?? undefined,
+    placement: row.placement_json && typeof row.placement_json === 'object' ? row.placement_json as WorkspaceSession['placement'] : undefined,
     agentInvocationMode: row.agent_invocation_mode === 'mention' || row.agent_invocation_mode === 'delegate'
       ? row.agent_invocation_mode
       : undefined,

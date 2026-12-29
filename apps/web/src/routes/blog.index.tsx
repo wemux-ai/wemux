@@ -4,26 +4,28 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute } from '@tanstack/react-router'
+import { requireIndexedMarketingPage } from '@shared/site-seo'
 import { MarketingContentIndex, MarketingFeaturedContent } from '../components/marketing/marketing-content-page'
 import { MarketingPageLayout } from '../components/marketing/marketing-page-layout'
 import { listFeaturedMarketingContentDocumentsByCollection, listMarketingContentDocumentsByCollection } from '../lib/marketing-content'
 import { buildMarketingCollectionStructuredData } from '../lib/marketing-content-seo'
 import { buildMarketingHead } from '../lib/marketing-site'
 
+const seoPage = requireIndexedMarketingPage('/blog')
 const blogDocuments = listMarketingContentDocumentsByCollection('blog')
 const featuredBlogDocuments = listFeaturedMarketingContentDocumentsByCollection('blog')
 
 export const Route = createFileRoute('/blog/')({
   head: () => buildMarketingHead({
-    description: 'Wemux founder notes and SEO blog articles about AI coding delivery, persistent execution, and real workstation workflows.',
+    description: seoPage.description,
     path: '/blog',
     structuredData: buildMarketingCollectionStructuredData({
-      description: 'Wemux founder notes and SEO blog articles about AI coding delivery, persistent execution, and real workstation workflows.',
+      description: seoPage.description,
       documents: blogDocuments,
       path: '/blog',
-      title: 'Wemux Blog',
+      title: seoPage.title,
     }),
-    title: 'Wemux Blog',
+    title: seoPage.title,
   }),
   component: BlogIndexRoute,
 })
@@ -31,7 +33,7 @@ export const Route = createFileRoute('/blog/')({
 function BlogIndexRoute() {
   return (
     <MarketingPageLayout
-      description="A growing content library for product thinking, market framing, and persistent AI coding workflows."
+      description={seoPage.description}
       eyebrow="Library"
       title="Wemux blog"
     >

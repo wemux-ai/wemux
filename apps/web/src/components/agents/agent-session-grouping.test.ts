@@ -146,3 +146,17 @@ describe('groupAgentSessions', () => {
     assert.deepEqual(result.empty.map((item) => item.session.id), ['blank', 'blank-2'])
   })
 })
+
+describe('raw model error previews', () => {
+  test('normalizes raw persisted model errors in session previews', () => {
+    const raw = 'No API key found for the selected model. Use /login to log into a provider via OAuth or API key. See: /opt/wemux-worker/lib/node_modules/pi-coding-agent/docs/providers.md'
+    const session = buildSession({
+      id: 'raw-error',
+      messages: [buildMessage({ role: 'assistant', content: raw })],
+    })
+    const result = groupAgentSessions({ sessions: [session] })
+    const preview = result.substantive[0]?.preview ?? ''
+    assert.doesNotMatch(preview, /\/opt\/|node_modules|providers\.md|\/login/i)
+    assert.match(preview, /API 密钥|API key/)
+  })
+})

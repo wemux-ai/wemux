@@ -59,20 +59,20 @@ export const processWhatsappInboundMessage = async ({
 }): Promise<WhatsappInboundResult> => {
   const agent = agentService.getAgent(agentId)
   if (!agent || agent.type.trim().toLowerCase() === 'main') {
-    return { ok: false, error: { status: 404, message: 'Agent 不存在。' } }
+    return { ok: false, error: { status: 404, message: 'Bot 不存在。' } }
   }
   const whatsapp = readCustomAgentConfig(agent.config).channels.whatsapp
   if (!whatsapp.enabled || !whatsapp.phoneNumberId.trim() || !whatsapp.accessToken.trim()) {
-    return { ok: false, error: { status: 400, message: '当前 Agent 未启用 WhatsApp 渠道。' } }
+    return { ok: false, error: { status: 400, message: '当前 Bot 未启用 WhatsApp 渠道。' } }
   }
   if (wasHandled(agentId, message.messageId)) return { ok: true, ignored: true, reason: 'duplicate' }
   setWhatsappLastPeer(agentId, message.from)
 
   const ownerUserId = resolveAgentOwnerUserId(agent)
   if (!ownerUserId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 还没有绑定可用拥有者。' } }
+    return { ok: false, error: { status: 503, message: '当前 Bot 还没有绑定可用拥有者。' } }
   }
-  const session = ensureAgentChannelSession({
+  const session = await ensureAgentChannelSession({
     state: ensureMainChatState(loadState(), ownerUserId),
     agentId,
     ownerUserId,
@@ -83,10 +83,6 @@ export const processWhatsappInboundMessage = async ({
     externalUserId: message.from,
     externalChatId: message.from,
   })
-  if (!session.executorId) {
-    return { ok: false, error: { status: 503, message: '当前 Agent 所属用户没有可用执行节点。' } }
-  }
-
   const config = {
     phoneNumberId: whatsapp.phoneNumberId.trim(),
     accessToken: whatsapp.accessToken.trim(),
@@ -104,7 +100,7 @@ export const processWhatsappInboundMessage = async ({
       if (!result.ok) console.error('[whatsapp] Failed to reply to inbound message:', result.message)
     })
     .catch(async (error) => {
-      const fallback = error instanceof Error ? error.message : 'Agent 处理消息失败。'
+      const fallback = error instanceof Error ? error.message : 'Bot 处理消息失败。'
       console.error('[whatsapp] Failed to generate inbound response:', error)
       const result = await sendWhatsappTextMessage({ ...config, to: message.from, text: fallback })
       if (!result.ok) console.error('[whatsapp] Failed to reply with inbound error:', result.message)

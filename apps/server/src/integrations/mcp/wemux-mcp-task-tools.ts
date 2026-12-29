@@ -119,8 +119,8 @@ const taskExecuteSchema = z.object({
   workspaceSessionId: z.string().trim().optional(),
   createNewSession: z.boolean().optional(),
   delegatedPrompt: z.string().trim().min(1).max(TASK_DESCRIPTION_MAX_LENGTH).optional()
-    .describe('可选。由当前 Agent 自行撰写并发送给 Coding Agent 的执行指令；省略时才使用任务描述。'),
-  agentType: serverAgentTypeSchema.optional().describe('可选，覆盖任务当前的 Coding Agent'),
+    .describe('可选。由当前 Bot 自行撰写并发送给 Coding Bot 的执行指令；省略时才使用任务描述。'),
+  agentType: serverAgentTypeSchema.optional().describe('可选，覆盖任务当前的 Coding Bot'),
   executionModel: z.string().trim().optional().describe('可选，覆盖任务当前模型；必须是该执行节点已发现的 Coding 模型'),
 })
 
@@ -135,11 +135,11 @@ const taskExecutionSchema = z.object({
 
 const taskAssignSchema = z.object({
   taskId: z.string().min(1).describe('任务 ID'),
-  assigneeAgentId: z.string().trim().min(1).describe('负责并执行该任务的 Agent ID；用 agent.list 获取候选'),
+  assigneeAgentId: z.string().trim().min(1).describe('负责并执行该任务的 Bot ID；用 agent.list 获取候选'),
   handoffPrompt: z.string().trim().max(TASK_HANDOFF_PROMPT_MAX_LENGTH).optional()
-    .describe('可选，给负责 Agent 的补充执行指令；只在 startMode="now" 时随指派事件下发'),
+    .describe('可选，给负责 Bot 的补充执行指令；只在 startMode="now" 时随指派事件下发'),
   startMode: z.enum(['now', 'parked']).optional().default('now')
-    .describe('now：指派并立即启动负责 Agent；parked：只登记负责人，不启动'),
+    .describe('now：指派并立即启动负责 Bot；parked：只登记负责人，不启动'),
 })
 
 const getLatestTaskRun = (taskId: string) => listTaskRuns(taskId)[0] ?? null
@@ -311,7 +311,7 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
 
   server.registerTool('task.create', {
     title: 'Create Task',
-    description: '创建任务。除非用户已明确指定负责 Agent，否则任务保持未指派，必须先问用户指派给谁，不要自己接单执行。',
+    description: '创建任务。除非用户已明确指定负责 Bot，否则任务保持未指派，必须先问用户指派给谁，不要自己接单执行。',
     inputSchema: {
       projectId: z.string().min(1).describe('项目 ID'),
       description: z.string().min(1).describe('任务描述'),
@@ -320,15 +320,15 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
       status: z.enum(['backlog', 'todo']).optional().describe('初始状态'),
       acceptanceCriteria: z.string().trim().max(TASK_ACCEPTANCE_CRITERIA_MAX_LENGTH).optional().describe('验收标准'),
       assigneeAgentId: z.string().trim().min(1).optional()
-        .describe('负责并执行该任务的 Agent ID。只在用户已经明确指定执行者时传；不确定时省略，先用 agent.list 给候选并询问用户'),
+        .describe('负责并执行该任务的 Bot ID。只在用户已经明确指定执行者时传；不确定时省略，先用 agent.list 给候选并询问用户'),
       handoffPrompt: z.string().trim().max(TASK_HANDOFF_PROMPT_MAX_LENGTH).optional()
-        .describe('可选，给负责 Agent 的补充执行指令；只在实际启动时下发'),
+        .describe('可选，给负责 Bot 的补充执行指令；只在实际启动时下发'),
       assignmentStartMode: z.enum(['now', 'parked']).optional().default('now')
-        .describe('now：指派后立即启动负责 Agent；parked：只登记负责人，不启动'),
+        .describe('now：指派后立即启动负责 Bot；parked：只登记负责人，不启动'),
       agentManaged: z.enum(['ai', 'none']).optional().describe('是否 AI 托管'),
-      agentType: serverAgentTypeSchema.optional().describe('可选，指定 Coding Agent'),
-      executionModel: z.string().trim().optional().describe('可选，指定该 Agent 的模型'),
-      creationRunId: z.string().trim().optional().describe('仅用于 Agent quick-create，必须传事件中的 creationRunId'),
+      agentType: serverAgentTypeSchema.optional().describe('可选，指定 Coding Bot'),
+      executionModel: z.string().trim().optional().describe('可选，指定该 Bot 的模型'),
+      creationRunId: z.string().trim().optional().describe('仅用于 Bot quick-create，必须传事件中的 creationRunId'),
       customFields: z.array(taskCustomFieldEntrySchema).optional().describe('自定义字段值，按 key 写入（如工时、标签）'),
       attachments: z.array(taskAttachmentSchema).optional().describe('任务级附件'),
       completedAt: z.string().trim().optional().describe('完成时间（ISO 时间戳），新建任务通常不传'),
@@ -363,7 +363,7 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
         || quickCreateEvent.agentId !== ctx.runtimeAgentId
         || quickCreateEvent.payload.actingUserId !== ctx.userId
       ) {
-        throw new McpError(ErrorCode.InvalidParams, 'creationRunId 不是当前 Agent 正在处理的 quick-create 事件。')
+        throw new McpError(ErrorCode.InvalidParams, 'creationRunId 不是当前 Bot 正在处理的 quick-create 事件。')
       }
       if (
         quickCreateRequest.projectSelection.mode === 'fixed'
@@ -429,10 +429,10 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
     if (quickCreateEvent) {
       task.id = `quick-task:${quickCreateOriginId}`
       task.currentStep = task.status === 'backlog'
-        ? '任务已由 Agent 创建并加入 Backlog。'
-        : '任务已由 Agent 创建，等待创建流程结束后派发。'
+        ? '任务已由 Bot 创建并加入 Backlog。'
+        : '任务已由 Bot 创建，等待创建流程结束后派发。'
     } else if (!assignment.agentId && task.status !== 'backlog') {
-      task.currentStep = '任务已创建，等待指派负责 Agent。'
+      task.currentStep = '任务已创建，等待指派负责 Bot。'
     }
     await saveTaskAndWait(task)
     if (quickCreateEvent) {
@@ -470,7 +470,7 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
 
   server.registerTool('task.assign', {
     title: 'Assign Task',
-    description: '把任务指派给唯一的负责 Agent。startMode="now" 时指派即启动该 Agent 执行，可带 handoffPrompt 补充执行指令。',
+    description: '把任务指派给唯一的负责 Bot。startMode="now" 时指派即启动该 Bot 执行，可带 handoffPrompt 补充执行指令。',
     inputSchema: taskAssignSchema,
   }, async ({ taskId, assigneeAgentId, handoffPrompt, startMode }) => {
     const state = ctx.getState()
@@ -530,7 +530,7 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
     const requestedAssigneeId = input.assigneeId?.trim() || undefined
     const requestedAssigneeAgentId = input.assigneeAgentId?.trim() || undefined
     if (requestedAssigneeId && requestedAssigneeAgentId) {
-      throw new McpError(ErrorCode.InvalidParams, '人类与 Agent 负责人只能设置一个。')
+      throw new McpError(ErrorCode.InvalidParams, '人类与 Bot 负责人只能设置一个。')
     }
     const agentAssignment = assignmentChanged
       ? resolveTaskAgentAssignment({
@@ -679,7 +679,7 @@ export const registerWemuxMcpTaskTools = (server: McpServer, ctx: WemuxMcpContex
 
   server.registerTool('task.execute', {
     title: 'Execute Task',
-    description: '像用户在工作区中发送消息一样，在指定工作区会话启动一次执行。当前 Agent 可用 delegatedPrompt 自行决定发送给 Coding Agent 的执行指令；过程、工具调用和最终输出进入同一会话历史。',
+    description: '像用户在工作区中发送消息一样，在指定工作区会话启动一次执行。当前 Bot 可用 delegatedPrompt 自行决定发送给 Coding Bot 的执行指令；过程、工具调用和最终输出进入同一会话历史。',
     inputSchema: taskExecuteSchema,
   }, async (input) => {
     const state = ctx.getState()

@@ -5,8 +5,11 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { ensureAgentWorkdirLayout, touchAgentWorkdirSession } from '@shared/agent-workdir'
+import { isPathWithinScopeRoot } from '@shared/workspace-paths'
+import { normalizeUserFacingError } from '@shared/user-facing-error'
 import { loadWorkerRuntimeConfig } from '../../core/runtime-cloud-url'
 import { runWorkerAgentPrompt } from '../../execution/agent-runner'
+import { clearPromptInteractions } from '../../execution/pending-interaction-wait'
 import { remapManagedProjectPath } from '../managed-workspace-path'
 import { buildPromptExecutionId } from './shared'
 import type { ExecutorAgentPromptAbortReason } from '@shared/types'
@@ -70,25 +73,57 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
       promptPreview: message.prompt.slice(0, 160),
     }))
 
+    const botWorkspaceRoot = message.computer?.botWorkspaceRoot?.trim() || undefined
+    if (message.computer && !botWorkspaceRoot) {
+      config = params.getConfig()
+      params.send({
+        type: 'executor.agent.prompt.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        result: {
+          ok: false,
+          output: 'BOT 电脑上下文缺少隔离工作目录根，已拒绝启动。',
+        },
+        at: new Date().toISOString(),
+      })
+      finishPromptExecution(message.requestId)
+      return
+    }
     const effectiveCwd = message.agentWorkdir?.agentId
       ? (() => {
           const workspaceId = message.agentWorkdir?.workspaceId?.trim() || undefined
-          const ensured = ensureAgentWorkdirLayout(message.agentWorkdir.agentId, undefined, workspaceId)
+          const ensured = ensureAgentWorkdirLayout(message.agentWorkdir.agentId, botWorkspaceRoot, workspaceId)
           touchAgentWorkdirSession(
             message.agentWorkdir.agentId,
             message.agentWorkdir.sessionId?.trim() || message.requestId,
-            undefined,
+            botWorkspaceRoot,
             workspaceId,
           )
           return ensured.summary.workDirPath
         })()
       : message.cwd
     const resolvedCwd = remapManagedProjectPath(config.workspaceRoot, effectiveCwd) || effectiveCwd
+    if (botWorkspaceRoot && !isPathWithinScopeRoot(botWorkspaceRoot, resolvedCwd)) {
+      config = params.getConfig()
+      params.send({
+        type: 'executor.agent.prompt.response',
+        executorId: config.executorId!,
+        requestId: message.requestId,
+        result: {
+          ok: false,
+          output: `当前工作目录不在 BOT 绑定的电脑隔离目录内：${resolvedCwd}`,
+        },
+        at: new Date().toISOString(),
+      })
+      finishPromptExecution(message.requestId)
+      return
+    }
 
     const abortController = new AbortController()
     pendingPromptAborts.set(message.requestId, abortController)
 
     void runWorkerAgentPrompt({
+      requestId: message.requestId,
       agentType: message.agentType,
       actingUserId: message.actingUserId,
       runtimeAgentId: message.runtimeAgentId,
@@ -142,10 +177,19 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
       const abortReason = error instanceof Error
         ? (error as Error & { abortReason?: ExecutorAgentPromptAbortReason }).abortReason
         : undefined
+      const rawErrorMessage = error instanceof Error ? error.message : `${message.agentType} 执行失败。`
+      const normalizedError = normalizeUserFacingError(rawErrorMessage, { language: 'zh', mode: 'auto' })
+      if (normalizedError.rewritten) {
+        console.warn('[worker-agent] prompt error normalized', JSON.stringify({
+          requestId: message.requestId,
+          category: normalizedError.category,
+          detail: normalizedError.detail,
+        }))
+      }
       console.log('[worker-agent] prompt response', JSON.stringify({
         requestId: message.requestId,
         ok: false,
-        error: error instanceof Error ? error.message : `${message.agentType} 执行失败。`,
+        error: normalizedError.message,
         abortReason: abortReason ?? null,
       }))
       params.send({
@@ -154,12 +198,13 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
         requestId: message.requestId,
         result: {
           ok: false,
-          output: error instanceof Error ? error.message : `${message.agentType} 执行失败。`,
+          output: normalizedError.message,
           ...(abortReason ? { aborted: true, abortReason } : {}),
         },
         at: new Date().toISOString(),
       })
     }).finally(() => {
+      clearPromptInteractions(message.requestId)
       finishPromptExecution(message.requestId)
     })
   }
@@ -201,6 +246,20 @@ export const createPromptQueue = (params: ControlPlaneMessageHandlerParams) => {
           result: {
             ok: false,
             output: 'Worker 正在等待当前任务完成并更新，请稍后重试。',
+          },
+          at: new Date().toISOString(),
+        })
+        return true
+      }
+      if (params.isIntakePaused?.()) {
+        const config = params.getConfig()
+        params.send({
+          type: 'executor.agent.prompt.response',
+          executorId: config.executorId!,
+          requestId: message.requestId,
+          result: {
+            ok: false,
+            output: '本机节点正在等待现有任务结束并退出，暂不接收新任务。',
           },
           at: new Date().toISOString(),
         })

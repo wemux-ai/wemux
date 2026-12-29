@@ -5,6 +5,7 @@ import { getExecutorRegistryPath } from '../../lib/runtime-paths'
 import { ensurePostgresReady } from './db'
 import { getDrizzleDb } from './drizzle-db'
 import { cloneJson, schedulePersistence } from './helpers'
+import { createSerialWriteQueue } from './serial-write-queue'
 import { executors } from './schema'
 
 type ExecutorRow = typeof executors.$inferSelect
@@ -15,6 +16,9 @@ type PersistedRegistryFile = {
 }
 
 const cache = new Map<string, { executor: ExecutorDescriptor; tokenHash: string; previewProxySecret?: string }>()
+// 执行器写入（含 token 轮换）必须按执行器串行落库；读取刷新先等待在途写入，
+// 否则旧 tokenHash 的异步 upsert 可能覆盖新 token，refresh 也可能把新 token 读回旧值。
+const executorWriteQueue = createSerialWriteQueue()
 
 const mapRow = (row: ExecutorRow): { executor: ExecutorDescriptor; tokenHash: string; previewProxySecret?: string } => ({
   executor: {
@@ -178,6 +182,7 @@ const migrateLegacyRegistryFile = async () => {
 }
 
 export const refreshExecutorStore = async () => {
+  await executorWriteQueue.flush()
   await ensurePostgresReady()
   const rows = await getDrizzleDb()
     .select()
@@ -218,6 +223,7 @@ export const getPersistedExecutor = (executorId: string) => {
 }
 
 export const getPersistedExecutorFresh = async (executorId: string) => {
+  await executorWriteQueue.flush(executorId)
   await ensurePostgresReady()
   const rows = await getDrizzleDb()
     .select()
@@ -324,8 +330,15 @@ export const forceReleasePersistedExecutorConnection = async (params: {
 }
 
 export const savePersistedExecutor = (executor: ExecutorDescriptor, tokenHash: string, previewProxySecret?: string) => {
-  cache.set(executor.executorId, cloneJson({ executor, tokenHash, previewProxySecret }))
-  schedulePersistence(`save-executor:${executor.executorId}`, persistExecutor(executor, tokenHash, previewProxySecret))
+  const snapshot = cloneJson({ executor, tokenHash, previewProxySecret })
+  cache.set(executor.executorId, snapshot)
+  schedulePersistence(
+    `save-executor:${executor.executorId}`,
+    executorWriteQueue.enqueue(
+      executor.executorId,
+      () => persistExecutor(snapshot.executor, snapshot.tokenHash, snapshot.previewProxySecret),
+    ),
+  )
 }
 
 export const deletePersistedExecutor = (executorId: string) => {
@@ -335,9 +348,9 @@ export const deletePersistedExecutor = (executorId: string) => {
   }
 
   cache.delete(executorId)
-  schedulePersistence(`delete-executor:${executorId}`, (async () => {
+  schedulePersistence(`delete-executor:${executorId}`, executorWriteQueue.enqueue(executorId, async () => {
     await ensurePostgresReady()
     await getDrizzleDb().delete(executors).where(eq(executors.id, executorId))
-  })())
+  }))
   return cloneJson(existing)
 }

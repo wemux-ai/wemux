@@ -1322,8 +1322,8 @@ function OnboardingRoute() {
     return (
       <OnboardingShell
         currentStep="runtime"
-        title="先确认 coding agent"
-        description="节点已经连上。先确认默认使用哪个 coding agent 和模型，再继续接项目。"
+        title="先确认 coding bot"
+        description="节点已经连上。先确认默认使用哪个 coding bot 和模型，再继续接项目。"
         nextDisabled={runtimeNextDisabled}
         onBack={goToPreviousStep}
         onNext={() => {
@@ -1412,7 +1412,6 @@ function OnboardingRoute() {
           onOpenChange={setProjectModalOpen}
           mode={projectModalMode}
           initialCloneSource={projectModalCloneSource}
-          preferredExecutorId={readyExecutors[0]?.executorId || ''}
           flow="onboarding"
         />
       </>

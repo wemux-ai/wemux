@@ -97,6 +97,7 @@ export type CustomAgentDraft = {
   visibility: CustomAgentVisibility
   enabled: boolean
   archived: boolean
+  isPrimary: boolean
   canWriteFiles: boolean
   canRunCommands: boolean
   delegatePreset: CustomAgentDelegatePreset

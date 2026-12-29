@@ -23,13 +23,13 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-zinc-50">
             <Settings2 size={18} />
-            {text(language, 'Agent 设置', 'Agent Settings')}
+            {text(language, 'Bot 设置', 'Bot Settings')}
           </DialogTitle>
           <DialogDescription className="text-zinc-500">
             {text(
               language,
-              '在对话页里查看 Agent / OpenCode 相关配置与全局 MCP 概览；系统级 MCP 请到设置页维护。',
-              'View Agent / OpenCode config and global MCP overview from the chat page. Manage system-level MCP in Settings.',
+              '在对话页里查看 Bot / OpenCode 相关配置与全局 MCP 概览；系统级 MCP 请到设置页维护。',
+              'View Bot / OpenCode config and global MCP overview from the chat page. Manage system-level MCP in Settings.',
             )}
           </DialogDescription>
         </DialogHeader>
@@ -57,7 +57,7 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
             </div>
             <div className="rounded-lg border border-zinc-800 bg-[#09090b] p-4">
               <p className="text-sm font-medium text-zinc-100">
-                {controller.primaryAgentSummary?.name || text(language, 'Agent', 'Agent')}
+                {controller.primaryAgentSummary?.name || text(language, 'Bot', 'Bot')}
               </p>
               <p className="mt-1 text-xs text-zinc-500">
                 {controller.primaryAgentSummary?.endpoint || text(language, '未设置 endpoint', 'Endpoint not set')}
@@ -115,7 +115,7 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
                   <p className="font-medium text-zinc-100">Telegram</p>
                   <p className="mt-1 text-xs text-zinc-500">
                     {controller.primaryAgentConfig?.channels.telegram.enabled
-                      ? text(language, '已为 Agent 启用 Telegram 出站渠道。', 'Telegram outbound channel is enabled for the agent.')
+                      ? text(language, '已为 Bot 启用 Telegram 出站渠道。', 'Telegram outbound channel is enabled for the bot.')
                       : text(language, '未启用 Telegram 渠道。', 'Telegram channel is not enabled.')}
                   </p>
                 </div>
@@ -130,7 +130,7 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
                   <p className="font-medium text-zinc-100">Feishu</p>
                   <p className="mt-1 text-xs text-zinc-500">
                     {controller.primaryAgentConfig?.channels.feishu.enabled
-                      ? text(language, '已为 Agent 启用飞书出站渠道。', 'Feishu outbound channel is enabled for the agent.')
+                      ? text(language, '已为 Bot 启用飞书出站渠道。', 'Feishu outbound channel is enabled for the bot.')
                       : text(language, '未启用飞书渠道。', 'Feishu channel is not enabled.')}
                   </p>
                 </div>
@@ -142,8 +142,8 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
             <div className="rounded-lg border border-amber-500/10 bg-amber-500/5 p-4 text-sm leading-6 text-zinc-300">
               {text(
                 language,
-                '正式编辑入口已经迁到独立 `Agents` 页面。头像、长期指令和挂载能力都在当前 Agent 的编辑页维护。',
-                'The official editor has moved to the dedicated `Agents` page. Manage the current agent avatar, long-term instructions, and mounted capabilities there.',
+                '正式编辑入口已经迁到独立 `Bots` 页面。头像、长期指令和挂载能力都在当前 Bot 的编辑页维护。',
+                'The official editor has moved to the dedicated `Bots` page. Manage the current bot avatar, long-term instructions, and mounted capabilities there.',
               )}
             </div>
           </div>
@@ -166,7 +166,7 @@ export function ChatConfigDialog({ controller, language }: ChatConfigDialogProps
             }}
             className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
           >
-            {text(language, selectedCustomAgentId ? '前往该 Agent 编辑页' : '前往 Agents 页面', selectedCustomAgentId ? 'Open This Agent' : 'Open Agents')}
+            {text(language, selectedCustomAgentId ? '前往该 Bot 编辑页' : '前往 Bots 页面', selectedCustomAgentId ? 'Open This Bot' : 'Open Bots')}
           </Button>
         </div>
       </DialogContent>

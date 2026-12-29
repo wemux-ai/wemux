@@ -81,6 +81,9 @@ export const useCustomAgentDetailState = ({
   const [piModelOptions, setPiModelOptions] = useState<SearchableSelectOption[]>([])
   const [openCodeDefaultModel, setOpenCodeDefaultModel] = useState('')
   const [piDefaultModel, setPiDefaultModel] = useState('')
+  const [modelLoading, setModelLoading] = useState(false)
+  const [modelLoadError, setModelLoadError] = useState('')
+  const [modelOptionsEmpty, setModelOptionsEmpty] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -94,35 +97,61 @@ export const useCustomAgentDetailState = ({
       return
     }
 
+    setModelLoading(true)
+    setModelLoadError('')
+    let firstError = ''
+    const recordError = (error: unknown) => {
+      if (!firstError) {
+        firstError = error instanceof Error ? error.message : String(error)
+      }
+      return null
+    }
+
     void Promise.all([
       shouldLoadOpenCode
-        ? api.listAgentModels('OpenCode').catch(() => api.listModels().catch(() => null))
+        ? api.listAgentModels('OpenCode').catch((error) => {
+            recordError(error)
+            return api.listModels().catch(recordError)
+          })
         : Promise.resolve(null),
-      shouldLoadCodex ? api.listAgentModels('Codex').catch(() => null) : Promise.resolve(null),
-      shouldLoadClaudeCode ? api.listAgentModels('ClaudeCode').catch(() => null) : Promise.resolve(null),
-      shouldLoadPi ? api.listAgentModels('Pi').catch(() => null) : Promise.resolve(null),
+      shouldLoadCodex ? api.listAgentModels('Codex').catch(recordError) : Promise.resolve(null),
+      shouldLoadClaudeCode ? api.listAgentModels('ClaudeCode').catch(recordError) : Promise.resolve(null),
+      shouldLoadPi ? api.listAgentModels('Pi').catch(recordError) : Promise.resolve(null),
     ])
       .then(([openCodeResponse, codexResponse, claudeCodeResponse, piResponse]) => {
         if (cancelled) {
           return
         }
 
+        let scopedModels: ExecutionModelOption[] = []
         if (shouldLoadOpenCode) {
-          setOpenCodeModelOptions(mapModelOptions(openCodeResponse?.models ?? [], 'OpenCode'))
+          scopedModels = openCodeResponse?.models ?? []
+          setOpenCodeModelOptions(mapModelOptions(scopedModels, 'OpenCode'))
           setOpenCodeDefaultModel(openCodeResponse?.defaultModel ?? '')
         }
 
         if (shouldLoadCodex) {
-          setCodexModelOptions(mapModelOptions(codexResponse?.models ?? [], 'Codex'))
+          scopedModels = codexResponse?.models ?? []
+          setCodexModelOptions(mapModelOptions(scopedModels, 'Codex'))
         }
 
         if (shouldLoadClaudeCode) {
-          setClaudeCodeModelOptions(mapModelOptions(claudeCodeResponse?.models ?? [], 'Claude Code'))
+          scopedModels = claudeCodeResponse?.models ?? []
+          setClaudeCodeModelOptions(mapModelOptions(scopedModels, 'Claude Code'))
         }
 
         if (shouldLoadPi) {
-          setPiModelOptions(mapModelOptions(piResponse?.models ?? [], 'Pi'))
+          scopedModels = piResponse?.models ?? []
+          setPiModelOptions(mapModelOptions(scopedModels, 'Pi'))
           setPiDefaultModel(piResponse?.defaultModel ?? '')
+        }
+
+        setModelOptionsEmpty(scopedModels.length === 0)
+        setModelLoadError(firstError && scopedModels.length === 0 ? firstError : '')
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setModelLoading(false)
         }
       })
 
@@ -175,5 +204,8 @@ export const useCustomAgentDetailState = ({
 
   return {
     preferredModelOptions,
+    modelLoading,
+    modelLoadError,
+    modelOptionsEmpty,
   }
 }

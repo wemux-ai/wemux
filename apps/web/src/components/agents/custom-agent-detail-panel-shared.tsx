@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Custom Agent draft data and control callbacks shared by its detail panels.
- * [OUTPUT]: The shared configuration-tab contract and reusable Agent-detail helpers.
+ * [OUTPUT]: Grok-like Bot identity helpers (name/avatar/tags) and reduced user-facing settings tabs.
  * [POS]: Keeps Agent settings navigation consistent across the Agent control-center surface.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,11 +8,18 @@ import type { ReactNode } from 'react'
 import { AGENT_TYPES, VISIBLE_AGENT_TYPES, getRuntimeDescriptor } from '@shared/agent-type'
 import type { SkillRecord } from '@shared/skill'
 import type { AppState, CollaborationWorkspace, RuntimeId } from '@shared/types'
-import { Activity, BrainCircuit, Cable, Cpu, FolderOpen, Inbox, Layers3, MessageSquareText, Radio, Sparkles, Waypoints } from 'lucide-react'
+import { Activity, BrainCircuit, Cable, Cpu, FolderOpen, Inbox, Layers3, Loader2, MessageSquareText, Radio, Sparkles, Waypoints } from 'lucide-react'
 import type { CustomAgentAuditEntry, CustomAgentAuditSummary } from './custom-agent-activity-panel'
 import { RuntimeLabel } from '../runtime/runtime-icons'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../ui/dialog'
 import { Card, CardContent } from '../ui/card'
 import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
@@ -21,6 +28,8 @@ import {
   type CustomAgentDraft,
   type CustomAgentDraftValidation,
 } from '../../lib/custom-agent'
+import { BUILT_IN_AGENT_AVATARS } from '../../lib/agent-avatar'
+import { resolveMediaUrl } from '../../lib/api'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn } from '../../lib/utils'
 import type {
@@ -34,10 +43,48 @@ import type {
 
 export type SettingsTab = 'overview' | 'model' | 'advanced' | 'runtime' | 'skills' | 'mcp' | 'channels' | 'workspace' | 'workdir' | 'files' | 'mind' | 'heartbeat' | 'chat' | 'inbox' | 'activity'
 
+/** Canonical user-facing `/agents?tab=` values. */
+export const AGENT_ROUTE_TABS = [
+  'overview',
+  'mind',
+  'model',
+  'skills',
+  'mcp',
+  'channels',
+  'files',
+  'heartbeat',
+  'workspace',
+  'chat',
+  'inbox',
+  'activity',
+] as const satisfies readonly SettingsTab[]
+
+/**
+ * Normalize legacy/unknown `?tab=` values so old URLs never silently render a
+ * different tab: runtime -> model, workdir -> files, advanced/unknown -> overview.
+ */
+export const normalizeAgentsTab = (raw: unknown): SettingsTab | undefined => {
+  if (typeof raw !== 'string') {
+    return undefined
+  }
+  const tab = raw.trim()
+  if (!tab) {
+    return undefined
+  }
+  if (tab === 'runtime') return 'model'
+  if (tab === 'workdir') return 'files'
+  if ((AGENT_ROUTE_TABS as readonly string[]).includes(tab)) {
+    return tab as SettingsTab
+  }
+  return 'overview'
+}
+
 export type CustomAgentDetailPanelProps = {
   creating: boolean
   selectedAgent: AgentRecord | null
   selectedAgentId: string
+  /** Owner-wide resolved Main Bot id (saved isPrimary, else oldest enabled custom Bot). */
+  primaryAgentId?: string
   telegramWebhookUrl: string
   feishuEventCallbackUrl: string
   wecomCallbackUrl: string
@@ -105,15 +152,10 @@ export type CustomAgentDetailPanelProps = {
 }
 
 export function buildCustomAgentTabs(t: (key: string) => string): Array<{ id: SettingsTab; label: string; icon: typeof Layers3 }> {
+  // User-facing tabs only; model/runtime/skills/MCP/channels remain in types and backend data.
   return [
     { id: 'overview', label: t('agents.custom.tabs.overview'), icon: Layers3 },
-    { id: 'model', label: t('agents.custom.tabs.model'), icon: Cpu },
-    { id: 'advanced', label: t('agents.custom.tabs.overview'), icon: Layers3 },
-    { id: 'runtime', label: t('agents.custom.tabs.runtime'), icon: Cpu },
-    { id: 'skills', label: t('agents.custom.tabs.skills'), icon: BrainCircuit },
-    { id: 'mcp', label: t('agents.custom.tabs.mcp'), icon: Cable },
-    { id: 'channels', label: t('agents.custom.tabs.channels'), icon: Radio },
-    { id: 'workdir', label: t('agents.custom.tabs.workdir'), icon: Waypoints },
+    { id: 'mind', label: t('agents.custom.tabs.overview'), icon: Sparkles },
     { id: 'chat', label: t('agents.custom.tabs.chat'), icon: MessageSquareText },
     { id: 'inbox', label: 'Inbox', icon: Inbox },
     { id: 'activity', label: t('agents.custom.tabs.activity'), icon: Activity },
@@ -178,7 +220,7 @@ export function buildCustomAgentMcpCapabilityLabels(): Record<'resources' | 'res
 
 export const getAgentInitials = (name: string) => {
   const normalized = name.trim()
-  return (normalized || 'Agent').slice(0, 2).toUpperCase()
+  return (normalized || 'Bot').slice(0, 2).toUpperCase()
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -306,93 +348,107 @@ export function EmptyCard({ text }: { text: string }) {
 export function CreateWizardPanel({
   draft,
   onCreate,
+  onCancel,
   onDraftChange,
+  saving = false,
+  errorMessage = '',
 }: {
   draft: CustomAgentDraft
   onCreate: () => Promise<void>
+  onCancel: () => void
   onDraftChange: (updater: (current: CustomAgentDraft) => CustomAgentDraft) => void
+  saving?: boolean
+  errorMessage?: string
 }) {
   const { language, t } = useTranslation()
-  const canCreate = Boolean(draft.name.trim() && (draft.allowedMention || draft.allowedDelegate))
+  const canCreate = Boolean(draft.name.trim()) && !saving
+  const previewAvatarUrl = draft.avatarUrl.trim() || BUILT_IN_AGENT_AVATARS[0].url
 
   return (
-    <div className="rounded-xl border border-zinc-800 bg-[#09090b] p-4">
-      <SectionHeader
-        icon={<Sparkles className="h-4 w-4" />}
-        title={t('agents.custom.wizard.title')}
-        description={t('agents.custom.wizard.description')}
-      />
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onCancel()
+        }
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] max-w-[26rem] overflow-y-auto rounded-2xl border-zinc-800 bg-[#0c0c0e] sm:rounded-2xl"
+      >
+        <DialogHeader className="border-b-0 px-5 pb-0 pt-4">
+          <DialogTitle className="text-base">
+            {language === 'zh' ? '创建新 Bot' : 'Create a new Bot'}
+          </DialogTitle>
+        </DialogHeader>
+        {errorMessage ? (
+          <div role="alert" className="mx-5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs leading-5 text-rose-200">
+            {errorMessage}
+          </div>
+        ) : null}
 
-      {/* 基本信息 */}
-      <div className="mt-4 space-y-3">
-        <Field label={`${language === 'zh' ? 'Agent 名称' : 'Agent name'} *`}>
+        <form
+          className="flex flex-col items-center gap-5 px-5 pb-5 pt-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (canCreate) {
+              void onCreate()
+            }
+          }}
+        >
+          <div className="size-28 overflow-hidden rounded-[2rem] bg-zinc-900">
+            <img src={resolveMediaUrl(previewAvatarUrl)} alt="" className="size-full object-cover" />
+          </div>
+
           <Input
+            autoFocus
             value={draft.name}
             onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))}
-            placeholder={language === 'zh' ? '例如：发布检查员' : 'Example: Release reviewer'}
+            placeholder={language === 'zh' ? '给你的 Bot 起个名字' : 'Name your Bot'}
+            aria-label={language === 'zh' ? 'Bot 名称' : 'Bot name'}
+            className="h-11 w-full rounded-xl border-zinc-800 bg-zinc-950 text-center text-sm"
           />
-        </Field>
-        <Field label={language === 'zh' ? '角色定位（可选）' : 'Role (optional)'}>
-          <Input
-            value={draft.role}
-            onChange={(event) => onDraftChange((current) => ({ ...current, role: event.target.value }))}
-            placeholder={language === 'zh' ? '例如：测试验证 Agent' : 'Example: QA verification agent'}
-          />
-        </Field>
-        <Field label={language === 'zh' ? '长期指令（可选）' : 'Instructions (optional)'}>
-          <Textarea
-            value={draft.instructions}
-            onChange={(event) => onDraftChange((current) => ({ ...current, instructions: event.target.value }))}
-            rows={5}
-            placeholder={language === 'zh'
-              ? '告诉这个 Agent 它平时怎么工作、优先做什么、遵守什么边界。'
-              : 'Describe how this agent works, what it prioritizes, and its boundaries.'}
-          />
-        </Field>
-      </div>
 
-      {/* 调用方式 */}
-      <div className="mt-5 space-y-3 border-t border-zinc-800 pt-4">
-        <p className="text-sm font-medium text-zinc-100">{language === 'zh' ? '调用方式' : 'Access'}</p>
-        <div className="grid gap-2 md:grid-cols-2">
-          <label className="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-200">
-            <span className="min-w-0">
-              <span className="block">{language === 'zh' ? '允许在对话中 @ 调用' : 'Allow @ mentions'}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-zinc-500">
-                {language === 'zh' ? '工作区对话里 @ 它即可协作。' : 'Mention it in workspace chat to collaborate.'}
-              </span>
-            </span>
-            <Switch
-              checked={draft.allowedMention}
-              onCheckedChange={(checked) => onDraftChange((current) => ({ ...current, allowedMention: checked }))}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-3 border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-sm text-zinc-200">
-            <span className="min-w-0">
-              <span className="block">{language === 'zh' ? '允许正式委派任务' : 'Allow task delegation'}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-zinc-500">
-                {language === 'zh' ? '可被正式委派到任务里独立执行。' : 'Can be delegated to run tasks independently.'}
-              </span>
-            </span>
-            <Switch
-              checked={draft.allowedDelegate}
-              onCheckedChange={(checked) => onDraftChange((current) => ({ ...current, allowedDelegate: checked }))}
-            />
-          </label>
-        </div>
-      </div>
+          <div className="grid w-full grid-cols-5 gap-2" role="group" aria-label={language === 'zh' ? '内置头像' : 'Built-in avatars'}>
+            {BUILT_IN_AGENT_AVATARS.map((avatar) => {
+              const selected = previewAvatarUrl === avatar.url
+              return (
+                <button
+                  key={avatar.id}
+                  type="button"
+                  title={t(avatar.labelKey)}
+                  aria-pressed={selected}
+                  onClick={() => onDraftChange((current) => ({ ...current, avatarUrl: avatar.url }))}
+                  className={cn(
+                    'aspect-square overflow-hidden rounded-xl border-2 bg-zinc-950 p-0.5 transition-colors',
+                    selected ? 'border-zinc-100' : 'border-transparent hover:border-zinc-700',
+                  )}
+                >
+                  <img src={resolveMediaUrl(avatar.url)} alt="" className="size-full rounded-lg object-cover" />
+                </button>
+              )
+            })}
+          </div>
+        </form>
 
-      {/* 创建 */}
-      <div className="mt-5 flex items-center justify-between gap-3 border-t border-zinc-800 pt-4">
-        <p className="text-xs text-zinc-500">
-          {canCreate
-            ? (language === 'zh' ? '创建后可直接开始对话，其余配置在设置里随时可改。' : 'Chat right after creation; edit the rest in settings later.')
-            : (language === 'zh' ? '填好名称、保留至少一种调用方式即可创建。' : 'Enter a name and keep at least one access mode to create.')}
-        </p>
-        <Button type="button" disabled={!canCreate} onClick={() => void onCreate()} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
-          {language === 'zh' ? '创建并开始对话' : 'Create and start chatting'}
-        </Button>
-      </div>
-    </div>
+        <DialogFooter className="border-t-0 px-5 pb-5 pt-0">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={saving} className="border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50">
+            {language === 'zh' ? '取消' : 'Cancel'}
+          </Button>
+          <Button
+            type="button"
+            disabled={!canCreate}
+            onClick={() => void onCreate()}
+            className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
+          >
+            {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+            {saving
+              ? (language === 'zh' ? '创建中…' : 'Creating…')
+              : (language === 'zh' ? '创建' : 'Create')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

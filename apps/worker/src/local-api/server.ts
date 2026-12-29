@@ -1,7 +1,7 @@
 import { getEnv } from '@shared/env'
 /**
  * [INPUT]: Worker configuration, runtime state, local HTTP/WebSocket requests, and daemon controls.
- * [OUTPUT]: The local worker console API, terminal bridge, and bound server lifecycle handle.
+ * [OUTPUT]: The local worker console API (including write-auth-protected /api/intake pause/resume), terminal bridge, and bound server lifecycle handle.
  * [POS]: Worker-local management boundary used by daemon and interactive console commands.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -31,7 +31,7 @@ import {
 import { buildConnectPairingFailureMessage } from '../control-plane/pairing-error'
 import { getWorkerConsoleRoot, getWorkerVersion } from '../core/app-root'
 import { disconnectWorkerControlPlane, getWorkerDoctor, reconnectWorkerControlPlane, requestWorkerSelfUpdateWhenIdle } from '../runtime/daemon'
-import { getSafeWorkerRuntimeState, getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
+import { getSafeWorkerRuntimeState, getWorkerRuntimeState, setWorkerIntakePaused, updateWorkerRuntimeState } from '../core/runtime-state'
 import { checkForWorkerUpdate, getWorkerReleaseChannel } from '../update/worker-release'
 import { ensureWorkerRuntimeReady } from '../core/runtime-bootstrap'
 import {
@@ -49,6 +49,14 @@ import {
   handlePreviewMeshBridgeHttp,
   handlePreviewMeshBridgeUpgrade,
 } from './preview-mesh-bridge'
+import { handleHostLocalApiRequest } from './host-routes'
+import {
+  authorizeLocalWorkerWriteRequest,
+  isLoopbackLocalRequest,
+  isStateChangingLocalApiMethod,
+  parseLoopbackRequestHost,
+} from './write-auth'
+import { buildHostStatus } from '../host/host-manager'
 import {
   dismissCodexDeviceLogin,
   getCodexDeviceStatus,
@@ -329,6 +337,15 @@ const handleTerminalDirectUpgrade = (
     return
   }
 
+  const host = Array.isArray(request.headers.host) ? request.headers.host[0] : request.headers.host
+  if (
+    !isLoopbackLocalRequest(request.socket.remoteAddress)
+    || !parseLoopbackRequestHost(host, request.socket.localPort)
+  ) {
+    socket.destroy()
+    return
+  }
+
   const origin = Array.isArray(request.headers.origin) ? request.headers.origin[0] : request.headers.origin
   if (!isAllowedLocalTerminalDirectOrigin(origin)) {
     socket.destroy()
@@ -477,6 +494,23 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
         return
       }
 
+      if (isStateChangingLocalApiMethod(request.method)) {
+        const authorization = authorizeLocalWorkerWriteRequest({
+          method: request.method,
+          remoteAddress: request.socket.remoteAddress,
+          localPort: request.socket.localPort,
+          headers: request.headers,
+        })
+        if (!authorization.allowed) {
+          sendJson(response, authorization.statusCode, { message: authorization.message, code: authorization.code })
+          return
+        }
+      }
+
+      if (await handleHostLocalApiRequest({ request, response, url, sendJson, readJsonBody })) {
+        return
+      }
+
       if (request.method === 'GET' && (url.pathname === '/' || url.pathname.startsWith('/assets/'))) {
         serveConsoleAsset(url.pathname, response)
         return
@@ -493,7 +527,11 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
       }
 
       if (request.method === 'GET' && url.pathname === '/api/status') {
-        sendJson(response, 200, { runtime: getSafeWorkerRuntimeState(), mcp: buildMcpPayload() })
+        sendJson(response, 200, {
+          runtime: getSafeWorkerRuntimeState(),
+          mcp: buildMcpPayload(),
+          host: buildHostStatus(),
+        })
         return
       }
 
@@ -616,6 +654,7 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
 
       if (request.method === 'POST' && url.pathname === '/api/reset') {
         resetWorkerConfig()
+        setWorkerIntakePaused(false)
         updateWorkerRuntimeState({
           daemonMode: 'idle',
           paired: false,
@@ -640,7 +679,24 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
 
       if (request.method === 'POST' && url.pathname === '/api/connect') {
         reconnectWorkerControlPlane()
+        setWorkerIntakePaused(false)
         sendJson(response, 200, { runtime: getSafeWorkerRuntimeState(), message: 'Control plane connection requested.' })
+        return
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/intake') {
+        const payload = await readJsonBody<{ paused?: unknown }>(request)
+        if (typeof payload?.paused !== 'boolean') {
+          sendJson(response, 400, { message: 'paused boolean is required' })
+          return
+        }
+        const intakePaused = setWorkerIntakePaused(payload.paused)
+        sendJson(response, 200, {
+          ok: true,
+          intakePaused,
+          runtime: getSafeWorkerRuntimeState(),
+          message: intakePaused ? 'Local task intake paused.' : 'Local task intake resumed.',
+        })
         return
       }
 

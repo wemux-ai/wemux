@@ -70,7 +70,7 @@ const isPathInsideRoot = (rootPath: string, candidatePath: string) => {
 export const sanitizeAgentWorkdirId = (agentId: string) => {
   const trimmed = agentId.trim()
   if (!trimmed) {
-    throw new Error('Agent ID 不能为空。')
+    throw new Error('Bot ID 不能为空。')
   }
 
   return trimmed.replace(/[^a-zA-Z0-9._-]+/g, '-')
@@ -381,7 +381,7 @@ export const cleanupAgentWorkdirRuntime = (agentId: string, baseHome?: string, w
 export const resolveAgentWorkdirFile = (agentId: string, relativePath: string, baseHome?: string, workspaceId?: string) => {
   const { summary } = assertWorkdirReady(agentId, baseHome, workspaceId)
   if (summary.status !== 'ready') {
-    throw new Error('Agent 工作目录尚未初始化。')
+    throw new Error('Bot 工作目录尚未初始化。')
   }
 
   const normalizedRelativePath = normalizePortablePath(relativePath)

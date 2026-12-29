@@ -125,7 +125,7 @@ export const buildTokenQuotaSnapshot = async (userId: string, now = new Date()):
     ? `${periodLabel}已用 ${formatTokenCount(usedTokens)} / ${formatTokenCount(limitTokens)} tokens。`
     : policy.action === 'warn'
       ? `${periodLabel}已用 ${formatTokenCount(usedTokens)} / ${formatTokenCount(limitTokens)} tokens，已超限（warn 模式不阻断执行）。`
-      : `${periodLabel}token 配额（${formatTokenCount(limitTokens)}）已用完，已暂停新的 Agent 执行。请调整配额或等待周期重置。`
+      : `${periodLabel}token 配额（${formatTokenCount(limitTokens)}）已用完，已暂停新的 Bot 执行。请调整配额或等待周期重置。`
 
   return {
     policy,

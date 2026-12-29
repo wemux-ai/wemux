@@ -11,6 +11,7 @@ import {
 } from './services/gate/commercial-gate'
 import { registerHostedModelGate } from './services/gate/hosted-model-gate'
 import { registerManagedCloudGate } from './services/gate/managed-cloud-gate'
+import { registerComputerGate } from './services/gate/computer-gate'
 
 export type EnterpriseRouteRegistration = (app: unknown, requireAuth: unknown) => void
 
@@ -65,5 +66,6 @@ export interface CommercialExtensionActivationContext {
     registerManagedCloudGate: typeof registerManagedCloudGate
     registerHostedModelGate: typeof registerHostedModelGate
     registerAdminAnalyticsProvider: typeof registerAdminAnalyticsProvider
+    registerComputerGate: typeof registerComputerGate
   }
 }

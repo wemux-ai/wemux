@@ -17,6 +17,7 @@ import {
 } from '../ui/dropdown-menu'
 import { NativeSelect } from '../ui/native-select'
 import { SearchableSelect } from '../ui/searchable-select'
+import { WorkspaceRuntimeTargetSection } from './workspace-runtime-target-section'
 
 export function WorkspaceAdminPanelContent({
   workspaceAdmin,
@@ -237,6 +238,9 @@ export function WorkspaceAdminPanelContent({
                         <p className="mt-0.5 text-[11px] leading-5 text-zinc-500">{t('teamsPage.info.sharedExecutors.subtext')}</p>
                       </div>
                     </div>
+
+                    {/* Default runtime computer (organization-level) */}
+                    <WorkspaceRuntimeTargetSection teamId={selectedTeamId} />
 
                     {/* Members section */}
                     <div className="rounded-lg border border-zinc-800 bg-zinc-950/75">
@@ -483,7 +487,7 @@ export function WorkspaceAdminPanelContent({
                       </div>
                     </div>
 
-                    {/* Agent Brain（feature）：协作空间级配置 —— 开关 + 大脑 Agent + 行为提示词 + 计费门控 */}
+                    {/* Bot Brain（feature）：协作空间级配置 —— 开关 + 大脑 Bot + 行为提示词 + 计费门控 */}
                     <div className="rounded-lg border border-zinc-800 bg-zinc-950/75">
                       <div className="flex items-center justify-between border-b border-zinc-900 px-4 py-3">
                         <div>

@@ -1,20 +1,23 @@
 /**
  * [INPUT]: Custom Agent draft, collaboration workspace/project scope catalog, mounted capabilities, execution state, and activity records.
- * [OUTPUT]: Task-oriented Agent views with visual sharing controls, configuration, model settings, advanced settings, and runs.
+ * [OUTPUT]: Task-oriented Agent views; user settings limited to identity (name/avatar/tags) plus chat/memory.
  * [POS]: Main Agent detail surface inside the Web control center.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { MANAGED_CLOUD_AUTO_EXECUTOR_ID } from '@shared/managed-cloud'
-import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
+import { readCustomAgentConfig } from '@shared/custom-agent'
+import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import type { RuntimeId } from '@shared/types'
-import { Activity, Bot, BrainCircuit, Cable, CalendarClock, Camera, Check, ChevronRight, Cpu, FolderOpen, Inbox, Loader2, Lock, MessageSquareText, Radio, Settings2, ShieldCheck, Sparkles, Unplug, Users, Waypoints } from 'lucide-react'
+import { Activity, Bot, BrainCircuit, Cable, CalendarClock, Camera, Check, ChevronRight, Cpu, FolderOpen, Inbox, Loader2, Lock, MessageSquareText, Radio, Settings2, ShieldCheck, Unplug, Users, Waypoints } from 'lucide-react'
 import { CustomAgentActivityPanel, type CustomAgentAuditEntry, type CustomAgentAuditSummary } from './custom-agent-activity-panel'
 import { AgentRunOverview } from './agent-run-overview'
 import { CustomAgentChatPanel } from './custom-agent-chat-panel'
 import { AgentMindPanel } from './agent-mind-panel'
 import { AgentFilesPanel } from './agent-files-panel'
 import { AgentHeartbeatSchedulePanel } from './agent-heartbeat-schedule-panel'
+import { BotComputerBindingCard } from './bot-computer-binding-card'
 import { CustomAgentInboxPanel } from './custom-agent-inbox-panel'
 import { FeishuQrBindingDialog } from './feishu-qr-binding-dialog'
 import { WechatQrBindingDialog } from './wechat-qr-binding-dialog'
@@ -60,7 +63,6 @@ import {
   buildCustomAgentRuntimeOptions,
   buildCustomAgentSkillApprovalLabels,
   buildCustomAgentSkillScopeLabels,
-  CreateWizardPanel,
   Field,
   getAgentInitials,
   type CustomAgentDetailPanelProps,
@@ -75,6 +77,7 @@ export function CustomAgentDetailPanel({
   creating,
   selectedAgent,
   selectedAgentId,
+  primaryAgentId,
   telegramWebhookUrl,
   feishuEventCallbackUrl,
   wecomCallbackUrl,
@@ -133,8 +136,15 @@ export function CustomAgentDetailPanel({
   onDeleteWorkdirFile,
 }: CustomAgentDetailPanelProps) {
   const { language, t } = useTranslation()
+  // "Current Main" follows the *saved/resolved* Main Bot (same as the sidebar 主 badge).
+  // Draft-only isPrimary must not claim "当前主 Bot" before save — sidebar still shows the old Main.
+  const isResolvedPrimary = primaryAgentId === undefined
+    ? Boolean(selectedAgent && readCustomAgentConfig(selectedAgent.config).isPrimary)
+    : Boolean(selectedAgent && selectedAgent.id === primaryAgentId)
+  const isPendingMain = Boolean(draft.isPrimary) && !isResolvedPrimary
+  const isCurrentMain = isResolvedPrimary
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
-  const { preferredModelOptions } = useCustomAgentDetailState({ draft, state })
+  const { preferredModelOptions, modelLoadError, modelOptionsEmpty } = useCustomAgentDetailState({ draft, state })
   const [executors, setExecutors] = useState<Array<{ executorId: string; name: string; status: string; executorSource?: string; managedBy?: string }>>([])
   const [executorMenuOpen, setExecutorMenuOpen] = useState(false)
   const [feishuBindOpen, setFeishuBindOpen] = useState(false)
@@ -283,7 +293,8 @@ export function CustomAgentDetailPanel({
       { label: language === 'zh' ? 'Pi 已就绪' : 'Pi tool-ready', value: String(piToolReady), className: piToolReady > 0 ? 'border-emerald-500/20 bg-emerald-500/10' : undefined },
     ]
   }, [language, mountedMcpServers])
-  const primaryView = activeTab === 'chat' ? 'use' : activeTab === 'inbox' ? 'inbox' : activeTab === 'activity' ? 'runs' : 'configure'
+  const effectiveTab = activeTab
+  const primaryView = effectiveTab === 'chat' ? 'use' : effectiveTab === 'inbox' ? 'inbox' : effectiveTab === 'activity' ? 'runs' : 'configure'
   const primaryNavigation = [
     { id: 'use', label: language === 'zh' ? '聊天' : 'Chat', icon: MessageSquareText, tab: 'chat' as SettingsTab },
     { id: 'inbox', label: 'Inbox', icon: Inbox, tab: 'inbox' as SettingsTab },
@@ -292,22 +303,18 @@ export function CustomAgentDetailPanel({
   ] as const
   const configNavigation = [
     { id: 'overview', label: language === 'zh' ? '基本信息' : 'Basics', icon: Bot },
-    { id: 'mind', label: language === 'zh' ? '灵魂与记忆' : 'Soul & Memory', icon: Sparkles },
-    { id: 'files', label: language === 'zh' ? '文件' : 'Files', icon: FolderOpen },
-    { id: 'model', label: t('agents.custom.tabs.model'), icon: Cpu },
-    { id: 'heartbeat', label: language === 'zh' ? '定时心跳' : 'Heartbeat', icon: CalendarClock },
-    { id: 'skills', label: 'Skills', icon: BrainCircuit },
+    { id: 'mind', label: language === 'zh' ? '记忆与灵魂' : 'Memory & Soul', icon: BrainCircuit },
+    { id: 'model', label: language === 'zh' ? '模型与运行' : 'Model & Runtime', icon: Cpu },
+    { id: 'skills', label: language === 'zh' ? '技能' : 'Skills', icon: Waypoints },
     { id: 'mcp', label: 'MCP', icon: Cable },
     { id: 'channels', label: language === 'zh' ? '渠道' : 'Channels', icon: Radio },
-    { id: 'advanced', label: language === 'zh' ? '高级设置' : 'Advanced', icon: Settings2 },
+    { id: 'files', label: language === 'zh' ? '工作目录' : 'Workdir', icon: FolderOpen },
+    { id: 'heartbeat', label: language === 'zh' ? '心跳' : 'Heartbeat', icon: CalendarClock },
+    { id: 'workspace', label: language === 'zh' ? '共享与委派' : 'Sharing', icon: Users },
   ] as const
   const isConfigureView = primaryView === 'configure'
   const isConfigNavItemActive = (id: (typeof configNavigation)[number]['id']) => {
-    if (id === 'model') {
-      return activeTab === 'model' || activeTab === 'runtime'
-    }
-
-    return activeTab === id
+    return effectiveTab === id
   }
   const draftChannels: Record<AgentChannelKey, Record<string, unknown>> = {
     telegram: { enabled: draft.telegramEnabled, botToken: draft.telegramBotToken, chatId: draft.telegramChatId, threadId: draft.telegramThreadId, webhookSecret: draft.telegramWebhookSecret },
@@ -322,7 +329,7 @@ export function CustomAgentDetailPanel({
   const chatBlockedReason = creating
     ? ''
     : draft.archived
-      ? language === 'zh' ? '归档后的 Agent 不会出现在可调用列表中。' : 'Archived agents are hidden from invocation lists.'
+      ? language === 'zh' ? '归档后的 Bot 不会出现在可调用列表中。' : 'Archived agents are hidden from invocation lists.'
       : !draft.enabled
         ? language === 'zh' ? '启用后，它才会出现在可调用列表中。' : 'Enable it before it can be invoked.'
         : validation.errors[0] || ''
@@ -378,7 +385,7 @@ export function CustomAgentDetailPanel({
           </aside>
 
           <div className="min-w-0 space-y-4">
-        {activeTab === 'overview' ? (
+        {effectiveTab === 'overview' ? (
           <section className="space-y-3 border border-zinc-800 bg-[#09090b] p-3">
             {!creating && selectedAgentId ? (
               <div className="mx-auto w-full max-w-4xl">
@@ -386,18 +393,8 @@ export function CustomAgentDetailPanel({
                   agentId={selectedAgentId}
                   name={selectedAgent?.name ?? draft.name}
                   status={selectedAgent?.status ?? 'offline'}
-                  model={draft.preferredModel}
-                  runtime={draft.preferredRuntime}
-                  executorLabel={draft.defaultExecutorId || undefined}
                 />
               </div>
-            ) : null}
-            {creating ? (
-              <CreateWizardPanel
-                draft={draft}
-                onCreate={onSave}
-                onDraftChange={onDraftChange}
-              />
             ) : null}
             {!creating ? (
               <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 py-2">
@@ -444,19 +441,87 @@ export function CustomAgentDetailPanel({
                 <Field label={t('agents.custom.detail.fields.name')}>
                   <Input value={draft.name} onChange={(event) => onDraftChange((current) => ({ ...current, name: event.target.value }))} placeholder={t('agents.custom.detail.placeholders.name')} />
                 </Field>
-                <Field label={t('agents.custom.detail.fields.instructions')}>
-                  <Textarea value={draft.instructions} onChange={(event) => onDraftChange((current) => ({ ...current, instructions: event.target.value }))} rows={8} placeholder={t('agents.custom.detail.placeholders.instructions')} />
+                                <div className="flex items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-100">{language === 'zh' ? '主 Bot' : 'Main Bot'}</p>
+                    <p className="text-xs leading-5 text-zinc-500">
+                      {language === 'zh'
+                        ? '设为协调者：对话里用 task.create / task.assign 把工作派给其他 Bot。'
+                        : 'Coordinator: create tasks and assign them to other bots in chat.'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isCurrentMain || isPendingMain}
+                    onClick={() => onDraftChange((current) => ({ ...current, isPrimary: true }))}
+                    className="shrink-0 border-amber-500/30 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15 hover:text-amber-100 disabled:opacity-70"
+                  >
+                    {isCurrentMain
+                      ? (language === 'zh' ? '当前主 Bot' : 'Current Main')
+                      : isPendingMain
+                        ? (language === 'zh' ? '将设为主（未保存）' : 'Will be Main (unsaved)')
+                        : (language === 'zh' ? '设为主 Bot' : 'Set as Main')}
+                  </Button>
+                </div>
+                <Field label={language === 'zh' ? '标签（逗号分隔）' : 'Tags (comma separated)'}>
+                  <Input
+                    value={draft.tagsText.replace(/\n/g, ', ')}
+                    onChange={(event) => onDraftChange((current) => ({
+                      ...current,
+                      tagsText: event.target.value
+                        .split(/[,\n]/)
+                        .map((item) => item.trim())
+                        .filter(Boolean)
+                        .join('\n'),
+                    }))}
+                    placeholder={language === 'zh' ? '例如：研发, 助理' : 'Example: eng, assistant'}
+                  />
                 </Field>
+                <Field label={t('agents.custom.detail.runtime.preferredModel')}>
+                  <SearchableSelect
+                    value={draft.preferredModel}
+                    options={preferredModelOptions}
+                    placeholder={t('agents.custom.detail.placeholders.selectModel')}
+                    searchPlaceholder={t('agents.custom.detail.placeholders.searchModel')}
+                    emptyText={t('agents.custom.detail.empty.noMatchedModels')}
+                    onChange={(value) => onDraftChange((current) => ({ ...current, preferredModel: value }))}
+                  />
+                  {modelOptionsEmpty ? (
+                    <p className="text-xs leading-5 text-amber-300/90">
+                      {language === 'zh' ? '暂未读取到可选模型' : 'No selectable models yet'}
+                      {modelLoadError ? `（${modelLoadError}）` : ''}
+                      {' · '}
+                      <Link to={'/models' as never} className="text-sky-400 underline underline-offset-2 hover:text-sky-300">
+                        {language === 'zh' ? '前往模型库配置' : 'Open Models to configure'}
+                      </Link>
+                    </p>
+                  ) : null}
+                </Field>
+                <Field label={t('agents.custom.detail.runtime.preferredRuntime')}>
+                  <NativeSelect value={draft.preferredRuntime} onChange={(event) => onDraftChange((current) => ({ ...current, preferredRuntime: event.target.value as RuntimeId }))}>
+                    {runtimeOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <p className="text-xs leading-5 text-zinc-500">
+                  {language === 'zh'
+                    ? '职责与规则可在「记忆」中直接编辑，或在聊天里说「记住…」。'
+                    : 'Edit rules under Memory, or tell this bot in chat with remember….'}
+                </p>
+                {selectedAgent ? <BotComputerBindingCard agentId={selectedAgent.id} /> : null}
               </div>
             ) : null}
           </section>
         ) : null}
 
-        {activeTab === 'mind' && !creating && selectedAgentId ? (
+        {effectiveTab === 'mind' && !creating && selectedAgentId ? (
           <AgentMindPanel agentId={selectedAgentId} />
         ) : null}
 
-        {activeTab === 'files' && !creating && selectedAgentId ? (
+        {effectiveTab === 'files' && !creating && selectedAgentId ? (
           <AgentFilesPanel
             agentId={selectedAgentId}
             defaultExecutorId={draft.defaultExecutorId}
@@ -474,17 +539,17 @@ export function CustomAgentDetailPanel({
           />
         ) : null}
 
-        {activeTab === 'heartbeat' && !creating && selectedAgentId ? (
+        {effectiveTab === 'heartbeat' && !creating && selectedAgentId ? (
           <AgentHeartbeatSchedulePanel agentId={selectedAgentId} />
         ) : null}
 
-        {activeTab === 'model' || activeTab === 'runtime' ? (
+        {effectiveTab === 'model' || effectiveTab === 'runtime' ? (
           <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader
               icon={<Cpu className="h-4 w-4" />}
               title={t('agents.custom.tabs.model')}
               description={language === 'zh'
-                ? '设置这个 Agent 的默认模型、执行端和执行节点。'
+                ? '设置这个 Bot 的默认模型、执行端和执行节点。'
                 : 'Set this agent’s default model, runtime, and executor.'}
             />
             <Field label={t('agents.custom.detail.runtime.preferredModel')}>
@@ -496,6 +561,16 @@ export function CustomAgentDetailPanel({
                 emptyText={t('agents.custom.detail.empty.noMatchedModels')}
                 onChange={(value) => onDraftChange((current) => ({ ...current, preferredModel: value }))}
               />
+              {modelOptionsEmpty ? (
+                <p className="text-xs leading-5 text-amber-300/90">
+                  {language === 'zh' ? '暂未读取到可选模型' : 'No selectable models yet'}
+                  {modelLoadError ? `（${modelLoadError}）` : ''}
+                  {' · '}
+                  <Link to={'/models' as never} className="text-sky-400 underline underline-offset-2 hover:text-sky-300">
+                    {language === 'zh' ? '前往模型库配置' : 'Open Models to configure'}
+                  </Link>
+                </p>
+              ) : null}
             </Field>
             <Field label={t('agents.custom.detail.runtime.preferredRuntime')}>
               <NativeSelect value={draft.preferredRuntime} onChange={(event) => onDraftChange((current) => ({ ...current, preferredRuntime: event.target.value as RuntimeId }))}>
@@ -508,44 +583,52 @@ export function CustomAgentDetailPanel({
               <ExecutorSelect
                 open={executorMenuOpen}
                 onOpenChange={setExecutorMenuOpen}
-                value={draft.defaultExecutorId || MANAGED_CLOUD_AUTO_EXECUTOR_ID}
-                placeholder={t('agents.custom.detail.runtime.noDefaultExecutor', { defaultValue: '不指定（会话创建时手动选择）' })}
+                value={draft.defaultExecutorId || ''}
+                placeholder={t('agents.custom.detail.runtime.followWorkspaceDefault', { defaultValue: '跟随空间默认' })}
                 emptyText={t('agents.custom.detail.runtime.noExecutors', { defaultValue: '暂无可用执行节点' })}
                 searchPlaceholder={t('agents.custom.detail.runtime.searchExecutors', { defaultValue: '搜索执行节点...' })}
                 options={[
                   {
-                    value: MANAGED_CLOUD_AUTO_EXECUTOR_ID,
-                    label: t('agents.custom.detail.runtime.managedCloudDefault', { defaultValue: 'Hosted Cloud' }),
-                    description: t('agents.custom.detail.runtime.managedCloudDefaultHint', { defaultValue: '官方云节点（默认）' }),
-                    statusTone: 'online' as const,
+                    value: '',
+                    label: t('agents.custom.detail.runtime.followWorkspaceDefault', { defaultValue: '跟随空间默认' }),
+                    description: t('agents.custom.detail.runtime.followWorkspaceDefaultHint', { defaultValue: '未指定时跟随组织默认运行电脑' }),
+                    statusTone: 'neutral' as const,
                   },
                   ...executors
-                    .filter((executor) => executor.executorId !== MANAGED_CLOUD_AUTO_EXECUTOR_ID)
+                    .filter((executor) => (
+                      executor.executorId !== MANAGED_CLOUD_AUTO_EXECUTOR_ID
+                      && executor.executorSource !== 'managed-cloud'
+                      && executor.managedBy !== 'vibemux'
+                    ))
                     .map((executor) => ({
                       value: executor.executorId,
                       label: executor.name || executor.executorId,
-                      statusTone: (isExecutorEffectivelyOnline(executor) ? 'online' : executor.status === 'busy' ? 'busy' : 'offline') as 'online' | 'busy' | 'offline',
+                      description: executor.executorId,
+                      statusTone: (executor.status === 'online' ? 'online' : executor.status === 'busy' ? 'busy' : 'offline') as 'online' | 'busy' | 'offline',
                     })),
-                  {
-                    value: '',
-                    label: t('agents.custom.detail.runtime.noDefaultExecutor', { defaultValue: '不指定' }),
-                    description: t('agents.custom.detail.runtime.noDefaultExecutorHint', { defaultValue: '会话创建时手动选择' }),
-                    statusTone: 'neutral' as const,
-                  },
+                  ...(isManagedCloudAutoExecutorId(draft.defaultExecutorId)
+                    ? [{
+                        value: MANAGED_CLOUD_AUTO_EXECUTOR_ID,
+                        label: t('agents.custom.detail.runtime.managedCloudPending', { defaultValue: '云端运行（待支持）' }),
+                        description: t('agents.custom.detail.runtime.managedCloudPendingHint', { defaultValue: '云端运行暂未开放；请改选跟随空间默认或指定一台电脑' }),
+                        statusTone: 'offline' as const,
+                      }]
+                    : []),
                 ]}
                 onChange={(value) => onDraftChange((current) => ({ ...current, defaultExecutorId: value }))}
               />
             </Field>
+            {selectedAgent ? <BotComputerBindingCard agentId={selectedAgent.id} /> : null}
           </section>
         ) : null}
 
-        {activeTab === 'advanced' ? (
+        {effectiveTab === 'advanced' ? (
           <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader
               icon={<Settings2 className="h-4 w-4" />}
               title={language === 'zh' ? '高级设置' : 'Advanced settings'}
               description={language === 'zh'
-                ? '管理 Agent 的治理权限。'
+                ? '管理 Bot 的治理权限。'
                 : 'Manage agent governance permissions.'}
             />
             <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/40 p-4">
@@ -558,7 +641,7 @@ export function CustomAgentDetailPanel({
           </section>
         ) : null}
 
-        {activeTab === 'skills' ? (
+        {effectiveTab === 'skills' ? (
           <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<BrainCircuit className="h-4 w-4" />} title={t('agents.custom.detail.sections.skillsSourceTitle')} description={t('agents.custom.detail.sections.skillsSourceDescription')} />
@@ -683,7 +766,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'mcp' ? (
+        {effectiveTab === 'mcp' ? (
           <div className="grid gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<Cable className="h-4 w-4" />} title={t('agents.custom.detail.sections.mcpSourceTitle')} description={t('agents.custom.detail.sections.mcpSourceDescription')} />
@@ -803,7 +886,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'channels' ? (
+        {effectiveTab === 'channels' ? (
           <div className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
             <SectionHeader icon={<Radio className="h-4 w-4" />} title="外部渠道" description="点卡片配置渠道；微信/飞书支持扫码一键，Telegram/Discord 支持链接一键。" />
             <div className="grid gap-3 sm:grid-cols-2">
@@ -867,7 +950,7 @@ export function CustomAgentDetailPanel({
           </div>
         ) : null}
 
-        {activeTab === 'workspace' ? (
+        {effectiveTab === 'workspace' ? (
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <section className="space-y-4 border border-zinc-800 bg-[#09090b] p-4">
               <SectionHeader icon={<Waypoints className="h-4 w-4" />} title={t('agents.custom.detail.workspace.title')} description={t('agents.custom.detail.workspace.description')} />
@@ -888,7 +971,7 @@ export function CustomAgentDetailPanel({
                   {selectedWorkspaceIds.size === 0 && selectedProjectIds.size === 0
                     ? (selectedAgent?.ownerUserId
                         ? (language === 'zh' ? '未共享：当前仅创建者可使用。' : 'Not shared: only the creator can use this agent.')
-                        : (language === 'zh' ? '系统 Agent 未限制作用域。' : 'This system agent is not scope-restricted.'))
+                        : (language === 'zh' ? '系统 Bot 未限制作用域。' : 'This system agent is not scope-restricted.'))
                     : (language === 'zh'
                         ? `已共享到 ${selectedWorkspaceIds.size} 个协作组织、${selectedProjectIds.size} 个项目。`
                         : `Shared with ${selectedWorkspaceIds.size} collaboration workspace(s) and ${selectedProjectIds.size} project(s).`)}

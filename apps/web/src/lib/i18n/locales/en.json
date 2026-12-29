@@ -49,19 +49,310 @@
     "teams": "Organization Management",
     "settings": "Settings",
     "inbox": "Inbox",
-    "agents": "Agents",
+    "approvals": "Approvals",
+    "agents": "Bots",
     "execution": "Execution",
-    "projectManagerAgent": "Agent Chat",
+    "projectManagerAgent": "Bot Chat",
     "workstationManagement": "Workstation Management",
     "kanban": "Kanban",
     "drive": "Drive",
     "meetingRecords": "Meeting records",
-    "brain": "Agent Brain",
+    "brain": "Bot Brain",
     "overview": "Overview",
-    "universe": "Agent Universe",
+    "universe": "Bot Universe",
     "usage": "Usage",
     "integrations": "Integrations",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "computers": "Computers"
+  },
+  "computers": {
+    "flagGate": {
+      "title": "Computer features are off",
+      "description": "Enable the Host Computer Registry experimental feature in Settings to manage your computers.",
+      "openSettings": "Open experimental settings"
+    },
+    "page": {
+      "title": "My Computers",
+      "description": "Manage computers registered to your account, approve new devices, and enable remote desktop.",
+      "loading": "Loading computers…",
+      "emptyTitle": "No computers yet",
+      "emptyDescription": "Install and sign in to the Wemux desktop client on a computer, then register it from This Computer, or register from a desktop worker that is already paired.",
+      "emptyDescriptionDesktop": "Register this computer in This Computer above, then enter the approval code shown on this device.",
+      "downloadDesktop": "Download desktop client",
+      "ownerOnly": "This computer does not exist or you do not have access."
+    },
+    "actions": {
+      "refresh": "Refresh",
+      "approve": "Approve",
+      "reject": "Reject",
+      "revoke": "Revoke & unpair",
+      "openConsole": "Open console",
+      "approving": "Approving…",
+      "working": "Working…",
+      "enableAgentControl": "Allow BOT control"
+    },
+    "notices": {
+      "approved": "Approved {{name}}.",
+      "rejected": "Rejected {{name}}.",
+      "revoked": "Revoked access and unpaired {{name}}.",
+      "policyEnabled": "Enabled remote desktop for {{name}}.",
+      "policyDisabled": "Disabled remote desktop for {{name}}.",
+      "agentControlEnabled": "Enabled BOT control for {{name}}.",
+      "agentControlDisabled": "Disabled BOT control for {{name}} and revoked its BOT bindings."
+    },
+    "dialogs": {
+      "cancel": "Cancel",
+      "approvalTitle": "Approve this computer",
+      "approvalDescription": "{{name}} ({{platform}}) is waiting for approval. Enter the 8-character approval code shown on that computer.",
+      "approvalCodeLabel": "Approval code",
+      "approvalCodePlaceholder": "Enter the code shown on the computer",
+      "approvalCodeHelp": "The approval code is shown in the desktop client's This Computer panel and expires in 10 minutes. After approval, other signed-in devices on this account can view and control this computer.",
+      "approvalCodeRequired": "Enter the approval code.",
+      "rejectTitle": "Reject {{name}}?",
+      "rejectDescription": "Rejecting unpairs the local worker. Register and approve the computer again to use it.",
+      "revokeTitle": "Revoke access and unpair {{name}}?",
+      "revokeDescription": "Revoking immediately invalidates local credentials and remote desktop sessions, and signed-in devices can no longer connect.",
+      "agentControlTitle": "Allow BOTs to operate {{name}}?",
+      "agentControlDescription": "Bound BOTs can screenshot, click, type, launch apps, and request approvals on this computer. They share the local OS user, installed tools, and browser login state; workspace/worktree/memory paths stay isolated per BOT. You can take over control at any time from the console."
+    },
+    "status": {
+      "pending": "Pending approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "revoked": "Revoked",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "row": {
+      "allowRemoteDesktop": "Allow remote desktop",
+      "remoteDesktopDisabled": "Remote desktop access is turned off.",
+      "permissionWarning": "Screen recording or accessibility permission is not granted. Remote control may be unavailable; grant it from system settings via This Computer in the desktop client.",
+      "revokedAt": "Revoked {{time}}",
+      "rejectedAt": "Rejected {{time}}",
+      "lastSeen": "Last seen {{time}}",
+      "ownerOnly": "Owner only",
+      "allowAgentControl": "Allow BOT control",
+      "boundBots": "Bound bots: {{bots}}"
+    },
+    "sections": {
+      "pendingTitle": "Pending approval",
+      "pendingDescription": "Remote desktop is enabled after entering the approval code shown on that computer.",
+      "activeTitle": "Registered computers",
+      "inactiveTitle": "Rejected or revoked"
+    },
+    "console": {
+      "ownerOnlyTitle": "Computer not found or access denied",
+      "ownerOnlyDescription": "This computer does not exist, or the current account is not its owner.",
+      "loadFailedTitle": "Could not load computer",
+      "loadFailedDescription": "Check your connection and try again.",
+      "stageLabel": "Remote desktop view of {{name}}",
+      "textLabel": "Text to send to the remote computer",
+      "textPlaceholder": "Type text and press Enter to send",
+      "status": {
+        "idle": "Idle",
+        "joining": "Opening session…",
+        "connecting": "Connecting…",
+        "connected": "Connected",
+        "reconnecting": "Reconnecting…",
+        "closed": "Session ended",
+        "closedHint": "The session is closed. Retry to open the console again.",
+        "error": "Connection error",
+        "waitingHost": "Waiting for host…",
+        "waitingFrame": "Waiting for video…",
+        "fps": "{{fps}} fps",
+        "kbps": "{{kbps}} kbps",
+        "latency": "{{ms}} ms",
+        "viewers": "{{count}} viewers",
+        "decodeErrors": "{{count}} decode errors"
+      },
+      "actions": {
+        "retry": "Retry",
+        "refresh": "Refresh status",
+        "backToList": "Back to Workstation Management",
+        "requestControl": "Request control",
+        "requesting": "Requesting…",
+        "takeover": "Take over control",
+        "takingOver": "Taking over…",
+        "releaseControl": "Release control",
+        "sendText": "Send text",
+        "bindings": "BOT bindings",
+        "close": "Close"
+      },
+      "lease": {
+        "youControl": "You are controlling this computer",
+        "holderControl": "{{holder}} is controlling",
+        "free": "No one is controlling",
+        "anotherViewer": "another viewer",
+        "rejectedBusy": "{{holder}} currently holds control. Try again later.",
+        "rejectedOther": "Could not get control. Try again.",
+        "lostTo": "{{holder}} took over control.",
+        "lostTakeover": "Control was taken over.",
+        "lostTimeout": "Control was released after inactivity.",
+        "lostHostDisconnected": "Control was released because the host disconnected.",
+        "lostReleased": "Control was released.",
+        "inputRejected": "Input was rejected. Request control again.",
+        "inputPaused": "Window is not focused; input is paused. Click the view to resume."
+      },
+      "blocked": {
+        "title": "Console is not available yet",
+        "pending": "This computer is not approved. Enter its local approval code in Workstation Management first.",
+        "rejected": "This computer's registration was rejected and must be registered again.",
+        "revoked": "This computer was revoked and must be registered and approved again.",
+        "policyDisabled": "Remote desktop access for this computer is turned off in Workstation Management.",
+        "offline": "This computer is offline. Make sure the local worker is running."
+      },
+      "mobile": {
+        "controls": "Mobile controls",
+        "trackpad": "Trackpad",
+        "trackpadReady": "Drag to move; tap for left click",
+        "trackpadDisabled": "Request control to interact",
+        "leftClick": "Left click",
+        "rightClick": "Right click",
+        "scrollUp": "Scroll up",
+        "scrollDown": "Scroll down",
+        "backspace": "Backspace",
+        "enter": "Enter",
+        "textLabel": "Send text to remote computer",
+        "textPlaceholder": "Type text",
+        "sendText": "Send"
+      },
+      "bindingsTitle": "BOT ↔ Computer",
+      "overlay": {
+        "botOperating": "{{holder}} is operating this computer",
+        "botFallback": "BOT",
+        "waitingApproval": "BOT is waiting for your approval",
+        "botActive": "A BOT is operating",
+        "watching": "You are watching · take over anytime",
+        "approve": "Approve",
+        "reject": "Reject"
+      }
+    },
+    "host": {
+      "title": "This Computer",
+      "description": "Manage this device's computer registration, approval code, sharing toggle, and system permissions.",
+      "loading": "Reading local host status…",
+      "unavailable": "Cannot reach the local worker.",
+      "unavailableDescription": "Make sure the Wemux Worker is installed and running on this computer, then refresh.",
+      "workerConnected": "Connected",
+      "workerDisconnected": "Disconnected",
+      "unnamedComputer": "Unnamed computer",
+      "unregisteredTitle": "This device is not registered as a computer yet",
+      "unregisteredDescription": "After registration, this computer appears as pending approval in Workstation Management and shows a local approval code.",
+      "approvalCodeTitle": "Local approval code",
+      "approvalCodeUnavailable": "Unavailable",
+      "approvalCodeExpires": "Expires {{time}}",
+      "approvalCodeRisk": "After approval, other signed-in devices on this account can view and control this computer.",
+      "approvalCodeOtherDevice": "You can also enter this approval code in Workstation Management on another signed-in device.",
+      "sharingEnabled": "Local sharing enabled",
+      "sharingDisabled": "Local sharing disabled",
+      "reportingActive": "Reporting host capabilities",
+      "featureFlagPending": "The local worker has not received the Host Computer Registry flag yet. Save settings and wait for the worker to reconnect.",
+      "emergencyStoppedAt": "Local sharing was emergency stopped at {{time}}.",
+      "secureDesktopNotice": "Windows lock screen and UAC secure desktop cannot be controlled remotely.",
+      "rows": {
+        "localWorker": "Local worker",
+        "device": "Computer",
+        "hostSharing": "Local sharing",
+        "screenRecording": "Screen recording permission",
+        "accessibility": "Accessibility permission"
+      },
+      "permissions": {
+        "granted": "Granted",
+        "denied": "Denied",
+        "notApplicable": "Not required",
+        "unknown": "Unknown"
+      },
+      "actions": {
+        "refresh": "Refresh",
+        "register": "Register this computer",
+        "enrolling": "Registering…",
+        "approveThisComputer": "Approve this computer",
+        "approving": "Approving…",
+        "rotateApprovalCode": "Rotate approval code",
+        "rotating": "Rotating…",
+        "enableSharing": "Enable local sharing",
+        "enabling": "Enabling…",
+        "emergencyStop": "Emergency stop",
+        "stopping": "Stopping…",
+        "unpair": "Unpair this computer",
+        "unpairing": "Unpairing…",
+        "openSystemSettings": "Open system settings"
+      },
+      "errors": {
+        "enrollFailed": "Failed to register this computer.",
+        "enableFailed": "Failed to enable local sharing.",
+        "rotateFailed": "Failed to rotate the approval code.",
+        "approvalCodeMissing": "No approval code or computer information is available.",
+        "emergencyStopFailed": "Emergency stop failed.",
+        "unpairFailed": "Failed to unpair this computer.",
+        "openSettingsFailed": "Could not open system settings."
+      },
+      "notices": {
+        "enrolled": "This computer is registered. Enter the approval code below to approve it.",
+        "enabled": "Local sharing enabled.",
+        "rotated": "Approval code rotated.",
+        "approved": "This computer is approved.",
+        "emergencyStopped": "Local sharing was emergency stopped.",
+        "unpaired": "This computer was unpaired."
+      },
+      "unpairConfirmTitle": "Unpair this computer?",
+      "unpairConfirmDescription": "Unpairing clears local pairing credentials and revokes the control-plane registration. This computer stops sharing and must be registered again."
+    },
+    "bindings": {
+      "title": "Bound BOTs",
+      "description": "Bind same-account BOTs to this computer and tune per-BOT tool permissions.",
+      "allowAgentControlOff": "Turn on \"Allow BOT control\" for this computer before binding a BOT.",
+      "loading": "Loading bindings…",
+      "selectAgent": "Select BOT",
+      "noAvailableBots": "No available same-account BOTs",
+      "bindBot": "Bind BOT",
+      "empty": "No BOTs bound to this computer yet.",
+      "unbind": "Unbind",
+      "isolationNote": "Each BOT uses an isolated workspace root (~/.wemux/computers/<computerId>/bots/<botId>/). The local disk, toolchains, and browser login state are shared intentionally with the same account owner.",
+      "notices": {
+        "bound": "BOT bound to this computer.",
+        "revoked": "BOT unbound from this computer."
+      },
+      "permissions": {
+        "enabled": "Enabled",
+        "screenshot": "Screenshot",
+        "windowInfo": "Window info",
+        "input": "Mouse & keyboard",
+        "launchApps": "Launch apps",
+        "sensitiveActions": "Sensitive actions"
+      },
+      "launchApps": {
+        "deny": "Deny",
+        "ask": "Ask",
+        "allow": "Allow"
+      },
+      "sensitiveActions": {
+        "ask": "Ask each time",
+        "deny": "Deny"
+      }
+    },
+    "workspacePanel": {
+      "openConsole": "Open console",
+      "boundBot": "BOT · {{bot}}",
+      "agentControlOff": "BOT control is off for this computer",
+      "takeover": "Take over",
+      "takingOver": "Taking over…",
+      "approve": "Approve",
+      "reject": "Reject",
+      "live": "Live",
+      "agentStatus": {
+        "controlling": "{{holder}} is operating this computer",
+        "waitingApproval": "{{holder}} is waiting for your approval",
+        "humanControlled": "Manual control in progress",
+        "running": "Local Bot is running in this session",
+        "idle": "Local Bot idle"
+      },
+      "overlay": {
+        "typing": "Typing…",
+        "waitingApproval": "Waiting for approval",
+        "acting": "Operating"
+      }
+    }
   },
   "auth": {
     "login": "Login",
@@ -74,7 +365,7 @@
   },
   "app": {
     "title": "Wemux",
-    "tagline": "Let the agent system handle requirements, break work down automatically, and dispatch to real workstations for execution.",
+    "tagline": "Let the bot system handle requirements, break work down automatically, and dispatch to real workstations for execution.",
     "guest": "Guest",
     "consoleVersion": "Wemux Console v{{version}}",
     "engineeringConsole": "Engineering Console",
@@ -89,9 +380,12 @@
     "nativeUpdateAvailableDescription": "Download and restart the app to apply the update.",
     "nativeUpdateNow": "Update now",
     "nativeUpdating": "Downloading update…",
-    "nativeUpdatingDescription": "The update will be installed automatically once downloaded.",
+    "nativeUpdatingDescription": "The update will install automatically when local Bot tasks are idle.",
     "nativeUpdateInstalled": "Update installed",
     "nativeUpdateInstalledDescription": "Restart the app to apply it.",
+    "nativeUpdateWaitingForTasks": "Local Bot tasks are running. The app will restart automatically to finish updating once they complete.",
+    "nativeUpdateWaitingForTaskStatus": "Local Bot task state is temporarily unknown. The app will restart once it confirms the device is idle.",
+    "nativeUpdateRetrying": "Retrying automatically.",
     "nativeRestart": "Restart now",
     "nativeUpdateFailed": "Update failed",
     "nativeUpdateFailedDescription": "Please retry later or download the latest version from the website.",
@@ -120,9 +414,9 @@
       "skillsMeta": "Global skill catalog",
       "mcpMeta": "Global MCP registry",
       "integrationsMeta": "GitHub · Official Connector",
-      "universeMeta": "All agents · live status / model / machine"
+      "universeMeta": "All bots · live status / model / machine"
     },
-    "noAgents": "No agents yet. Use the top-right button to create one.",
+    "noAgents": "No bots yet. Use the top-right button to create one.",
     "newProject": "New Project",
     "dragPreview": {
       "project": "Drop project here"
@@ -301,7 +595,7 @@
       "heroTitle": "Tell AI what to work on",
       "heroDescription": "Create a workspace like starting a conversation. Wemux names it from the first message and drops that message into the new session composer once ready.",
       "agentModelHint": "This becomes the default runtime setup for the first session in the new workspace.",
-      "runtimeChoiceLabel": "Coding Agent",
+      "runtimeChoiceLabel": "Coding Bot",
       "setupLabel": "Workspace Setup",
       "setupHint": "Only the required environment choices before creation.",
       "runtimeTitle": "Runtime Setup",
@@ -499,7 +793,7 @@
         "running": "Running",
         "attention": "Needs Review",
         "repoStatus": "Repo Status",
-        "defaultAgent": "Default Agent"
+        "defaultAgent": "Default Bot"
       },
       "metricDetails": {
         "linkedTasksBound": "Task context is already bound",
@@ -509,12 +803,12 @@
         "attentionActive": "Some sessions have not been read yet",
         "attentionEmpty": "No unread sessions",
         "repoPending": "Repository setup is not finished yet",
-        "defaultAgent": "Newly bound tasks will inherit this workspace agent by default"
+        "defaultAgent": "Newly bound tasks will inherit this workspace bot by default"
       },
       "currentFocusTitle": "Current Focus",
       "taskStatus": "Status {{status}}",
       "taskModel": "Model {{model}}",
-      "taskAgent": "Agent {{agent}}",
+      "taskAgent": "Bot {{agent}}",
       "noTaskDescription": "This task does not have a description yet.",
       "taskSnapshot": "Task Snapshot",
       "noBoundTaskTitle": "No task is currently bound",
@@ -530,7 +824,7 @@
         "updatedAt": "Updated",
         "source": "Workspace Source",
         "directory": "Directory",
-        "defaultAgent": "Default Agent",
+        "defaultAgent": "Default Bot",
         "defaultBranch": "Default Branch",
         "suggestedBaseBranch": "Suggested Base Branch",
         "repoPath": "Repo Path"
@@ -977,7 +1271,7 @@
       "name": "Name / Branch",
       "project": "Project",
       "node": "Node",
-      "agent": "Agent",
+      "agent": "Bot",
       "status": "Status",
       "preview": "Preview",
       "sessions": "Sessions",
@@ -1012,7 +1306,11 @@
     "footer": "{{shown}} / {{total}} workspaces",
     "footerHint": "Click row to expand sessions",
     "filterAllProjects": "All projects",
-    "filterAllCreators": "All creators"
+    "filterAllCreators": "All creators",
+    "switchNodeConfirmTitle": "Switch runtime computer",
+    "switchNodeConfirmDescription": "The workspace will switch to \"{{target}}\" and prepare the directory/branch there. Uncommitted changes, stashes, and unpushed commits on the old computer are not migrated; running or queued tasks will block the switch.",
+    "switchNodeConfirmAction": "Switch",
+    "switchNodeFailed": "Failed to switch runtime computer"
   },
   "settings": {
     "title": "Settings",
@@ -1029,7 +1327,7 @@
       "flags": {
         "browserUse": {
           "title": "Persistent Browser Session (Browser Use)",
-          "desc": "Agent drives a persistent browser via snapshot/click/input, keeping login state across calls."
+          "desc": "Bot drives a persistent browser via snapshot/click/input, keeping login state across calls."
         },
         "computerUse": {
           "title": "Desktop Control (Computer Use)",
@@ -1037,19 +1335,23 @@
         },
         "openConnector": {
           "title": "Official Connectors (OpenConnector)",
-          "desc": "GitHub/Codex official connector integrations, usable by Agents once connected."
+          "desc": "GitHub/Codex official connector integrations, usable by Bots once connected."
         },
         "railway": {
           "title": "Railway deployments",
           "desc": "Connect Railway and show deployment status + PR preview links on workspace cards."
         },
         "brain": {
-          "title": "Agent Brain (Team Collaboration Brain)",
-          "desc": "Show the Agent Brain entry in the sidebar: event stream + summaries + dispatch records + ingested files."
+          "title": "Bot Brain (Team Collaboration Brain)",
+          "desc": "Show the Bot Brain entry in the sidebar: event stream + summaries + dispatch records + ingested files."
         },
         "meetingListening": {
           "title": "Background Dictation & On-device Meeting Models",
-          "desc": "Run MOSS and MiniCPM5 locally, syncing only valuable meeting text to Agent Brain. Raw audio never leaves the device."
+          "desc": "Run MOSS and MiniCPM5 locally, syncing only valuable meeting text to Bot Brain. Raw audio never leaves the device."
+        },
+        "hostComputer": {
+          "title": "Host Computer Registry",
+          "desc": "Register this desktop worker as a Computer for owner-approved remote desktop sessions. Requires local opt-in in Settings / my computer and is under active development."
         }
       }
     },
@@ -1072,7 +1374,7 @@
         "profile": "Personal Profile",
         "gitIdentity": "Git Identity",
         "workspaceAdmin": "Organization Members & Sharing",
-        "agentRuntime": "Agent Workspace & Runtime",
+        "agentRuntime": "Bot Workspace & Runtime",
         "telegram": "Telegram",
         "feishu": "Feishu",
         "experimental": "Experimental Features"
@@ -1135,7 +1437,7 @@
         "openCode": "This executor does not have a saved OpenCode providers config yet.",
         "codex": "This executor does not have a saved Codex config.toml yet.",
         "claudeCode": "This executor does not have a saved Claude Code settings.json yet.",
-        "piIntro": "Pi does not rely on a standalone local config file. It mainly uses the default model, agent dir, and model profile."
+        "piIntro": "Pi does not rely on a standalone local config file. It mainly uses the default model, bot dir, and model profile."
       }
     },
     "runtimeTabs": {
@@ -1253,11 +1555,11 @@
     "noAccount": "Don't have an account?",
     "contact": "Contact",
     "heroTitle": "Continue your project scheduling and task execution after logging in.",
-    "heroDescription": "Unified management of projects, kanban, agents and workstation management. The entire authentication entry has also been switched to a dark console style consistent with the main interface.",
+    "heroDescription": "Unified management of projects, kanban, bots and workstation management. The entire authentication entry has also been switched to a dark console style consistent with the main interface.",
     "loginTitle": "Login to Console",
     "loginSubtitle": "Enter email and password to continue to your organization.",
     "registerTitle": "Create Account",
-    "registerSubtitle": "Start with an editable, deletable CEO example Agent and begin managing projects and tasks.",
+    "registerSubtitle": "Start with an editable, deletable CEO example Bot and begin managing projects and tasks.",
     "register": "Register",
     "namePlaceholder": "Your name",
     "passwordPlaceholder": "At least 6 characters",
@@ -1273,8 +1575,17 @@
     "featureProjectsDesc": "Centrally maintain repository and node bindings.",
     "featureBoardTitle": "Board",
     "featureBoardDesc": "Track task status and processing rhythm.",
-    "featureAgentsTitle": "Agents",
-    "featureAgentsDesc": "Unified view of models, adapters and running status."
+    "featureAgentsTitle": "Bots",
+    "featureAgentsDesc": "Unified view of models, adapters and running status.",
+    "serverSelector": {
+      "title": "Server address",
+      "description": "Defaults to the official Wemux service. You can also enter the address of a self-hosted Wemux instance.",
+      "inputLabel": "Server address",
+      "save": "Save & reconnect",
+      "invalidUrl": "Enter a full URL starting with http:// or https://.",
+      "savedReconnecting": "Saved, reconnecting…",
+      "switchHint": "Switching servers signs you out of the current session."
+    }
   },
   "dashboard": {
     "title": "Dashboard",
@@ -1297,10 +1608,10 @@
       "nodeVersionAlertAction": "Open execution"
     },
     "sections": {
-      "agentsTitle": "Agents",
+      "agentsTitle": "Bots",
       "agentsDescriptionActive": "Running and waiting-for-confirmation tasks are shown here first.",
-      "agentsDescriptionEmpty": "There are no active Agent cards right now.",
-      "noActiveTasks": "There are no active tasks right now. Once you create tasks, recent Agent execution cards across all projects will appear here.",
+      "agentsDescriptionEmpty": "There are no active Bot cards right now.",
+      "noActiveTasks": "There are no active tasks right now. Once you create tasks, recent Bot execution cards across all projects will appear here.",
       "recentActivityTitle": "Recent Activity",
       "recentActivityDescription": "Task logs and status changes are collected here.",
       "noActivity": "There is no activity to show yet.",
@@ -1309,8 +1620,8 @@
       "noTasks": "There are no tasks yet."
     },
     "metrics": {
-      "activeAgents": "Active Agents",
-      "activeAgentsDescription": "{{count}} agents currently running",
+      "activeAgents": "Active Bots",
+      "activeAgentsDescription": "{{count}} bots currently running",
       "inProgress": "Tasks In Progress",
       "inProgressDescription": "Tasks currently in the in-progress stage out of {{total}} total tasks",
       "completionRate": "Completion Rate",
@@ -1378,9 +1689,9 @@
       "statusTitle": "Status Distribution",
       "byRecentUpdate": "By recent update time",
       "noStatusChanges": "There have been no recent status changes",
-      "agentTitle": "Agent Distribution",
+      "agentTitle": "Bot Distribution",
       "currentProject": "All projects",
-      "noAgentDistribution": "There is no Agent task distribution yet",
+      "noAgentDistribution": "There is no Bot task distribution yet",
       "healthTitle": "Delivery Health",
       "keyRatios": "Key ratios",
       "completionRate": "Completion rate",
@@ -1395,8 +1706,8 @@
       "teamInvitations": "{{count}} organization invitations"
     },
     "agentTeam": {
-      "sectionTitle": "Agent Team",
-      "noAgents": "No agents yet — create one to get started",
+      "sectionTitle": "Bot Team",
+      "noAgents": "No bots yet — create one to get started",
       "working": "Working",
       "workingCount": "{{count}} task(s)",
       "idle": "Idle",
@@ -1415,7 +1726,7 @@
   "landing": {
     "hero": {
       "title": "Wemux",
-      "subtitle": "Let the agent system handle requirements, break work down automatically, and dispatch to real workstations for execution."
+      "subtitle": "Let the bot system handle requirements, break work down automatically, and dispatch to real workstations for execution."
     },
     "features": {
       "title": "Features"
@@ -1654,8 +1965,8 @@
         "description": "Recent organization events and change history."
       },
       "brain": {
-        "title": "Agent Collaboration",
-        "description": "Workspace-level smart collaboration: orphan events are intent-classified and routed to the best Agent; owned events are never touched."
+        "title": "Bot Collaboration",
+        "description": "Workspace-level smart collaboration: orphan events are intent-classified and routed to the best Bot; owned events are never touched."
       }
     },
     "projectSelect": {
@@ -1706,26 +2017,26 @@
     },
     "brain": {
       "proRequired": "Pro feature",
-      "lockedHint": "Agent Collaboration is a Pro feature. Upgrade to enable.",
-      "enableLabel": "Enable Agent Collaboration",
-      "enableHint": "When enabled: unmentioned group-chat messages are auto-dispatched by intent; orphan tasks/comments/sessions are reviewed by the collaboration Agent. Owned events are never touched.",
-      "agentLabel": "Collaboration Agent",
+      "lockedHint": "Bot Collaboration is a Pro feature. Upgrade to enable.",
+      "enableLabel": "Enable Bot Collaboration",
+      "enableHint": "When enabled: unmentioned group-chat messages are auto-dispatched by intent; orphan tasks/comments/sessions are reviewed by the collaboration Bot. Owned events are never touched.",
+      "agentLabel": "Collaboration Bot",
       "agentAuto": "Auto (workspace group orchestrator)",
-      "agentHint": "Defaults to the workspace group orchestrator; once set, this Agent handles collaboration.",
+      "agentHint": "Defaults to the workspace group orchestrator; once set, this Bot handles collaboration.",
       "instructionsLabel": "Behavior instructions & cautions",
-      "instructionsHint": "Prefilled with a default template and editable. The brain follows these every turn; includes red lines (no auto Task, never touch owned events, only dispatch to in-workspace Agents)."
+      "instructionsHint": "Prefilled with a default template and editable. The brain follows these every turn; includes red lines (no auto Task, never touch owned events, only dispatch to in-workspace Bots)."
     }
   },
   "agents": {
     "custom": {
       "page": {
-        "badge": "Agent Registry",
-        "title": "Custom Agent Management",
+        "badge": "Bot Registry",
+        "title": "Custom Bot Management",
         "context": {
           "newDraft": "New draft",
           "reviewHireProposals": "Review hire proposals",
-          "creatingAgent": "Creating agent",
-          "editingAgentConfig": "Editing agent configuration"
+          "creatingAgent": "Creating bot",
+          "editingAgentConfig": "Editing bot configuration"
         },
         "actions": {
           "export": "Export",
@@ -1736,7 +2047,7 @@
           "archive": "Archive",
           "deleting": "Deleting...",
           "importPackage": "Import Package",
-          "createAgent": "New Agent",
+          "createAgent": "New Bot",
           "saving": "Saving..."
         }
       },
@@ -1758,8 +2069,8 @@
         "unavailableSuffix": " (unavailable)"
       },
       "registry": {
-        "title": "Agent Registry",
-        "searchAgent": "Search agents",
+        "title": "Bot Registry",
+        "searchAgent": "Search bots",
         "searchTemplate": "Search templates",
         "templateLibrary": "Template Library",
         "templatePreview": "Template Preview",
@@ -1780,15 +2091,15 @@
           "allTemplateCategory": "All template categories"
         },
         "empty": {
-          "noAgents": "No custom agents yet.",
-          "noMatchedAgents": "No agents match the current filters.",
+          "noAgents": "No custom bots yet.",
+          "noMatchedAgents": "No bots match the current filters.",
           "noTemplates": "No templates have been saved to the local library yet.",
           "noMatchedTemplates": "No templates match the current filters."
         },
         "working": "Running"
       },
       "wizard": {
-        "title": "Create Agent",
+        "title": "Create Bot",
         "description": "Start from scratch: enter a name and access mode to create. Everything else can be edited later.",
         "steps": {
           "template": "Choose template",
@@ -1809,7 +2120,7 @@
         "pending": "Pending"
       },
       "skillScope": {
-        "agent": "Agent only",
+        "agent": "Bot only",
         "project": "Project scope",
         "workspace": "Workspace scope"
       },
@@ -1831,17 +2142,17 @@
         },
         "sections": {
           "identityTitle": "Identity",
-          "identityDescription": "Define who this agent is, what it owns, and its long-term behavioral boundaries.",
+          "identityDescription": "Define who this bot is, what it owns, and its long-term behavioral boundaries.",
           "runtimeTitle": "Runtime Policy",
-          "runtimeDescription": "This does not create a new execution system. It tells existing worker coding agents how to execute.",
+          "runtimeDescription": "This does not create a new execution system. It tells existing worker coding bots how to execute.",
           "skillsSourceTitle": "Skill Catalog",
           "skillsSourceDescription": "Attach capabilities first, then decide enablement, scope, and approval.",
           "skillsPolicyTitle": "Skill Policy",
           "skillsPolicyDescription": "Each mounted skill can be controlled independently for enablement, scope, and approval.",
           "mcpSourceTitle": "MCP Sources",
-          "mcpSourceDescription": "Copy from the global MCP registry first, then trim and toggle it at the agent level.",
+          "mcpSourceDescription": "Copy from the global MCP registry first, then trim and toggle it at the bot level.",
           "mcpPolicyTitle": "MCP Policy",
-          "mcpPolicyDescription": "This controls what MCP this agent exposes without changing the global registry."
+          "mcpPolicyDescription": "This controls what MCP this bot exposes without changing the global registry."
         },
         "fields": {
           "builtInAvatars": "Built-in avatars",
@@ -1889,28 +2200,32 @@
           "canWriteFilesTitle": "Allow File Writes",
           "canWriteFilesDescription": "This only affects the permission hint injected into the underlying runtime and does not bypass system safety boundaries.",
           "canRunCommandsTitle": "Allow Commands",
-          "canRunCommandsDescription": "When disabled, this agent is better suited for analysis, review, and organization instead of direct implementation.",
+          "canRunCommandsDescription": "When disabled, this bot is better suited for analysis, review, and organization instead of direct implementation.",
           "governanceTitle": "Governance",
-          "governanceDescription": "Control whether this agent can initiate organizational actions that require human approval.",
+          "governanceDescription": "Control whether this bot can initiate organizational actions that require human approval.",
           "allowHireProposalsTitle": "Allow Hire Proposals",
-          "allowHireProposalsDescription": "When enabled, this agent can submit hire proposals in chat. After approval, a new agent is created automatically.",
+          "allowHireProposalsDescription": "When enabled, this bot can submit hire proposals in chat. After approval, a new bot is created automatically.",
           "defaultExecutor": "Default executor",
           "noDefaultExecutor": "Unspecified (choose at session creation)",
           "noExecutors": "No available executors",
           "searchExecutors": "Search executors…",
           "managedCloudDefault": "Hosted Cloud",
           "managedCloudDefaultHint": "Official cloud node (default)",
-          "noDefaultExecutorHint": "Choose manually at session creation"
+          "noDefaultExecutorHint": "Choose manually at session creation",
+          "followWorkspaceDefault": "Follow organization default",
+          "followWorkspaceDefaultHint": "Follow the organization default computer when unspecified",
+          "managedCloudPending": "Cloud run (coming soon)",
+          "managedCloudPendingHint": "Cloud run is not available yet. Follow the organization default or pick a computer."
         },
         "channels": {
           "telegramTitle": "Telegram Channel",
-          "telegramDescription": "Configure a dedicated bot and webhook for this agent in the Clawith style.",
+          "telegramDescription": "Configure a dedicated bot and webhook for this bot in the Clawith style.",
           "enableTelegramTitle": "Enable Telegram",
-          "enableTelegramDescription": "When enabled, this agent can receive Telegram webhooks directly and still use `channel.send` for proactive pushes.",
+          "enableTelegramDescription": "When enabled, this bot can receive Telegram webhooks directly and still use `channel.send` for proactive pushes.",
           "feishuTitle": "Feishu Channel",
-          "feishuDescription": "Configure dedicated Feishu app credentials for each agent in the Clawith style.",
+          "feishuDescription": "Configure dedicated Feishu app credentials for each bot in the Clawith style.",
           "enableFeishuTitle": "Enable Feishu",
-          "enableFeishuDescription": "When enabled, this agent can receive Feishu event callbacks and replies in groups only when mentioned.",
+          "enableFeishuDescription": "When enabled, this bot can receive Feishu event callbacks and replies in groups only when mentioned.",
           "webhookStatus": "Webhook Status",
           "noTelegramWebhook": "Telegram webhook is not attached yet",
           "pendingUpdates": "Pending updates: {{count}}",
@@ -1930,20 +2245,20 @@
         },
         "workspace": {
           "title": "Workspace Policy",
-          "description": "Workspace coding conversations persist as workspace-session turns. Task-agent runs keep separate event/attempt boundaries, with the current transcript projected from the related Agent Chat session.",
+          "description": "Workspace coding conversations persist as workspace-session turns. Task-bot runs keep separate event/attempt boundaries, with the current transcript projected from the related Bot Chat session.",
           "allowMentionTitle": "Allow @ Invocation",
           "allowMentionDescription": "When enabled, it appears in the workspace input @ autocomplete and runs inside the current workspace session.",
           "allowDelegateTitle": "Allow Formal Delegation",
-          "allowDelegateDescription": "When enabled, it can be assigned from a task or formally delegated in a workspace. Task runs are tracked as separate Agent events.",
+          "allowDelegateDescription": "When enabled, it can be assigned from a task or formally delegated in a workspace. Task runs are tracked as separate Bot events.",
           "quickProjectTitle": "Quick Bind Projects",
-          "quickProjectDescription": "Choose the projects where this agent can be assigned or mentioned. Select again to remove.",
+          "quickProjectDescription": "Choose the projects where this bot can be assigned or mentioned. Select again to remove.",
           "quickWorkspaceTitle": "Share with Collaboration Organizations",
-          "quickWorkspaceDescription": "Members with project access in a selected collaboration organization can assign or mention this agent.",
+          "quickWorkspaceDescription": "Members with project access in a selected collaboration organization can assign or mention this bot.",
           "noKnownWorkspaceIds": "This account has no collaboration organization available for sharing."
         },
         "workdir": {
-          "title": "Agent Workdir",
-          "description": "This is the agent's long-lived local workbench. Every session for the same agent defaults to this directory.",
+          "title": "Bot Workdir",
+          "description": "This is the bot's long-lived local workbench. Every session for the same bot defaults to this directory.",
           "status": {
             "ready": "Ready",
             "error": "Error",
@@ -1961,17 +2276,17 @@
             "path": "Relative Path"
           },
           "loading": "Scanning the local workdir...",
-          "empty": "No files indexed in this agent workdir yet.",
+          "empty": "No files indexed in this bot workdir yet.",
           "boundaryTitle": "Boundary",
-          "boundaryDescription": "Keep the agent-facing workdir separate from Wemux system metadata so the next multi-node version can sync only what matters.",
+          "boundaryDescription": "Keep the bot-facing workdir separate from Wemux system metadata so the next multi-node version can sync only what matters.",
           "boundaryLabels": {
-            "workdir": "Agent-Visible Area",
+            "workdir": "Bot-Visible Area",
             "system": "System Metadata",
             "compatibility": "Sync Compatibility"
           },
           "boundaryItems": {
-            "workdir": "Only ~/.wemux/agents/{agentId}/workdir is the default writable area for the agent.",
-            "system": "Hidden .system metadata stays outside the default agent surface and is managed by Wemux.",
+            "workdir": "Only ~/.wemux/agents/{agentId}/workdir is the default writable area for the bot.",
+            "system": "Hidden .system metadata stays outside the default bot surface and is managed by Wemux.",
             "compatibility": "Snapshot metadata uses relative paths so a later multi-node sync layer can reuse it directly."
           },
           "summary": {
@@ -1996,12 +2311,12 @@
           "piSkillSnapshot": "Pi injects mounted skills through `WEMUX_PI_SKILL_PATHS`; edits apply as a fresh snapshot on the next run.",
           "unresolvedSkillWarning": "This mounted entry does not resolve to a matching record in the current skill registry and should be checked before migration or execution.",
           "piMountSnapshot": "Pi injects this mount as a snapshot on the next run.",
-          "mountPolicySaved": "This mount policy is saved with the agent config.",
+          "mountPolicySaved": "This mount policy is saved with the bot config.",
           "piMcpModeWarning": "Pi will not expose this mode as a callable tool.",
           "unresolvedMcpWarning": "This MCP is not in the current global registry, so verify the target environment also provides it before migration.",
           "piResourcesOnlyMcp": "Pi exposes only `resources + tools` MCP mounts as callable tools. This mode remains resource-only.",
           "piToolReady": "This mount is ready to bridge into a callable Pi tool.",
-          "mcpCapabilitySaved": "This config is saved with the agent and the runtime exposes it according to the capability mode."
+          "mcpCapabilitySaved": "This config is saved with the bot and the runtime exposes it according to the capability mode."
         },
         "avatar": {
           "current": "Current avatar",
@@ -2009,7 +2324,7 @@
           "usingCustom": "Using a custom image source",
           "noAvatar": "No explicit avatar selected yet",
           "emptyState": "When no avatar is selected, the initials preview is used",
-          "builtInDescription": "Pick a built-in avatar as the default look for this agent.",
+          "builtInDescription": "Pick a built-in avatar as the default look for this bot.",
           "customDescription": "If you want your own image instead, upload one to replace the current avatar."
         },
         "builtInAvatars": {
@@ -2042,13 +2357,13 @@
           "searchSystemMcp": "Search system MCP",
           "manualMcpName": "Manual MCP name",
           "manualMcpTarget": "Target, e.g. http://127.0.0.1:7001/mcp",
-          "avatarUrl": "https://... or the /api/agents/... URL generated after upload",
-          "name": "e.g. FrontendAgent",
+          "avatarUrl": "https://... or the __API_BOTS__/... URL generated after upload",
+          "name": "e.g. FrontendBot",
           "endpoint": "Optional; reserved for future custom adapters",
           "role": "e.g. Frontend Lead / Reviewer / PM",
           "owner": "e.g. Product Team / @x / Infra",
           "tags": "One tag per line, e.g. frontend, review, delivery",
-          "summary": "One sentence describing this agent's responsibility, output style, and usage scenario.",
+          "summary": "One sentence describing this bot's responsibility, output style, and usage scenario.",
           "instructions": "Define its long-term behavior boundaries, priorities, output format, and what it should not do.",
           "notes": "Ops notes, tuning suggestions, and usage conventions live here and will not be injected into user prompts.",
           "skillTags": "Comma-separated",
@@ -2129,8 +2444,8 @@
           "commandPermissionEnabled": "Enabled. Running commands is allowed.",
           "commandPermissionDisabled": "Disabled. Running commands is not allowed.",
           "hireProposalLabel": "Hire proposal capability",
-          "hireProposalEnabled": "Enabled. This agent can submit hire proposals in chat.",
-          "hireProposalDisabled": "Disabled. This agent cannot proactively submit hire proposals."
+          "hireProposalEnabled": "Enabled. This bot can submit hire proposals in chat.",
+          "hireProposalDisabled": "Disabled. This bot cannot proactively submit hire proposals."
         }
       },
       "activity": {
@@ -2181,7 +2496,7 @@
         },
         "sessionKind": {
           "primary": "Primary session",
-          "subagent": "Subagent session"
+          "subagent": "Sub-bot session"
         },
         "sessionRole": {
           "general": "General",
@@ -2207,7 +2522,7 @@
         "roleRunCount": "{{count}} runs used this role",
         "modelRunCount": "{{count}} runs used this model",
         "empty": {
-          "selectAgent": "Select an agent before opening the run console.",
+          "selectAgent": "Select a bot before opening the run console.",
           "noRuns": "No run records yet.",
           "noProjectDistribution": "Not enough project distribution data yet.",
           "noWorkspaceDistribution": "Not enough workspace distribution data yet.",
@@ -2235,11 +2550,11 @@
         "defaultModelWithValue": "Default model · {{model}}",
         "useExecutorDefaultModel": "Use the executor default model",
         "unboundExecutor": "No executor bound",
-        "startAsking": "Start asking this agent directly.",
-        "responding": "Agent is responding...",
+        "startAsking": "Start asking this bot directly.",
+        "responding": "Bot is responding...",
         "inputPlaceholder": "Type a message...",
         "switching": "Switching",
-        "agentSession": "Agent session",
+        "agentSession": "Bot session",
         "noExecutorBinding": "No executor binding",
         "noExecutorHint": "Messages cannot be sent without an executor",
         "current": "Current",
@@ -2252,8 +2567,8 @@
           "multiple": "Please analyze these images."
         },
         "empty": {
-          "selectAgent": "Select an agent before starting chat.",
-          "noSessions": "This agent has no chat sessions yet."
+          "selectAgent": "Select a bot before starting chat.",
+          "noSessions": "This bot has no chat sessions yet."
         },
         "errors": {
           "loadExecutors": "Failed to load executors",
@@ -2272,13 +2587,13 @@
         "mentionEmpty": "No matching documents or skills.",
         "mentionDocKind": "Document",
         "mentionSkillKind": "Skill",
-        "headerTitle": "Agent",
+        "headerTitle": "Bot",
         "noMatchingExecutors": "No matching executor",
         "searchExecutor": "Search executors"
       },
       "floating": {
         "title": "Floating Chat",
-        "subtitle": "The full /chat in a floating window — talk to agents or group chats anytime",
+        "subtitle": "The full /chat in a floating window — talk to bots or group chats anytime",
         "fabLabel": "Open floating chat",
         "chatTab": "Chat",
         "notesTab": "Notes",
@@ -2321,7 +2636,7 @@
           "noBlockingIssues": "There are no blocking issues for import.",
           "applyAsDraft": "Apply as Draft",
           "createDraftFromTemplate": "Create Draft from Template",
-          "importAsNewAgent": "Import as New Agent",
+          "importAsNewAgent": "Import as New Bot",
           "importing": "Importing...",
           "status": {
             "ready": "Ready to Reuse",
@@ -2345,7 +2660,7 @@
         "templateExport": {
           "exportTitle": "Export Template",
           "updateTitle": "Update Template",
-          "exportDescription": "Turn the current agent identity, capabilities, and policies into a reusable template.",
+          "exportDescription": "Turn the current bot identity, capabilities, and policies into a reusable template.",
           "updateDescription": "Overwrite template \"{{name}}\" and create a new version.",
           "unnamedTemplate": "Unnamed Template",
           "saveToLibrary": "Save to Library",
@@ -2387,7 +2702,7 @@
         "noDescription": "This skill does not have a summary yet."
       },
       "actions": {
-        "attach": "Attach to Agent",
+        "attach": "Attach to Bot",
         "detach": "Detach",
         "preview": "Preview",
         "code": "Code",
@@ -2438,7 +2753,7 @@
         "save": "Save Metadata",
         "saving": "Saving...",
         "readOnlyNotice": "This skill is maintained by another member. You can view it, but you cannot modify or delete it.",
-        "libraryNotice": "This layer now represents the system-level skill library. The Agent page only keeps mounting behavior and no longer manages skill package content."
+        "libraryNotice": "This layer now represents the system-level skill library. The Bot page only keeps mounting behavior and no longer manages skill package content."
       },
       "fileStatus": {
         "withKind": "{{kind}} · {{mode}}",
@@ -2452,7 +2767,7 @@
       },
       "empty": {
         "title": "No Global Skill Yet",
-        "description": "Scan project directories from the left or create a manual skill first. This area will gradually evolve into the system skill library, and the Agent page will only handle mounting.",
+        "description": "Scan project directories from the left or create a manual skill first. This area will gradually evolve into the system skill library, and the Bot page will only handle mounting.",
         "selectFileTitle": "Select a File",
         "selectFileDescription": "The left file tree expands SKILL.md first. You can also switch to references/, scripts/, or other resource files."
       },
@@ -2475,7 +2790,7 @@
       },
       "scanSource": {
         "title": "Scan Sources",
-        "description": "Currently supports scanning worker-side directories such as `skills/`, `.agents/skills/`, `.codex/skills/`, `.opencode/skills/`, and `.pi/skills/`, as well as manually creating system-level skills."
+        "description": "Currently supports scanning worker-side directories such as `skills/`, `__DOT_BOTS__skills/`, `.codex/skills/`, `.opencode/skills/`, and `.pi/skills/`, as well as manually creating system-level skills."
       },
       "scanSummary": {
         "scannedProjects": "Scanned {{count}} projects",
@@ -2486,7 +2801,7 @@
       },
       "deleteDialog": {
         "title": "Delete skill \"{{name}}\"?",
-        "attachedDescription": "Deleting it will also remove the skill from the current agent configuration.",
+        "attachedDescription": "Deleting it will also remove the skill from the current bot configuration.",
         "description": "Deleting it will remove the corresponding files from the current skill directory.",
         "confirm": "Delete Skill"
       },
@@ -2508,21 +2823,21 @@
       }
     },
     "primary": {
-      "title": "Agent Settings",
-      "description": "Configure the agent skills, MCP access, channels, and advanced compatibility settings.",
+      "title": "Bot Settings",
+      "description": "Configure the bot skills, MCP access, channels, and advanced compatibility settings.",
       "errors": {
         "parseJsonFailed": "Failed to parse JSON"
       },
       "actions": {
-        "savePrimary": "Save agent",
+        "savePrimary": "Save bot",
         "removeSkillTitle": "Remove this skill",
         "removeMcpTitle": "Remove this MCP",
         "addServer": "Add server",
         "applyJson": "Apply JSON"
       },
       "overview": {
-        "primaryAgent": "Agent",
-        "defaultPrimaryAgent": "Unnamed agent",
+        "primaryAgent": "Bot",
+        "defaultPrimaryAgent": "Unnamed bot",
         "enabledSkills": "Enabled skills",
         "enabledMcp": "Enabled MCP",
         "channels": "Channels"
@@ -2535,8 +2850,8 @@
         "advanced": "Advanced"
       },
       "sections": {
-        "agentProfile": "Agent profile",
-        "agentSkills": "Agent skills",
+        "agentProfile": "Bot profile",
+        "agentSkills": "Bot skills",
         "mcpAccess": "MCP access",
         "channelRouting": "Channel routing",
         "capabilitySummary": "Capability summary",
@@ -2556,7 +2871,7 @@
         "capabilityMode": "Capability mode"
       },
       "placeholders": {
-        "primaryAgentName": "Agent name",
+        "primaryAgentName": "Bot name",
         "endpointOptional": "Endpoint (optional)",
         "searchSkill": "Search skills",
         "addCustomSkill": "Add custom skill",
@@ -2574,26 +2889,26 @@
         "items_other": "{{count}} items"
       },
       "helpers": {
-        "agentSkills": "Control which skills the agent can carry by default.",
+        "agentSkills": "Control which skills the bot can carry by default.",
         "channelRouting": "Reserve separate credentials and entry points for each channel.",
         "systemMcpManaged": "System-level MCP is managed in Settings / Global MCP.",
-        "skillPolicy": "Decide when this skill should be attached to the agent by default.",
-        "removeSkill": "This only affects the agent allowlist and does not delete the underlying skill.",
+        "skillPolicy": "Decide when this skill should be attached to the bot by default.",
+        "removeSkill": "This only affects the bot allowlist and does not delete the underlying skill.",
         "capabilityPolicy": "Decide which MCP should be mounted by default and what capabilities it exposes.",
-        "systemMcpToggle": "Built-in MCP entries can be individually toggled for the agent.",
+        "systemMcpToggle": "Built-in MCP entries can be individually toggled for the bot.",
         "systemInjectedMcp": "System injects /mcp automatically",
         "transport": "Keep this aligned with the OpenCode session transport.",
         "exposure": "Start with read-only resources when possible.",
         "systemMcp": "Built-in MCP",
         "healthCheckLater": "Health checks can be added later.",
-        "removeMcp": "This only affects the agent mount list and does not remove the external MCP service.",
+        "removeMcp": "This only affects the bot mount list and does not remove the external MCP service.",
         "systemMcpRemoveDisabled": "The built-in Wemux MCP cannot be removed, but it can be disabled.",
         "advancedRawConfig": "Keep the raw JSON entry for compatibility. Use the Skills and MCP panels for normal maintenance.",
         "mcpAccess": "System-level MCP entries are maintained in Settings / Global MCP."
       },
       "vibemuxMcp": {
         "title": "Wemux MCP",
-        "description": "Expose Wemux control-plane resources to the agent."
+        "description": "Expose Wemux control-plane resources to the bot."
       },
       "status": {
         "enabled": "Enabled",
@@ -2616,7 +2931,7 @@
         "autoAvailable": "Auto available"
       },
       "scope": {
-        "agent": "Agent",
+        "agent": "Bot",
         "project": "Project",
         "workspace": "Workspace"
       },
@@ -2628,10 +2943,10 @@
       "channels": {
         "telegram": "Telegram",
         "telegramTitle": "Dedicated bot and main chat",
-        "telegramDescription": "Store dedicated credentials for the agent, then wire routing and approvals later.",
+        "telegramDescription": "Store dedicated credentials for the bot, then wire routing and approvals later.",
         "feishu": "Feishu",
         "feishuTitle": "Dedicated webhook",
-        "feishuDescription": "Store a dedicated webhook for the agent, then wire workspace and approval policies later.",
+        "feishuDescription": "Store a dedicated webhook for the bot, then wire workspace and approval policies later.",
         "notConfigured": "Not configured",
         "connected": "Connected",
         "disabled": "Disabled"
@@ -2661,7 +2976,7 @@
     },
     "page": {
       "title": "Models",
-      "subtitle": "Manage personal and organization model profiles in one place, then materialize them into runtime configuration for each coding agent when tasks execute.",
+      "subtitle": "Manage personal and organization model profiles in one place, then materialize them into runtime configuration for each coding bot when tasks execute.",
       "loading": "Loading models...",
       "tokenConfigured": "Configured",
       "tokenNotConfigured": "Not configured",
@@ -2714,7 +3029,7 @@
     },
     "importDialog": {
       "title": "Import Models from Worker",
-      "description": "Choose an executor, then select which coding agent configuration to read.",
+      "description": "Choose an executor, then select which coding bot configuration to read.",
       "selectWorker": "Select Worker",
       "importToPrivate": "Import as a private model",
       "importToTeam": "Import and share with organization",
@@ -2778,8 +3093,8 @@
         "cancel": "Cancel",
         "testAvailability": "Test Availability",
         "testingAvailability": "Testing...",
-        "testAgents": "Test Coding Agent availability",
-        "testingAgents": "Testing Coding Agents...",
+        "testAgents": "Test Coding Bot availability",
+        "testingAgents": "Testing Coding Bots...",
         "save": "Save config",
         "saveChanges": "Save changes",
         "saving": "Saving...",
@@ -2791,7 +3106,7 @@
       },
       "agentTest": {
         "title": "Availability Checks",
-        "description": "First test the provider API, then send a real short prompt through Codex, Claude Code, OpenCode, and Pi. Only agents that pass are saved as model bindings.",
+        "description": "First test the provider API, then send a real short prompt through Codex, Claude Code, OpenCode, and Pi. Only bots that pass are saved as model bindings.",
         "status": {
           "idle": "Not tested",
           "testing": "Testing",
@@ -2802,11 +3117,11 @@
           "testing": "Sending a test prompt...",
           "success": "Check passed",
           "successWithLatency": "Check passed · {{latency}}ms",
-          "completed": "Coding Agent checks complete: {{successCount}}/{{totalCount}} available",
-          "allFailed": "All Coding Agent checks failed. Please check the model, key, Base URL, or worker status."
+          "completed": "Coding Bot checks complete: {{successCount}}/{{totalCount}} available",
+          "allFailed": "All Coding Bot checks failed. Please check the model, key, Base URL, or worker status."
         },
         "logs": {
-          "title": "Coding Agent check logs",
+          "title": "Coding Bot check logs",
           "testing": "testing",
           "success": "success",
           "error": "error"
@@ -2819,7 +3134,7 @@
         "teamRequired": "Please select an organization",
         "workspaceRequired": "Please select an organization",
         "formInvalid": "Please check the form errors",
-        "agentRequired": "Please pass at least one Coding Agent check.",
+        "agentRequired": "Please pass at least one Coding Bot check.",
         "invalidConfig": "The model configuration is invalid"
       }
     }
@@ -2925,7 +3240,7 @@
     "progress": {
       "workspace": "New Organization",
       "executor": "Connect Worker",
-      "runtime": "Connect Agent",
+      "runtime": "Connect Bot",
       "project": "New Project",
       "firstTask": "Start Chat"
     },
@@ -2948,8 +3263,8 @@
           "description": "Wemux can only execute work inside a real repository after a real worker is connected. Start with that critical step."
         },
         "runtime": {
-          "title": "Confirm your coding agent",
-          "description": "Your worker is ready. Choose the default coding agent and model before connecting a project."
+          "title": "Confirm your coding bot",
+          "description": "Your worker is ready. Choose the default coding bot and model before connecting a project."
         },
         "project": {
           "title": "Bring in your first project",
@@ -3047,7 +3362,7 @@
   },
   "integrations": {
     "title": "Integrations",
-    "subtitle": "Connect your work apps and give Agents tools and data",
+    "subtitle": "Connect your work apps and give Bots tools and data",
     "installed": "Installed",
     "comingSoon": "Coming soon",
     "comingSoonTag": "Soon",
@@ -3059,11 +3374,11 @@
       "notConfigured": "Not configured",
       "connect": "Connect",
       "manage": "Manage",
-      "openReviews": "Open Reviews"
+      "pages": "Quick access"
     },
     "connector": {
       "name": "Official Connector",
-      "desc": "Agent tool gateway for 1000+ providers (open-connector / MCP)",
+      "desc": "Bot tool gateway for 1000+ providers (open-connector / MCP)",
       "enabled": "Enabled",
       "notConfigured": "Not configured",
       "manage": "Manage",
@@ -3351,7 +3666,7 @@
       "allTypes": "All types",
       "typeAdmin": "Admin",
       "typeTask": "Task",
-      "typeAgent": "Agent",
+      "typeAgent": "Bot",
       "typeApproval": "Approval",
       "typeChannel": "Channel",
       "typeExecutor": "Executor",
@@ -3789,7 +4104,7 @@
       "quotaConsumption": "Quota consumption",
       "since": "Since {{date}}",
       "topModels": "Top models",
-      "topAgents": "Top agents",
+      "topAgents": "Top bots",
       "noQuotaPolicy": "No quota policy",
       "tokenQuota": "Token quota",
       "tokenQuotaDesc": "Limit token usage",
@@ -3808,7 +4123,7 @@
       "tasksInfo": "Tasks",
       "workspacesInfo": "Workspaces",
       "executorsInfo": "Executors",
-      "agentsInfo": "Agents",
+      "agentsInfo": "Bots",
       "tasksCount": "{{total}} total",
       "workspacesCount": "Member {{member}} · owned {{owned}}",
       "executorsCount": "{{online}} online / {{total}} total",
@@ -3820,7 +4135,7 @@
       "tasksCardDesc": "Tasks this user is involved in",
       "workspacesCardDesc": "Workspaces this user belongs to",
       "executorsCardDesc": "Executors owned by this user",
-      "agentsCardDesc": "Agents owned by this user",
+      "agentsCardDesc": "Bots owned by this user",
       "onlineShort": "Online",
       "paired": "Paired",
       "totalShort": "Total",
@@ -4028,7 +4343,7 @@
     "teamsTotal": "Orgs",
     "tasksTotal": "Tasks",
     "conversationsTotal": "Sessions",
-    "agentRunsTotal": "Agent starts",
+    "agentRunsTotal": "Bot starts",
     "versionsTitle": "Version distribution",
     "dailyTitle": "Daily reports",
     "dailyDesc": "Last 30 days",
@@ -4042,5 +4357,61 @@
     "main": {
       "you": "You"
     }
+  },
+  "runtimeTarget": {
+    "title": "Default computer",
+    "description": "Choose where new workspaces and runs without an explicit computer in this organization default to.",
+    "cloudRun": "Cloud run (coming soon)",
+    "cloudUnsupportedBadge": "Coming soon",
+    "cloudUnsupportedHint": "Cloud run is not available yet (coming soon). Choose a computer to run on for now; once enabled you can switch here.",
+    "cloudAvailableHint": "Cloud run is available.",
+    "unset": "Not set (keep current fallback: local/online computer first)",
+    "myComputers": "My computers",
+    "sharedExecutors": "Shared executors",
+    "thisComputer": "This computer",
+    "online": "Online",
+    "offline": "Offline",
+    "pendingApproval": "Pending approval",
+    "notSetUp": "Not set up",
+    "revoked": "Revoked",
+    "unsupported": "Coming soon",
+    "offlineWarning": "This computer is offline. You can save it, but start the computer before running tasks.",
+    "readOnly": "Only organization owners/admins can change this setting. Read-only for you.",
+    "save": "Save",
+    "saving": "Saving...",
+    "saved": "Saved: new workspaces and runs without an explicit computer will default to {{name}}",
+    "savedUnset": "Saved: organization default computer cleared",
+    "saveConfirmTitle": "Change default computer",
+    "saveConfirmDescription": "This only affects new workspaces and runs without an explicit computer. Running, queued, and existing workspaces stay on their current computer.",
+    "impactHint": "Changing the default computer only affects new workspaces and runs without an explicit computer.",
+    "emptyTitle": "No computers available yet",
+    "emptyDesktop": "Enable on this computer",
+    "emptyDesktopHint": "Register this computer and start the local worker.",
+    "emptyWeb": "Download desktop app",
+    "emptyWebHint": "Install the Wemux desktop app on the computer you want to run on and connect the worker.",
+    "connectWorker": "Worker setup docs",
+    "registerThisComputer": "Register this computer",
+    "registering": "Registering...",
+    "approveThisComputer": "Approve this computer",
+    "approving": "Approving...",
+    "enableThisComputer": "Start local worker",
+    "enabling": "Starting...",
+    "openComputers": "Open My Computers",
+    "hostFlagOff": "Enable \"This computer\" under Settings → Experimental features before registering this desktop.",
+    "hostWorkerUnavailable": "The local worker is not running or not paired. Start or pair the local worker in the desktop app first.",
+    "enrolledPending": "This computer is registered and waiting for owner approval.",
+    "approved": "This computer is approved and available.",
+    "defaultReadonlySummary": "Default runs on: {{name}} (organization default)",
+    "defaultReadonlyUnset": "Default runs on: Not set (current fallback)",
+    "openSettings": "Change in organization settings",
+    "targetOfflineRunError": "Default computer {{name}} is offline. Start it or choose another computer and retry.",
+    "loading": "Loading default computer...",
+    "loadFailed": "Failed to load default computer",
+    "saveFailed": "Failed to save default computer",
+    "botFollowWorkspaceDefault": "Follow organization default",
+    "botFollowWorkspaceDefaultHint": "Follow the organization's default computer when unspecified",
+    "botCloudPending": "Cloud run (coming soon)",
+    "botCloudPendingHint": "Cloud run is not available yet. Follow the organization default or pick a computer.",
+    "current": "Current"
   }
 }

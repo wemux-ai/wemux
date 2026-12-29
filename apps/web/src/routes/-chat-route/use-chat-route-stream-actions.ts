@@ -72,6 +72,7 @@ export function useChatRouteStreamActions({
     sessionId: string,
     value: string,
     remainingEcho = '',
+    preferredLocalExecutorId = '',
   ) => {
     if (sendInFlightRef.current) {
       return
@@ -85,12 +86,13 @@ export function useChatRouteStreamActions({
     const assistantAuthorName = routeState.activeCustomAgent?.name
       || routeState.selectedChatAgent?.name
       || routeState.primaryAgentSummary?.name
-      || text(language, 'Agent', 'Agent')
+      || text(language, 'Bot', 'Bot')
 
     routeState.setBusy(true)
     routeState.setIsStreaming(true)
+    routeState.setExecutorUnavailableNotice('')
     routeState.markSessionActivity(sessionId, 'running')
-    routeState.setStreamStatus(text(language, 'Agent 系统正在分析需求...', 'The Agent system is analyzing the request...'))
+    routeState.setStreamStatus(text(language, 'Bot 系统正在分析需求...', 'The Bot system is analyzing the request...'))
     const abortController = new AbortController()
     routeState.streamAbortRef.current = abortController
     routeState.resumeAutoScroll()
@@ -98,14 +100,14 @@ export function useChatRouteStreamActions({
     routeState.streamingAssistantSegmentIndexRef.current = 0
     routeState.splitAssistantSegmentOnNextDeltaRef.current = false
     routeState.setMessages((previous) => [...previous, userMessage])
-    routeState.appendStatusEntry('thinking', text(language, 'Agent 系统正在分析需求...', 'The Agent system is analyzing the request...'))
+    routeState.appendStatusEntry('thinking', text(language, 'Bot 系统正在分析需求...', 'The Bot system is analyzing the request...'))
     routeState.upsertStreamingAssistant((current) => ({
       ...current,
       authorType: 'agent',
       authorId: assistantAuthorId,
       authorName: assistantAuthorName,
       agentRunningStatus: 'thinking',
-      currentStep: text(language, 'Agent 系统正在分析需求...', 'The Agent system is analyzing the request...'),
+      currentStep: text(language, 'Bot 系统正在分析需求...', 'The Bot system is analyzing the request...'),
     }))
 
     try {
@@ -129,7 +131,7 @@ export function useChatRouteStreamActions({
           }
 
           if (event.type === 'delta') {
-            routeState.setStreamStatus(text(language, 'Agent 系统正在回复...', 'The Agent system is responding...'))
+            routeState.setStreamStatus(text(language, 'Bot 系统正在回复...', 'The Bot system is responding...'))
             const filtered = consumeLeadingUserEcho(localRemainingEcho, event.content)
             localRemainingEcho = filtered.nextEcho
             if (!filtered.nextContent) {
@@ -148,7 +150,7 @@ export function useChatRouteStreamActions({
               authorId: assistantAuthorId,
               authorName: assistantAuthorName,
               agentRunningStatus: current.agentRunningStatus === 'waiting' ? current.agentRunningStatus : 'executing',
-              currentStep: text(language, 'Agent 系统正在回复...', 'The Agent system is responding...'),
+              currentStep: text(language, 'Bot 系统正在回复...', 'The Bot system is responding...'),
             }))
             routeState.upsertAssistantEntry((current) => current + filtered.nextContent)
             return
@@ -165,8 +167,13 @@ export function useChatRouteStreamActions({
             return
           }
 
+          if (event.type === 'interaction' && event.interaction) {
+            routeState.upsertInteractionEntry(event.interaction)
+            return
+          }
+
           if (event.type === 'done') {
-            const nextStep = event.currentStep || text(language, 'Agent 系统对话已完成', 'Agent system conversation completed')
+            const nextStep = event.currentStep || text(language, 'Bot 系统对话已完成', 'Bot system conversation completed')
             const taskProposal = (event as { taskProposal?: TaskProposal }).taskProposal
             routeState.setStreamStatus(text(language, '已完成', 'Completed'))
             routeState.appendStatusEntry(event.status ?? 'complete', nextStep)
@@ -191,9 +198,15 @@ export function useChatRouteStreamActions({
           }
 
           if (event.type === 'error') {
-            const nextStep = event.currentStep?.trim()
-              || event.content?.trim()
-              || text(language, 'Agent 系统对话失败', 'Agent system conversation failed')
+            const normalizedErrorContent = event.content
+              ? normalizeChatErrorMessage(event.content, language)
+              : ''
+            const normalizedCurrentStep = event.currentStep?.trim()
+              ? normalizeChatErrorMessage(event.currentStep.trim(), language)
+              : ''
+            const nextStep = normalizedCurrentStep
+              || normalizedErrorContent
+              || text(language, 'Bot 系统对话失败', 'Bot system conversation failed')
             if (event.state) {
               applyStateSelection(event.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
             }
@@ -202,9 +215,16 @@ export function useChatRouteStreamActions({
               event.status ?? 'error',
               nextStep,
             )
+            if ((event as { ephemeral?: boolean }).ephemeral) {
+              // 执行节点/运行时不可用等系统条件错误不落库，也不生成本地助手气泡；只提示并给出可操作引导。
+              routeState.setExecutorUnavailableNotice(nextStep)
+              toast.error(nextStep)
+              routeState.markSessionActivity(sessionId, 'completed')
+              return
+            }
             routeState.upsertStreamingAssistant((current) => ({
               ...current,
-              content: event.content || current.content || nextStep,
+              content: normalizedErrorContent || current.content || nextStep,
               streaming: false,
               authorType: 'agent',
               authorId: assistantAuthorId,
@@ -220,10 +240,14 @@ export function useChatRouteStreamActions({
         userMessage.attachments,
         undefined,
         routeState.replyToMessageId,
+        preferredLocalExecutorId.trim() || undefined,
       )
 
       if (result.aborted) {
-        const abortMessage = result.output || text(language, '本次生成已停止', 'This generation was stopped')
+        const abortMessage = normalizeChatErrorMessage(
+          result.output || text(language, '本次生成已停止', 'This generation was stopped'),
+          language,
+        )
         routeState.appendStatusEntry('error', abortMessage)
         routeState.upsertStreamingAssistant((current) => ({
           ...current,
@@ -303,10 +327,12 @@ export function useChatRouteStreamActions({
     routeState.setImages([])
     routeState.setReplyToMessageId('')
     const activeSessionId = routeState.activeSession.id
+    const targetExecutorId = routeState.activeSession.executorId?.trim() || routeState.effectiveExecutorId
+    const targetExecutor = routeState.executors.find((executor) => executor.executorId === targetExecutorId)
     const selectedExecutorOffline = Boolean(
-      routeState.effectiveExecutorId
-      && routeState.selectedExecutor
-      && routeState.selectedExecutor.status !== 'online',
+      targetExecutorId
+      && targetExecutor
+      && targetExecutor.status !== 'online',
     )
 
     if (selectedExecutorOffline) {
@@ -331,7 +357,7 @@ export function useChatRouteStreamActions({
       return
     }
 
-    await processSend(userMessage, activeSessionId, value)
+    await processSend(userMessage, activeSessionId, value, '', '')
   }
 
   useEffect(() => {
@@ -350,7 +376,7 @@ export function useChatRouteStreamActions({
 
     const [nextMessage, ...restQueue] = routeState.messageQueue
     routeState.setMessageQueue(restQueue)
-    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content)
+    void processSend(nextMessage, routeState.activeSession.id, nextMessage.content, '', '')
   }, [routeState.activeSession, routeState.isStreaming, routeState.messageQueue.length, routeState.selectedExecutor?.status])
 
   const handleStopStreaming = () => {

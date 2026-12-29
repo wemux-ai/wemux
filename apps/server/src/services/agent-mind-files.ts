@@ -1,5 +1,5 @@
 // [INPUT]: Agent 创建时的基础信息（agentId / agentName / userId / config）
-// [OUTPUT]: 云盘个人域 mind/ 模板文件（soul.md + memory/USER.md + MEMORY.md + MEMORY_INDEX.md）
+// [OUTPUT]: 云盘个人域记忆：账号共享 agents/USER.md + agents/<id>/mind/{soul.md,memory/*}
 // [POS]: Agent 灵魂与个人记忆的云盘文件初始化；文件权威在云盘个人域，worker 执行时由 server 下发快照
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -13,12 +13,14 @@ import { buildDriveObjectKey, downloadDriveObject, uploadDriveObject } from './d
 const AGENTS_ROOT_FOLDER_NAME = 'agents'
 
 /** 目录结构（个人域 workspaceId = null，按 createdBy = userId 归属）：
- *  agents/<agentId>/mind/
- *    ├── soul.md
- *    └── memory/
- *         ├── USER.md
- *         ├── MEMORY.md
- *         └── MEMORY_INDEX.md
+ *  agents/
+ *    ├── USER.md                      # 账号共享「关于你」（所有 Bot 可读）
+ *    └── <agentId>/mind/
+ *         ├── soul.md                 # 本 Bot 的规则/人格
+ *         └── memory/
+ *              ├── USER.md            # 兼容旧数据；新写入优先账号共享 USER.md
+ *              ├── MEMORY.md          # 本 Bot 的工作记录/约定
+ *              └── MEMORY_INDEX.md
  */
 
 const textToBuffer = (text: string) => new TextEncoder().encode(text)
@@ -71,6 +73,24 @@ const ensureFolder = async (params: {
   })
 }
 
+/** 账号级共享「关于你」：agents/USER.md（所有 Bot 共用）。 */
+export const ensureSharedAboutYouFile = async (params: {
+  userId: string
+}): Promise<{ fileId: string }> => {
+  const agentsRoot = await ensureFolder({
+    userId: params.userId,
+    parentId: null,
+    name: AGENTS_ROOT_FOLDER_NAME,
+  })
+  const file = await ensureMindFile({
+    userId: params.userId,
+    parentId: agentsRoot.id,
+    name: 'USER.md',
+    content: USER_MD_TEMPLATE,
+  })
+  return { fileId: file.id }
+}
+
 export const buildSoulTemplate = (agentName: string, role: string) => {
   return [
     `# Soul — ${agentName}`,
@@ -83,7 +103,7 @@ export const buildSoulTemplate = (agentName: string, role: string) => {
     '',
     '## Work Style',
     '- （工作习惯）',
-    '- 完成任务后，把可复用的用户偏好、项目约定与踩坑记录到 memory/MEMORY.md，避免未来重复询问或重复踩坑。',
+    '- 完成任务后：关于用户的偏好写入账号共享 agents/USER.md；本 Bot 约定与踩坑写入 memory/MEMORY.md。',
     '',
     '## Boundaries',
     '- （红线与边界，例如：不修改用户项目仓库除非明确授权、敏感操作先询问）',
@@ -92,16 +112,16 @@ export const buildSoulTemplate = (agentName: string, role: string) => {
 }
 
 const USER_MD_TEMPLATE = [
-  '# User',
+  '# About You',
   '',
-  '_这里记录关于用户的信息：偏好、沟通风格、期望、工作习惯。_',
+  '_账号共享：所有 Bot 都能读到的「关于你」。名字、时区、沟通偏好、工作习惯写这里。_',
   '',
 ].join('\n')
 
 const MEMORY_MD_TEMPLATE = [
   '# Memory',
   '',
-  '_这里记录 Agent 自己学到的知识：环境事实、项目约定、工具怪癖、重要决策。_',
+  '_这里记录 Bot 自己学到的知识：环境事实、项目约定、工具怪癖、重要决策。_',
   '',
 ].join('\n')
 
@@ -122,6 +142,9 @@ export const ensureAgentMindFiles = async (params: {
 }): Promise<{ mindFolderId: string }> => {
   const config = params.config ? readCustomAgentConfig(params.config) : null
   const role = config?.role ?? ''
+
+  // 先确保账号共享「关于你」，再落本 Bot 的 mind/
+  await ensureSharedAboutYouFile({ userId: params.userId })
 
   const agentsRoot = await ensureFolder({
     userId: params.userId,
@@ -170,6 +193,40 @@ export const ensureAgentMindFiles = async (params: {
   })
 
   return { mindFolderId: mindFolder.id }
+}
+
+/**
+ * 记忆文件初始化属非关键路径：限制创建接口等待时长，超时/失败返回可重试的提示，
+ * 底层初始化继续在后台完成（错误已捕获，不会变成未处理拒绝）。
+ */
+export const settleMindInitialization = async (
+  initialization: Promise<unknown>,
+  timeoutMs = 1500,
+): Promise<{ ok: true } | { ok: false; message: string }> => {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const guarded = initialization
+    .then(() => 'ok' as const)
+    .catch((error) => {
+      console.error('[agent-mind] 初始化 Bot 记忆文件失败：', error)
+      return 'failed' as const
+    })
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs)
+  })
+  try {
+    const result = await Promise.race([guarded, timeout])
+    if (result === 'ok') {
+      return { ok: true }
+    }
+    return {
+      ok: false,
+      message: result === 'timeout'
+        ? '记忆文件初始化超时，可在「记忆与灵魂」中保存以重试。'
+        : '记忆文件初始化失败，可在「记忆与灵魂」中保存以重试。',
+    }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 // ---------- 读取（执行时注入） ----------
@@ -226,15 +283,21 @@ export const readAgentMindSnapshot = async (params: {
   const fileIds: { soul?: string; user?: string; memory?: string } = {
     soul: soulFile?.id,
   }
-  if (memoryFolder) {
-    const userFile = await findChildByName(scope, memoryFolder.id, 'USER.md', 'file')
-    const memoryFile = await findChildByName(scope, memoryFolder.id, 'MEMORY.md', 'file')
-    const userText = stripMemoryPlaceholder(await readFileText(userFile)).slice(0, 1000)
-    const memoryText = stripMemoryPlaceholder(await readFileText(memoryFile)).slice(0, 1000)
-    memory = [userText, memoryText].filter(Boolean).join('\n\n')
-    fileIds.user = userFile?.id
-    fileIds.memory = memoryFile?.id
-  }
+
+  // 账号共享「关于你」优先；旧的 per-agent USER.md 仅作回退
+  const sharedUserFile = await findChildByName(scope, agentsRoot.id, 'USER.md', 'file')
+  const perAgentUserFile = memoryFolder
+    ? await findChildByName(scope, memoryFolder.id, 'USER.md', 'file')
+    : null
+  const userFile = sharedUserFile ?? perAgentUserFile
+  const memoryFile = memoryFolder
+    ? await findChildByName(scope, memoryFolder.id, 'MEMORY.md', 'file')
+    : null
+  const userText = stripMemoryPlaceholder(await readFileText(userFile)).slice(0, 1000)
+  const memoryText = stripMemoryPlaceholder(await readFileText(memoryFile)).slice(0, 1000)
+  memory = [userText, memoryText].filter(Boolean).join('\n\n')
+  fileIds.user = userFile?.id
+  fileIds.memory = memoryFile?.id
 
   return { soul, memory, fileIds }
 }
@@ -272,9 +335,20 @@ export const readAgentMindFile = async (params: {
     return { fileId: soulFile?.id ?? null, content: await readFileText(soulFile) }
   }
 
+  if (params.file === 'user') {
+    const sharedUserFile = await findChildByName(scope, agentsRoot.id, 'USER.md', 'file')
+    if (sharedUserFile) {
+      return { fileId: sharedUserFile.id, content: await readFileText(sharedUserFile) }
+    }
+    const memoryFolder = await findChildByName(scope, mindFolder.id, 'memory', 'folder')
+    if (!memoryFolder) return empty
+    const legacyUser = await findChildByName(scope, memoryFolder.id, 'USER.md', 'file')
+    return { fileId: legacyUser?.id ?? null, content: await readFileText(legacyUser) }
+  }
+
   const memoryFolder = await findChildByName(scope, mindFolder.id, 'memory', 'folder')
   if (!memoryFolder) return empty
-  const targetFile = await findChildByName(scope, memoryFolder.id, params.file === 'user' ? 'USER.md' : 'MEMORY.md', 'file')
+  const targetFile = await findChildByName(scope, memoryFolder.id, 'MEMORY.md', 'file')
   return { fileId: targetFile?.id ?? null, content: await readFileText(targetFile) }
 }
 
@@ -294,7 +368,9 @@ export const readAgentMindFiles = async (params: {
 
   const soulFile = await findChildByName(scope, mindFolder.id, 'soul.md', 'file')
   const memoryFolder = await findChildByName(scope, mindFolder.id, 'memory', 'folder')
-  const userFile = memoryFolder ? await findChildByName(scope, memoryFolder.id, 'USER.md', 'file') : null
+  const sharedUserFile = await findChildByName(scope, agentsRoot.id, 'USER.md', 'file')
+  const legacyUserFile = memoryFolder ? await findChildByName(scope, memoryFolder.id, 'USER.md', 'file') : null
+  const userFile = sharedUserFile ?? legacyUserFile
   const memoryFile = memoryFolder ? await findChildByName(scope, memoryFolder.id, 'MEMORY.md', 'file') : null
 
   return {

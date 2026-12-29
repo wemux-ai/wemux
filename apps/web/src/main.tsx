@@ -30,7 +30,7 @@ const router = getRouter()
 const APP_UPDATE_TOAST_ID = 'app-update-available'
 const NATIVE_UPDATE_TOAST_ID = 'native-update-available'
 
-if (import.meta.env.DEV) {
+if (import.meta.env?.DEV) {
   void import('react-grep')
 }
 
@@ -109,8 +109,8 @@ type NativeUpdateUiState =
   | { phase: 'idle' }
   | { phase: 'available'; version?: string }
   | { phase: 'downloading'; received?: number; total?: number }
-  | { phase: 'installed' }
-  | { phase: 'error'; message?: string }
+  | { phase: 'installed'; restartDeferred?: 'agent-tasks-running' | 'agent-status-unknown' }
+  | { phase: 'error'; message?: string; retrying?: boolean }
 
 let nativeUpdateState: NativeUpdateUiState = { phase: 'idle' }
 
@@ -153,8 +153,13 @@ function NativeUpdateToast({
         : i18n.t('app.nativeUpdatingDescription')
   } else if (state.phase === 'installed') {
     title = i18n.t('app.nativeUpdateInstalled')
-    description = i18n.t('app.nativeUpdateInstalledDescription')
-    action = (
+    description =
+      state.restartDeferred === 'agent-tasks-running'
+        ? i18n.t('app.nativeUpdateWaitingForTasks')
+        : state.restartDeferred === 'agent-status-unknown'
+          ? i18n.t('app.nativeUpdateWaitingForTaskStatus')
+          : i18n.t('app.nativeUpdateInstalledDescription')
+    action = state.restartDeferred ? null : (
       <button
         type="button"
         className="inline-flex h-7 items-center gap-1.5 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50"
@@ -166,7 +171,11 @@ function NativeUpdateToast({
     )
   } else if (state.phase === 'error') {
     title = i18n.t('app.nativeUpdateFailed')
-    description = state.message || i18n.t('app.nativeUpdateFailedDescription')
+    const failureDescription = state.message || i18n.t('app.nativeUpdateFailedDescription')
+    description =
+      state.retrying
+        ? `${failureDescription} ${i18n.t('app.nativeUpdateRetrying')}`
+        : failureDescription
     action = (
       <button
         type="button"
@@ -252,8 +261,13 @@ const handleNativeUpdateEvent = (event: NativeUpdateEvent) => {
     case 'installed':
       renderNativeUpdateToast({ phase: 'installed' })
       break
+    case 'restart-deferred':
+      renderNativeUpdateToast({ phase: 'installed', restartDeferred: event.reason })
+      break
+    case 'restarting':
+      break
     case 'error':
-      renderNativeUpdateToast({ phase: 'error', message: event.message })
+      renderNativeUpdateToast({ phase: 'error', message: event.message, retrying: event.willRetry })
       break
     case 'none':
       // 无可用更新：不打扰
@@ -267,9 +281,15 @@ setupNativeUpdateListener(handleNativeUpdateEvent)
 // web 刷新后恢复：如已有待装新版本（Rust UpdateState），重新弹提示
 if (isDesktopNativeClient()) {
   void getPendingNativeUpdate().then((pending) => {
-    if (pending) {
-      renderNativeUpdateToast({ phase: 'available', version: pending.version })
+    if (!pending) return
+    if (pending.downloaded) {
+      renderNativeUpdateToast({
+        phase: 'installed',
+        restartDeferred: pending.restartDeferred?.reason,
+      })
+      return
     }
+    renderNativeUpdateToast({ phase: 'available', version: pending.version })
   })
 }
 
@@ -278,6 +298,35 @@ setupNativeDeepLinkListener((route) => {
   router.history.push(route)
 })
 
+class AppCrashBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  render() {
+    if (!this.state.error) {
+      return this.props.children
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div className="max-w-sm rounded-lg border border-zinc-800 bg-zinc-950 p-5 text-center text-sm">
+          <p className="font-medium">页面加载失败 / Something went wrong</p>
+          <p className="mt-1 text-xs text-zinc-500">请刷新页面重试；如果问题持续，请检查网络连接。</p>
+          <button
+            type="button"
+            className="mt-4 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            onClick={() => window.location.reload()}
+          >
+            刷新重试 / Reload
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
 const rootElement = document.getElementById('root')!
 const app = (
   <React.StrictMode>
@@ -285,7 +334,9 @@ const app = (
       <AuthProvider>
         <AppProvider>
           <AppDialogProvider>
-            <RouterProvider router={router} />
+            <AppCrashBoundary>
+              <RouterProvider router={router} />
+            </AppCrashBoundary>
           </AppDialogProvider>
         </AppProvider>
       </AuthProvider>

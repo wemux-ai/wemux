@@ -2,7 +2,7 @@ import type { Hono, MiddlewareHandler } from 'hono'
 import { basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
-import { createCustomAgentTransferPackage, isCustomAgentVisibleInWorkspace, parseCustomAgentTransferPackage, readCustomAgentConfig, writeCustomAgentConfig } from '@shared/custom-agent'
+import { createCustomAgentTransferPackage, isCustomAgentVisibleInWorkspace, parseCustomAgentTransferPackage, readCustomAgentConfig, resolvePrimaryAgentId, writeCustomAgentConfig } from '@shared/custom-agent'
 import { randomBuiltInAgentAvatarUrl } from '@shared/agent-avatars'
 import type { AppState } from '@shared/types'
 import { executorWsService } from '../../control-plane/executor-ws-service'
@@ -18,7 +18,7 @@ import { cleanupAgentWorkdirRuntime,
   resolveAgentWorkdirFile,
   touchAgentWorkdirSession,
 } from '../../services/agent-workdir-service'
-import { ensureAgentMindFiles, readAgentMindFile, readAgentMindFiles, writeAgentMindFile } from '../../services/agent-mind-files'
+import { ensureAgentMindFiles, readAgentMindFile, readAgentMindFiles, settleMindInitialization, writeAgentMindFile } from '../../services/agent-mind-files'
 import { triggerHeartbeatScheduleNow, validateHeartbeatCronFrequency } from '../../services/agent-heartbeat-scheduler'
 import { validateCron } from '../../services/automation-cron'
 import { loadState } from '../../storage/app-state-store'
@@ -31,7 +31,8 @@ import {
   streamMainChatResponse,
   validateMainChatModel,
 } from '../project-main-chat'
-import { resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
+import { ensureDefaultCustomAgentChatSession, resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
+import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import {
   findConflictingAgentName,
   normalizeAgentMutationPayload,
@@ -47,6 +48,8 @@ import {
 import { createInboxStream } from '../../services/inbox-stream'
 import { INBOX_QUERY_SCOPES, type InboxQueryScope } from '@shared/inbox'
 import { getCommercialGate } from '../../services/gate/commercial-gate'
+import { getManagedCloudGate } from '../../services/gate/managed-cloud-gate'
+import { botPlacementService } from '../../services/bot-placement-service'
 
 /** 未识别的 section 回落到 action，保持「打开就看待办」的默认。 */
 const readAgentInboxScope = (value?: string): InboxQueryScope => (
@@ -59,6 +62,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     executorId: z.string().trim().optional(),
     executionModel: z.string().trim().optional(),
     workspaceId: z.string().trim().optional(),
+    preferLocalExecution: z.boolean().optional(),
   })
 
   const resolveVisibleExecutor = (userId: string, executorId?: string | null) => {
@@ -86,7 +90,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         return {
           ok: true as const,
           executor: null,
-          message: '当前执行节点不可见，已自动切换到默认 Agent 工作目录视图。',
+          message: '当前执行节点不可见，已自动切换到默认 Bot 工作目录视图。',
         }
       }
       return { ok: false as const, message: '当前执行节点不可见或无权限访问。' }
@@ -97,10 +101,10 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         return {
           ok: true as const,
           executor: null,
-          message: '当前执行节点未在线，已自动切换到默认 Agent 工作目录视图。',
+          message: '当前执行节点未在线，已自动切换到默认 Bot 工作目录视图。',
         }
       }
-      return { ok: false as const, message: '当前执行节点未在线，暂时无法访问它的 Agent 工作目录。' }
+      return { ok: false as const, message: '当前执行节点未在线，暂时无法访问它的 Bot 工作目录。' }
     }
 
     return { ok: true as const, executor }
@@ -141,8 +145,11 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const userId = getUserIdFromHeader(c)!
     const workspaceId = c.req.query('workspaceId')?.trim() || ''
     const agents = agentService.getUserAgents(userId)
+    // Owner-wide Main Bot (same rule as the coordinator prompt). Independent of the workspace filter below,
+    // so the sidebar never re-labels another visible Bot as 主 when the real Main Bot is in another workspace.
+    const primaryAgentId = resolvePrimaryAgentId(agents)
     if (!workspaceId) {
-      return c.json({ agents })
+      return c.json({ agents, primaryAgentId })
     }
 
     const visibleAgents = agents.filter((agent) => isCustomAgentVisibleInWorkspace(
@@ -153,13 +160,17 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       },
     ))
-    return c.json({ agents: visibleAgents })
+    return c.json({ agents: visibleAgents, primaryAgentId })
   })
 
   app.post('/api/agents', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
-    const rawPayload = await c.req.json()
-    const payload = agentSchema.parse(rawPayload)
+    const rawPayload = await c.req.json().catch(() => ({}))
+    const parsedPayload = agentSchema.safeParse(rawPayload)
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const workspaceId = typeof rawPayload.workspaceId === 'string' ? rawPayload.workspaceId.trim() : ''
     const normalized = normalizeAgentMutationPayload(payload)
     // 默认头像：未传 avatarUrl 时随机分配一个内置头像（落库稳定，不再显示首字母渐变占位）
@@ -181,36 +192,43 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     }
     const conflicting = findConflictingAgentName(normalized.name, userId)
     if (conflicting) {
-      return c.json({ message: 'Agent 名称已存在，请换一个。' }, 409)
+      return c.json({ message: 'Bot 名称已存在，请换一个。' }, 409)
     }
 
     const agent = agentService.registerAgent(normalized.name, normalized.type, normalized.endpoint, normalized.config, userId)
+    if (readCustomAgentConfig(agent.config).isPrimary) {
+      agentService.clearOtherPrimaryAgents(userId, agent.id)
+    }
     ensureAgentWorkdir(agent.id)
-    // Agent 灵魂与个人记忆文件：在云盘个人域落 mind/ 模板（soul.md + memory/USER.md + MEMORY.md + MEMORY_INDEX.md）
-    await ensureAgentMindFiles({
+    // Agent 灵魂与个人记忆文件（云盘个人域 mind/ 模板）与渠道同步并行；
+    // 存储失败不阻断 Agent 创建，但把可感知的初始化提示随创建响应返回（记忆面板中可重试补齐）。
+    const syncStatusPromise = agent.type.trim().toLowerCase() === 'custom'
+      ? syncAgentChannelBindings({
+          requestUrl: c.req.url,
+          agentId: agent.id,
+          workspaceId: workspaceId || undefined,
+          profile: readCustomAgentConfig(agent.config),
+        })
+      : Promise.resolve(null)
+    const mindInitPromise = settleMindInitialization(ensureAgentMindFiles({
       agentId: agent.id,
       agentName: agent.name,
       userId,
       config: agent.config,
-    }).catch((error) => {
-      // 记忆文件初始化失败不阻断 Agent 创建（Agent 仍可用，后续可在设置页补建）
-      console.error('[agent-mind] 初始化 Agent 记忆文件失败：', error)
-    })
-    if (agent.type.trim().toLowerCase() === 'custom') {
-      const profile = readCustomAgentConfig(agent.config)
-      const syncStatus = await syncAgentChannelBindings({
-        requestUrl: c.req.url,
-        agentId: agent.id,
-        workspaceId: workspaceId || undefined,
-        profile,
-      })
+    }))
+    const [syncStatus, mindInit] = await Promise.all([syncStatusPromise, mindInitPromise])
+    if (syncStatus) {
       return c.json({
         agent,
         syncStatus,
+        ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
       })
     }
 
-    return c.json({ agent })
+    return c.json({
+      agent,
+      ...(mindInit.ok ? {} : { mindInitError: mindInit.message }),
+    })
   })
 
   app.get('/api/agents/:id', requireAuth, async (c) => {
@@ -218,7 +236,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const agent = getOwnedAgent(userId, id)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     return c.json({ agent })
   })
@@ -229,7 +247,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const agent = await resolveAgentMindAccess(userId, id)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     // 文件在 owner 个人域，始终以 owner 身份读
     const ownerUserId = agent.ownerUserId ?? userId
@@ -251,7 +269,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const agent = await resolveAgentMindAccess(userId, id)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     const payload = await c.req.json() as { file: string; content: string }
     const file = typeof payload?.file === 'string' ? payload.file : ''
@@ -260,10 +278,33 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       return c.json({ message: 'file 必须是 soul / user / memory。' }, 400)
     }
     const ownerUserId = agent.ownerUserId ?? userId
-    const mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
-    const fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
+    let mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
+    let fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
     if (!fileId) {
-      return c.json({ message: '记忆文件尚未初始化。' }, 404)
+      // 传统/早期创建失败或存储抖动时，保存操作会先补齐初始化，再写入内容。
+      const init = await settleMindInitialization(ensureAgentMindFiles({
+        agentId: agent.id,
+        agentName: agent.name,
+        userId: ownerUserId,
+        config: agent.config,
+      }), 5000)
+      if (!init.ok) {
+        return c.json({ message: init.message }, 503)
+      }
+      try {
+        mind = await readAgentMindFiles({ userId: ownerUserId, agentId: id })
+        fileId = file === 'soul' ? mind.soul.fileId : file === 'user' ? mind.user.fileId : mind.memory.fileId
+      } catch (error) {
+        console.error('[agent-mind] 读取初始化后的记忆文件失败', error)
+        return c.json({ message: '记忆文件初始化失败，请稍后重试。' }, 503)
+      }
+    }
+    if (!fileId) {
+      return c.json({ message: '记忆文件尚未初始化，请稍后重试。' }, 404)
+    }
+    const currentFile = file === 'soul' ? mind.soul : file === 'user' ? mind.user : mind.memory
+    if (content === '' && !currentFile.content.trim()) {
+      return c.json({ ok: true, initialized: true, message: '记忆文件已初始化。' })
     }
     await writeAgentMindFile({ ownerUserId, actorUserId: userId, fileId, content })
     return c.json({ ok: true, message: '记忆已保存。' })
@@ -274,7 +315,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -290,7 +331,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       })
       if (!result.ok) {
-        return c.json({ message: result.message || '加载 Agent 工作目录失败。' }, 400)
+        return c.json({ message: result.message || '加载 Bot 工作目录失败。' }, 400)
       }
       return c.json({ workdir: result.workdir, message: executorAccess.message })
     }
@@ -303,7 +344,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -319,7 +360,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       })
       if (!result.ok) {
-        return c.json({ message: result.message || 'Agent 工作目录初始化失败。' }, 400)
+        return c.json({ message: result.message || 'Bot 工作目录初始化失败。' }, 400)
       }
       return c.json({
         workdir: result.workdir,
@@ -332,7 +373,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     return c.json({
       workdir: result.summary,
       files: result.files,
-      message: executorAccess.message || 'Agent 工作目录已初始化。',
+      message: executorAccess.message || 'Bot 工作目录已初始化。',
     })
   })
 
@@ -341,7 +382,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -357,7 +398,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       })
       if (!result.ok) {
-        return c.json({ message: result.message || 'Agent 工作目录索引刷新失败。' }, 400)
+        return c.json({ message: result.message || 'Bot 工作目录索引刷新失败。' }, 400)
       }
       return c.json({
         workdir: result.workdir,
@@ -370,7 +411,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     return c.json({
       workdir: result.summary,
       files: result.files,
-      message: executorAccess.message || 'Agent 工作目录索引已刷新。',
+      message: executorAccess.message || 'Bot 工作目录索引已刷新。',
     })
   })
 
@@ -380,7 +421,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const refresh = c.req.query('refresh') === '1'
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -397,7 +438,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       })
       if (!result.ok) {
-        return c.json({ message: result.message || '加载 Agent 工作目录文件失败。' }, 400)
+        return c.json({ message: result.message || '加载 Bot 工作目录文件失败。' }, 400)
       }
       return c.json({ workdir: result.workdir, files: result.files, message: executorAccess.message })
     }
@@ -411,7 +452,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -454,7 +495,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -470,14 +511,14 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         workspaceId,
       })
       if (!result.ok) {
-        return c.json({ message: result.message || '清理 Agent 工作目录失败。' }, 400)
+        return c.json({ message: result.message || '清理 Bot 工作目录失败。' }, 400)
       }
       return c.json({ workdir: result.workdir, message: executorAccess.message || result.message })
     }
 
     return c.json({
       workdir: cleanupAgentWorkdirRuntime(agentId, workspaceId),
-      message: executorAccess.message || '已清理 Agent 系统临时目录。',
+      message: executorAccess.message || '已清理 Bot 系统临时目录。',
     })
   })
 
@@ -486,7 +527,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const workspaceId = c.req.query('workspaceId')?.trim() || undefined
@@ -524,7 +565,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const agentId = c.req.param('id')
     const agent = getOwnedAgent(userId, agentId)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const relativePath = c.req.query('path') || ''
@@ -557,7 +598,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const currentAgent = getOwnedAgent(userId, id)
     if (!currentAgent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const form = await c.req.formData()
@@ -581,12 +622,12 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         ownerUserId: currentAgent.ownerUserId || userId,
       })
       if (!agent) {
-        return c.json({ message: 'Agent not found' }, 404)
+        return c.json({ message: 'Bot not found' }, 404)
       }
 
-      return c.json({ agent, avatarUrl: upload.avatarUrl, message: 'Agent 头像已上传。' })
+      return c.json({ agent, avatarUrl: upload.avatarUrl, message: 'Bot 头像已上传。' })
     } catch (error) {
-      return c.json({ message: error instanceof Error ? error.message : 'Agent 头像上传失败' }, 400)
+      return c.json({ message: error instanceof Error ? error.message : 'Bot 头像上传失败' }, 400)
     }
   })
 
@@ -597,7 +638,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     try {
       return await streamAgentAvatar(id, filename)
     } catch (error) {
-      return c.json({ message: error instanceof Error ? error.message : 'Agent 头像读取失败' }, 503)
+      return c.json({ message: error instanceof Error ? error.message : 'Bot 头像读取失败' }, 503)
     }
   })
 
@@ -606,7 +647,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const agent = getOwnedAgent(userId, id)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const payload = createCustomAgentTransferPackage({
@@ -647,16 +688,20 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.put('/api/agents/:id', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    const payload = agentUpdateSchema.parse(await c.req.json())
+    const parsedPayload = agentUpdateSchema.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsedPayload.success) {
+      return c.json({ message: parsedPayload.error.issues[0]?.message || '请求参数无效。' }, 400)
+    }
+    const payload = parsedPayload.data
     const currentAgent = getOwnedAgent(userId, id)
     if (!currentAgent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const normalized = normalizeAgentMutationPayload(payload)
     const conflicting = findConflictingAgentName(normalized.name, userId, id)
     if (conflicting) {
-      return c.json({ message: 'Agent 名称已存在，请换一个。' }, 409)
+      return c.json({ message: 'Bot 名称已存在，请换一个。' }, 409)
     }
 
     const agent = agentService.updateAgent(id, {
@@ -667,7 +712,11 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       ownerUserId: currentAgent.ownerUserId || userId,
     })
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
+    }
+
+    if (readCustomAgentConfig(agent.config).isPrimary) {
+      agentService.clearOtherPrimaryAgents(currentAgent.ownerUserId || userId, agent.id)
     }
 
     if (agent.type.trim().toLowerCase() === 'custom') {
@@ -693,11 +742,11 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const agent = getOwnedAgent(userId, id)
     if (!agent) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     const deleted = agentService.deleteAgent(id)
     if (!deleted) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
 
     const nextState = removeMainChatSessionsForDeletedAgent(loadState(), id, userId)
@@ -710,7 +759,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     const payload = c.req.json().then((body) => body as { status?: 'online' | 'error'; metrics?: Record<string, unknown> })
     const { status, metrics } = await payload
@@ -721,7 +770,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.get('/api/agents/:id/inbox/groups', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     return c.json(await listAgentInboxGroups({
       agentId: id,
       section: readAgentInboxScope(c.req.query('section')),
@@ -734,7 +783,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.get('/api/agents/:id/inbox/groups/:groupKey/items', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     return c.json(await listAgentInboxGroupItems({
       agentId: id,
       groupKey: decodeURIComponent(c.req.param('groupKey')),
@@ -748,14 +797,14 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.get('/api/agents/:id/inbox/items/:itemId/attempts', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     return c.json({ attempts: await listAgentInboxAttempts({ agentId: id, inboxItemId: c.req.param('itemId') }) })
   })
 
   app.get('/api/agents/:id/inbox/stream', requireAuth, (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     return new Response(createInboxStream(id, 'agent'), {
       headers: {
         'Content-Type': 'text/event-stream',
@@ -770,10 +819,74 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent not found' }, 404)
+      return c.json({ message: 'Bot not found' }, 404)
     }
     const tasks = agentService.getAgentTasks(id)
     return c.json({ tasks })
+  })
+
+
+  app.post('/api/agents/:id/chat/default-session', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)!
+    const id = c.req.param('id')
+    const payload = mainChatSessionCreateSchema.parse(await c.req.json().catch(() => ({})))
+    const agent = getOwnedAgent(userId, id)
+    if (!agent || agent.type.trim().toLowerCase() === 'main') {
+      return c.json({ message: 'Bot 不存在。' }, 404)
+    }
+
+    const state = ensureMainChatState(loadState(), userId)
+    const existing = pickDefaultMainChatSessionForAgent(state.mainChatSessions, id)
+    if (existing) {
+      const ensured = ensureDefaultCustomAgentChatSession({
+        state,
+        agentId: id,
+        ownerUserId: userId,
+        preferLocalExecution: payload.preferLocalExecution,
+      })
+      return c.json(await withState(ensured.state, '已打开默认会话。', userId))
+    }
+
+    const defaults = resolveNewCustomAgentChatSessionDefaults({
+      sessions: state.mainChatSessions,
+      selectedSessionId: state.selectedMainChatSessionId,
+      customAgentId: id,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
+    })
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
+    if (requestedExecutorId && payload.executorId?.trim()) {
+      const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
+      if (!visibleExecutorIds.has(requestedExecutorId)) {
+        return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
+      }
+    }
+
+    const requestedExecutionModel = payload.executionModel?.trim() || defaults.executionModel
+    const ensured = ensureDefaultCustomAgentChatSession({
+      state,
+      agentId: id,
+      ownerUserId: userId,
+      title: payload.title?.trim() || '新会话',
+      executorId: requestedExecutorId,
+      executionModel: requestedExecutionModel,
+      workspaceId: payload.workspaceId?.trim() || undefined,
+      preferLocalExecution: payload.preferLocalExecution,
+    })
+    const modelCheck = await validateMainChatModel(userId, ensured.session, requestedExecutionModel)
+    if (!modelCheck.ok) {
+      return c.json({ message: modelCheck.message }, modelCheck.status)
+    }
+
+    if (ensured.created) {
+      touchAgentWorkdirSession(id, ensured.session.id)
+    }
+
+    return c.json(await withState(
+      ensured.state,
+      ensured.created ? '已创建默认会话。' : '已打开默认会话。',
+      userId,
+    ))
   })
 
   app.post('/api/agents/:id/chat/sessions', requireAuth, async (c) => {
@@ -782,7 +895,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const payload = mainChatSessionCreateSchema.parse(await c.req.json().catch(() => ({})))
     const agent = getOwnedAgent(userId, id)
     if (!agent || agent.type.trim().toLowerCase() === 'main') {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
     const state = ensureMainChatState(loadState(), userId)
@@ -790,11 +903,10 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       sessions: state.mainChatSessions,
       selectedSessionId: state.selectedMainChatSessionId,
       customAgentId: id,
+      preferLocalExecution: payload.preferLocalExecution,
+      preferredLocalExecutorId: payload.executorId,
     })
-    const agentDefaultExecutorId = (agent.config && typeof agent.config === 'object' && 'defaultExecutorId' in agent.config)
-      ? (agent.config as { defaultExecutorId?: string }).defaultExecutorId?.trim() || ''
-      : ''
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId || agentDefaultExecutorId
+    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
     if (requestedExecutorId && payload.executorId?.trim()) {
       const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
       if (!visibleExecutorIds.has(requestedExecutorId)) {
@@ -822,7 +934,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       selectedMainChatSessionId: session.id,
     }
 
-    return c.json(await withState(nextState, '已创建 Agent 会话。', userId))
+    return c.json(await withState(nextState, '已创建 Bot 会话。', userId))
   })
 
   app.delete('/api/agents/:id/chat/sessions/:sessionId', requireAuth, async (c) => {
@@ -830,7 +942,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const sessionId = c.req.param('sessionId')
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
     const state = ensureMainChatState(loadState(), userId)
     const session = state.mainChatSessions.find((item) => item.id === sessionId && item.customAgentId === id)
@@ -849,7 +961,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       selectedMainChatSessionId: nextSelectedId,
     }
 
-    return c.json(await withState(nextState, '已删除 Agent 会话。', userId))
+    return c.json(await withState(nextState, '已删除 Bot 会话。', userId))
   })
 
   app.post('/api/agents/:id/chat/sessions/:sessionId/executor', requireAuth, async (c) => {
@@ -859,7 +971,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const payload = z.object({ executorId: z.string().trim().optional() }).parse(await c.req.json().catch(() => ({ executorId: '' })))
     const executorId = payload.executorId?.trim() || undefined
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
     const state = ensureMainChatState(loadState(), userId)
     const session = state.mainChatSessions.find((item) => item.id === sessionId && item.customAgentId === id)
@@ -868,9 +980,33 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     }
 
     if (executorId) {
-      const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
-      if (!visibleExecutorIds.has(executorId)) {
+      const visibleExecutors = listVisibleExecutorsForUser(userId)
+      const visibleExecutorIds = new Set(visibleExecutors.map((executor) => executor.executorId))
+      if (!visibleExecutorIds.has(executorId) && !executorId.trim().startsWith('managed-cloud:')) {
         return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
+      }
+      const matchedExecutor = visibleExecutors.find((executor) => executor.executorId === executorId)
+      if (matchedExecutor && !getManagedCloudGate().isExecutorAllowed(matchedExecutor)) {
+        return c.json({ message: getManagedCloudGate().devOnlyMessage }, 403)
+      }
+      const placement = await botPlacementService.resolveBotExecutionPlacement({
+        ownerUserId: userId,
+        botId: id,
+        workItemKind: 'chat-turn',
+        explicitExecutorId: executorId,
+        workspaceId: session.workspaceId?.trim() || null,
+        state,
+        ensureCloud: false,
+        attribution: {
+          entry: session.sourceChannel ? 'channel' : 'main-chat',
+          workItemKind: 'chat-turn',
+          workItemId: session.id,
+          conversationId: session.id,
+          ...(session.workspaceId?.trim() ? { workspaceId: session.workspaceId.trim() } : {}),
+        },
+      })
+      if (!placement.ok) {
+        return c.json({ code: placement.code, message: placement.message }, placement.status as 400)
       }
     }
 
@@ -888,7 +1024,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       )),
     }
 
-    return c.json(await withState(nextState, executorId ? 'Agent 会话执行节点已更新。' : '已清空 Agent 会话执行节点。', userId))
+    return c.json(await withState(nextState, executorId ? 'Bot 会话执行节点已更新。' : '已清空 Bot 会话执行节点。', userId))
   })
 
   app.get('/api/agents/:id/chat/sessions/:sessionId/models', requireAuth, async (c) => {
@@ -896,7 +1032,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const id = c.req.param('id')
     const sessionId = c.req.param('sessionId')
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ ok: false, models: [], message: 'Agent 不存在。' }, 404)
+      return c.json({ ok: false, models: [], message: 'Bot 不存在。' }, 404)
     }
     const state = ensureMainChatState(loadState(), userId)
     const session = state.mainChatSessions.find((item) => item.id === sessionId && item.customAgentId === id)
@@ -915,7 +1051,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const payload = z.object({ executionModel: z.string().trim().optional() }).parse(await c.req.json().catch(() => ({ executionModel: '' })))
     const requestedModel = payload.executionModel?.trim() || undefined
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
     const state = ensureMainChatState(loadState(), userId)
     const session = state.mainChatSessions.find((item) => item.id === sessionId && item.customAgentId === id)
@@ -937,7 +1073,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       )),
     }
 
-    return c.json(await withState(nextState, requestedModel ? 'Agent 会话模型已更新。' : 'Agent 会话已切回默认模型。', userId))
+    return c.json(await withState(nextState, requestedModel ? 'Bot 会话模型已更新。' : 'Bot 会话已切回默认模型。', userId))
   })
 
   app.post('/api/agents/:id/chat/sessions/:sessionId/stream', requireAuth, async (c) => {
@@ -946,7 +1082,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
     const payload = aiChatSchema.parse(await c.req.json())
     const userId = getUserIdFromHeader(c)!
     if (!getOwnedAgent(userId, id)) {
-      return c.json({ message: 'Agent 不存在。' }, 404)
+      return c.json({ message: 'Bot 不存在。' }, 404)
     }
     const state = ensureMainChatState(loadState(), userId)
     const session = state.mainChatSessions.find((item) => item.id === sessionId && item.customAgentId === id)
@@ -972,7 +1108,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
         let completed = false
 
         sendEvent({ type: 'user', content: payload.message, clientMessageId: payload.clientMessageId })
-        sendEvent({ type: 'status', content: 'Agent 正在分析上下文...', status: 'thinking', currentStep: 'Agent 正在分析上下文...' })
+        sendEvent({ type: 'status', content: 'Bot 正在分析上下文...', status: 'thinking', currentStep: 'Bot 正在分析上下文...' })
 
         try {
           const result = await streamMainChatResponse({
@@ -983,6 +1119,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
             sessionId,
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
+            preferredLocalExecutorId: payload.preferredLocalExecutorId,
             signal: c.req.raw.signal,
             sendEvent,
           })
@@ -1013,7 +1150,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.get('/api/agents/:id/crons', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     const crons = agentService.getAgentCrons(id)
     return c.json({ crons })
   })
@@ -1021,7 +1158,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.post('/api/agents/:id/crons', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     const payload = cronSchema.parse(await c.req.json())
     const validationError = validateHeartbeatCronFrequency(payload.cronExpression)
     if (validationError) {
@@ -1086,7 +1223,7 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
   app.get('/api/agents/:id/heartbeats', requireAuth, async (c) => {
     const userId = getUserIdFromHeader(c)!
     const id = c.req.param('id')
-    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Agent not found' }, 404)
+    if (!getOwnedAgent(userId, id)) return c.json({ message: 'Bot not found' }, 404)
     const heartbeats = agentService.getAgentHeartbeats(id)
     return c.json({ heartbeats })
   })

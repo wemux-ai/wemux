@@ -1,11 +1,12 @@
 /**
  * [INPUT]: Executor persistence, cluster ownership, presence updates, and live WebSocket instances.
- * [OUTPUT]: The control plane's executor registry, socket lookup, and connection lifecycle operations.
+ * [OUTPUT]: Executor registry, socket lifecycle and live presence snapshots across in-process bundles.
  * [POS]: Authoritative in-process executor connection state for control-plane routing.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { ClusterNode, ExecutorDescriptor, ExecutorLatencySnapshot, ExecutorPairingCodeRecord, ExecutorPairRequest, ExecutorTelemetrySnapshot, ExecutorVisibility, WorkerMeshStatus, WorkerProjectBinding } from '@shared/types'
+import { claimExecutorLivenessOwnership, getOwnerPresenceReader } from './executor-liveness-owner'
 import { clusterConfig } from '../cluster/config'
 import { markDistributedTaskLost, syncDistributedTaskEvent } from '../cluster/task-sync'
 import { createExecutionEvent } from '../storage/execution-event-store'
@@ -57,6 +58,20 @@ const executorProjectBindings = new Map<string, WorkerProjectBinding[]>()
 const staleWorkNotifications = new Set<string>()
 let offlineListener: ((executorId: string, reason: string) => void) | null = null
 let onlineListener: ((executorId: string) => void) | null = null
+
+// 组合构建会把企业扩展单独打包，扩展包内联的 executor-registry 与本模块各持一份
+// socket/presence 内存表；存活性巡检只能由持有真实 socket 的模块实例执行，否则扩展副本
+// 会把 core 上在线的执行器按「无 socket」误判离线并写回数据库，引发周期断连。
+const isExecutorLivenessOwner = claimExecutorLivenessOwnership(
+  globalThis as unknown as Record<symbol, unknown>,
+  Symbol('executor-registry-liveness-owner'),
+)
+
+const readLivePresence = getOwnerPresenceReader(
+  globalThis as unknown as Record<symbol, unknown>,
+  isExecutorLivenessOwner,
+  (id) => executorPresence.get(id),
+)
 
 const EXECUTOR_STALE_TIMEOUT_MS = 45_000
 
@@ -288,7 +303,7 @@ const forceCloseExecutorSocket = (socket: ExecutorSocket | null | undefined) => 
 
 const syncExecutorLiveness = (executorId: string) => {
   const executor = executors.get(executorId)
-  if (!executor || executor.status !== 'online') {
+  if (!isExecutorLivenessOwner || !executor || executor.status !== 'online') {
     return executor ?? null
   }
 
@@ -390,23 +405,25 @@ const reconcileOrphanedExecutorConnections = async () => {
   }
 }
 
-const executorLivenessInterval = setInterval(() => {
-  void (async () => {
-    if (isPostgresConfigured()) {
-      await markStaleClusterNodesOffline()
-    }
-    await reconcileOrphanedExecutorConnections()
-    hydrateRegistryFromStore()
-    for (const executorId of executors.keys()) {
-      syncExecutorLiveness(executorId)
-      markExecutorStaleWorkLost(executorId)
-    }
-  })().catch((error) => {
-    console.error('[executor-registry] liveness loop failed', error)
-  })
-}, 15_000)
+const executorLivenessInterval = isExecutorLivenessOwner
+  ? setInterval(() => {
+      void (async () => {
+        if (isPostgresConfigured()) {
+          await markStaleClusterNodesOffline()
+        }
+        await reconcileOrphanedExecutorConnections()
+        hydrateRegistryFromStore()
+        for (const executorId of executors.keys()) {
+          syncExecutorLiveness(executorId)
+          markExecutorStaleWorkLost(executorId)
+        }
+      })().catch((error) => {
+        console.error('[executor-registry] liveness loop failed', error)
+      })
+    }, 15_000)
+  : null
 
-executorLivenessInterval.unref?.()
+executorLivenessInterval?.unref?.()
 
 export const executorRegistry = {
   async refreshPersistedState() {
@@ -468,54 +485,55 @@ export const executorRegistry = {
     return record
   },
 
-  async exchangePairingCode(request: ExecutorPairRequest) {
+  async provisionExecutor(params: {
+    ownerUserId: string
+    teamId?: string
+    workspaceIds?: string[]
+    visibility: ExecutorVisibility
+    previewExposureMode?: 'private' | 'public-ingress'
+    label?: string
+    machineId: string
+    machineName: string
+    name: string
+    workspaceRoot: string
+    maxConcurrency: number
+    capabilities: string[]
+    labels: string[]
+    platform?: string
+    version?: string
+    trackPairing?: boolean
+  }) {
     hydrateRegistryFromStore()
     const createdAt = nowIso()
-    const pairingResult = await consumePersistedExecutorPairingCode(request.pairingCode, createdAt)
-    if (pairingResult.status === 'missing') {
-      return { ok: false as const, message: '配对码不存在。' }
-    }
-    const pairing = pairingResult.record
-
-    if (pairingResult.status === 'used') {
-      return { ok: false as const, message: '配对码已使用。', ownerUserId: pairing.ownerUserId, teamId: pairing.teamId }
-    }
-
-    if (pairingResult.status === 'expired') {
-      return { ok: false as const, message: '配对码已过期。', ownerUserId: pairing.ownerUserId, teamId: pairing.teamId }
-    }
-
     const executorToken = buildExecutorToken()
     const persistedExecutors = await listPersistedExecutorsFresh()
     const visibleExecutors = persistedExecutors.map((entry) => entry.executor)
     const reusedExecutor = visibleExecutors.find((executor) => (
-      executor.ownerUserId === pairing.ownerUserId
-      && executor.machineId === request.machineId
+      executor.ownerUserId === params.ownerUserId
+      && executor.machineId === params.machineId
     )) ?? null
-    if (pairing.visibility === 'private') {
+    if (params.visibility === 'private') {
       const quotaAccess = getCommercialGate().buildFreePrivateExecutorQuotaAccess(
-        pairing.ownerUserId,
+        params.ownerUserId,
         visibleExecutors,
-        { machineId: request.machineId },
+        { machineId: params.machineId },
       )
       if (!quotaAccess.allowed) {
         return {
           ok: false as const,
           message: quotaAccess.message,
-          ownerUserId: pairing.ownerUserId,
-          teamId: pairing.teamId,
         }
       }
     }
-    const displayName = pairing.label?.trim() || request.name.trim() || request.machineName
+    const displayName = params.label?.trim() || params.name.trim() || params.machineName
     const executorId = reusedExecutor?.executorId ?? crypto.randomUUID()
     const reusedSecret = reusedExecutor ? executorSecrets.get(reusedExecutor.executorId) : null
     const executor: ExecutorDescriptor = {
       executorId,
-      machineId: request.machineId,
-      machineName: request.machineName,
+      machineId: params.machineId,
+      machineName: params.machineName,
       name: displayName,
-      previewExposureMode: reusedExecutor?.previewExposureMode ?? pairing.previewExposureMode ?? 'private',
+      previewExposureMode: reusedExecutor?.previewExposureMode ?? params.previewExposureMode ?? 'private',
       previewIngressPort: reusedExecutor?.previewIngressPort ?? 38080,
       previewIngressBaseUrl: reusedExecutor?.previewIngressBaseUrl,
       previewIngressDetectedPublicIp: reusedExecutor?.previewIngressDetectedPublicIp,
@@ -528,18 +546,18 @@ export const executorRegistry = {
       runtimeClass: reusedExecutor?.runtimeClass ?? 'user-worker',
       billingClass: reusedExecutor?.billingClass ?? 'standard',
       note: reusedExecutor?.note,
-      ownerUserId: pairing.ownerUserId,
-      teamId: pairing.teamId,
-      workspaceIds: normalizeWorkspaceIds(pairing.workspaceIds, pairing.teamId),
+      ownerUserId: params.ownerUserId,
+      teamId: params.teamId,
+      workspaceIds: normalizeWorkspaceIds(params.workspaceIds, params.teamId),
       connectedNodeId: undefined,
-      visibility: pairing.visibility,
+      visibility: params.visibility,
       status: 'paired',
-      workspaceRoot: request.workspaceRoot,
-      maxConcurrency: request.maxConcurrency,
-      capabilities: request.capabilities,
-      labels: request.labels,
-      platform: request.platform,
-      version: request.version,
+      workspaceRoot: params.workspaceRoot,
+      maxConcurrency: params.maxConcurrency,
+      capabilities: params.capabilities,
+      labels: params.labels,
+      platform: params.platform,
+      version: params.version,
       createdAt: reusedExecutor?.createdAt ?? createdAt,
       lastSeenAt: createdAt,
     }
@@ -562,20 +580,75 @@ export const executorRegistry = {
     })
     persistExecutorState(executorId)
 
-    // 产品一手 telemetry：worker 首次配对 / 复用配对都记录，供激活漏斗与运营看板使用
-    void track({
-      eventType: 'worker_paired',
-      userId: pairing.ownerUserId,
-      teamId: pairing.teamId ?? undefined,
-      executorNodeId: executorId,
-      payload: { reused: Boolean(reusedExecutor) },
-    })
+    if (params.trackPairing) {
+      // 产品一手 telemetry：worker 首次配对 / 复用配对都记录，供激活漏斗与运营看板使用
+      void track({
+        eventType: 'worker_paired',
+        userId: params.ownerUserId,
+        teamId: params.teamId ?? undefined,
+        executorNodeId: executorId,
+        payload: { reused: Boolean(reusedExecutor) },
+      })
+    }
 
     return {
       ok: true as const,
       executorId,
       executorToken,
       executor,
+      reused: Boolean(reusedExecutor),
+    }
+  },
+
+  async exchangePairingCode(request: ExecutorPairRequest) {
+    hydrateRegistryFromStore()
+    const createdAt = nowIso()
+    const pairingResult = await consumePersistedExecutorPairingCode(request.pairingCode, createdAt)
+    if (pairingResult.status === 'missing') {
+      return { ok: false as const, message: '配对码不存在。' }
+    }
+    const pairing = pairingResult.record
+
+    if (pairingResult.status === 'used') {
+      return { ok: false as const, message: '配对码已使用。', ownerUserId: pairing.ownerUserId, teamId: pairing.teamId }
+    }
+
+    if (pairingResult.status === 'expired') {
+      return { ok: false as const, message: '配对码已过期。', ownerUserId: pairing.ownerUserId, teamId: pairing.teamId }
+    }
+
+    const provisioned = await this.provisionExecutor({
+      ownerUserId: pairing.ownerUserId,
+      teamId: pairing.teamId,
+      workspaceIds: pairing.workspaceIds,
+      visibility: pairing.visibility,
+      previewExposureMode: pairing.previewExposureMode,
+      label: pairing.label,
+      machineId: request.machineId,
+      machineName: request.machineName,
+      name: request.name,
+      workspaceRoot: request.workspaceRoot,
+      maxConcurrency: request.maxConcurrency,
+      capabilities: request.capabilities,
+      labels: request.labels,
+      platform: request.platform,
+      version: request.version,
+      trackPairing: true,
+    })
+    if (!provisioned.ok) {
+      return {
+        ok: false as const,
+        message: provisioned.message,
+        ownerUserId: pairing.ownerUserId,
+        teamId: pairing.teamId,
+      }
+    }
+
+    return {
+      ok: true as const,
+      executorId: provisioned.executorId,
+      executorToken: provisioned.executorToken,
+      executor: provisioned.executor,
     }
   },
 
@@ -874,7 +947,7 @@ export const executorRegistry = {
   listExecutorsWithPresence() {
     return this.listExecutors().map((executor) => ({
       ...executor,
-      presence: executorPresence.get(executor.executorId) ?? {
+      presence: readLivePresence(executor.executorId) ?? {
         runningTaskIds: [],
         queuedTaskIds: [],
         lastHeartbeatAt: executor.lastSeenAt ?? executor.createdAt,

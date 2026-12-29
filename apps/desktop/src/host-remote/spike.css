@@ -1,0 +1,282 @@
+:root {
+  color-scheme: dark;
+  --bg: #09090b;
+  --panel: #111114;
+  --panel-2: #17171b;
+  --border: #27272a;
+  --divider: #1d1d21;
+  --title: #f4f4f5;
+  --text: #d4d4d8;
+  --muted: #a1a1aa;
+  --faint: #71717a;
+  --ok: #86efac;
+  --warn: #fcd34d;
+  --bad: #fca5a5;
+  --accent: #7dd3fc;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px/1.5 Inter, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+}
+
+body {
+  overflow: auto;
+}
+
+.shell {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid var(--divider);
+}
+
+h1 {
+  margin: 0;
+  color: var(--title);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.badge.ok {
+  color: var(--ok);
+  border-color: rgb(134 239 172 / 0.3);
+}
+
+.badge.warn {
+  color: var(--warn);
+  border-color: rgb(252 211 77 / 0.3);
+}
+
+.badge.bad {
+  color: var(--bad);
+  border-color: rgb(252 165 165 / 0.3);
+}
+
+.hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.panel + .panel {
+  margin-top: 0;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(88px, auto) minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+}
+
+dt {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 11px/1.45 "SFMono-Regular", "SF Mono", ui-monospace, monospace;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: 600 11px/1.2 Inter, "SF Pro Text", sans-serif;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: #3f3f46;
+  background: #1f1f24;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.primary {
+  border-color: rgb(125 211 252 / 0.35);
+  color: var(--accent);
+}
+
+.log {
+  max-height: 150px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: #0b0b0d;
+  color: var(--muted);
+  font: 10px/1.55 "SFMono-Regular", "SF Mono", ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+
+.visually-hidden-video {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewer-body {
+  height: 100vh;
+  overflow: hidden;
+}
+
+.viewer-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  padding: 10px;
+  gap: 10px;
+}
+
+.viewer-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  min-height: 0;
+  gap: 10px;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: #000;
+  outline: none;
+}
+
+#canvas {
+  display: block;
+  background: #000;
+  outline: none;
+  cursor: crosshair;
+}
+
+#canvas.controlling {
+  cursor: default;
+}
+
+.stage-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.stage-empty.hidden {
+  display: none;
+}
+
+.viewer-side {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.toast {
+  min-height: 16px;
+  padding: 0 2px;
+  color: var(--accent);
+}
