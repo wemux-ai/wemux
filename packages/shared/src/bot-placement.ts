@@ -178,6 +178,12 @@ export interface BotPlacementNode {
   allowAgentControl?: boolean
   /** Executor capabilities, e.g. 'code-execution', 'git', 'host.computer'. */
   capabilities?: string[]
+  /** Executor source when this node represents a worker descriptor. */
+  executorSource?: string
+  /** Executor manager flag when this node represents a worker descriptor. */
+  managedBy?: string
+  /** True while a worker is online but temporarily paused for new task intake. */
+  intakePaused?: boolean
   quota?: {
     ok: boolean
     code?: 'quota_exceeded'
@@ -213,10 +219,14 @@ export interface BotPlacementCapabilityRequirements {
 }
 
 export interface ResolveBotDefaultTargetInput {
+  /** Current account, used by the ordinary-execution local worker auto-selection. */
+  ownerUserId?: string
   policy?: BotPlacementPolicyInput | null
   legacyDefaultExecutorId?: string | null
   /** Active P2 `computer_bot_bindings` row, owner-scoped by the caller. */
   activeComputerBinding?: BotComputerBindingInput | null
+  /** Computer-only work items must never be auto-routed to an ordinary executor. */
+  requirements?: BotPlacementCapabilityRequirements
   candidates: readonly BotPlacementNode[]
 }
 
@@ -320,20 +330,70 @@ const isRevokedBinding = (binding: BotComputerBindingInput) => (
   Boolean(binding.revokedAt) || binding.status === 'revoked'
 )
 
+const findCandidateByKind = (
+  candidates: readonly BotPlacementNode[],
+  nodeId: string,
+  kind: BotPlacementNode['kind'],
+): BotPlacementNode | undefined => (
+  candidates.find((item) => item.nodeId === nodeId && item.kind === kind)
+)
+
+const isUsableComputerCandidate = (node: BotPlacementNode): boolean => (
+  node.approvalStatus === 'approved'
+  && node.status === 'online'
+  && node.allowAgentControl === true
+)
+
 const resolveLegacyTarget = (
   legacyDefaultExecutorId: string,
   candidates: readonly BotPlacementNode[],
+  requirements?: BotPlacementCapabilityRequirements,
 ): BotTarget => {
-  const candidate = candidates.find((item) => item.nodeId === legacyDefaultExecutorId)
-  if (candidate?.kind === 'computer') {
+  const computer = findCandidateByKind(candidates, legacyDefaultExecutorId, 'computer')
+  const executor = findCandidateByKind(candidates, legacyDefaultExecutorId, 'executor')
+  if (computer) {
+    // Legacy defaultExecutorId values are ordinary executor bindings (including the
+    // desktop auto-binding). Only use the computer projection when the computer is
+    // actually approved for host control, or when the caller explicitly needs host
+    // capabilities. A pending/revoked computer must keep failing as a computer and
+    // must never be bypassed for computer-only work.
+    if (requirements?.computer) {
+      return { kind: 'computer', computerId: legacyDefaultExecutorId }
+    }
+    if (computer.approvalStatus === 'pending_approval' || computer.status === 'pending_approval') {
+      return executor
+        ? { kind: 'executor', executorId: legacyDefaultExecutorId }
+        : { kind: 'computer', computerId: legacyDefaultExecutorId }
+    }
+    if (computer.approvalStatus === 'approved' && executor && !isUsableComputerCandidate(computer)) {
+      return { kind: 'executor', executorId: legacyDefaultExecutorId }
+    }
     return { kind: 'computer', computerId: legacyDefaultExecutorId }
   }
   return { kind: 'executor', executorId: legacyDefaultExecutorId }
 }
 
+const isAutoSelectableLocalExecutor = (
+  node: BotPlacementNode,
+  ownerUserId: string,
+  requirements?: BotPlacementCapabilityRequirements,
+): boolean => {
+  if (node.kind !== 'executor') return false
+  if (node.ownerUserId !== ownerUserId) return false
+  if (node.status !== 'online' || node.intakePaused === true) return false
+  if (node.executorSource === 'managed-cloud') return false
+  if (node.managedBy === 'vibemux' || node.managedBy === 'wemux') return false
+  if (node.quota && !node.quota.ok) return false
+  if (requirements?.computer) return false
+  if (requirements?.code && !(node.capabilities ?? []).includes('code-execution')) return false
+  if (requirements?.git && !(node.capabilities ?? []).includes('git')) return false
+  return true
+}
+
 /**
  * Resolve the BOT default placement target without checking node availability.
- * Precedence (A1): active P2 bindings > bot_runtime_policies > legacy defaultExecutorId > system default.
+ * Precedence (A1): active P2 bindings > bot_runtime_policies > legacy defaultExecutorId >
+ * online local executor owned by the current user (ordinary work only) > system default.
  * An active P2 binding is a hard override until the P3 binding migration, preserving P2 semantics.
  */
 export const resolveBotDefaultTarget = (input: ResolveBotDefaultTargetInput): BotTargetSelection => {
@@ -368,9 +428,23 @@ export const resolveBotDefaultTarget = (input: ResolveBotDefaultTargetInput): Bo
       }
     }
     return {
-      target: resolveLegacyTarget(legacy, input.candidates),
+      target: resolveLegacyTarget(legacy, input.candidates, input.requirements),
       source: 'bot-default',
       why: `Resolved from legacy agents.config_json.defaultExecutorId (${legacy}).`,
+    }
+  }
+
+  const ownerUserId = trim(input.ownerUserId)
+  if (ownerUserId && !input.requirements?.computer) {
+    const localExecutor = input.candidates.find((node) => (
+      isAutoSelectableLocalExecutor(node, ownerUserId, input.requirements)
+    ))
+    if (localExecutor) {
+      return {
+        target: { kind: 'executor', executorId: localExecutor.nodeId },
+        source: 'system-default',
+        why: `No explicit Bot target; auto-selected online local executor ${localExecutor.nodeId} owned by the current user.`,
+      }
     }
   }
 
@@ -499,7 +573,8 @@ const resolveTargetDecision = (params: {
   if (!targetId) {
     return placementFailure('node_not_found', '目标节点 ID 为空。')
   }
-  const node = input.candidates.find((candidate) => candidate.nodeId === targetId) ?? null
+  const matchingNodes = input.candidates.filter((candidate) => candidate.nodeId === targetId)
+  const node = matchingNodes.find((candidate) => candidate.kind === target.kind) ?? matchingNodes[0] ?? null
   if (!node) {
     return placementFailure('node_not_found', `目标节点不存在或不可见：${targetId}`)
   }
@@ -526,6 +601,9 @@ const resolveTargetDecision = (params: {
   if (node.status !== 'online') {
     if (target.kind === 'computer') {
       return placementFailure('computer_offline', '目标电脑当前离线，无法执行任务。')
+    }
+    if (node.status === 'revoked') {
+      return placementFailure('node_revoked', '目标执行节点已停用或已被撤销。')
     }
     return placementFailure('node_offline', '目标执行节点当前离线。')
   }
@@ -588,7 +666,8 @@ const isTargetAllowedByPolicy = (
 /**
  * Pure BOT placement resolver. No silent fallback to another node: every rejection returns a typed error.
  * Precedence: explicit user > agent request (when allowed) > session affinity > active P2 binding >
- * bot_runtime_policies > legacy defaultExecutorId > cloud-headless system default.
+ * bot_runtime_policies > legacy defaultExecutorId > online local executor (ordinary work) >
+ * cloud-headless system default.
  */
 export const resolveBotPlacement = (input: ResolveBotPlacementInput): BotPlacementResult => {
   const ownerUserId = trim(input.ownerUserId)
@@ -664,9 +743,11 @@ export const resolveBotPlacement = (input: ResolveBotPlacementInput): BotPlaceme
   }
 
   const selection = resolveBotDefaultTarget({
+    ownerUserId,
     policy: input.policy,
     legacyDefaultExecutorId: input.legacyDefaultExecutorId,
     activeComputerBinding: activeBinding,
+    requirements: input.requirements,
     candidates: input.candidates,
   })
   return resolveTargetDecision({

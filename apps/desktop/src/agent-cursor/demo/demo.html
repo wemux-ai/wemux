@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wemux Agent 蓝色光标 · 离线演示</title>
+    <link rel="stylesheet" href="../renderer/cursor-renderer.css" />
+    <link rel="stylesheet" href="./demo.css" />
+  </head>
+  <body>
+    <div class="demo-shell">
+      <header class="demo-header">
+        <div class="demo-badge">离线演示 · 仅模拟，不代表真实设备操作</div>
+        <h1>Wemux Agent 蓝色光标</h1>
+        <p class="demo-sub">
+          同一套真实状态机、坐标映射与光标渲染器；脚本直接注入演示帧（<code>demo: true</code>），不创建真实窗口、不移动真实鼠标。
+        </p>
+      </header>
+
+      <div class="status-bar">
+        <span class="pill" id="phase-pill" data-phase="stopped">已收起</span>
+        <span class="caption" id="caption">准备就绪</span>
+        <span class="clock" id="clock">0.0s / 5.4s</span>
+      </div>
+
+      <main class="stage" aria-label="虚拟双屏桌面">
+        <section class="monitor monitor-left">
+          <div class="monitor-meta">
+            <span class="monitor-name">左副屏</span>
+            <span class="monitor-note">负坐标 (-900, -120) · 2× Retina</span>
+          </div>
+          <div class="screen screen-left" data-display="2">
+            <div class="wallpaper-grid"></div>
+            <div class="fake-window" style="left: 40px; top: 34px; width: 360px; height: 240px">
+              <div class="fake-titlebar">
+                <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                <span class="fake-title">示例文档 · 左副屏</span>
+              </div>
+              <div class="fake-lines">
+                <span style="width: 72%"></span><span style="width: 86%"></span><span style="width: 54%"></span>
+                <span style="width: 78%"></span><span style="width: 38%"></span>
+              </div>
+            </div>
+            <div class="fake-chip" style="left: 505px; top: 285px">屏内 (505, 285)</div>
+            <div class="demo-cursor-root" id="cursor-left"></div>
+          </div>
+          <div class="monitor-foot">640×400 逻辑点 · 窗口截图 920×600 像素 · 点击映射到屏内 (505, 285)</div>
+        </section>
+
+        <section class="monitor monitor-main">
+          <div class="monitor-meta">
+            <span class="monitor-name">主屏</span>
+            <span class="monitor-note">原点 (0, 0) · 2× Retina</span>
+          </div>
+          <div class="screen screen-main" data-display="1">
+            <div class="wallpaper-grid"></div>
+            <div class="fake-window" style="left: 92px; top: 50px; width: 440px; height: 300px">
+              <div class="fake-titlebar">
+                <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+                <span class="fake-title">示例窗口 · 主屏</span>
+              </div>
+              <div class="fake-lines">
+                <span style="width: 64%"></span><span style="width: 82%"></span><span style="width: 70%"></span>
+                <span style="width: 46%"></span><span style="width: 58%"></span><span style="width: 34%"></span>
+              </div>
+            </div>
+            <div class="fake-chip" style="left: 250px; top: 155px">屏内 (250, 155)</div>
+            <div class="fake-chip fake-chip-soft" style="left: 470px; top: 320px">屏内 (470, 320)</div>
+            <div class="demo-cursor-root" id="cursor-main"></div>
+          </div>
+          <div class="monitor-foot">720×440 逻辑点 · 窗口截图 1040×680 像素 · 点击映射到屏内 (250, 155)</div>
+        </section>
+      </main>
+
+      <div class="controls" role="group" aria-label="演示控制">
+        <button id="play" class="primary" type="button">暂停</button>
+        <button data-seek="0" type="button">重播</button>
+        <span class="divider"></span>
+        <button data-seek="0" type="button">移动 0ms</button>
+        <button data-seek="500" type="button">左屏点击 500ms</button>
+        <button data-seek="620" type="button">跨屏点击 620ms</button>
+        <button data-seek="1900" type="button">停止 1900ms</button>
+        <button data-seek="3920" type="button">窗口过期 3920ms</button>
+        <button data-seek="4900" type="button">失联 4900ms</button>
+      </div>
+
+      <section class="panel">
+        <h2>坐标映射（由 <code>geometry.mjs</code> 实际计算）</h2>
+        <div class="table-wrap">
+          <table id="mapping-table">
+            <thead>
+              <tr>
+                <th>场景</th>
+                <th>截图落点 / 截图像素</th>
+                <th>窗口逻辑边界 (DIP)</th>
+                <th>全局逻辑点 (DIP)</th>
+                <th>归属屏幕与屏内坐标</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="footnote">
+          公式：全局 = 窗口原点 + 截图点 × 窗口逻辑尺寸 ÷ 截图尺寸；屏内 = 全局 − 该屏原点。2× Retina、小数缩放、负坐标与多屏都走同一公式；窗口过期、未知、几何变化或停止后不绘制。
+        </p>
+      </section>
+
+      <footer class="footer">
+        演示帧由 <code>node apps/desktop/src/agent-cursor/demo/offline-demo.mjs</code> 生成；生产入口只接受授权 worker 桥的
+        <code>native-action</code> 权威事件，演示事件不会进入生产门禁。说明见 <code>../README.md</code>。
+      </footer>
+    </div>
+
+    <script src="./demo-frames.js"></script>
+    <script src="../renderer/cursor-motion.js"></script>
+    <script src="../renderer/cursor-renderer.js"></script>
+    <script src="./demo-player.js"></script>
+  </body>
+</html>

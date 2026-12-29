@@ -227,7 +227,7 @@ export function RealProductShell({
       className="wemux-desktop-shell wemux-shell-web relative flex h-full min-h-[700px] w-full flex-col text-zinc-100"
       style={{ ...glassVars, backgroundColor: 'transparent' }}
     >
-      {/* macOS 红绿灯：随外壳一起缩放（对齐 Electron main.mjs 的 trafficLightPosition x=16 y=20） */}
+      {/* macOS 红绿灯：随外壳一起缩放（对齐 Electron main.mjs 的 trafficLightPosition x=16 y=12，40px 标题栏居中） */}
       <div className="absolute left-4 top-[13.5px] z-50 flex items-center gap-[9px]">
         <div className="h-[13px] w-[13px] rounded-full bg-[#ff5f57] shadow-[0_0.5px_1px_rgba(0,0,0,0.3),inset_0_0.5px_0_rgba(255,255,255,0.2)]" />
         <div className="h-[13px] w-[13px] rounded-full bg-[#febc2e] shadow-[0_0.5px_1px_rgba(0,0,0,0.3),inset_0_0.5px_0_rgba(255,255,255,0.2)]" />

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: Unified task Timeline entries, task Agent activity metadata, and workspace/transcript navigation callbacks.
- * [OUTPUT]: Filterable task audit view with stable actor avatars plus direct workspace and single-run Transcript navigation.
+ * [INPUT]: Unified task Timeline entries and task Agent activity metadata.
+ * [OUTPUT]: Filterable task audit view with stable actor avatars plus single-run Transcript navigation, without session or workspace jumps.
  * [POS]: Kanban task-detail Timeline presentation; detailed comments and execution controls remain separate sections.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -9,7 +9,6 @@ import {
   AtSign,
   Bot,
   Clock3,
-  ExternalLink,
   FileDiff,
   FilePlus2,
   FolderGit2,
@@ -17,7 +16,7 @@ import {
   MessageSquareText,
   UserRoundCheck,
 } from 'lucide-react'
-import type { Task, Workspace, WorkspaceSession } from '@shared/types'
+import type { Task, Workspace } from '@shared/types'
 
 import { Button } from '../../components/ui/button'
 import type { TaskAgentActivityRecord } from '../../lib/api'
@@ -77,17 +76,13 @@ export function TaskTimeline({
   task,
   activities,
   workspaces,
-  workspaceSessions,
   loading,
-  onOpenWorkspace,
   onOpenAgentActivity,
 }: {
   task: Task
   activities: TaskAgentActivityRecord[]
   workspaces: Workspace[]
-  workspaceSessions: WorkspaceSession[]
   loading: boolean
-  onOpenWorkspace: (workspaceId: string) => void
   onOpenAgentActivity: (activityId: string) => void
 }) {
   const [filter, setFilter] = useState<'all' | TaskTimelineCategory>('all')
@@ -96,8 +91,7 @@ export function TaskTimeline({
     task,
     activities,
     workspaces,
-    workspaceSessions,
-  }), [activities, task, workspaces, workspaceSessions])
+  }), [activities, task, workspaces])
   const activityById = useMemo(
     () => new Map(activities.map((activity) => [activity.id, activity])),
     [activities],
@@ -177,17 +171,6 @@ export function TaskTimeline({
                             className="flex h-6 w-6 items-center justify-center rounded text-zinc-600 hover:bg-zinc-800/70 hover:text-zinc-300"
                           >
                             <MessageSquareText className="h-3 w-3" />
-                          </button>
-                        ) : null}
-                        {entry.workspaceId ? (
-                          <button
-                            type="button"
-                            title="打开工作区"
-                            aria-label="打开工作区"
-                            onClick={() => onOpenWorkspace(entry.workspaceId!)}
-                            className="flex h-6 w-6 items-center justify-center rounded text-zinc-600 hover:bg-zinc-800/70 hover:text-zinc-300"
-                          >
-                            <ExternalLink className="h-3 w-3" />
                           </button>
                         ) : null}
                       </div>

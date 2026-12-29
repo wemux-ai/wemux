@@ -1,10 +1,10 @@
 /**
- * [INPUT]: Task creator/comments/history, task-scoped Agent activities, TaskRun history, and bound workspace sessions.
- * [OUTPUT]: A deterministic collaboration Timeline projection with explicit workspace/task context and without delivery or acceptance semantics.
+ * [INPUT]: Task creator/comments/history, task-scoped Agent activities, and TaskRun history.
+ * [OUTPUT]: A deterministic collaboration Timeline projection with explicit workspace/task context, without session controls, delivery, or acceptance semantics.
  * [POS]: Pure task-detail view-model builder; mutation and persistence remain owned by server task/runtime services.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import type { Task, Workspace, WorkspaceSession } from '@shared/types'
+import type { Task, Workspace } from '@shared/types'
 
 import type { TaskAgentActivityRecord } from '../../lib/api'
 
@@ -44,7 +44,6 @@ export interface TaskTimelineEntry {
   activityId?: string
   activityLabel?: string
   workspaceId?: string
-  workspaceSessionId?: string
 }
 
 const isDeliveryComment = (comment: Task['comments'][number]) => (
@@ -265,7 +264,6 @@ const buildWorkspaceRunEntries = (
       title: `工作区「${workspaceName}」已加入执行队列`,
       detail: [taskLabel, branch ? `起始分支 ${branch}` : undefined].filter(Boolean).join(' · '),
       workspaceId: run.workspaceId,
-      workspaceSessionId: run.workspaceSessionId,
     }]
 
     if (run.status === 'queued' || run.status === 'draft' || run.status === 'planned') return entries
@@ -288,33 +286,8 @@ const buildWorkspaceRunEntries = (
         ? [taskLabel, filesChanged.slice(0, 5).join('、')].filter(Boolean).join(' · ')
         : taskLabel,
       workspaceId: run.workspaceId,
-      workspaceSessionId: run.workspaceSessionId,
     })
     return entries
-  })
-}
-
-const buildWorkspaceWaitingEntries = (
-  task: Task,
-  sessions: WorkspaceSession[],
-  workspaces: Workspace[],
-): TaskTimelineEntry[] => {
-  const workspaceIds = new Set(task.executionHistory.map((run) => run.workspaceId).filter(Boolean))
-  const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]))
-  return sessions.flatMap((session) => {
-    if (session.runtimeStatus !== 'waiting') return []
-    if (!workspaceIds.has(session.workspaceId) && !task.executionHistory.some((run) => run.workspaceSessionId === session.id)) return []
-    const workspaceName = workspaceById.get(session.workspaceId)?.name || '工作区'
-    return [{
-      id: `workspace-session:${session.id}:waiting`,
-      category: 'workspace' as const,
-      kind: 'workspace_waiting' as const,
-      at: session.lastRuntimeEventAt || session.updatedAt,
-      title: `工作区「${workspaceName}」会话正在等待`,
-      detail: `任务「${task.title}」`,
-      workspaceId: session.workspaceId,
-      workspaceSessionId: session.id,
-    }]
   })
 }
 
@@ -322,14 +295,12 @@ export const buildTaskTimelineEntries = (params: {
   task: Task
   activities: TaskAgentActivityRecord[]
   workspaces: Workspace[]
-  workspaceSessions: WorkspaceSession[]
 }) => [
   buildCreatedEntry(params.task),
   ...buildAssignmentEntries(params.task),
   ...buildCommentEntries(params.task),
   ...buildAgentActivityEntries(params.task, params.activities),
   ...buildWorkspaceRunEntries(params.task, params.workspaces),
-  ...buildWorkspaceWaitingEntries(params.task, params.workspaceSessions, params.workspaces),
 ].sort((left, right) => (
   right.at.localeCompare(left.at)
   || left.id.localeCompare(right.id)

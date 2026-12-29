@@ -109,10 +109,14 @@ export const buildRuntimeTargetOptions = (params: {
   })
 
   const computerIds = new Set<string>()
+  const availableComputerIds = new Set<string>()
   for (const computer of candidates.computers) {
     computerIds.add(computer.id)
     const executor = candidates.executorByComputerId.get(computer.id) ?? null
     const state = computerRuntimeTargetState(computer, executor)
+    if (state === 'available') {
+      availableComputerIds.add(computer.id)
+    }
     options.push({
       target: { kind: 'computer', computerId: computer.id },
       label: computer.name,
@@ -129,7 +133,7 @@ export const buildRuntimeTargetOptions = (params: {
   }
 
   for (const executor of candidates.visibleExecutors) {
-    if (computerIds.has(executor.executorId)) {
+    if (computerIds.has(executor.executorId) && availableComputerIds.has(executor.executorId)) {
       continue
     }
     const state = executorRuntimeTargetState(executor)
@@ -172,10 +176,8 @@ const toBotPlacementExecutorStatus = (
 
 export const buildBotPlacementNodes = (candidates: PlacementCandidateSet): BotPlacementNode[] => {
   const nodes: BotPlacementNode[] = []
-  const computerIds = new Set<string>()
 
   for (const computer of candidates.computers) {
-    computerIds.add(computer.id)
     const executor = candidates.executorByComputerId.get(computer.id) ?? null
     const status: BotPlacementNode['status'] = computer.approvalStatus === 'revoked'
       ? 'revoked'
@@ -198,9 +200,11 @@ export const buildBotPlacementNodes = (candidates: PlacementCandidateSet): BotPl
   }
 
   for (const executor of candidates.visibleExecutors) {
-    if (computerIds.has(executor.executorId)) {
-      continue
-    }
+    // Executor and computer records share the executor id, but represent different
+    // capabilities. Keep the executor projection even when a pending/revoked computer
+    // record exists, so ordinary work can run on an eligible online worker without
+    // treating the computer as approved for host control.
+    const intakePaused = (executor as { intakePaused?: boolean }).intakePaused === true
     nodes.push({
       nodeId: executor.executorId,
       kind: 'executor',
@@ -209,6 +213,9 @@ export const buildBotPlacementNodes = (candidates: PlacementCandidateSet): BotPl
       visibility: executor.visibility,
       status: toBotPlacementExecutorStatus(executor.status),
       ...(executor.capabilities ? { capabilities: executor.capabilities } : {}),
+      ...(executor.executorSource ? { executorSource: executor.executorSource } : {}),
+      ...(executor.managedBy ? { managedBy: executor.managedBy } : {}),
+      ...(intakePaused ? { intakePaused: true } : {}),
     })
   }
 
@@ -216,10 +223,11 @@ export const buildBotPlacementNodes = (candidates: PlacementCandidateSet): BotPl
 }
 
 export const pickFirstOnlineLocalExecutorId = (
-  visibleExecutors: ReadonlyArray<Pick<ExecutorDescriptor, 'executorId' | 'status' | 'executorSource' | 'managedBy'>>,
+  visibleExecutors: ReadonlyArray<Pick<ExecutorDescriptor, 'executorId' | 'status' | 'executorSource' | 'managedBy'> & { intakePaused?: boolean }>,
 ): string | null => {
   const match = visibleExecutors.find((executor) => (
     executor.status === 'online'
+    && executor.intakePaused !== true
     && executor.executorSource !== 'managed-cloud'
     && executor.managedBy !== 'vibemux'
     && executor.managedBy !== 'wemux'

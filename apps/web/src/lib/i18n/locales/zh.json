@@ -30,6 +30,11 @@
     "previousImage": "上一张",
     "nextImage": "下一张"
   },
+  "history": {
+    "label": "页面历史导航",
+    "back": "后退",
+    "forward": "前进"
+  },
   "nav": {
     "home": "首页",
     "dashboard": "仪表盘",
@@ -423,7 +428,11 @@
     },
     "projects.scope.workspace": "协作区",
     "projects.scope.private": "私人",
-    "projects.scope.sharedWithMe": "共享给我"
+    "projects.scope.sharedWithMe": "共享给我",
+    "railIdentity": "Bot 与工作区",
+    "railNavigation": "主要导航",
+    "railTools": "工具与账户",
+    "more": "更多"
   },
   "header": {
     "sync": "同步",

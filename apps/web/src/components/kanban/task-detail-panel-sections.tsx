@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Task-detail view models, assignee/mention options, Agent activity, and UI callbacks.
- * [OUTPUT]: Flat task hero, Agent activity, workspace, subtask, and threaded Markdown comments with dispatch preview, live Agent status, and linked run details.
+ * [OUTPUT]: Flat task hero, Agent activity, workspace result cards with independent management and no session controls, subtasks, and threaded Markdown comments.
  * [POS]: Presentational and local-interaction sections for the Kanban task-detail drawer.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -102,7 +102,6 @@ interface TaskDetailWorkspaceSectionProps {
   loading: boolean
   busy: boolean
   onCreateWorkspace: () => void
-  onOpenWorkspaceSession: (workspaceId: string, workspaceSessionId?: string) => void
   onArchiveWorkspace: (workspace: Workspace, archived: boolean) => Promise<void>
   onDeleteWorkspace: (workspace: Workspace) => Promise<void>
 }
@@ -496,7 +495,6 @@ export function TaskDetailWorkspaceSection({
   loading,
   busy,
   onCreateWorkspace,
-  onOpenWorkspaceSession,
   onArchiveWorkspace,
   onDeleteWorkspace,
 }: TaskDetailWorkspaceSectionProps) {
@@ -527,7 +525,7 @@ export function TaskDetailWorkspaceSection({
     <section className="space-y-3">
       <div className="flex items-center justify-between border-b border-zinc-800/40 pb-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">工作区</h3>
+          <h3 className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">工作区结果</h3>
           {pullRequestSummary.totalCount > 0 ? (
             pullRequestSummary.totalCount === 1 && pullRequestSummary.latestDisplay ? (
               <TaskPullRequestBadge
@@ -604,12 +602,10 @@ export function TaskDetailWorkspaceSection({
             <WorkspaceListCard
               item={item}
               selected={isSelected}
+              hideSessions
               projectPullRequests={projectPullRequests}
               githubResourceBindings={projectPullRequestBindings}
-              onSelect={() => onOpenWorkspaceSession(workspace.id)}
-              onSelectWorkspaceSessionTarget={({ workspaceId, workspaceSessionId }) => {
-                onOpenWorkspaceSession(workspaceId, workspaceSessionId)
-              }}
+              onSelect={() => {}}
             />
 
             <div className="flex min-h-7 items-center justify-between gap-2 px-1">
@@ -626,17 +622,6 @@ export function TaskDetailWorkspaceSection({
               </div>
 
               <div className="flex min-w-0 items-center justify-end gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onOpenWorkspaceSession(workspace.id)}
-                  className="h-6 gap-1 rounded-md px-2 text-[11px] text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100"
-                >
-                  <PlayCircle className="h-3 w-3" />
-                  打开
-                </Button>
-
                 {workspace.source === 'manual' ? (
                   <Button
                     type="button"

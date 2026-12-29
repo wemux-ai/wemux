@@ -1501,6 +1501,7 @@ function WorkspaceListCardInner({
   draggedWorkspaceItem,
   workspaceDropTarget,
   showProjectName = false,
+  hideSessions = false,
   onDropPreviewDragOver,
   onDropPreviewDrop,
 }: {
@@ -1542,6 +1543,7 @@ function WorkspaceListCardInner({
     position: WorkspaceListDropPosition
   } | null
   showProjectName?: boolean
+  hideSessions?: boolean
   onDropPreviewDragOver?: DropPreviewDragHandler
   onDropPreviewDrop?: DropPreviewDragHandler
 }) {
@@ -1589,10 +1591,12 @@ function WorkspaceListCardInner({
   const displayStatusMeta = WORKSPACE_LIST_STATUS_META[displayStatus]
   const hasActionMeta = terminalOpen
     || Boolean(environmentBadge)
-    || displayStatus !== 'idle'
-    || item.runningCount > 0
-    || item.unreadCount > 0
-    || item.errorCount > 0
+    || (!hideSessions && (
+      displayStatus !== 'idle'
+      || item.runningCount > 0
+      || item.unreadCount > 0
+      || item.errorCount > 0
+    ))
     || Boolean(pullRequestDisplay)
     || Boolean(railwayDeploymentDisplay)
     || previewPorts.length > 0
@@ -1713,6 +1717,10 @@ function WorkspaceListCardInner({
       return
     }
 
+    if (hideSessions) {
+      return
+    }
+
     const defaultSessionTarget = resolveWorkspaceListItemDefaultSessionTarget(item)
     if (defaultSessionTarget && onSelectWorkspaceSessionTarget) {
       onSelectWorkspaceSessionTarget(defaultSessionTarget)
@@ -1754,10 +1762,12 @@ function WorkspaceListCardInner({
           onClick={handleClick}
           className={cn(
             'relative block w-full min-w-0 max-w-full overflow-hidden rounded-lg border px-2.5 py-2 text-left transition-all duration-200 ease-out',
-            draggable && 'cursor-grab active:cursor-grabbing',
-            selected
-              ? 'border-zinc-500 bg-zinc-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_8px_rgba(255,255,255,0.05)] ring-1 ring-zinc-600/50'
-              : 'border-zinc-800 bg-transparent hover:border-zinc-700 hover:bg-zinc-950/70',
+            draggable && !hideSessions && 'cursor-grab active:cursor-grabbing',
+            hideSessions
+              ? 'cursor-default border-zinc-800 bg-transparent'
+              : selected
+                ? 'border-zinc-500 bg-zinc-800/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_8px_rgba(255,255,255,0.05)] ring-1 ring-zinc-600/50'
+                : 'border-zinc-800 bg-transparent hover:border-zinc-700 hover:bg-zinc-950/70',
           )}
         >
           <div className="flex min-w-0 items-start gap-2">
@@ -1797,7 +1807,7 @@ function WorkspaceListCardInner({
             </div>
           </div>
 
-          {item.sessionPreviews.length > 0 ? (
+          {!hideSessions && item.sessionPreviews.length > 0 ? (
             <div className="mt-2 flex flex-col gap-1 border-t border-zinc-900/80 pt-1.5">
               {displayedSessionPreviews.map((session) => (
                 <span
@@ -1933,7 +1943,7 @@ function WorkspaceListCardInner({
             })}
             <TaskPullRequestBadge display={pullRequestDisplay} compact />
             <RailwayDeploymentBadge display={railwayDeploymentDisplay} compact />
-            {displayStatus !== 'idle' && !(displayStatus === 'running' && item.runningCount > 0) ? (
+            {!hideSessions && displayStatus !== 'idle' && !(displayStatus === 'running' && item.runningCount > 0) ? (
               <span
                 className={cn(
                   'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
@@ -1943,7 +1953,7 @@ function WorkspaceListCardInner({
                 {t(displayStatusMeta.labelKey, { defaultValue: displayStatusMeta.defaultValue })}
               </span>
             ) : null}
-            {item.runningCount > 0 && (
+            {!hideSessions && item.runningCount > 0 && (
               <span
                 data-workspace-session-target="running"
                 className="rounded-md bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
@@ -1951,7 +1961,7 @@ function WorkspaceListCardInner({
                 {t('workspace.page.runningCount', { count: item.runningCount })}
               </span>
             )}
-            {item.unreadCount > 0 && (
+            {!hideSessions && item.unreadCount > 0 && (
               <span
                 data-workspace-session-target="unread"
                 className="rounded-md bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300"
@@ -1959,7 +1969,7 @@ function WorkspaceListCardInner({
                 {t('workspace.page.attentionCount', { count: item.unreadCount })}
               </span>
             )}
-            {item.errorCount > 0 && (
+            {!hideSessions && item.errorCount > 0 && (
               <span
                 data-workspace-session-target="error"
                 className="rounded-md bg-orange-500/10 px-1.5 py-0.5 text-[10px] font-medium text-orange-300"
@@ -1999,6 +2009,7 @@ export const WorkspaceListCard = memo(WorkspaceListCardInner, (previous, next) =
   && previous.draggedWorkspaceItem === next.draggedWorkspaceItem
   && previous.workspaceDropTarget === next.workspaceDropTarget
   && previous.showProjectName === next.showProjectName
+  && previous.hideSessions === next.hideSessions
 ))
 
 function WorkspaceListDropPreviewSlot({

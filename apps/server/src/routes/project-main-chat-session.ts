@@ -322,6 +322,25 @@ export const getChatSessionById = (state: AppState, sessionId?: string) => {
 }
 
 
+export const coalesceEnsureDefaultChatSession = <T>(
+  inFlight: Map<string, Promise<T>>,
+  key: string,
+  task: () => Promise<T>,
+): Promise<T> => {
+  const existing = inFlight.get(key)
+  if (existing) {
+    return existing
+  }
+
+  const pending = task().finally(() => {
+    if (inFlight.get(key) === pending) {
+      inFlight.delete(key)
+    }
+  })
+  inFlight.set(key, pending)
+  return pending
+}
+
 export const ensureDefaultCustomAgentChatSession = (params: {
   state: AppState
   agentId: string
