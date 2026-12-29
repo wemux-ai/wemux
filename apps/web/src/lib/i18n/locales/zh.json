@@ -428,7 +428,11 @@
     },
     "projects.scope.workspace": "协作区",
     "projects.scope.private": "私人",
-    "projects.scope.sharedWithMe": "共享给我"
+    "projects.scope.sharedWithMe": "共享给我",
+    "railIdentity": "Bot 与工作区",
+    "railNavigation": "主要导航",
+    "railTools": "工具与账户",
+    "more": "更多"
   },
   "header": {
     "sync": "同步",

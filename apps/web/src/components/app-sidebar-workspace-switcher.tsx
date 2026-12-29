@@ -1,4 +1,9 @@
-import { Check, ChevronsUpDown, Plus, Settings2 } from 'lucide-react'
+// [INPUT]: Current collaboration workspace, signed-in user, available workspaces and switcher callbacks.
+// [OUTPUT]: Workspace/organisation switcher; in the Mac rail the collapsed trigger shows an existing workspace image as-is or the original nav-color organization line icon, with org switching, creation and management still in the menu.
+// [POS]: Shared workspace menu consumed by AppSidebar (expanded/mobile) and AppSidebarRail (collapsed).
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
+import { Building2, Check, ChevronsUpDown, Plus, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import type { User } from '../lib/auth-context'
 import { type CollaborationWorkspace, resolveMediaUrl } from '../lib/api'
@@ -60,7 +65,10 @@ export function AppSidebarWorkspaceSwitcher({
   const title = currentWorkspace?.name || `${user?.name || '我的'} 的组织`
   const currentWorkspaceMeta = currentWorkspace?.description?.trim() || DEFAULT_ORG_META
   const showDefaultBadge = currentWorkspaceMeta === DEFAULT_ORG_META
-  const triggerAvatarSize = compact ? 28 : (railCompact && collapsed ? 24 : 22)
+  const isRailTile = railCompact && collapsed && !compact
+  const currentWorkspaceAvatarUrl = resolveMediaUrl(currentWorkspace?.avatarUrl)
+  const showRailOrganizationIcon = isRailTile && !currentWorkspaceAvatarUrl
+  const triggerAvatarSize = compact ? 28 : (isRailTile ? 28 : 22)
   const itemAvatarSize = compact ? 36 : 22
 
   const handleCreateWorkspace = async () => {
@@ -96,23 +104,34 @@ export function AppSidebarWorkspaceSwitcher({
                   : "h-8 w-full justify-start gap-1.5 rounded-md px-1 text-left",
             )}
             title={title}
+            aria-label={collapsed ? `切换组织：${title}` : undefined}
             data-testid="sidebar-workspace-switcher"
+            data-active-tile={isRailTile ? 'true' : 'false'}
           >
-            <Avatar
-              className={cn(
-                "shrink-0 border border-zinc-800 bg-zinc-900",
-                compact ? "rounded-lg" : "rounded-md",
-              )}
-              style={{ width: triggerAvatarSize, height: triggerAvatarSize }}
-            >
-              <AvatarImage src={resolveMediaUrl(currentWorkspace?.avatarUrl)} />
-              <AvatarFallback className={cn(
-                "bg-zinc-900 font-semibold text-zinc-100",
-                compact ? "rounded-lg text-[11px]" : "rounded-md text-[10px]",
-              )}>
-                {getWorkspaceInitials(currentWorkspace?.name || user?.name || 'WS')}
-              </AvatarFallback>
-            </Avatar>
+            {showRailOrganizationIcon ? (
+              <Building2
+                size={20}
+                strokeWidth={1.75}
+                className="size-5 shrink-0 text-zinc-400"
+                aria-hidden="true"
+              />
+            ) : (
+              <Avatar
+                className={cn(
+                  "shrink-0 border border-zinc-800 bg-zinc-900",
+                  compact ? "rounded-lg" : "rounded-md",
+                )}
+                style={{ width: triggerAvatarSize, height: triggerAvatarSize }}
+              >
+                <AvatarImage src={currentWorkspaceAvatarUrl} />
+                <AvatarFallback className={cn(
+                  "bg-zinc-900 font-semibold text-zinc-100",
+                  compact ? "rounded-lg text-[11px]" : "rounded-md text-[10px]",
+                )}>
+                  {getWorkspaceInitials(currentWorkspace?.name || user?.name || 'WS')}
+                </AvatarFallback>
+              </Avatar>
+            )}
             {!collapsed ? (
               <>
                 <div className="min-w-0 flex-1 text-left">

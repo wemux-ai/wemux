@@ -1,5 +1,5 @@
 // [INPUT]: Whether the collapsed desktop rail is rendered inside the native Mac shell.
-// [OUTPUT]: Shared compact-rail metrics and Tailwind class tokens (Mac: 52px rail, 36px targets, 40px rhythm; web desktop keeps 64px/40px).
+// [OUTPUT]: Shared compact-rail metrics and Tailwind class tokens (Mac: 52px rail, 36px targets, 40px rhythm, 20px icons at 1.75 stroke; web desktop keeps 64px/40px).
 // [POS]: Pure layout tokens consumed by AppSidebar and AppSidebarRail.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -11,10 +11,15 @@ export type SidebarRailLayout = {
   asideClassName: string
   panelClassName: string
   targetSizeClassName: string
-  topGroupClassName: string
+  clusterClassName: string
   scrollListClassName: string
   footerClassName: string
   iconSize: number
+  iconStrokeWidth: number
+  iconClassName: string
+  /** Bot identity glyph has more built-in padding in its 24px viewBox, so it gets +2px for optical parity. */
+  botIconSize: number
+  botIconClassName: string
 }
 
 export const getSidebarRailLayout = (isMacNative: boolean): SidebarRailLayout => {
@@ -25,12 +30,18 @@ export const getSidebarRailLayout = (isMacNative: boolean): SidebarRailLayout =>
       gapPx: 4,
       rhythmPx: 40,
       asideClassName: 'w-[52px] min-w-[52px] max-w-[52px]',
-      panelClassName: 'px-2 pb-2',
+      // The 40px drag strip above replaces top padding so the first target starts
+      // on the same line as the main content frame, right below the window controls.
+      panelClassName: 'pb-2',
       targetSizeClassName: 'h-9 w-9',
-      topGroupClassName: 'gap-1 pt-1',
-      scrollListClassName: 'gap-1 pb-3 pt-2',
-      footerClassName: 'gap-1',
-      iconSize: 17,
+      clusterClassName: 'gap-1',
+      scrollListClassName: 'gap-1 pb-2 pt-3',
+      footerClassName: 'gap-0.5',
+      iconSize: 20,
+      iconStrokeWidth: 1.75,
+      iconClassName: 'size-5',
+      botIconSize: 22,
+      botIconClassName: 'size-[22px]',
     }
   }
 
@@ -40,11 +51,15 @@ export const getSidebarRailLayout = (isMacNative: boolean): SidebarRailLayout =>
     gapPx: 8,
     rhythmPx: 48,
     asideClassName: 'w-16 min-w-16 max-w-16',
-    panelClassName: 'px-2 py-3',
+    panelClassName: 'pb-3 pt-3',
     targetSizeClassName: 'h-10 w-10',
-    topGroupClassName: 'gap-2',
-    scrollListClassName: 'gap-2 py-3',
+    clusterClassName: 'gap-2',
+    scrollListClassName: 'gap-2 pb-3 pt-3',
     footerClassName: 'gap-1',
-    iconSize: 16,
+    iconSize: 20,
+    iconStrokeWidth: 1.75,
+    iconClassName: 'size-5',
+    botIconSize: 22,
+    botIconClassName: 'size-[22px]',
   }
 }

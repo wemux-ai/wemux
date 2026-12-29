@@ -2332,7 +2332,8 @@ const openMainWindow = (target, { fallback = null } = {}) => {
       icon: windowIcon,
       backgroundColor: isMac ? '#00000000' : '#09090b',
       titleBarStyle: isMac ? 'hiddenInset' : 'default',
-      trafficLightPosition: isMac ? { x: 16, y: 20 } : undefined,
+      // Centre the 12px controls on the 40px titlebar row (y 14..26 -> centre 20) so back/forward/tabs align with them.
+      trafficLightPosition: isMac ? { x: 16, y: 12 } : undefined,
       vibrancy: isMac ? 'sidebar' : undefined,
       visualEffectState: isMac ? 'active' : undefined,
       webPreferences: {

@@ -428,7 +428,11 @@
     },
     "projects.scope.workspace": "Workspace",
     "projects.scope.private": "Private",
-    "projects.scope.sharedWithMe": "Shared with me"
+    "projects.scope.sharedWithMe": "Shared with me",
+    "railIdentity": "Bot and workspace",
+    "railNavigation": "Primary navigation",
+    "railTools": "Tools and account",
+    "more": "More"
   },
   "header": {
     "sync": "Sync",
