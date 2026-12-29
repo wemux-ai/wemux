@@ -1,0 +1,229 @@
+/* Wemux Agent cursor overlay surface. Transparent, pointer-events none, no external assets. */
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.wac-root {
+  --wac-blue: #2f8cff;
+  --wac-blue-deep: #176ce5;
+  --wac-ripple: 520ms;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  color: var(--wac-blue);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+.wac-root[data-visible="false"] {
+  display: none;
+}
+
+.wac-ripples,
+.wac-pointer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.wac-pointer {
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.wac-pointer[data-visible="false"] {
+  display: none;
+}
+
+/* Soft blue wake appears only while the cursor is actually moving. */
+.wac-wake {
+  position: absolute;
+  left: -15px;
+  top: -13px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(47, 140, 255, 0.34) 0%, rgba(47, 140, 255, 0.12) 40%, rgba(47, 140, 255, 0) 70%);
+  opacity: 0;
+  transform: scale(0.72);
+  transition: opacity 130ms ease-out;
+}
+
+.wac-root[data-phase="moving"] .wac-wake {
+  opacity: 1;
+  animation: wac-wake-pulse 760ms ease-in-out infinite alternate;
+}
+
+.wac-root[data-phase="clicking"] .wac-wake {
+  opacity: 0.55;
+  transform: scale(0.9);
+}
+
+@keyframes wac-wake-pulse {
+  from {
+    transform: scale(0.74);
+    opacity: 0.58;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+.wac-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 36px;
+  overflow: visible;
+  transform-origin: 1.5px 1.5px;
+  filter: drop-shadow(0 2px 3px rgba(4, 22, 56, 0.42));
+  transition: transform 96ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.wac-root[data-phase="clicking"] .wac-arrow {
+  transform: scale(0.82);
+}
+
+.wac-root[data-phase="resting"] .wac-arrow,
+.wac-root[data-phase="moving"] .wac-arrow {
+  transform: scale(1);
+}
+
+.wac-label {
+  position: absolute;
+  left: 19px;
+  top: 23px;
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px 3px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #3b97ff 0%, #1f7bf0 100%);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  box-shadow: 0 3px 10px rgba(7, 35, 92, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  opacity: 0.94;
+  transition: opacity 130ms ease-out;
+}
+
+.wac-root[data-phase="resting"] .wac-label {
+  opacity: 0.78;
+}
+
+.wac-pointer[data-flip-x="true"] .wac-label {
+  left: auto;
+  right: 19px;
+}
+
+.wac-pointer[data-flip-y="true"] .wac-label {
+  top: auto;
+  bottom: 23px;
+}
+
+/* Click ripple: a crisp blue ring plus a short core flash, anchored exactly on the click point. */
+.wac-ripple {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.wac-ripple::before {
+  content: "";
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid rgba(47, 140, 255, 0.96);
+  background: rgba(47, 140, 255, 0.18);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 14px rgba(47, 140, 255, 0.45);
+  animation: wac-ripple-ring var(--wac-ripple) cubic-bezier(0.16, 0.84, 0.3, 1) forwards;
+  animation-delay: var(--wac-ripple-delay, 0ms);
+}
+
+.wac-ripple::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(47, 140, 255, 0.58);
+  animation: wac-ripple-core var(--wac-ripple) ease-out forwards;
+  animation-delay: var(--wac-ripple-delay, 0ms);
+}
+
+@keyframes wac-ripple-ring {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.96;
+  }
+  55% {
+    opacity: 0.62;
+  }
+  100% {
+    transform: scale(3.1);
+    opacity: 0;
+  }
+}
+
+@keyframes wac-ripple-core {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wac-wake {
+    transition: none;
+  }
+
+  .wac-root[data-phase="moving"] .wac-wake {
+    animation: none;
+    opacity: 0.5;
+    transform: scale(0.88);
+  }
+
+  .wac-arrow {
+    transition: none;
+  }
+
+  .wac-ripple::before {
+    animation-duration: 260ms;
+  }
+
+  .wac-ripple::after {
+    animation-duration: 180ms;
+  }
+}
