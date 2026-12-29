@@ -332,6 +332,164 @@ test('ensureDesktopLocalNodeOnline emits the online event only after executor on
   })
 })
 
+test('ensureDesktopLocalNodeOnline keeps the paired binding retryable when executor listing fails', async () => {
+  const invoked: string[] = []
+  let pairingCodeRequests = 0
+  let agentRequests = 0
+  await withMockDesktop({
+    nativeInvoke: async (command) => {
+      invoked.push(command)
+      if (command === 'ensure_local_worker') {
+        return { running: true, paired: true, port: 48100, executorId: 'exec-local', reason: null }
+      }
+      if (command === 'pair_local_worker') {
+        return { ok: true, executorId: 'exec-replacement' }
+      }
+      return null
+    },
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/control-plane/executors')) {
+        throw new Error('executor list failed')
+      }
+      if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+        pairingCodeRequests += 1
+        return jsonResponse({ pairingCode: { pairingCode: 'ABCD1234', visibility: 'private' } })
+      }
+      if (url.endsWith('/api/agents') || url.includes('/api/agents/')) {
+        agentRequests += 1
+        return jsonResponse({ message: 'must not bind' }, 500)
+      }
+      return jsonResponse({ message: 'unexpected' }, 500)
+    },
+  }, async (events) => {
+    const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0 })
+    assert.deepEqual(result, {
+      ok: false,
+      executorId: 'exec-local',
+      online: false,
+      retryable: true,
+      error: 'executor_list_unavailable',
+    })
+    assert.deepEqual(invoked, ['ensure_local_worker'])
+    assert.equal(pairingCodeRequests, 0)
+    assert.equal(agentRequests, 0)
+    assert.deepEqual(events, [])
+  })
+})
+
+test('ensureDesktopLocalNodeOnline reuses the original node after executor listing recovers', async () => {
+  const invoked: string[] = []
+  const primary = agent('')
+  let listCalls = 0
+  let listShouldFail = true
+  let pairingCodeRequests = 0
+  await withMockDesktop({
+    nativeInvoke: async (command) => {
+      invoked.push(command)
+      if (command === 'ensure_local_worker') {
+        return { running: true, paired: true, port: 48100, executorId: 'exec-local', reason: null }
+      }
+      if (command === 'pair_local_worker') {
+        return { ok: true, executorId: 'exec-replacement' }
+      }
+      return null
+    },
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/control-plane/executors')) {
+        listCalls += 1
+        if (listShouldFail) {
+          throw new Error('executor list failed')
+        }
+        return jsonResponse({ executors: [executor({ executorId: 'exec-local', status: 'online' })] })
+      }
+      if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+        pairingCodeRequests += 1
+        return jsonResponse({ pairingCode: { pairingCode: 'ABCD1234', visibility: 'private' } })
+      }
+      if (url.endsWith('/api/agents')) {
+        return jsonResponse({ agents: [primary], primaryAgentId: primary.id })
+      }
+      if (url.endsWith(`/api/agents/${primary.id}`) && init?.method === 'PUT') {
+        return jsonResponse({ agent: { ...primary, config: JSON.parse(String(init.body)).config } })
+      }
+      return jsonResponse({ message: 'unexpected' }, 500)
+    },
+  }, async (events) => {
+    const first = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0 })
+    assert.deepEqual(first, {
+      ok: false,
+      executorId: 'exec-local',
+      online: false,
+      retryable: true,
+      error: 'executor_list_unavailable',
+    })
+    assert.deepEqual(events, [])
+    assert.deepEqual(invoked, ['ensure_local_worker'])
+
+    listShouldFail = false
+    const second = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0 })
+    assert.deepEqual(second, {
+      ok: true,
+      executorId: 'exec-local',
+      online: true,
+      boundBotId: primary.id,
+    })
+    assert.equal(pairingCodeRequests, 0)
+    assert.equal(invoked.some((command) => command === 'pair_local_worker'), false)
+    assert.equal(invoked.filter((command) => command === 'ensure_local_worker').length, 2)
+    assert.equal(events.includes('wemux:desktop-local-node-online'), true)
+    assert.equal(listCalls, 2)
+  })
+})
+
+test('ensureDesktopLocalNodeOnline still pairs a truly unpaired worker on first open', async () => {
+  const invoked: Array<{ command: string; args?: Record<string, unknown> }> = []
+  let pairingCodeRequests = 0
+  let listCalls = 0
+  await withMockDesktop({
+    nativeInvoke: async (command, args) => {
+      invoked.push({ command, args })
+      if (command === 'ensure_local_worker') {
+        return { running: true, paired: false, port: 48100, reason: 'pairing_required' }
+      }
+      if (command === 'pair_local_worker') {
+        return { ok: true, executorId: 'exec-local' }
+      }
+      return null
+    },
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/control-plane/executors')) {
+        listCalls += 1
+        if (listCalls === 1) {
+          throw new Error('executor list failed')
+        }
+        return jsonResponse({ executors: [executor({ executorId: 'exec-local', status: 'online' })] })
+      }
+      if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+        pairingCodeRequests += 1
+        return jsonResponse({ pairingCode: { pairingCode: 'ABCD1234', visibility: 'private' } })
+      }
+      if (url.endsWith('/api/agents')) {
+        return jsonResponse({ agents: [], primaryAgentId: null })
+      }
+      return jsonResponse({ message: 'unexpected' }, 500)
+    },
+  }, async (events) => {
+    const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 2, waitDelayMs: 0 })
+    const pairCall = invoked.find((call) => call.command === 'pair_local_worker')
+    assert.equal(result.ok, true)
+    assert.equal(result.executorId, 'exec-local')
+    assert.equal(result.online, true)
+    assert.equal(pairingCodeRequests, 1)
+    assert.equal(invoked.filter((call) => call.command === 'pair_local_worker').length, 1)
+    assert.equal(pairCall?.args?.pairingCode, 'ABCD1234')
+    assert.equal(events.includes('wemux:desktop-local-node-online'), true)
+  })
+})
+
 test('primary Bot default executor binding only fills empty bindings', () => {
   assert.equal(shouldBindPrimaryBotDefaultExecutor(agent('')), true)
   assert.equal(shouldBindPrimaryBotDefaultExecutor(agent('exec-existing')), false)

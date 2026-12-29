@@ -87,17 +87,23 @@ const waitForOnlineExecutor = async (
   loadExecutors: () => Promise<ExecutorRecord[]>,
   attempts = 20,
   delayMs = 500,
-): Promise<boolean> => {
+): Promise<{ online: boolean; listUnavailable: boolean }> => {
+  let observedExecutorList = false
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const executors = await loadExecutors().catch(() => [])
-    if (executors.some((executor) => executor.executorId === executorId && executor.status === 'online')) {
-      return true
+    try {
+      const executors = await loadExecutors()
+      observedExecutorList = true
+      if (executors.some((executor) => executor.executorId === executorId && executor.status === 'online')) {
+        return { online: true, listUnavailable: false }
+      }
+    } catch {
+      // A failed list read is not evidence the node is offline; keep retrying below.
     }
     if (attempt < attempts - 1 && delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
     }
   }
-  return false
+  return { online: false, listUnavailable: !observedExecutorList }
 }
 
 const refreshLocalNodeCaches = () => {
@@ -133,6 +139,7 @@ export type EnsureDesktopLocalNodeResult = {
   boundBotId?: string
   online?: boolean
   skipped?: boolean
+  retryable?: boolean
   error?: string
   bindError?: string
 }
@@ -171,7 +178,23 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     }
   }
 
-  const visibleExecutors = (await api.listExecutors().catch(() => ({ executors: [] }))).executors
+  const executorList = await api.listExecutors()
+    .then((response) => ({ ok: true as const, executors: response.executors }))
+    .catch(() => ({ ok: false as const }))
+  const knownExecutorId = installedExecutorId
+    || (typeof ensured.executorId === 'string' ? ensured.executorId.trim() : '')
+  if (!executorList.ok && (knownExecutorId || ensured.paired)) {
+    // Keep the existing binding when executor visibility cannot be read.
+    // Re-pairing here would mint a new code and replace a healthy paired node.
+    return {
+      ok: false,
+      ...(knownExecutorId ? { executorId: knownExecutorId } : {}),
+      online: false,
+      retryable: true,
+      error: 'executor_list_unavailable',
+    }
+  }
+  const visibleExecutors = executorList.ok ? executorList.executors : []
   const decision = resolveDesktopLocalNodePairingDecision({ status: ensured, visibleExecutors })
   if (decision.action === 'unavailable') {
     return { ok: false, error: decision.reason }
@@ -193,16 +216,26 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     executorId = paired.executorId.trim()
   }
 
-  const online = alreadyOnline
-    ? true
-    : await waitForOnlineExecutor(
+  let online = alreadyOnline
+  let listUnavailable = false
+  if (!alreadyOnline) {
+    const waitResult = await waitForOnlineExecutor(
       executorId,
       async () => (await api.listExecutors()).executors,
       options.waitAttempts,
       options.waitDelayMs,
     )
+    online = waitResult.online
+    listUnavailable = waitResult.listUnavailable
+  }
   if (!online) {
-    return { ok: false, executorId, online: false, error: 'local_node_offline' }
+    return {
+      ok: false,
+      executorId,
+      online: false,
+      ...(listUnavailable ? { retryable: true } : {}),
+      error: listUnavailable ? 'executor_list_unavailable' : 'local_node_offline',
+    }
   }
 
   let boundBotId = ''
