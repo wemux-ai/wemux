@@ -30,6 +30,11 @@
     "previousImage": "上一张",
     "nextImage": "下一张"
   },
+  "history": {
+    "label": "页面历史导航",
+    "back": "后退",
+    "forward": "前进"
+  },
   "nav": {
     "home": "首页",
     "dashboard": "仪表盘",
