@@ -81,6 +81,7 @@ test('paused local intake rejects new task assignments without queueing or start
     executorId: 'executor-1',
     accepted: false,
     reason: '本地节点正在等待现有任务结束并退出，暂不接收新任务。',
+    reasonCode: 'task_intake_paused',
   }])
 })
 
@@ -154,6 +155,8 @@ test('paused local intake rejects new agent prompt requests without queueing the
     result: {
       ok: false,
       output: '本机节点正在等待现有任务结束并退出，暂不接收新任务。',
+      retryable: true,
+      reasonCode: 'task_intake_paused',
     },
     at: (sent[0] as { at: string }).at,
   }])

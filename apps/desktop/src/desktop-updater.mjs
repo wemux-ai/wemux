@@ -77,7 +77,8 @@ export const requestLocalWorkerActivity = async ({
   if (!workerStatus.running) {
     const reason = typeof workerStatus.reason === 'string' ? workerStatus.reason : ''
     const noLocalWorker = reason === 'not_installed' || reason === 'not_paired'
-    if (noLocalWorker) {
+    const stoppedByUser = workerStatus.stoppedByUser === true || reason === 'stopped_by_user' || reason === 'stopped_verified'
+    if (noLocalWorker || stoppedByUser) {
       return { state: 'idle', running: 0, queued: 0, reason: reason || 'no-local-worker' }
     }
     return { state: 'unknown', running: 0, queued: 0, reason: reason || 'worker-offline' }

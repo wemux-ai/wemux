@@ -11,6 +11,7 @@ import { invalidateAvailableAgentsCache } from './use-available-agents'
 import { notifyAgentSidebarRefresh } from './custom-agent/helpers'
 import { invokeNativeShell, isDesktopNativeClient } from './native-client'
 import { queryClient } from './query-client'
+import { resolveAbsoluteApiUrl } from './runtime-config'
 import { workspaceQueryKeys } from './workspace-query-keys'
 
 export const DESKTOP_LOCAL_NODE_ONLINE_EVENT = 'wemux:desktop-local-node-online'
@@ -29,6 +30,7 @@ export type DesktopLocalWorkerStatus = {
 export type DesktopLocalNodePairingDecision =
   | { action: 'unavailable'; reason: string }
   | { action: 'online'; executorId: string }
+  | { action: 'wait'; executorId: string }
   | { action: 'pair' }
 
 export const resolveDesktopLocalNodePairingDecision = (params: {
@@ -43,8 +45,13 @@ export const resolveDesktopLocalNodePairingDecision = (params: {
     }
   }
   const executorId = typeof status.executorId === 'string' ? status.executorId.trim() : ''
-  if (executorId && (params.visibleExecutors ?? []).some((executor) => executor.executorId === executorId)) {
-    return { action: 'online', executorId }
+  const existing = executorId
+    ? (params.visibleExecutors ?? []).find((executor) => executor.executorId === executorId)
+    : undefined
+  if (existing) {
+    return existing.status === 'online'
+      ? { action: 'online', executorId }
+      : { action: 'wait', executorId }
   }
   return { action: 'pair' }
 }
@@ -112,30 +119,70 @@ const bindPrimaryBotToExecutor = async (executorId: string): Promise<string> => 
   return primaryAgent.id
 }
 
+export const desktopWorkerInstallServerUrl = () => {
+  try {
+    return new URL(resolveAbsoluteApiUrl('/')).origin
+  } catch {
+    return ''
+  }
+}
+
 export type EnsureDesktopLocalNodeResult = {
   ok: boolean
   executorId?: string
   boundBotId?: string
+  online?: boolean
   skipped?: boolean
   error?: string
+  bindError?: string
 }
 
-export const ensureDesktopLocalNodeOnline = async (): Promise<EnsureDesktopLocalNodeResult> => {
+export const ensureDesktopLocalNodeOnline = async (options: {
+  waitAttempts?: number
+  waitDelayMs?: number
+} = {}): Promise<EnsureDesktopLocalNodeResult> => {
   if (!isDesktopNativeClient()) {
     return { ok: false, skipped: true }
   }
-  const ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
+  let ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
   if (!ensured) {
     return { ok: false, error: 'local worker unavailable' }
   }
+
+  let installedExecutorId = ''
+  if (!ensured.running) {
+    if (ensured.reason !== 'not_installed') {
+      return { ok: false, error: ensured.error || ensured.reason || 'local worker unavailable' }
+    }
+    // First run on a new computer: install the official worker from the
+    // control-plane origin and pair it with a one-time private code.
+    const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
+    const installed = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('install_local_worker', {
+      serverUrl: desktopWorkerInstallServerUrl(),
+      pairingCode: pairing.pairingCode.pairingCode,
+    })
+    if (!installed?.ok) {
+      return { ok: false, error: installed?.error || 'local worker install failed' }
+    }
+    installedExecutorId = typeof installed.executorId === 'string' ? installed.executorId.trim() : ''
+    ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
+    if (!ensured?.running) {
+      return { ok: false, error: ensured?.error || ensured?.reason || 'local worker unavailable after install' }
+    }
+  }
+
   const visibleExecutors = (await api.listExecutors().catch(() => ({ executors: [] }))).executors
   const decision = resolveDesktopLocalNodePairingDecision({ status: ensured, visibleExecutors })
   if (decision.action === 'unavailable') {
     return { ok: false, error: decision.reason }
   }
 
-  let executorId = decision.action === 'online' ? decision.executorId : ''
-  if (decision.action === 'pair') {
+  let executorId = decision.action === 'pair' ? '' : decision.executorId
+  let alreadyOnline = decision.action === 'online'
+  if (installedExecutorId) {
+    executorId = installedExecutorId
+    alreadyOnline = false
+  } else if (decision.action === 'pair') {
     const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
     const paired = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('pair_local_worker', {
       pairingCode: pairing.pairingCode.pairingCode,
@@ -146,13 +193,35 @@ export const ensureDesktopLocalNodeOnline = async (): Promise<EnsureDesktopLocal
     executorId = paired.executorId.trim()
   }
 
-  await waitForOnlineExecutor(executorId, async () => (await api.listExecutors()).executors)
-  const boundBotId = await bindPrimaryBotToExecutor(executorId).catch(() => '')
+  const online = alreadyOnline
+    ? true
+    : await waitForOnlineExecutor(
+      executorId,
+      async () => (await api.listExecutors()).executors,
+      options.waitAttempts,
+      options.waitDelayMs,
+    )
+  if (!online) {
+    return { ok: false, executorId, online: false, error: 'local_node_offline' }
+  }
+
+  let boundBotId = ''
+  try {
+    boundBotId = await bindPrimaryBotToExecutor(executorId)
+  } catch (error) {
+    return {
+      ok: false,
+      executorId,
+      online: true,
+      error: 'primary_bot_bind_failed',
+      ...(error instanceof Error ? { bindError: error.message } : {}),
+    }
+  }
   refreshLocalNodeCaches()
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(DESKTOP_LOCAL_NODE_ONLINE_EVENT, {
       detail: { executorId, boundBotId: boundBotId || undefined },
     }))
   }
-  return { ok: true, executorId, boundBotId: boundBotId || undefined }
+  return { ok: true, executorId, online: true, boundBotId: boundBotId || undefined }
 }

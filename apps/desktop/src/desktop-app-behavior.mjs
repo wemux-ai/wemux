@@ -11,6 +11,7 @@ export const EXIT_PROMPT_DOUBLE_PRESS_MS = 2_000
 export const APP_BEHAVIOR_COMMANDS = Object.freeze([
   'app_behavior_get',
   'app_behavior_set',
+  'app_behavior_cancel_wait',
   'local_node_status',
   'local_node_stop',
   'local_node_start',
@@ -486,6 +487,21 @@ export const createAppBehaviorController = (initial = {}) => {
     return { draining }
   }
 
+  // Cancel only the temporary exit-wait state. Device-local settings and a
+  // verified manual stop stay untouched; main.mjs restores this wait's intake.
+  const cancelWait = () => {
+    const wasDraining = draining
+    draining = false
+    lastProtectedQuitAtMs = null
+    return {
+      ok: true,
+      canceled: wasDraining,
+      draining,
+      localNodeDesiredState,
+      stoppedByUser: stoppedByUser(),
+    }
+  }
+
   // Preflight only: busy/unknown activity refuses stop and never mutates the
   // persisted desired state. Call confirmLocalNodeStop after real stop
   // verification succeeds.
@@ -716,6 +732,7 @@ export const createAppBehaviorController = (initial = {}) => {
     chooseExitOption,
     tickDrain,
     clearDrain,
+    cancelWait,
     stopLocalNode,
     confirmLocalNodeStop,
     startLocalNode,

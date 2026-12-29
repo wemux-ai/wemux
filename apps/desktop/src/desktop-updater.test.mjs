@@ -188,6 +188,20 @@ test('requestLocalWorkerActivity queries /api/status and treats missing worker i
     })).state,
     'idle',
   )
+  assert.deepEqual(
+    await requestLocalWorkerActivity({
+      workerStatus: { running: false, port: 48100, reason: 'stopped_by_user', stoppedByUser: true },
+      fetchImpl: async () => { throw new Error('must not fetch') },
+    }),
+    { state: 'idle', running: 0, queued: 0, reason: 'stopped_by_user' },
+  )
+  assert.equal(
+    (await requestLocalWorkerActivity({
+      workerStatus: { running: false, port: 48100, reason: 'stopped_verified' },
+      fetchImpl: async () => { throw new Error('must not fetch') },
+    })).state,
+    'idle',
+  )
   assert.equal(
     (await requestLocalWorkerActivity({
       workerStatus: { running: false, port: 48100, reason: 'offline' },

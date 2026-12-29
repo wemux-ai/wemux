@@ -43,6 +43,7 @@ type ExecutorSecretRecord = {
 type ExecutorPresenceRecord = {
   runningTaskIds: string[]
   queuedTaskIds: string[]
+  intakePaused?: boolean
   lastHeartbeatAt: string
   telemetry?: ExecutorTelemetrySnapshot
   latency?: ExecutorLatencySnapshot
@@ -845,6 +846,7 @@ export const executorRegistry = {
     executorPresence.set(executorId, {
       runningTaskIds: executorPresence.get(executorId)?.runningTaskIds ?? [],
       queuedTaskIds: executorPresence.get(executorId)?.queuedTaskIds ?? [],
+      intakePaused: executorPresence.get(executorId)?.intakePaused,
       lastHeartbeatAt: nowIso(),
       telemetry: executorPresence.get(executorId)?.telemetry,
       latency: executorPresence.get(executorId)?.latency,
@@ -885,6 +887,7 @@ export const executorRegistry = {
     executorId: string
     runningTaskIds?: string[]
     queuedTaskIds?: string[]
+    intakePaused?: boolean
     lastHeartbeatAt: string
     telemetry?: ExecutorTelemetrySnapshot
     latency?: ExecutorLatencySnapshot
@@ -896,6 +899,7 @@ export const executorRegistry = {
     executorPresence.set(input.executorId, {
       runningTaskIds: input.runningTaskIds ? [...input.runningTaskIds] : current?.runningTaskIds ?? [],
       queuedTaskIds: input.queuedTaskIds ? [...input.queuedTaskIds] : current?.queuedTaskIds ?? [],
+      intakePaused: typeof input.intakePaused === 'boolean' ? input.intakePaused : (current?.intakePaused ?? false),
       lastHeartbeatAt: input.lastHeartbeatAt,
       telemetry: input.telemetry ?? current?.telemetry,
       latency: input.latency ?? current?.latency,
@@ -912,6 +916,7 @@ export const executorRegistry = {
     executorPresence.set(executorId, {
       runningTaskIds: current?.runningTaskIds ?? [],
       queuedTaskIds: current?.queuedTaskIds ?? [],
+      intakePaused: current?.intakePaused,
       lastHeartbeatAt: current?.lastHeartbeatAt ?? nowIso(),
       telemetry: current?.telemetry,
       latency,
@@ -950,6 +955,7 @@ export const executorRegistry = {
       presence: readLivePresence(executor.executorId) ?? {
         runningTaskIds: [],
         queuedTaskIds: [],
+        intakePaused: false,
         lastHeartbeatAt: executor.lastSeenAt ?? executor.createdAt,
         telemetry: undefined,
         latency: undefined,

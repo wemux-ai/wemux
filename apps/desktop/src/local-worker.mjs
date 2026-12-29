@@ -3,7 +3,7 @@
 // [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -565,6 +565,157 @@ export const pairLocalWorkerWithCode = async ({
     return {
       ok: false,
       error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+const WORKER_INSTALL_SCRIPT_MAX_BYTES = 2_000_000
+const WORKER_INSTALL_TIMEOUT_MS = 6 * 60_000
+const LOOPBACK_INSTALL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+
+/**
+ * The first-run installer downloads the official worker install script from
+ * the control-plane origin and runs it with the one-time pairing code. Only
+ * HTTPS origins (or loopback HTTP for isolated development) are accepted and
+ * arguments are passed as an argv array, never through a shell string.
+ */
+export const validateWorkerInstallServerUrl = (value) => {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return null
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.username || url.password || url.search || url.hash) return null
+  if (url.protocol === 'https:') return url.origin
+  if (url.protocol === 'http:' && LOOPBACK_INSTALL_HOSTS.has(url.hostname)) return url.origin
+  return null
+}
+
+export const isValidPairingCode = (value) => /^[A-Za-z0-9_-]{4,64}$/.test(typeof value === 'string' ? value.trim() : '')
+
+const runCommandCaptured = ({ command, args, spawnImpl = spawn, env = process.env, timeoutMs = WORKER_INSTALL_TIMEOUT_MS } = {}) => new Promise((resolve) => {
+  let settled = false
+  let timer = null
+  let stdout = ''
+  let stderr = ''
+  const finish = (result) => {
+    if (settled) return
+    settled = true
+    if (timer) clearTimeout(timer)
+    resolve({ ...result, stdout: stdout.slice(-8_000), stderr: stderr.slice(-8_000) })
+  }
+  let child
+  try {
+    child = spawnImpl(command, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env,
+    })
+  } catch (error) {
+    finish({ ok: false, error: error instanceof Error ? error.message : String(error) })
+    return
+  }
+  child.stdout?.on?.('data', (chunk) => {
+    if (stdout.length < 64_000) stdout += String(chunk)
+  })
+  child.stderr?.on?.('data', (chunk) => {
+    if (stderr.length < 64_000) stderr += String(chunk)
+  })
+  child.once?.('error', (error) => finish({ ok: false, error: error.message }))
+  child.once?.('exit', (code, signal) => finish({ ok: code === 0, code, signal: signal ?? null }))
+  if (timeoutMs > 0) {
+    timer = setTimeout(() => {
+      try { child.kill?.() } catch {}
+      finish({ ok: false, error: 'command_timeout' })
+    }, timeoutMs)
+    timer.unref?.()
+  }
+})
+
+export const installLocalWorker = async ({
+  serverUrl,
+  pairingCode,
+  name = '',
+  platform = process.platform,
+  fetchImpl = fetch,
+  spawnImpl = spawn,
+  tmpdir = os.tmpdir(),
+  env = process.env,
+  timeoutMs = WORKER_INSTALL_TIMEOUT_MS,
+  mkdtempImpl = mkdtempSync,
+  writeFileImpl = writeFileSync,
+  rmImpl = rmSync,
+} = {}) => {
+  const baseUrl = validateWorkerInstallServerUrl(serverUrl)
+  if (!baseUrl) {
+    return { ok: false, error: 'invalid install server url' }
+  }
+  const code = typeof pairingCode === 'string' ? pairingCode.trim() : ''
+  if (!isValidPairingCode(code)) {
+    return { ok: false, error: 'invalid pairing code' }
+  }
+  const isWindows = platform === 'win32'
+  const scriptUrl = new URL(isWindows ? '/install.ps1' : '/install', baseUrl).toString()
+  let script
+  try {
+    const response = await fetchImpl(scriptUrl, {
+      method: 'GET',
+      redirect: 'error',
+      headers: { Accept: 'text/plain' },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!response.ok) {
+      return { ok: false, error: `installer download failed (${response.status})`, scriptUrl }
+    }
+    script = await response.text()
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error), scriptUrl }
+  }
+  if (!script || script.length > WORKER_INSTALL_SCRIPT_MAX_BYTES) {
+    return { ok: false, error: 'installer script missing or too large', scriptUrl }
+  }
+  const looksLikeInstaller = isWindows
+    ? script.includes('PairingCode') && script.includes('worker') && script.includes('param(')
+    : script.includes('--pairing-code') && script.includes('worker')
+  if (!looksLikeInstaller) {
+    return { ok: false, error: 'installer script response was not the worker installer', scriptUrl }
+  }
+
+  let tempDir = null
+  try {
+    tempDir = mkdtempImpl(path.join(tmpdir, 'wemux-worker-install-'))
+    const scriptPath = path.join(tempDir, isWindows ? 'install.ps1' : 'install.sh')
+    writeFileImpl(scriptPath, script, { mode: 0o600 })
+    const workerName = typeof name === 'string' ? name.trim() : ''
+    const command = isWindows ? 'powershell.exe' : '/bin/bash'
+    const args = isWindows
+      ? [
+          '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath,
+          '-PairingCode', code, '-ServerUrl', baseUrl,
+          ...(workerName ? ['-WorkerName', workerName] : []),
+        ]
+      : [
+          scriptPath, '--pairing-code', code, '--server-url', baseUrl,
+          ...(workerName ? ['--name', workerName] : []),
+        ]
+    const result = await runCommandCaptured({ command, args, spawnImpl, env, timeoutMs })
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error || result.stderr || result.stdout || `worker installer exited with code ${result.code}`,
+        exitCode: result.code ?? null,
+        scriptUrl,
+      }
+    }
+    return { ok: true, exitCode: result.code ?? 0, scriptUrl }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error), scriptUrl }
+  } finally {
+    if (tempDir) {
+      try { rmImpl(tempDir, { recursive: true, force: true }) } catch {}
     }
   }
 }

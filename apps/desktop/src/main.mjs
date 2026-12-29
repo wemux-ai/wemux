@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { spawn } from 'node:child_process'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -35,6 +36,7 @@ import {
   buildHostNativeWorkerEnv,
   ensureLocalWorker,
   inspectLocalWorkerInstallation,
+  installLocalWorker,
   pairLocalWorkerWithCode,
   probeWorker,
   resolveDesktopWorkerEnvironment,
@@ -174,6 +176,7 @@ let quitFlowInProgress = false
 let quitFinalizing = false
 let relaunchAfterQuit = false
 let drainingTimer = null
+let drainGeneration = 0
 let exitIntakePause = null
 let appBehaviorController = createAppBehaviorController()
 let pendingDeepLinks = []
@@ -955,7 +958,6 @@ const resumeLocalWorkerIntake = async (reason = '') => {
     return { ok: true, skipped: true, reason }
   }
   const paused = exitIntakePause
-  exitIntakePause = null
   const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
   const ports = []
   if (probe.running && probe.port) ports.push(probe.port)
@@ -964,6 +966,7 @@ const resumeLocalWorkerIntake = async (reason = '') => {
   for (const port of ports) {
     const result = await requestLocalWorkerApi('/api/intake', 'POST', 1_500, port, { paused: false })
     if (result.ok && result.data?.intakePaused === false) {
+      if (exitIntakePause === paused) exitIntakePause = null
       return { ok: true, port, reason }
     }
     lastResult = {
@@ -973,14 +976,48 @@ const resumeLocalWorkerIntake = async (reason = '') => {
       error: result.error || result.data?.message || 'local worker did not confirm resumed intake',
     }
   }
+  // Keep the pending pause so a later cancel/start/finalize can retry instead of
+  // silently leaving the local node refusing new tasks forever.
   console.warn(`[desktop] failed to restore local worker task intake (${reason})`, lastResult.error)
   return lastResult
 }
 
+const cancelExitWait = async (reason = 'ipc') => {
+  if (quitFinalizing) {
+    return { ok: false, canceled: false, reason: 'quit_in_progress' }
+  }
+  const before = appBehaviorController.getSnapshot()
+  const wasDraining = before.draining
+  const hadIntakePause = Boolean(exitIntakePause)
+  const controllerResult = appBehaviorController.cancelWait()
+  if (wasDraining || drainingTimer) stopDrainingTimer()
+  drainGeneration += 1
+  const intake = hadIntakePause ? await resumeLocalWorkerIntake(reason) : { ok: true, skipped: true, reason }
+  const snapshot = appBehaviorController.getSnapshot()
+  workerTrayStatus = {
+    ...workerTrayStatus,
+    stoppedByUser: snapshot.stoppedByUser,
+    localNodeRuntimeState: snapshot.localNodeRuntimeState,
+    controlPlaneConnection: snapshot.controlPlaneConnection,
+  }
+  updateTrayWorkerStatus()
+  return {
+    ok: intake.ok === true,
+    canceled: wasDraining || hadIntakePause,
+    draining: snapshot.draining,
+    intakeRestored: intake.ok === true,
+    intakeSkipped: intake.skipped === true,
+    reason: intake.ok ? (controllerResult.canceled ? 'wait_canceled' : 'no_wait') : (intake.error || 'intake_resume_failed'),
+    localNodeDesiredState: snapshot.localNodeDesiredState,
+    stoppedByUser: snapshot.stoppedByUser,
+  }
+}
+
 const clearExitDrainAndResumeIntake = async (reason) => {
+  const wasDraining = appBehaviorController.getSnapshot().draining
   if (drainingTimer) stopDrainingTimer()
-  if (appBehaviorController.getSnapshot().draining) {
-    appBehaviorController.clearDrain()
+  if (wasDraining) {
+    appBehaviorController.cancelWait()
   }
   return resumeLocalWorkerIntake(reason)
 }
@@ -1190,6 +1227,8 @@ const stopLocalNodeFromIpc = async () => {
   const snapshot = appBehaviorController.getSnapshot()
   if (confirmation.ok) {
     if (target?.kind === 'dev_process') trackedDevWorker = null
+    // The verified stopped worker cannot take tasks; there is no pause left to resume.
+    exitIntakePause = null
     applyLocalNodeObservationToTray(snapshot, {
       running: false,
       online: false,
@@ -1302,6 +1341,8 @@ const startLocalNodeFromIpc = async () => {
   persistAppBehaviorState()
   const snapshot = appBehaviorController.getSnapshot()
   if (confirmation.ok) {
+    // An explicit start reconnects the worker (which clears its intake flag).
+    exitIntakePause = null
     applyLocalNodeObservationToTray(snapshot, {
       running: true,
       online: true,
@@ -1434,6 +1475,52 @@ const pairLocalWorkerInBackground = async (pairingCode) => {
   }
 }
 
+const installLocalWorkerFromIpc = async ({ serverUrl, pairingCode } = {}) => {
+  const plan = localNodeStartPlan()
+  if (plan.action !== 'start') {
+    return { ok: false, error: plan.reason, status: skipLocalNodeStart(plan) }
+  }
+  if (localWorkerEnsurePromise) {
+    try { await localWorkerEnsurePromise } catch {}
+  }
+  const installed = await installLocalWorker({
+    serverUrl,
+    pairingCode,
+    platform: process.platform,
+    name: os.hostname(),
+  })
+  if (!installed.ok) return installed
+
+  let status = null
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    status = await probeWorkerStatus()
+    if (status.running) break
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
+  if (!status?.running) {
+    return { ok: false, error: 'worker_not_running_after_install', scriptUrl: installed.scriptUrl }
+  }
+  let installation = { paired: false, executorId: null }
+  try {
+    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+  } catch (error) {
+    console.warn('[desktop] failed to inspect local worker after install', error)
+  }
+  workerTrayStatus = {
+    ...status,
+    paired: Boolean(installation.paired),
+    executorId: installation.executorId ?? null,
+  }
+  updateTrayWorkerStatus()
+  return {
+    ok: true,
+    exitCode: installed.exitCode,
+    scriptUrl: installed.scriptUrl,
+    executorId: installation.executorId ?? null,
+    status: workerTrayStatus,
+  }
+}
+
 const describeFrontendMode = () => {
   if (windowMode === 'remote') {
     return `网页界面：远程 (${windowTrustedOrigin})`
@@ -1457,6 +1544,7 @@ const retryRemoteFrontend = () => {
 }
 
 const createTrayMenu = () => {
+  const currentBehavior = appBehaviorController.getSnapshot()
   const items = [
     { label: '打开 Wemux', click: showMainWindow },
     { label: describeFrontendMode(), enabled: false },
@@ -1519,6 +1607,15 @@ const createTrayMenu = () => {
     } else {
       items.push({ label: '此设备尚未注册为电脑', enabled: false })
     }
+  }
+  if (currentBehavior.draining || exitIntakePause) {
+    items.push({
+      label: currentBehavior.draining ? '取消等待退出并恢复接单' : '重试恢复本机节点接单',
+      click: () => {
+        showMainWindow()
+        void cancelExitWait(currentBehavior.draining ? 'tray_cancel' : 'tray_retry_resume')
+      },
+    })
   }
   items.push({ type: 'separator' })
   if (hostTrayState.active) {
@@ -1669,6 +1766,11 @@ const appBehaviorSnapshot = () => {
     localNodeReason: snapshot.localNodeReason,
     lastStopOutcome: snapshot.lastStopOutcome,
     draining: snapshot.draining,
+    exitWait: {
+      active: snapshot.draining,
+      intakePausePending: Boolean(exitIntakePause),
+      intakePausePort: exitIntakePause?.port ?? null,
+    },
     epoch: snapshot.epoch,
     scopeKey: snapshot.scopeKey,
     localNodeStatus: {
@@ -1708,6 +1810,8 @@ const registerIpc = () => {
           persistAppBehaviorState()
           return { ok: true, ...appBehaviorSnapshot() }
         }
+        case 'app_behavior_cancel_wait':
+          return cancelExitWait('ipc')
         case 'local_node_stop':
           return stopLocalNodeFromIpc()
         case 'local_node_start':
@@ -1733,6 +1837,8 @@ const registerIpc = () => {
         return ensureLocalWorkerInBackground()
       case 'pair_local_worker':
         return pairLocalWorkerInBackground(args?.pairingCode)
+      case 'install_local_worker':
+        return installLocalWorkerFromIpc({ serverUrl: args?.serverUrl, pairingCode: args?.pairingCode })
       case 'meeting_models_status':
         return meetingModelsStatus()
       case 'meeting_model_download': {
@@ -2251,16 +2357,19 @@ const stopDrainingTimer = () => {
     clearInterval(drainingTimer)
     drainingTimer = null
   }
+  drainGeneration += 1
 }
 
 const startDrainPolling = () => {
   if (drainingTimer) return
+  const generation = ++drainGeneration
   drainingTimer = setInterval(() => {
     void (async () => {
-      if (quitFinalizing) return
+      if (quitFinalizing || generation !== drainGeneration) return
       const activity = await getLocalActivityForBehavior()
+      if (quitFinalizing || generation !== drainGeneration) return
       const tick = appBehaviorController.tickDrain({ activity })
-      if (tick.action === 'quit') {
+      if (tick.action === 'quit' && generation === drainGeneration) {
         stopDrainingTimer()
         await finalizeQuit()
       }
@@ -2366,6 +2475,12 @@ const showExitProtectionPrompt = async (prompt, activity) => {
   }
   if (resolution.action === 'drain') {
     const pause = await pauseLocalWorkerIntakeForExit()
+    if (!appBehaviorController.getSnapshot().draining) {
+      // Cancelled while the pause request was in flight: release exactly that
+      // pause and never start polling or auto-quit behind the user's back.
+      await resumeLocalWorkerIntake('cancel_during_pause')
+      return
+    }
     if (!pause.ok) {
       appBehaviorController.clearDrain()
       console.warn(`[desktop] cannot start wait-for-tasks exit: ${pause.reason}: ${pause.error || ''}`)

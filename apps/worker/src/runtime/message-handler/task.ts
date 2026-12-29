@@ -33,6 +33,7 @@ export const handleTaskMessage = (
         executorId: config.executorId!,
         accepted: false,
         reason: '本地节点正在等待现有任务结束并退出，暂不接收新任务。',
+        reasonCode: 'task_intake_paused',
       })
       return true
     }
