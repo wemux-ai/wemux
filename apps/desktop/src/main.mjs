@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, Windows toast app identity, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -89,6 +89,7 @@ import {
 } from './agent-cursor/index.mjs'
 import { createDesktopOverlays } from './overlays/desktop-overlays.mjs'
 import { createDesktopOverlayHost } from './overlays/desktop-overlay-host.mjs'
+import { applyWindowsAppUserModelId } from './windows-app-identity.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -123,6 +124,10 @@ const preservedUserDataPath = (() => {
   }
 })()
 app.setName('Wemux')
+// Windows toast notifications are attributed through AppUserModelID; packaged
+// builds must match electron-builder's appId (also written to the Start Menu
+// shortcut by NSIS), while dev uses Electron's executable path.
+applyWindowsAppUserModelId({ app })
 if (preservedUserDataPath) {
   try {
     if (app.getPath('userData') !== preservedUserDataPath) {
