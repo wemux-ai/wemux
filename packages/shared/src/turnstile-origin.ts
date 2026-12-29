@@ -1,6 +1,6 @@
 // [INPUT]: Browser or request origin strings from web, desktop, and the control plane.
 // [OUTPUT]: Whether Cloudflare Turnstile can run on that origin, and whether the server should enforce it.
-// [POS]: Shared Turnstile origin policy. Custom schemes such as wemux-app:// have no FQDN hostname, so widgets cannot load there.
+// [POS]: Shared Turnstile origin policy. Widgets load only on http(s) hosts; enforcement is skipped only for the bundled desktop origin wemux-app://local.
 // [PROTOCOL]: Update this header when the origin policy changes, then check packages/shared/AGENTS.md.
 
 export const ELECTRON_APP_ORIGIN = 'wemux-app://local'
@@ -53,10 +53,17 @@ export const isTurnstileUnsupportedOrigin = (origin?: string | null) => {
 }
 
 /**
- * Enforce Turnstile only when it is configured and the caller is a supported
- * http(s) origin. Missing origin fails closed so a web client cannot skip the
- * check by omitting Origin. Custom-protocol desktop origins skip enforcement
- * because the widget cannot load there.
+ * Packaged Electron serves the renderer from wemux-app://local. Trailing slashes
+ * and paths such as wemux-app://local/login canonicalize to that origin.
+ */
+export const isDesktopTurnstileBypassOrigin = (origin?: string | null) => {
+  return canonicalizeOrigin(origin) === ELECTRON_APP_ORIGIN
+}
+
+/**
+ * Enforce Turnstile whenever it is configured, except for the bundled desktop
+ * origin. Missing, opaque, file://, and other custom-scheme origins fail closed
+ * so a non-browser client cannot skip the check with a forged Origin.
  */
 export const shouldEnforceTurnstileForClientOrigin = (params: {
   turnstileEnabled: boolean
@@ -66,12 +73,7 @@ export const shouldEnforceTurnstileForClientOrigin = (params: {
     return false
   }
 
-  const origin = params.origin?.trim() ?? ''
-  if (!origin) {
-    return true
-  }
-
-  return isTurnstileSupportedOrigin(origin)
+  return !isDesktopTurnstileBypassOrigin(params.origin)
 }
 
 export const resolveTurnstileClientOrigin = (params: {
