@@ -1,4 +1,4 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/updater modules, and worker loopback APIs.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/updater modules, and worker loopback APIs.
 // [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
@@ -82,6 +82,10 @@ import {
   resolveExitWaitTrayAction,
   serializeAppBehaviorState,
 } from './desktop-app-behavior.mjs'
+import {
+  AGENT_CURSOR_PARTITION,
+  createAgentCursorOverlay,
+} from './agent-cursor/index.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -174,6 +178,7 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow = null
 let tray = null
+let agentCursorOverlay = null
 let isQuitting = false
 let quitFlowInProgress = false
 let quitFinalizing = false
@@ -2447,6 +2452,8 @@ const finalizeQuit = async () => {
   } catch (error) {
     console.warn('[desktop] failed to finalize local node on exit', error)
   }
+  agentCursorOverlay?.dispose()
+  agentCursorOverlay = null
   desktopUpdateController.stop()
   stopMeetingRuntime()
   persistWindowState()
@@ -2586,6 +2593,8 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', (event) => {
     if (quitFinalizing || isQuitting) {
       isQuitting = true
+      agentCursorOverlay?.dispose()
+      agentCursorOverlay = null
       desktopUpdateController.stop()
       stopMeetingRuntime()
       persistWindowState()
@@ -2619,6 +2628,15 @@ if (!gotSingleInstanceLock) {
       if (app.isPackaged) registerAppProtocol()
       registerIpc()
       configureUpdater()
+      // Agent cursor overlays stay inert (no windows, no timers) until an authorized local worker
+      // bridge attaches through agentCursorOverlay.attachSource({ subscribe(listener) { ... } }).
+      agentCursorOverlay = createAgentCursorOverlay({
+        app,
+        screen,
+        BrowserWindow,
+        overlaySession: session.fromPartition(AGENT_CURSOR_PARTITION),
+      })
+      agentCursorOverlay.start()
 
       const devUrl = process.env.WEMUX_DESKTOP_DEV_URL || DEFAULT_DEV_WEB_URL
       localWebTarget = resolveLocalWebTarget({ isPackaged: app.isPackaged, devUrl })
