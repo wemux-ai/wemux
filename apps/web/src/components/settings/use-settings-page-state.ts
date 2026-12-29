@@ -51,6 +51,7 @@ export const useSettingsPageState = ({
     { id: 'workspace' as const, label: t('settings.menu.items.workspaceAdmin'), group: t('settings.menu.groups.workspace') },
     { id: 'workspaceOpen' as const, label: t('settings.workspaceOpen.title'), group: t('settings.menu.groups.workspace') },
 
+    { id: 'thisComputer' as const, label: language === 'zh' ? '这台电脑' : 'This Computer', group: t('settings.menu.groups.workspace') },
     { id: 'localNetworkAccess' as const, label: language === 'zh' ? '本地网络访问' : 'Local Network Access', group: t('settings.menu.groups.workspace') },
     { id: 'desktop' as const, label: language === 'zh' ? '桌面端' : 'Desktop', group: t('settings.menu.groups.workspace') },
     { id: 'floatingChat' as const, label: language === 'zh' ? '悬浮聊天' : 'Floating Chat', group: t('settings.menu.groups.workspace') },

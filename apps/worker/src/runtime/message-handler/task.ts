@@ -25,6 +25,18 @@ export const handleTaskMessage = (
       return true
     }
 
+    if (params.isIntakePaused?.()) {
+      params.send({
+        type: 'task.ack',
+        taskId: message.task.id,
+        idempotencyKey: message.task.idempotencyKey,
+        executorId: config.executorId!,
+        accepted: false,
+        reason: '本地节点正在等待现有任务结束并退出，暂不接收新任务。',
+      })
+      return true
+    }
+
     params.assignedTasks.set(message.task.id, {
       task: message.task,
       runtimeEnvironment: message.runtimeEnvironment,

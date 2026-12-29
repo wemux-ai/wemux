@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-worker/computer-host/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL config, preload bridge, local-node-control/local-worker/computer-host/updater modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy, local offline fallback, tray, deep links, exit intake pause + verified exit node stop, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -34,10 +34,17 @@ import {
   buildEnvironmentWorkerPortCandidates,
   buildHostNativeWorkerEnv,
   ensureLocalWorker,
+  inspectLocalWorkerInstallation,
   pairLocalWorkerWithCode,
   probeWorker,
   resolveDesktopWorkerEnvironment,
 } from './local-worker.mjs'
+import {
+  deriveControlPlaneConnectionFromStatus,
+  resolveManagedLocalNodeTarget,
+  startLocalNodeWithVerification,
+  stopLocalNodeProcess,
+} from './local-node-control.mjs'
 import {
   createComputerHostIpcHandler,
   isComputerHostCommand,
@@ -62,6 +69,12 @@ import {
   resolveExternalHttpUrl,
   resolveLocalWebTarget,
 } from './desktop-web-target.mjs'
+import {
+  APP_BEHAVIOR_COMMANDS,
+  authorizeAppBehaviorCommand,
+  createAppBehaviorController,
+  serializeAppBehaviorState,
+} from './desktop-app-behavior.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -112,6 +125,30 @@ const resolveAppIconPath = () =>
     ? path.join(process.resourcesPath, 'icon.png')
     : path.resolve(desktopRoot, 'assets/icons/icon.png')
 
+const appBehaviorStatePath = () => path.join(app.getPath('userData'), 'app-behavior.json')
+const loadAppBehaviorState = () => {
+  try {
+    const raw = readFileSync(appBehaviorStatePath(), 'utf8')
+    appBehaviorController = createAppBehaviorController({ state: raw })
+  } catch (error) {
+    if (error?.code !== 'ENOENT') console.warn('[desktop] failed to load app behavior state; using defaults', error)
+  }
+}
+const persistAppBehaviorState = () => {
+  try {
+    writeFileSync(appBehaviorStatePath(), `${serializeAppBehaviorState(appBehaviorController.persistSnapshot())}\n`)
+  } catch (error) {
+    console.warn('[desktop] failed to persist app behavior state', error)
+  }
+}
+const applyAppBehaviorScopeForTarget = (target) => {
+  const nextScopeKey = `${target.mode}:${target.origin}`
+  if (appBehaviorController.getSnapshot().scopeKey !== nextScopeKey) {
+    appBehaviorController.setScope(nextScopeKey)
+    void clearExitDrainAndResumeIntake('scope_changed')
+  }
+}
+
 process.on('uncaughtException', (error) => console.error('[desktop] uncaught main-process error', error))
 process.on('unhandledRejection', (error) => console.error('[desktop] unhandled main-process rejection', error))
 console.log(`[desktop] Electron ${process.versions.electron ?? 'unavailable'} process type: ${process.type ?? 'browser'}`)
@@ -132,6 +169,12 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow = null
 let tray = null
 let isQuitting = false
+let quitFlowInProgress = false
+let quitFinalizing = false
+let relaunchAfterQuit = false
+let drainingTimer = null
+let exitIntakePause = null
+let appBehaviorController = createAppBehaviorController()
 let pendingDeepLinks = []
 let windowMode = 'local'
 let windowTrustedOrigin = ''
@@ -143,12 +186,16 @@ let lastExternalOpen = { url: '', at: 0 }
 let workerTrayStatus = {
   running: false,
   online: false,
+  stoppedByUser: false,
+  localNodeRuntimeState: 'unknown',
+  controlPlaneConnection: 'unknown',
   host: WORKER_HOST,
   port: null,
   environment: null,
   reason: null,
 }
 let localWorkerEnsurePromise = null
+let trackedDevWorker = null
 let stateSaveTimer = null
 let hostTrayState = parseHostTrayState(null)
 let hostTrayStateSerialized = JSON.stringify(hostTrayState)
@@ -561,17 +608,57 @@ const getWorkerProbeCandidates = () => buildEnvironmentWorkerPortCandidates({
   environment: resolveWorkerProbeEnvironment(),
 })
 
+const readLocalWorkerStatusPayload = async (port, timeoutMs = 1_200) => {
+  if (!Number.isInteger(port) || port <= 0) return null
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/status`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    if (!response.ok) return null
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
 const probeWorkerStatus = async () => {
   const candidates = getWorkerProbeCandidates()
   const probe = await probeWorker({ candidates })
+  let controlPlaneConnection = 'unknown'
+  if (probe.running && probe.port) {
+    const statusPayload = await readLocalWorkerStatusPayload(probe.port)
+    controlPlaneConnection = deriveControlPlaneConnectionFromStatus(statusPayload)
+  }
   const previousReason = workerTrayStatus.reason
+  const wasStoppedVerified = appBehaviorController.getSnapshot().stoppedByUser
+  const wasPersistedStopped = appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
+  if (!probe.running && appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped') {
+    controlPlaneConnection = 'disconnected'
+  }
+  const observation = appBehaviorController.observeLocalNode({
+    workerRunning: probe.running,
+    controlPlaneConnection,
+    reason: probe.running
+      ? undefined
+      : (appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped' ? 'stopped_verified' : undefined),
+    nowMs: Date.now(),
+  })
+  const snapshot = appBehaviorController.getSnapshot()
+  if (wasPersistedStopped && snapshot.localNodeDesiredState === 'running') {
+    persistAppBehaviorState()
+  }
   const nextReason = probe.running
-    ? null
-    : (workerTrayStatus.running ? 'offline' : previousReason || 'offline')
+    ? (snapshot.controlPlaneConnection === 'disconnected' ? 'control_plane_disconnected' : null)
+    : (snapshot.stoppedByUser ? 'stopped_by_user' : (wasStoppedVerified || workerTrayStatus.running ? 'offline' : previousReason || 'offline'))
   workerTrayStatus = {
     ...workerTrayStatus,
     running: probe.running,
     online: probe.running,
+    stoppedByUser: snapshot.stoppedByUser,
+    localNodeRuntimeState: observation.applied ? observation.runtimeState : snapshot.localNodeRuntimeState,
+    controlPlaneConnection: observation.applied ? observation.controlPlaneConnection : snapshot.controlPlaneConnection,
     host: probe.host,
     port: probe.port,
     environment: probe.environment,
@@ -593,20 +680,57 @@ async function resolveLocalWorkerPortForHostApi() {
   return typeof workerTrayStatus.port === 'number' ? workerTrayStatus.port : null
 }
 
+const LOCAL_NODE_REASON_LABELS = {
+  not_installed: '未安装',
+  not_paired: '未配对',
+  start_failed: '启动失败',
+  stopped_by_user: '已手动停止',
+  stopped_verified: '已手动停止',
+  tasks_active: '有任务运行中，暂不能停止',
+  activity_unknown: '任务状态未知，未停止',
+  ownership_unverified: '无法确认已停止（未找到应用管理的节点）',
+  no_managed_local_node: '无法确认已停止（未找到应用管理的节点）',
+  worker_port_still_open: '无法确认已停止（端口仍可连接）',
+  process_still_running: '无法确认已停止（进程仍在运行）',
+  process_state_unknown: '无法确认已停止（进程状态未知）',
+  auto_revive_risk: '无法确认已停止（可能自动重启）',
+  stop_command_failed: '无法确认已停止（停止命令执行失败）',
+  probe_failed: '无法确认已停止（本机端口探测失败）',
+  stop_not_verified: '无法确认已停止',
+  stale_session: '会话已切换，未确认停止',
+  worker_not_running: '启动失败（未运行）',
+  connect_failed: '本机进程已运行，但控制面连接失败',
+  status_unverified: '启动未确认',
+  control_plane_disconnected: '仅已断开控制面（本机进程仍在运行）',
+}
+
 const describeWorkerTrayStatus = () => {
+  const snapshot = appBehaviorController.getSnapshot()
+  const location = workerTrayStatus.port
+    ? `${workerTrayStatus.environment ? `${workerTrayStatus.environment}:` : ''}${workerTrayStatus.port}`
+    : ''
   if (workerTrayStatus.running) {
-    const location = workerTrayStatus.port
-      ? `${workerTrayStatus.environment ? `${workerTrayStatus.environment}:` : ''}${workerTrayStatus.port}`
-      : ''
+    if (snapshot.localNodeDesiredState === 'stopped' && snapshot.localNodeRuntimeState === 'running') {
+      return `本地 Worker: 本机进程仍在运行（已手动停止未生效）${location ? ` (${location})` : ''}`
+    }
+    if (snapshot.controlPlaneConnection === 'disconnected') {
+      return `本地 Worker: 仅已断开控制面，本机进程仍在运行${location ? ` (${location})` : ''}`
+    }
+    if (snapshot.controlPlaneConnection === 'unpaired') {
+      return `本地 Worker: 运行中（未配对）${location ? ` (${location})` : ''}`
+    }
     return `本地 Worker: 在线${location ? ` (${location})` : ''}`
   }
-
-  const reasonLabels = {
-    not_installed: '未安装',
-    not_paired: '未配对',
-    start_failed: '启动失败',
+  if (snapshot.stoppedByUser) {
+    return '本地 Worker: 已手动停止（不会自动启动）'
   }
-  return `本地 Worker: 离线 (${reasonLabels[workerTrayStatus.reason] || '离线'})`
+  const lastOutcome = snapshot.lastStopOutcome
+  if (lastOutcome && lastOutcome.stopped === false) {
+    const prefix = lastOutcome.controlPlaneDisconnected ? '仅已断开控制面；' : ''
+    return `本地 Worker: ${prefix}${LOCAL_NODE_REASON_LABELS[lastOutcome.reason] || '未确认已停止'}`
+  }
+  const reasonLabel = LOCAL_NODE_REASON_LABELS[workerTrayStatus.reason] || '未确认已停止'
+  return `本地 Worker: 离线（${reasonLabel}）`
 }
 
 const HOST_APPROVAL_LABELS = {
@@ -767,8 +891,456 @@ const openPermissionSettingsFromTray = async (target) => {
   }
 }
 
+const requestLocalWorkerApi = async (pathname, method = 'GET', timeoutMs = 4_000, portOverride = null, body = null) => {
+  const port = portOverride ?? await resolveLocalWorkerPortForHostApi()
+  if (!port) return { ok: false, unavailable: true, error: 'local worker unavailable' }
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const text = await response.text()
+    let data = null
+    if (text) {
+      try {
+        data = JSON.parse(text)
+      } catch {
+        data = null
+      }
+    }
+    return {
+      ok: response.ok,
+      statusCode: response.status,
+      data,
+      ...(response.ok ? {} : { error: typeof data?.message === 'string' ? data.message : `request failed (${response.status})` }),
+    }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+const getLocalActivityForBehavior = async () => {
+  try {
+    const status = await probeWorkerStatus()
+    return await requestLocalWorkerActivity({ workerStatus: status })
+  } catch (error) {
+    return { state: 'unknown', running: 0, queued: 0, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+const pauseLocalWorkerIntakeForExit = async () => {
+  const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+  if (!probe.running || !probe.port) {
+    return { ok: false, reason: 'worker_unavailable', port: null, error: 'local worker unavailable' }
+  }
+  const result = await requestLocalWorkerApi('/api/intake', 'POST', 2_000, probe.port, { paused: true })
+  const paused = result.ok && result.data?.intakePaused === true
+  if (!paused) {
+    return {
+      ok: false,
+      reason: result.statusCode === 404 ? 'worker_unsupported' : 'intake_pause_failed',
+      port: probe.port,
+      error: result.error || result.data?.message || 'local worker did not confirm paused intake',
+    }
+  }
+  exitIntakePause = { port: probe.port }
+  return { ok: true, port: probe.port, intakePaused: true }
+}
+
+const resumeLocalWorkerIntake = async (reason = '') => {
+  if (!exitIntakePause) {
+    return { ok: true, skipped: true, reason }
+  }
+  const paused = exitIntakePause
+  exitIntakePause = null
+  const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+  const ports = []
+  if (probe.running && probe.port) ports.push(probe.port)
+  if (Number.isInteger(paused.port) && paused.port > 0 && !ports.includes(paused.port)) ports.push(paused.port)
+  let lastResult = { ok: false, reason, error: 'local worker unavailable' }
+  for (const port of ports) {
+    const result = await requestLocalWorkerApi('/api/intake', 'POST', 1_500, port, { paused: false })
+    if (result.ok && result.data?.intakePaused === false) {
+      return { ok: true, port, reason }
+    }
+    lastResult = {
+      ok: false,
+      port,
+      reason,
+      error: result.error || result.data?.message || 'local worker did not confirm resumed intake',
+    }
+  }
+  console.warn(`[desktop] failed to restore local worker task intake (${reason})`, lastResult.error)
+  return lastResult
+}
+
+const clearExitDrainAndResumeIntake = async (reason) => {
+  if (drainingTimer) stopDrainingTimer()
+  if (appBehaviorController.getSnapshot().draining) {
+    appBehaviorController.clearDrain()
+  }
+  return resumeLocalWorkerIntake(reason)
+}
+
+const stopAppManagedLocalNodeOnExit = async () => {
+  const environment = resolveWorkerProbeEnvironment()
+  const candidates = getWorkerProbeCandidates()
+  let initialProbe = { running: false, port: null, environment }
+  try {
+    initialProbe = await probeWorker({ candidates })
+  } catch (error) {
+    return {
+      ok: false,
+      stopped: false,
+      verified: false,
+      reason: 'probe_failed',
+      strategy: null,
+      serviceName: null,
+      workerRunning: null,
+      controlPlaneDisconnected: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+  let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
+  try {
+    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+  } catch (error) {
+    console.warn('[desktop] failed to inspect local worker installation for exit stop', error)
+  }
+  let target = null
+  try {
+    target = await resolveManagedLocalNodeTarget({
+      installation,
+      environment,
+      env: process.env,
+      platform: process.platform,
+      probe: initialProbe,
+      trackedDevWorker,
+    })
+  } catch (error) {
+    console.warn('[desktop] failed to resolve managed local node target for exit stop', error)
+  }
+  if (!target && !initialProbe.running) {
+    return {
+      ok: true,
+      stopped: true,
+      verified: true,
+      action: 'stop_verified',
+      reason: 'no_local_node_running',
+      strategy: null,
+      serviceName: null,
+      workerRunning: false,
+      processRunning: false,
+      autoReviveSuppressed: true,
+      controlPlaneDisconnected: false,
+    }
+  }
+  let outcome
+  try {
+    outcome = await stopLocalNodeProcess({
+      target,
+      installation,
+      environment,
+      candidates,
+      env: process.env,
+      platform: process.platform,
+      probeWorkerImpl: ({ candidates: probeCandidates }) => probeWorker({ candidates: probeCandidates }),
+      disconnectControlPlane: (port) => requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, port),
+    })
+  } catch (error) {
+    outcome = {
+      ok: false,
+      stopped: false,
+      verified: false,
+      action: 'stop_unverified',
+      reason: 'stop_not_verified',
+      strategy: target?.kind === 'service' ? 'service' : target?.kind === 'dev_process' ? 'dev_process' : null,
+      serviceName: target?.serviceName ?? null,
+      workerRunning: initialProbe.running === true,
+      processRunning: null,
+      autoReviveSuppressed: false,
+      controlPlaneDisconnected: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+  if (outcome.ok && target?.kind === 'dev_process') {
+    trackedDevWorker = null
+  }
+  return outcome
+}
+
+const localNodeStartPlan = () => appBehaviorController.planLocalNodeStart({
+  isQuitting,
+  appMode: windowMode,
+  scopeKey: `${windowMode}:${windowTrustedOrigin}`,
+})
+
+const skipLocalNodeStart = (plan) => {
+  const snapshot = appBehaviorController.getSnapshot()
+  workerTrayStatus = {
+    ...workerTrayStatus,
+    stoppedByUser: snapshot.stoppedByUser,
+    localNodeRuntimeState: snapshot.localNodeRuntimeState,
+    controlPlaneConnection: snapshot.controlPlaneConnection,
+    ...(plan.reason === 'stopped_by_user' && snapshot.stoppedByUser ? { running: false, online: false } : {}),
+    reason: plan.reason,
+    checkedAtMs: Date.now(),
+  }
+  updateTrayWorkerStatus()
+  return workerTrayStatus
+}
+
+const applyLocalNodeObservationToTray = (snapshot, extra = {}) => {
+  workerTrayStatus = {
+    ...workerTrayStatus,
+    stoppedByUser: snapshot.stoppedByUser,
+    localNodeRuntimeState: snapshot.localNodeRuntimeState,
+    controlPlaneConnection: snapshot.controlPlaneConnection,
+    online: Boolean(extra.running ?? workerTrayStatus.running),
+    ...extra,
+    checkedAtMs: Date.now(),
+  }
+  updateTrayWorkerStatus()
+  return workerTrayStatus
+}
+
+const stopLocalNodeFromIpc = async () => {
+  const epoch = appBehaviorController.getSnapshot().epoch
+  const activity = await getLocalActivityForBehavior()
+  const preflight = appBehaviorController.stopLocalNode({ activity, epoch })
+  if (!preflight.ok) {
+    updateTrayWorkerStatus()
+    return preflight
+  }
+  if (localWorkerEnsurePromise) {
+    try {
+      await localWorkerEnsurePromise
+    } catch {
+      // Ensure failures are already reflected in workerTrayStatus; continue to stop.
+    }
+  }
+  const environment = resolveWorkerProbeEnvironment()
+  const candidates = getWorkerProbeCandidates()
+  let initialProbe = { running: false, port: null, environment }
+  try {
+    initialProbe = await probeWorker({ candidates })
+  } catch (error) {
+    initialProbe = { running: false, port: null, environment, error: error instanceof Error ? error.message : String(error) }
+  }
+  let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
+  try {
+    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+  } catch (error) {
+    console.warn('[desktop] failed to inspect local worker installation for stop', error)
+  }
+  let target = null
+  try {
+    target = await resolveManagedLocalNodeTarget({
+      installation,
+      environment,
+      env: process.env,
+      platform: process.platform,
+      probe: initialProbe,
+      trackedDevWorker,
+    })
+  } catch (error) {
+    console.warn('[desktop] failed to resolve managed local node target', error)
+  }
+  let outcome
+  try {
+    outcome = await stopLocalNodeProcess({
+      target,
+      installation,
+      environment,
+      candidates,
+      env: process.env,
+      platform: process.platform,
+      probeWorkerImpl: ({ candidates: probeCandidates }) => probeWorker({ candidates: probeCandidates }),
+      disconnectControlPlane: (port) => requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, port),
+    })
+  } catch (error) {
+    outcome = {
+      ok: false,
+      stopped: false,
+      verified: false,
+      action: 'stop_unverified',
+      reason: 'stop_not_verified',
+      strategy: target?.kind === 'service' ? 'service' : target?.kind === 'dev_process' ? 'dev_process' : null,
+      serviceName: target?.serviceName ?? null,
+      workerRunning: initialProbe.running === true,
+      processRunning: null,
+      autoReviveSuppressed: false,
+      controlPlaneDisconnected: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+
+  const confirmation = appBehaviorController.confirmLocalNodeStop({
+    ...outcome,
+    epoch,
+    nowMs: Date.now(),
+  })
+  if (confirmation.staleSession) {
+    return { ...outcome, ok: false, stopped: false, reason: 'stale_session', staleSession: true }
+  }
+  persistAppBehaviorState()
+  const snapshot = appBehaviorController.getSnapshot()
+  if (confirmation.ok) {
+    if (target?.kind === 'dev_process') trackedDevWorker = null
+    applyLocalNodeObservationToTray(snapshot, {
+      running: false,
+      online: false,
+      reason: 'stopped_by_user',
+      error: null,
+      startedBy: null,
+    })
+    return {
+      ...outcome,
+      ...confirmation,
+      workerDisconnected: false,
+      controlPlaneDisconnected: false,
+    }
+  }
+  applyLocalNodeObservationToTray(snapshot, {
+    running: outcome.workerRunning === true,
+    online: outcome.workerRunning === true,
+    reason: outcome.reason,
+    error: outcome.error ?? outcome.disconnectError ?? outcome.stopCommandError ?? null,
+  })
+  return {
+    ...outcome,
+    ...confirmation,
+    ok: false,
+    stopped: false,
+    controlPlaneDisconnected: Boolean(outcome.controlPlaneDisconnected),
+    strategy: outcome.strategy ?? null,
+    serviceName: outcome.serviceName ?? null,
+  }
+}
+
+const startLocalNodeFromIpc = async () => {
+  const epoch = appBehaviorController.getSnapshot().epoch
+  appBehaviorController.startLocalNode()
+  if (exitIntakePause) {
+    await resumeLocalWorkerIntake('explicit_start')
+  }
+  const environment = resolveWorkerProbeEnvironment()
+  const candidates = getWorkerProbeCandidates()
+  const workerEnv = buildHostNativeWorkerEnv({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    desktopRoot,
+    platform: process.platform,
+  })
+  let outcome
+  try {
+    outcome = await startLocalNodeWithVerification({
+      environment,
+      candidates,
+      probeWorkerImpl: ({ candidates: probeCandidates }) => probeWorker({ candidates: probeCandidates }),
+      ensureRunning: () => ensureLocalWorker({
+        environment,
+        candidates,
+        workerEnv,
+      }),
+      requestConnect: (port) => requestLocalWorkerApi('/api/connect', 'POST', 4_000, port),
+      readStatus: (port) => readLocalWorkerStatusPayload(port, 1_500),
+    })
+  } catch (error) {
+    outcome = {
+      ok: false,
+      started: false,
+      verified: false,
+      action: 'start_unverified',
+      reason: 'start_unverified',
+      error: error instanceof Error ? error.message : String(error),
+      workerRunning: false,
+      paired: null,
+      connectOk: false,
+      controlPlaneConnection: 'unknown',
+      ensureResult: null,
+    }
+  }
+
+  const ensureResult = outcome.ensureResult
+  if (ensureResult?.startedBy === 'dev' && Number.isInteger(ensureResult.startedPid) && ensureResult.startedPid > 0) {
+    trackedDevWorker = {
+      pid: ensureResult.startedPid,
+      port: outcome.port ?? ensureResult.port ?? null,
+      environment,
+    }
+  } else if (trackedDevWorker && outcome.workerRunning && Number.isInteger(outcome.port)) {
+    trackedDevWorker = { ...trackedDevWorker, port: outcome.port }
+  }
+
+  const confirmation = outcome.verified
+    ? appBehaviorController.confirmLocalNodeStart({
+      verified: true,
+      workerRunning: outcome.workerRunning === true,
+      paired: outcome.paired === true,
+      connectOk: outcome.connectOk === true,
+      controlPlaneConnection: outcome.controlPlaneConnection,
+      strategy: ensureResult?.startedBy ?? null,
+      epoch,
+      nowMs: Date.now(),
+    })
+    : appBehaviorController.recordLocalNodeStartFailure({
+      workerRunning: outcome.workerRunning === true,
+      paired: outcome.paired === true,
+      connectOk: outcome.connectOk === true,
+      controlPlaneConnection: outcome.controlPlaneConnection,
+      reason: outcome.reason,
+      epoch,
+      nowMs: Date.now(),
+    })
+  if (confirmation.staleSession) {
+    return { ...outcome, ok: false, started: false, reason: 'stale_session', staleSession: true }
+  }
+  persistAppBehaviorState()
+  const snapshot = appBehaviorController.getSnapshot()
+  if (confirmation.ok) {
+    applyLocalNodeObservationToTray(snapshot, {
+      running: true,
+      online: true,
+      port: outcome.port ?? workerTrayStatus.port,
+      environment: workerTrayStatus.environment ?? environment,
+      reason: null,
+      error: null,
+      startedBy: ensureResult?.startedBy ?? workerTrayStatus.startedBy ?? null,
+    })
+    return {
+      ...outcome,
+      ...confirmation,
+      ok: true,
+      action: confirmation.action || 'start_verified',
+      startMethod: ensureResult ? 'ensure' : 'connect',
+      workerRunning: true,
+      workerDisconnected: false,
+    }
+  }
+  applyLocalNodeObservationToTray(snapshot, {
+    running: outcome.workerRunning === true,
+    online: outcome.workerRunning === true,
+    reason: outcome.reason,
+    error: outcome.error ?? outcome.connectError ?? null,
+  })
+  return {
+    ...outcome,
+    ...confirmation,
+    ok: false,
+    started: false,
+    error: outcome.error ?? outcome.connectError ?? null,
+  }
+}
+
 const ensureLocalWorkerInBackground = () => {
   if (localWorkerEnsurePromise) return localWorkerEnsurePromise
+  const plan = localNodeStartPlan()
+  if (plan.action !== 'start') {
+    return Promise.resolve(skipLocalNodeStart(plan))
+  }
   localWorkerEnsurePromise = ensureLocalWorker({
     environment: resolveWorkerProbeEnvironment(),
     candidates: getWorkerProbeCandidates(),
@@ -780,7 +1352,20 @@ const ensureLocalWorkerInBackground = () => {
     }),
   })
     .then((status) => {
-      workerTrayStatus = { ...status }
+      if (status?.startedBy === 'dev' && Number.isInteger(status.startedPid) && status.startedPid > 0) {
+        trackedDevWorker = {
+          pid: status.startedPid,
+          port: status.port ?? null,
+          environment: resolveWorkerProbeEnvironment(),
+        }
+      }
+      const snapshot = appBehaviorController.getSnapshot()
+      workerTrayStatus = {
+        ...status,
+        stoppedByUser: snapshot.stoppedByUser,
+        localNodeRuntimeState: snapshot.localNodeRuntimeState,
+        controlPlaneConnection: snapshot.controlPlaneConnection,
+      }
       updateTrayWorkerStatus()
       return status
     })
@@ -807,6 +1392,10 @@ const pairLocalWorkerInBackground = async (pairingCode) => {
   const normalizedCode = typeof pairingCode === 'string' ? pairingCode.trim() : ''
   if (!normalizedCode) {
     return { ok: false, error: 'pairing code is required' }
+  }
+  const plan = localNodeStartPlan()
+  if (plan.action !== 'start') {
+    return { ok: false, error: plan.reason, status: skipLocalNodeStart(plan) }
   }
   const currentStatus = await ensureLocalWorkerInBackground()
   if (!currentStatus?.running || !currentStatus?.port) {
@@ -955,8 +1544,7 @@ const createTrayMenu = () => {
   items.push({
     label: '退出',
     click: () => {
-      isQuitting = true
-      app.quit()
+      void requestAppQuit()
     },
   })
   return Menu.buildFromTemplate(items)
@@ -1047,6 +1635,50 @@ const authorizeDesktopIpcEvent = (event, command) => {
   })
 }
 
+const buildAppBehaviorAuth = (event, command) => {
+  const activeWindow = mainWindow
+  const hasMainWindow = Boolean(activeWindow && !activeWindow.isDestroyed())
+  const senderIsMainWindow = Boolean(hasMainWindow && event?.sender === activeWindow.webContents)
+  const senderFrame = event?.senderFrame ?? null
+  const senderIsMainFrame = Boolean(
+    senderIsMainWindow
+    && senderFrame
+    && activeWindow.webContents.mainFrame
+    && senderFrame === activeWindow.webContents.mainFrame,
+  )
+  const senderUrl = senderFrame?.url || event?.sender?.getURL?.() || ''
+  return {
+    command,
+    mode: windowMode,
+    senderIsMainWindow,
+    senderIsMainFrame,
+    senderOrigin: getUrlOrigin(senderUrl),
+    trustedOrigin: windowTrustedOrigin,
+  }
+}
+
+const appBehaviorSnapshot = () => {
+  const snapshot = appBehaviorController.getSnapshot()
+  return {
+    settings: snapshot.settings,
+    localNodeDesiredState: snapshot.localNodeDesiredState,
+    stoppedByUser: snapshot.stoppedByUser,
+    localNodeRuntimeState: snapshot.localNodeRuntimeState,
+    controlPlaneConnection: snapshot.controlPlaneConnection,
+    localNodeReason: snapshot.localNodeReason,
+    lastStopOutcome: snapshot.lastStopOutcome,
+    draining: snapshot.draining,
+    epoch: snapshot.epoch,
+    scopeKey: snapshot.scopeKey,
+    localNodeStatus: {
+      ...workerTrayStatus,
+      stoppedByUser: snapshot.stoppedByUser,
+      localNodeRuntimeState: snapshot.localNodeRuntimeState,
+      controlPlaneConnection: snapshot.controlPlaneConnection,
+    },
+  }
+}
+
 const registerIpc = () => {
   ipcMain.handle('wemux:invoke', async (event, command, args = {}) => {
     const authorization = authorizeDesktopIpcEvent(event, command)
@@ -1054,6 +1686,34 @@ const registerIpc = () => {
       const safeCommand = typeof command === 'string' ? command.slice(0, 80) : '<invalid>'
       console.warn(`[desktop] rejected desktop IPC ${safeCommand} (${authorization.reason})`)
       throw new Error('unauthorized renderer')
+    }
+    if (APP_BEHAVIOR_COMMANDS.includes(command)) {
+      const auth = buildAppBehaviorAuth(event, command)
+      const appBehaviorAuthorization = authorizeAppBehaviorCommand(auth)
+      if (!appBehaviorAuthorization.allowed) {
+        console.warn(`[desktop] rejected app-behavior IPC ${command} (${appBehaviorAuthorization.reason})`)
+        throw new Error('unauthorized renderer')
+      }
+      switch (command) {
+        case 'app_behavior_get':
+        case 'local_node_status':
+          return appBehaviorSnapshot()
+        case 'app_behavior_set': {
+          const patch = args && typeof args === 'object' && args.patch && typeof args.patch === 'object' && !Array.isArray(args.patch)
+            ? args.patch
+            : args
+          const result = appBehaviorController.updateSettings(patch, auth)
+          if (!result.ok) throw new Error(result.error)
+          persistAppBehaviorState()
+          return { ok: true, ...appBehaviorSnapshot() }
+        }
+        case 'local_node_stop':
+          return stopLocalNodeFromIpc()
+        case 'local_node_start':
+          return startLocalNodeFromIpc()
+        default:
+          throw new Error(`unsupported app behavior command: ${String(command)}`)
+      }
     }
     if (isComputerHostCommand(command)) {
       const computerHostHandler = createComputerHostIpcHandler({
@@ -1149,9 +1809,7 @@ const registerIpc = () => {
         if (desktopUpdateController.hasDownloadedUpdate()) {
           return desktopUpdateController.requestRestart({ trigger: 'command' })
         }
-        isQuitting = true
-        app.relaunch()
-        app.exit(0)
+        void requestAppQuit({ relaunch: true })
         return null
       default:
         throw new Error(`unsupported desktop command: ${String(command)}`)
@@ -1435,6 +2093,7 @@ const openMainWindow = (target, { fallback = null } = {}) => {
     mainWindow = window
     windowMode = target.mode
     windowTrustedOrigin = target.origin
+    applyAppBehaviorScopeForTarget(target)
     remoteFallbackInfo = fallback
     const isCurrentWindow = () => mainWindow === window && !window.isDestroyed()
     const saveGeometry = () => {
@@ -1472,6 +2131,177 @@ const openMainWindow = (target, { fallback = null } = {}) => {
   }
 }
 
+const stopDrainingTimer = () => {
+  if (drainingTimer) {
+    clearInterval(drainingTimer)
+    drainingTimer = null
+  }
+}
+
+const startDrainPolling = () => {
+  if (drainingTimer) return
+  drainingTimer = setInterval(() => {
+    void (async () => {
+      if (quitFinalizing) return
+      const activity = await getLocalActivityForBehavior()
+      const tick = appBehaviorController.tickDrain({ activity })
+      if (tick.action === 'quit') {
+        stopDrainingTimer()
+        await finalizeQuit()
+      }
+    })()
+  }, 1_500)
+  drainingTimer.unref?.()
+}
+
+const finalizeQuit = async () => {
+  if (quitFinalizing) return
+  quitFinalizing = true
+  stopDrainingTimer()
+  isQuitting = true
+  try {
+    const snapshot = appBehaviorController.getSnapshot()
+    const keepRunningOnExit = snapshot.settings.keepLocalNodeRunningAfterExit === true
+    const manualStopped = snapshot.stoppedByUser || snapshot.localNodeDesiredState === 'stopped'
+    if (manualStopped) {
+      await resumeLocalWorkerIntake('manual_stop_exit')
+    } else if (keepRunningOnExit) {
+      await resumeLocalWorkerIntake('keep_running_exit')
+    } else if (appBehaviorController.shouldStopLocalNodeOnExit()) {
+      const activity = await getLocalActivityForBehavior()
+      if (activity.state === 'idle') {
+        const outcome = await stopAppManagedLocalNodeOnExit()
+        if (outcome.ok) {
+          exitIntakePause = null
+          console.log(`[desktop] stopped app-managed local node on exit (${outcome.strategy || outcome.reason}${outcome.serviceName ? `:${outcome.serviceName}` : ''})`)
+        } else {
+          console.warn(`[desktop] local node exit stop was not verified (${outcome.reason || 'unknown'}); leaving process untouched`)
+          await resumeLocalWorkerIntake('exit_stop_unverified')
+          if (!outcome.controlPlaneDisconnected && outcome.workerRunning === true) {
+            const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
+            if (probe.running && probe.port) {
+              await requestLocalWorkerApi('/api/disconnect', 'POST', 1_500, probe.port)
+            }
+          }
+        }
+      } else {
+        console.warn(`[desktop] leaving local worker running on exit because activity is ${activity.state}`)
+        await resumeLocalWorkerIntake('activity_not_idle_exit')
+      }
+    } else {
+      await resumeLocalWorkerIntake('exit_no_stop')
+    }
+  } catch (error) {
+    console.warn('[desktop] failed to finalize local node on exit', error)
+  }
+  desktopUpdateController.stop()
+  stopMeetingRuntime()
+  persistWindowState()
+  if (relaunchAfterQuit) {
+    relaunchAfterQuit = false
+    app.relaunch()
+  }
+  app.quit()
+}
+
+const showExitProtectionPrompt = async (prompt, activity) => {
+  const isIdleAlwaysPrompt = prompt.state === 'idle' && prompt.reason === 'always_confirm_idle'
+  const buttons = isIdleAlwaysPrompt
+    ? ['取消', '退出']
+    : isMac
+      ? ['取消', '等待任务结束再退出']
+      : ['取消', '等待任务结束再退出', '立即退出']
+  const stateLabel = prompt.state === 'busy'
+    ? `本机有 ${prompt.taskCount} 个任务正在运行或排队。`
+    : '暂时无法确认本机任务状态。'
+  const taskList = prompt.tasks?.length
+    ? `\n受影响任务：${prompt.tasks.slice(0, 8).map((task) => `${task.id}（${task.state === 'running' ? '运行中' : '排队中'}）`).join('、')}${prompt.tasks.length > 8 ? ' 等' : ''}`
+    : ''
+  const detail = isIdleAlwaysPrompt
+    ? '应用行为设置为“总是询问”：确认要退出 Wemux 吗？'
+    : `${stateLabel}${taskList}\n\n可选择等待任务结束再退出：会立即停止接受新任务，等在途任务完成后自动退出。`
+  let response = 0
+  try {
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      buttons,
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      title: '退出 Wemux',
+      message: isIdleAlwaysPrompt ? '确认退出 Wemux？' : 'Wemux 正在保护本机任务',
+      detail,
+    })
+    response = result.response
+  } catch (error) {
+    console.warn('[desktop] failed to show exit protection dialog', error)
+    return
+  }
+  const choice = isIdleAlwaysPrompt
+    ? (response === 1 ? 'quit' : 'cancel')
+    : response === 1
+      ? 'wait'
+      : response === 2
+        ? 'quit'
+        : 'cancel'
+  const resolution = appBehaviorController.chooseExitOption(choice, { activity, nowMs: Date.now() })
+  if (resolution.action === 'quit') {
+    await finalizeQuit()
+    return
+  }
+  if (resolution.action === 'drain') {
+    const pause = await pauseLocalWorkerIntakeForExit()
+    if (!pause.ok) {
+      appBehaviorController.clearDrain()
+      console.warn(`[desktop] cannot start wait-for-tasks exit: ${pause.reason}: ${pause.error || ''}`)
+      try {
+        await dialog.showMessageBox(mainWindow, {
+          type: 'error',
+          buttons: ['确定'],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          title: '无法等待任务结束',
+          message: '未能暂停本机节点接收新任务',
+          detail: '未确认本机节点已停止接收新任务，已取消等待退出，应用保持打开。',
+        })
+      } catch (error) {
+        console.warn('[desktop] failed to show intake pause error dialog', error)
+      }
+      return
+    }
+    console.log(`[desktop] exit waiting for ${resolution.taskCount} local task(s); app-managed local task intake paused on port ${pause.port}`)
+    startDrainPolling()
+  }
+}
+
+const requestAppQuit = async ({ relaunch = false } = {}) => {
+  if (relaunch) relaunchAfterQuit = true
+  if (quitFinalizing) return
+  const activity = await getLocalActivityForBehavior()
+  const decision = appBehaviorController.evaluateQuit({
+    activity,
+    isMac,
+    nowMs: Date.now(),
+    forceQuit: false,
+  })
+  if (decision.decision === 'allow') {
+    await finalizeQuit()
+    return
+  }
+  if (decision.decision === 'wait') {
+    startDrainPolling()
+    return
+  }
+  if (quitFlowInProgress) return
+  quitFlowInProgress = true
+  try {
+    await showExitProtectionPrompt(decision, activity)
+  } finally {
+    quitFlowInProgress = false
+  }
+}
+
 const registerDeepLinkProtocol = () => {
   if (process.defaultApp && process.argv[1]) {
     app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, [path.resolve(process.argv[1])])
@@ -1494,11 +2324,19 @@ if (!gotSingleInstanceLock) {
     event.preventDefault()
     dispatchDeepLinks([url])
   })
-  app.on('before-quit', () => {
-    isQuitting = true
-    desktopUpdateController.stop()
-    stopMeetingRuntime()
-    persistWindowState()
+  app.on('before-quit', (event) => {
+    if (quitFinalizing || isQuitting) {
+      isQuitting = true
+      desktopUpdateController.stop()
+      stopMeetingRuntime()
+      persistWindowState()
+      return
+    }
+    event.preventDefault()
+    void requestAppQuit().catch((error) => {
+      console.error('[desktop] quit protection failed; allowing exit', error)
+      void finalizeQuit()
+    })
   })
   app.on('activate', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1517,6 +2355,7 @@ if (!gotSingleInstanceLock) {
     .then(async () => {
       console.log('[desktop] Electron ready promise resolved')
       nativeTheme.themeSource = 'dark'
+      loadAppBehaviorState()
       registerDeepLinkProtocol()
       if (app.isPackaged) registerAppProtocol()
       registerIpc()

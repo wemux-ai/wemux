@@ -1,7 +1,7 @@
 import { getEnv } from '@shared/env'
 /**
  * [INPUT]: Worker configuration, runtime state, local HTTP/WebSocket requests, and daemon controls.
- * [OUTPUT]: The local worker console API, terminal bridge, and bound server lifecycle handle.
+ * [OUTPUT]: The local worker console API (including write-auth-protected /api/intake pause/resume), terminal bridge, and bound server lifecycle handle.
  * [POS]: Worker-local management boundary used by daemon and interactive console commands.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -31,7 +31,7 @@ import {
 import { buildConnectPairingFailureMessage } from '../control-plane/pairing-error'
 import { getWorkerConsoleRoot, getWorkerVersion } from '../core/app-root'
 import { disconnectWorkerControlPlane, getWorkerDoctor, reconnectWorkerControlPlane, requestWorkerSelfUpdateWhenIdle } from '../runtime/daemon'
-import { getSafeWorkerRuntimeState, getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
+import { getSafeWorkerRuntimeState, getWorkerRuntimeState, setWorkerIntakePaused, updateWorkerRuntimeState } from '../core/runtime-state'
 import { checkForWorkerUpdate, getWorkerReleaseChannel } from '../update/worker-release'
 import { ensureWorkerRuntimeReady } from '../core/runtime-bootstrap'
 import {
@@ -654,6 +654,7 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
 
       if (request.method === 'POST' && url.pathname === '/api/reset') {
         resetWorkerConfig()
+        setWorkerIntakePaused(false)
         updateWorkerRuntimeState({
           daemonMode: 'idle',
           paired: false,
@@ -678,7 +679,24 @@ export const startLocalWorkerServer = async (options: StartLocalWorkerServerOpti
 
       if (request.method === 'POST' && url.pathname === '/api/connect') {
         reconnectWorkerControlPlane()
+        setWorkerIntakePaused(false)
         sendJson(response, 200, { runtime: getSafeWorkerRuntimeState(), message: 'Control plane connection requested.' })
+        return
+      }
+
+      if (request.method === 'POST' && url.pathname === '/api/intake') {
+        const payload = await readJsonBody<{ paused?: unknown }>(request)
+        if (typeof payload?.paused !== 'boolean') {
+          sendJson(response, 400, { message: 'paused boolean is required' })
+          return
+        }
+        const intakePaused = setWorkerIntakePaused(payload.paused)
+        sendJson(response, 200, {
+          ok: true,
+          intakePaused,
+          runtime: getSafeWorkerRuntimeState(),
+          message: intakePaused ? 'Local task intake paused.' : 'Local task intake resumed.',
+        })
         return
       }
 
