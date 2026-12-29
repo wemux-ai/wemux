@@ -349,9 +349,18 @@ export class OverlayWindowController {
     const previous = this.previousFocus
     this.previousFocus = null
     if (!previous || previous === this.window || previous.isDestroyed?.()) return
-    try {
-      previous.focus?.()
-    } catch {}
+    const focusPrevious = () => {
+      if (previous.isDestroyed?.()) return
+      // Do not steal focus from another window the user has since activated
+      // (for example the other overlay panel or a different app window).
+      const focused = this.getFocusedWindow?.()
+      if (focused && focused !== this.window && focused !== previous && !focused.isDestroyed?.()) return
+      try {
+        previous.focus?.()
+      } catch {}
+    }
+    if (typeof queueMicrotask === 'function') queueMicrotask(focusPrevious)
+    else focusPrevious()
   }
 
   sendState() {

@@ -31,6 +31,7 @@ export const createDesktopOverlays = ({
   preloadPath = DEFAULT_PRELOAD_PATH,
   rendererRoot = DEFAULT_RENDERER_ROOT,
   initialPreferences = null,
+  onPreferencesChanged = null,
   logger = console,
   platform = process.platform,
   now = Date.now,
@@ -50,6 +51,15 @@ export const createDesktopOverlays = ({
     initial: initialPreferences,
     onError: (error) => logger?.warn?.('[desktop-overlays] failed to persist preferences', error?.code || error?.name || 'error'),
   })
+  const unsubscribePreferences = typeof onPreferencesChanged === 'function'
+    ? store.subscribe((preferences) => {
+      try {
+        onPreferencesChanged(preferences)
+      } catch (error) {
+        logger?.warn?.('[desktop-overlays] preference listener failed', error?.code || error?.name || 'error')
+      }
+    })
+    : null
 
   const createOverlayWindow = (kind, bounds) => {
     const win = new BrowserWindow({
@@ -234,6 +244,7 @@ export const createDesktopOverlays = ({
       registeredIpcMains.delete(ipcMain)
       if (typeof unsubscribeHost === 'function') unsubscribeHost()
       unsubscribeHost = null
+      if (typeof unsubscribePreferences === 'function') unsubscribePreferences()
       island.dispose()
       dock.dispose()
     },

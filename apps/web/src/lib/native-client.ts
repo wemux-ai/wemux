@@ -42,10 +42,29 @@ type NativeComputerHostBridge = {
   enroll?: (payload: ComputerHostEnrollLocalRequest) => Promise<unknown>
 }
 
+export type NativeOverlayCommand = {
+  id: string
+  type: 'open-chat' | 'stop-bot'
+  botId: string
+}
+
+export type NativeOverlayCommandResult = {
+  ok: boolean
+  error?: string
+}
+
+export type NativeOverlayBridge = {
+  publishSnapshot?: (snapshot: unknown) => boolean | void
+  onCommand?: (
+    listener: (command: NativeOverlayCommand) => Promise<NativeOverlayCommandResult> | NativeOverlayCommandResult,
+  ) => () => void
+}
+
 type NativeShellBridge = {
   platform: string
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
   computerHost?: NativeComputerHostBridge
+  overlay?: NativeOverlayBridge
   onDeepLink: (listener: (urls: string[]) => void) => (() => void)
   onUpdate: (listener: (event: NativeUpdateEvent) => void) => (() => void)
 }
@@ -66,6 +85,8 @@ const getReactNativeMobileBridge = () => {
 }
 
 const getNativeShellBridge = () => getElectronDesktopBridge() ?? getReactNativeMobileBridge()
+
+export const getDesktopOverlayBridge = () => getElectronDesktopBridge()?.overlay
 
 export const isElectronDesktopClient = () => Boolean(getElectronDesktopBridge())
 export const isReactNativeMobileClient = () => {

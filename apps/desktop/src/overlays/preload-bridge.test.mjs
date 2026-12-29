@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+const preloadPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'preload.cjs')
+const source = readFileSync(preloadPath, 'utf8')
+
+const loadPreload = ({ isMainFrame = true } = {}) => {
+  const listeners = new Map()
+  const sent = []
+  const invoked = []
+  const exposed = []
+  const ipcRenderer = {
+    on(channel, listener) {
+      if (!listeners.has(channel)) listeners.set(channel, [])
+      listeners.get(channel).push(listener)
+    },
+    send(channel, payload) {
+      sent.push({ channel, payload })
+    },
+    invoke(channel, ...args) {
+      invoked.push({ channel, args })
+      return Promise.resolve(null)
+    },
+    emit(channel, payload) {
+      for (const listener of listeners.get(channel) || []) listener({}, payload)
+    },
+  }
+  const contextBridge = {
+    exposeInMainWorld(name, api) {
+      exposed.push({ name, api })
+    },
+  }
+  const sandbox = {
+    require(name) {
+      if (name === 'electron') return { contextBridge, ipcRenderer }
+      throw new Error(`unexpected require: ${name}`)
+    },
+    process: { isMainFrame, platform: 'darwin' },
+  }
+  vm.runInNewContext(source, sandbox, { filename: 'preload.cjs' })
+  return { exposed, sent, invoked, ipcRenderer }
+}
+
+test('desktop preload exposes the narrow overlay bridge only to the main frame', () => {
+  const { exposed } = loadPreload()
+  assert.equal(exposed.length, 1)
+  assert.equal(exposed[0].name, '__WEMUX_DESKTOP__')
+  const bridge = exposed[0].api
+  assert.equal(Object.isFrozen(bridge), true)
+  assert.equal(Object.isFrozen(bridge.overlay), true)
+  assert.deepEqual(Object.keys(bridge.overlay).sort(), ['onCommand', 'publishSnapshot'])
+  assert.equal('invoke' in bridge.overlay, false)
+  assert.equal('ipcRenderer' in bridge.overlay, false)
+  assert.equal(source.includes('ipcRenderer.invoke(\'wemux:overlay'), false)
+
+  const subframe = loadPreload({ isMainFrame: false })
+  assert.equal(subframe.exposed.length, 0)
+})
+
+test('overlay bridge publishes only plain snapshots and buffers commands until a listener registers', async () => {
+  const { exposed, sent, ipcRenderer } = loadPreload()
+  const bridge = exposed[0].api.overlay
+  assert.equal(bridge.publishSnapshot(null), false)
+  assert.equal(bridge.publishSnapshot([]), false)
+  assert.equal(bridge.publishSnapshot('snapshot'), false)
+  const snapshot = { locale: 'zh', bots: [{ id: 'bot-1', name: 'Alpha', status: 'running', updatedAt: 1, canStop: true }] }
+  assert.equal(bridge.publishSnapshot(snapshot), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ channel: 'wemux:overlay-snapshot', payload: snapshot }])
+
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-1', type: 'open-chat', botId: 'bot-1' })
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-2', type: 'approve', botId: 'bot-1' })
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-3', type: 'stop-bot', botId: '' })
+  assert.equal(sent.length, 1)
+
+  const received = []
+  const unsubscribe = bridge.onCommand(async (command) => {
+    received.push(command)
+    return { ok: true }
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(JSON.parse(JSON.stringify(received)), [{ id: 'cmd-1', type: 'open-chat', botId: 'bot-1' }])
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    channel: 'wemux:overlay-command-result',
+    payload: { id: 'cmd-1', ok: true },
+  })
+
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-4', type: 'stop-bot', botId: 'bot-2' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(received.length, 2)
+  assert.equal(sent.at(-1).payload.id, 'cmd-4')
+  unsubscribe()
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-5', type: 'stop-bot', botId: 'bot-2' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(received.length, 2)
+})
+
+test('overlay command listener failures resolve as ok false and never expose approval commands', async () => {
+  const { exposed, sent, ipcRenderer } = loadPreload()
+  const bridge = exposed[0].api.overlay
+  bridge.onCommand(async () => {
+    throw new Error('boom')
+  })
+  ipcRenderer.emit('wemux:overlay-command', { id: 'cmd-err', type: 'stop-bot', botId: 'bot-1' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    channel: 'wemux:overlay-command-result',
+    payload: { id: 'cmd-err', ok: false },
+  })
+  for (const type of ['approve', 'reject', 'respond', 'permission', 'unknown']) {
+    const before = sent.length
+    ipcRenderer.emit('wemux:overlay-command', { id: `bad-${type}`, type, botId: 'bot-1' })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(sent.length, before)
+  }
+})

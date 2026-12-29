@@ -218,7 +218,10 @@ export class FakeBrowserWindow {
   focus() {
     if (this.destroyed) return
     for (const other of FakeBrowserWindow.instances) {
-      if (other !== this && other.focused) other.focused = false
+      if (other !== this && other.focused) {
+        other.focused = false
+        other.emit('blur')
+      }
     }
     this.focused = true
     this.emit('focus')

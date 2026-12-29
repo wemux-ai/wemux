@@ -348,6 +348,38 @@ test('initialPreferences can seed enabled overlays; dispose removes listeners an
   })
 })
 
+test('expanding one overlay does not let the other steal focus back and collapse it', async () => {
+  await withTempDir(async (directory) => {
+    const electron = createFakeElectron({ displays: [primary], primaryId: 1, userDataPath: directory })
+    const mainWindow = new FakeBrowserWindow({ x: 100, y: 100, width: 800, height: 600 })
+    mainWindow.focus()
+    const overlays = createDesktopOverlays({
+      ...electron,
+      host: {},
+      getMainWindow: () => mainWindow,
+      getFocusedWindow: () => FakeBrowserWindow.instances.find((win) => win.focused && !win.destroyed) ?? null,
+      platform: 'darwin',
+      logger: { warn() {} },
+      now: () => NOW,
+    })
+    overlays.showIsland()
+    overlays.showDock()
+    await flush()
+    const islandWin = overlays.island.getWindow()
+    const dockWin = overlays.dock.getWindow()
+    await overlays.island.handleAction(overlays.island.getRendererId(), { type: 'set-expanded', expanded: true })
+    assert.equal(overlays.island.getMode(), 'expanded')
+    assert.equal(islandWin.focused, true)
+
+    await overlays.dock.handleAction(overlays.dock.getRendererId(), { type: 'set-expanded', expanded: true })
+    assert.equal(overlays.dock.getMode(), 'expanded')
+    assert.equal(dockWin.focused, true)
+    assert.equal(overlays.island.getMode(), 'collapsed')
+    assert.equal(mainWindow.focused, false)
+    overlays.dispose()
+  })
+})
+
 test('non-darwin platform omits the macOS panel window type', async () => {
   await withTempDir(async (directory) => {
     const { overlays } = await setup({ userDataPath: directory, platform: 'linux' })

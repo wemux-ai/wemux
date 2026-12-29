@@ -1,5 +1,5 @@
-// [INPUT]: Electron contextBridge/ipcRenderer events (`wemux:deep-link`, `wemux:update`, `wemux:remote-fallback`).
-// [OUTPUT]: Narrow frozen `window.__WEMUX_DESKTOP__` bridge, exposed only to the local frontend main frame; never exposes Node primitives.
+// [INPUT]: Electron contextBridge/ipcRenderer events (`wemux:deep-link`, `wemux:update`, `wemux:remote-fallback`, `wemux:overlay-command`).
+// [OUTPUT]: Narrow frozen `window.__WEMUX_DESKTOP__` bridge (including the overlay snapshot/command bridge), exposed only to the local frontend main frame; never exposes Node primitives.
 // [POS]: Sandboxed preload for local bundled/dev windows only; remote windows load without this preload and main IPC still authorizes every command.
 // [PROTOCOL]: Update this header when the preload bridge contract changes, then check apps/desktop/AGENTS.md.
 
@@ -8,7 +8,11 @@ const { contextBridge, ipcRenderer } = require('electron')
 const deepLinkListeners = new Set()
 const updateListeners = new Set()
 const remoteFallbackListeners = new Set()
+const overlayCommandListeners = new Set()
+const pendingOverlayCommands = []
 const pendingDeepLinks = []
+const OVERLAY_COMMAND_TYPES = new Set(['open-chat', 'stop-bot'])
+const MAX_PENDING_OVERLAY_COMMANDS = 16
 let pendingRemoteFallback = null
 
 ipcRenderer.on('wemux:deep-link', (_event, urls) => {
@@ -32,6 +36,67 @@ ipcRenderer.on('wemux:remote-fallback', (_event, payload) => {
     at: typeof payload.at === 'number' ? payload.at : Date.now(),
   }
   for (const listener of remoteFallbackListeners) listener(pendingRemoteFallback)
+})
+
+const isPlainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const normalizeOverlayCommand = (payload) => {
+  if (!isPlainObject(payload)) return null
+  if (typeof payload.id !== 'string' || !payload.id.trim()) return null
+  if (!OVERLAY_COMMAND_TYPES.has(payload.type)) return null
+  if (typeof payload.botId !== 'string' || !payload.botId.trim()) return null
+  return {
+    id: payload.id,
+    type: payload.type,
+    botId: payload.botId,
+  }
+}
+
+const sendOverlayCommandResult = (id, result) => {
+  const payload = { id, ok: Boolean(result && result.ok === true) }
+  if (result && typeof result.error === 'string' && result.error.trim()) {
+    payload.error = result.error.trim().slice(0, 80)
+  }
+  ipcRenderer.send('wemux:overlay-command-result', payload)
+}
+
+const dispatchOverlayCommand = (command) => {
+  for (const listener of [...overlayCommandListeners]) {
+    Promise.resolve()
+      .then(() => listener(command))
+      .then((result) => sendOverlayCommandResult(command.id, result))
+      .catch(() => sendOverlayCommandResult(command.id, { ok: false }))
+  }
+}
+
+ipcRenderer.on('wemux:overlay-command', (_event, payload) => {
+  const command = normalizeOverlayCommand(payload)
+  if (!command) return
+  if (overlayCommandListeners.size === 0) {
+    pendingOverlayCommands.push(command)
+    if (pendingOverlayCommands.length > MAX_PENDING_OVERLAY_COMMANDS) {
+      pendingOverlayCommands.splice(0, pendingOverlayCommands.length - MAX_PENDING_OVERLAY_COMMANDS)
+    }
+    return
+  }
+  dispatchOverlayCommand(command)
+})
+
+const overlayBridge = Object.freeze({
+  publishSnapshot(snapshot) {
+    if (!isPlainObject(snapshot)) return false
+    ipcRenderer.send('wemux:overlay-snapshot', snapshot)
+    return true
+  },
+  onCommand(listener) {
+    if (typeof listener !== 'function') return () => {}
+    overlayCommandListeners.add(listener)
+    if (pendingOverlayCommands.length > 0) {
+      const queued = pendingOverlayCommands.splice(0)
+      for (const command of queued) dispatchOverlayCommand(command)
+    }
+    return () => overlayCommandListeners.delete(listener)
+  },
 })
 
 const invokeComputerHost = (command, args = {}) => (
@@ -63,6 +128,7 @@ const desktopBridge = {
     return ipcRenderer.invoke('wemux:invoke', command, args)
   },
   computerHost: computerHostBridge,
+  overlay: overlayBridge,
   onDeepLink(listener) {
     if (typeof listener !== 'function') return () => {}
     deepLinkListeners.add(listener)

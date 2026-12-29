@@ -1,8 +1,8 @@
 # Wemux desktop overlays: top dynamic island + left Agent dock
 
 Independent macOS desktop modules for Wemux, built from `wemux-ai/wemux` main `4588019`.
-Both overlays are **disabled by default** and only appear after the desktop host enables them.
-This directory adds new files only; `apps/desktop/src/main.mjs` (owned by the blue-cursor workstream), `preload.cjs`, and the web app are intentionally untouched.
+Both overlays are **disabled by default** and only appear after the user enables them from the tray or the host calls `showIsland()` / `showDock()`.
+The modules are wired into `apps/desktop/src/main.mjs`, `apps/desktop/src/preload.cjs`, and the local web app (`apps/web/src/lib/desktop-overlay-bridge.ts` + `apps/web/src/components/desktop-overlay-bridge.tsx`). Remote frontends still load without the preload bridge and are rejected by main-process IPC authorization.
 
 ## What is in this directory
 
@@ -14,7 +14,8 @@ This directory adds new files only; `apps/desktop/src/main.mjs` (owned by the bl
 | `overlay-controller.mjs` | Shared Electron-free window lifecycle: reconcile, expand/collapse, click-through, keyboard focus, trusted host delegation. |
 | `dynamic-island.mjs` | Top island controller (compact pill + expandable status panel, trusted stop). |
 | `agent-dock.mjs` | Left-edge dock controller (collapsed rail + expandable Bot list, no stop/approval). |
-| `desktop-overlays.mjs` | Single serial integration entrypoint for `main.mjs`; creates both controllers, registers overlay IPC once, wires display/main-window events. |
+| `desktop-overlays.mjs` | Single serial integration entrypoint for `main.mjs`; creates both controllers, registers overlay IPC once, wires display/main-window events, and reports preference changes to the tray. |
+| `desktop-overlay-host.mjs` | Main-process host adapter for the local web app: authorizes snapshot/command-result IPC from the trusted local main frame, forwards `open-chat`/`stop-bot` commands, and resolves results with timeouts. |
 | `overlay-preload.cjs` | Sandboxed preload exposing only `window.__WEMUX_OVERLAY__`; buffers latest state/layout/notice. |
 | `renderer/island.html`, `island-app.js`, `island.css` | Top island renderer: compact pill, status chips, Bot rows, Open/Stop, close/collapse, keyboard focus trap. |
 | `renderer/dock.html`, `dock-app.js`, `dock.css` | Left dock renderer: edge rail, Bot rows, Open main chat, close/collapse, keyboard focus trap. |
@@ -70,7 +71,7 @@ Only this shape reaches the renderer:
 
 `approve`, `reject`, `respond`, permission actions, and arbitrary commands are rejected by the contract, the preload, and the controller. There is no approval button in either renderer.
 
-## Host adapter (pending wiring in `main.mjs`)
+## Host adapter (wired in `main.mjs`)
 
 `createDesktopOverlays` accepts a narrow host object:
 
@@ -106,16 +107,19 @@ The overlay module calls none of these directly. The host adapter must choose th
 
 For the first integration, main-chat Bot sessions should use `stopMainChatSession`. The web app should find the active main-chat session for the Bot, call that existing method, and return `{ ok: true }` only when the call succeeds. It must not call `respondMainChatInteraction` or any approval endpoint.
 
-### Suggested `main.mjs` wiring (not applied)
+### `main.mjs` wiring
 
-`main.mjs` is owned by another workstream, so this is a handoff snippet, not a change in this branch:
+`main.mjs` creates the host adapter and overlays once during app ready, after `registerIpc()`:
 
 ```js
-import { createDesktopOverlays } from './overlays/desktop-overlays.mjs'
-
-let desktopOverlays = null
-
-// After registerIpc() and openMainWindow(initialTarget):
+desktopOverlayHost = createDesktopOverlayHost({
+  ipcMain,
+  getMainWindow: () => mainWindow,
+  authorizeSender: (event) => authorizeDesktopIpcEvent(event, 'overlay_bridge').allowed,
+  isLocalFrontend: () => windowMode === 'local',
+  showMainWindow,
+  logger: console,
+})
 desktopOverlays = createDesktopOverlays({
   app,
   BrowserWindow,
@@ -123,53 +127,26 @@ desktopOverlays = createDesktopOverlays({
   screen,
   getMainWindow: () => mainWindow,
   getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
-  host: {
-    subscribe: (publish) => subscribeOverlaySnapshotsFromMainWindow(publish),
-    openMainChat: (botId) => sendOverlayCommandToMainWindow({ type: 'open-chat', botId }),
-    stopBot: (botId) => sendOverlayCommandToMainWindow({ type: 'stop-bot', botId }),
+  host: desktopOverlayHost.host,
+  onPreferencesChanged: () => {
+    if (tray) updateTrayWorkerStatus()
   },
   logger: console,
 })
 ```
 
-Also pending in `main.mjs`:
+The tray menu has two independent checkbox items, `顶部灵动岛` and `左侧 Bot 停靠`, which call `toggleIsland()` / `toggleDock()` and rebuild the menu from `isEnabled()`. `openMainWindow()` calls `desktopOverlays?.refreshMainWindow()` after replacing the main window. `finalizeQuit()` and the repeat `before-quit` path dispose both the overlays and the host adapter. The host adapter registers `wemux:overlay-snapshot` and `wemux:overlay-command-result` only for the authorized local main frame; remote frontends have no preload bridge and are rejected by `authorizeDesktopIpcEvent` (`remote_ipc_denied`).
 
-- Call `desktopOverlays.refreshMainWindow()` after `openMainWindow` replaces the main window.
-- Call `desktopOverlays.dispose()` in the final quit path.
-- Add tray/settings toggles that call `showIsland`/`hideIsland`/`showDock`/`hideDock` and read `getPreferences()`.
-- Forward `wemux:overlay-command` to the local main-window renderer and accept `overlay_publish_snapshot` only from the trusted local main frame. Remote frontends have no preload bridge and must not publish snapshots or receive commands.
+### Web-app bridge
 
-### Suggested web-app bridge (pending)
+`apps/web/src/lib/desktop-overlay-bridge.ts` builds the sanitized snapshot and resolves commands; `apps/web/src/components/desktop-overlay-bridge.tsx` is mounted once inside `AppProvider`:
 
-```js
-// Publish only sanitized status fields; never messages, prompts, titles, paths, or session ids.
-window.__WEMUX_DESKTOP__.overlay.publishSnapshot({
-  locale: language === 'en' ? 'en' : 'zh',
-  bots: mainChatSessions.map((session) => ({
-    id: session.customAgentId,
-    name: agentNameById.get(session.customAgentId) ?? 'Bot',
-    status: session.agentRunningStatus,
-    updatedAt: Date.parse(session.updatedAt),
-    canStop: ['thinking', 'executing', 'waiting'].includes(session.agentRunningStatus),
-  })),
-})
+- Publishes only `id`, `name`, `status`, `updatedAt`, `canStop`, and `locale` for enabled Bots and main-chat sessions. Messages, prompts, titles, paths, tokens, and session ids never leave the web app.
+- `open-chat` navigates the existing main chat page to `/chat?agentId=<botId>` through the same deep-link path used by the sidebar.
+- `stop-bot` finds the active main-chat session for that Bot (preferring the selected session) and calls the existing `api.stopMainChatSession(session.id)` entry, then applies the returned state. It never calls `respondMainChatInteraction` or any approval endpoint.
+- `findActiveMainChatSessionForBot` only considers main-chat sessions for that Bot. It never restores or opens workspace sub-session UI.
 
-window.__WEMUX_DESKTOP__.overlay.onCommand(async (command) => {
-  if (command.type === 'open-chat') {
-    // Navigate the existing main chat page to /chat?agentId=<botId>.
-    return { ok: true }
-  }
-  if (command.type === 'stop-bot') {
-    const session = findActiveMainChatSessionForBot(command.botId)
-    if (!session) return { ok: false }
-    await stopMainChatSession(session.id) // existing trusted entry
-    return { ok: true }
-  }
-  return { ok: false }
-})
-```
-
-`findActiveMainChatSessionForBot` must only consider main-chat sessions for that Bot. Do not restore or open workspace sub-session UI.
+The preload bridge is `window.__WEMUX_DESKTOP__.overlay` with only `publishSnapshot(snapshot)` and `onCommand(listener)`. The listener returns `{ ok, error? }`; the preload sends the result back on `wemux:overlay-command-result`. Commands are queued (bounded) until a listener registers.
 
 ## Window behavior
 
@@ -220,5 +197,6 @@ Design principles were studied from `openbot-hub/openbot` commit `8f0f199` (`src
 
 ## Integration status
 
-- **Integrated in this branch**: independent desktop modules, renderers, preload, combined entrypoint, preferences, offline tests, and this handoff document. No existing file was modified.
-- **Pending**: `main.mjs` import/create/dispose/tray toggles, main-window preload/web-app snapshot + command bridge, real Electron smoke test on a Mac (not run here to avoid popping windows on the user's screen), and packaging verification.
+- **Integrated in this branch**: independent desktop modules, renderers, overlay preload, combined entrypoint, host adapter, preferences, `main.mjs` create/dispose/tray toggles/main-window refresh, `preload.cjs` overlay bridge, web-app snapshot/command bridge, electron-builder resource whitelist, offline tests, and this document.
+- **Verified**: offline controller/entrypoint/preload/web-bridge tests; real Electron smoke with isolated temp profile and virtual Bots (tray-equivalent toggles, island/dock expand, open-chat, stop-bot, dismiss persistence, dispose/recreate, remote page without bridge); packaged resource whitelist test.
+- **Not covered here**: full packaged `.app` launch with a real signed-in Wemux account and real Bot tasks; macOS accessibility/automation UI clicking of the tray menu itself; notarization/signing; Windows/Linux overlay behavior (macOS-only feature).
