@@ -1,5 +1,5 @@
 // [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, Windows toast app identity, and updater gating.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, quit guard that allows exit when logged out or the local worker is not running and always offers Quit Now on protection dialogs, exit intake pause + verified exit node stop, Windows toast app identity, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`, `desktop-server-url.mjs`, and `app-protocol.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -89,6 +89,11 @@ import {
   resolveExitWaitTrayAction,
   serializeAppBehaviorState,
 } from './desktop-app-behavior.mjs'
+import {
+  buildExitProtectionDialog,
+  isDesktopLoggedOutUrl,
+  resolveExitPromptChoice,
+} from './desktop-quit-guard.mjs'
 import {
   AGENT_CURSOR_PARTITION,
   createAgentCursorOverlay,
@@ -968,14 +973,37 @@ const requestLocalWorkerApi = async (pathname, method = 'GET', timeoutMs = 4_000
   }
 }
 
-const getLocalActivityForBehavior = async () => {
+const readDesktopLoggedInState = () => {
   try {
-    const status = await probeWorkerStatus()
-    return await requestLocalWorkerActivity({ workerStatus: status })
-  } catch (error) {
-    return { state: 'unknown', running: 0, queued: 0, reason: error instanceof Error ? error.message : String(error) }
+    if (!mainWindow || mainWindow.isDestroyed()) return undefined
+    return isDesktopLoggedOutUrl(mainWindow.webContents.getURL()) ? false : undefined
+  } catch {
+    return undefined
   }
 }
+
+const getQuitGuardContext = async () => {
+  const loggedIn = readDesktopLoggedInState()
+  try {
+    const status = await probeWorkerStatus()
+    const activity = await requestLocalWorkerActivity({ workerStatus: status })
+    return {
+      activity,
+      workerRunning: status?.running === true,
+      loggedIn,
+      stoppedByUser: status?.stoppedByUser === true,
+    }
+  } catch (error) {
+    return {
+      activity: { state: 'unknown', running: 0, queued: 0, reason: error instanceof Error ? error.message : String(error) },
+      workerRunning: workerTrayStatus.running === true,
+      loggedIn,
+      stoppedByUser: workerTrayStatus.stoppedByUser === true,
+    }
+  }
+}
+
+const getLocalActivityForBehavior = async () => (await getQuitGuardContext()).activity
 
 const pauseLocalWorkerIntakeForExit = async () => {
   const probe = await probeWorker({ candidates: getWorkerProbeCandidates() }).catch(() => ({ running: false, port: null }))
@@ -2476,9 +2504,9 @@ const startDrainPolling = () => {
   drainingTimer = setInterval(() => {
     void (async () => {
       if (quitFinalizing || generation !== drainGeneration) return
-      const activity = await getLocalActivityForBehavior()
+      const quitContext = await getQuitGuardContext()
       if (quitFinalizing || generation !== drainGeneration) return
-      const tick = appBehaviorController.tickDrain({ activity })
+      const tick = appBehaviorController.tickDrain(quitContext)
       if (tick.action === 'quit' && generation === drainGeneration) {
         stopDrainingTimer()
         await finalizeQuit()
@@ -2488,11 +2516,14 @@ const startDrainPolling = () => {
   drainingTimer.unref?.()
 }
 
-const finalizeQuit = async () => {
+const finalizeQuit = async ({ force = false } = {}) => {
   if (quitFinalizing) return
   quitFinalizing = true
   stopDrainingTimer()
   isQuitting = true
+  if (force) {
+    appBehaviorController.clearDrain()
+  }
   try {
     const snapshot = appBehaviorController.getSnapshot()
     const keepRunningOnExit = snapshot.settings.keepLocalNodeRunningAfterExit === true
@@ -2546,49 +2577,31 @@ const finalizeQuit = async () => {
   app.quit()
 }
 
-const showExitProtectionPrompt = async (prompt, activity) => {
-  const isIdleAlwaysPrompt = prompt.state === 'idle' && prompt.reason === 'always_confirm_idle'
-  const buttons = isIdleAlwaysPrompt
-    ? ['取消', '退出']
-    : isMac
-      ? ['取消', '等待任务结束再退出']
-      : ['取消', '等待任务结束再退出', '立即退出']
-  const stateLabel = prompt.state === 'busy'
-    ? `本机有 ${prompt.taskCount} 个任务正在运行或排队。`
-    : '暂时无法确认本机任务状态。'
-  const taskList = prompt.tasks?.length
-    ? `\n受影响任务：${prompt.tasks.slice(0, 8).map((task) => `${task.id}（${task.state === 'running' ? '运行中' : '排队中'}）`).join('、')}${prompt.tasks.length > 8 ? ' 等' : ''}`
-    : ''
-  const detail = isIdleAlwaysPrompt
-    ? '应用行为设置为“总是询问”：确认要退出 Wemux 吗？'
-    : `${stateLabel}${taskList}\n\n可选择等待任务结束再退出：会立即停止接受新任务，等在途任务完成后自动退出。`
+const showExitProtectionPrompt = async (prompt, quitContext) => {
+  const locale = app.getLocale?.() || 'zh'
+  const dialogSpec = buildExitProtectionDialog(prompt, { locale })
   let response = 0
   try {
     const result = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
-      buttons,
-      defaultId: 0,
-      cancelId: 0,
+      buttons: dialogSpec.buttons,
+      defaultId: dialogSpec.defaultId,
+      cancelId: dialogSpec.cancelId,
       noLink: true,
-      title: '退出 Wemux',
-      message: isIdleAlwaysPrompt ? '确认退出 Wemux？' : 'Wemux 正在保护本机任务',
-      detail,
+      title: dialogSpec.title,
+      message: dialogSpec.message,
+      detail: dialogSpec.detail,
     })
     response = result.response
   } catch (error) {
-    console.warn('[desktop] failed to show exit protection dialog', error)
+    console.warn('[desktop] failed to show exit protection dialog; allowing quit', error)
+    await finalizeQuit({ force: true })
     return
   }
-  const choice = isIdleAlwaysPrompt
-    ? (response === 1 ? 'quit' : 'cancel')
-    : response === 1
-      ? 'wait'
-      : response === 2
-        ? 'quit'
-        : 'cancel'
-  const resolution = appBehaviorController.chooseExitOption(choice, { activity, nowMs: Date.now() })
+  const choice = resolveExitPromptChoice(dialogSpec, response)
+  const resolution = appBehaviorController.chooseExitOption(choice, { ...quitContext, nowMs: Date.now() })
   if (resolution.action === 'quit') {
-    await finalizeQuit()
+    await finalizeQuit({ force: resolution.forced === true })
     return
   }
   if (resolution.action === 'drain') {
@@ -2626,9 +2639,9 @@ const showExitProtectionPrompt = async (prompt, activity) => {
 const requestAppQuit = async ({ relaunch = false } = {}) => {
   if (relaunch) relaunchAfterQuit = true
   if (quitFinalizing) return
-  const activity = await getLocalActivityForBehavior()
+  const quitContext = await getQuitGuardContext()
   const decision = appBehaviorController.evaluateQuit({
-    activity,
+    ...quitContext,
     isMac,
     nowMs: Date.now(),
     forceQuit: false,
@@ -2644,7 +2657,7 @@ const requestAppQuit = async ({ relaunch = false } = {}) => {
   if (quitFlowInProgress) return
   quitFlowInProgress = true
   try {
-    await showExitProtectionPrompt(decision, activity)
+    await showExitProtectionPrompt(decision, quitContext)
   } finally {
     quitFlowInProgress = false
   }

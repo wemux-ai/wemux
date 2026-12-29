@@ -1,7 +1,19 @@
-// [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, local-node stop/start verification results, and renderer IPC authorization metadata.
-// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
+// [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, login-page URL, local-node stop/start verification results, and renderer IPC authorization metadata.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), quit-time idle shortcuts when logged out or the local worker is not running, exit protection and wait-for-tasks draining decisions, always-available force-quit prompt choices, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
 // [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
+
+import {
+  idleQuitActivity,
+  shouldBypassExitProtection,
+} from './desktop-quit-guard.mjs'
+
+export {
+  buildExitProtectionDialog,
+  isDesktopLoggedOutUrl,
+  resolveExitPromptChoice,
+  shouldBypassExitProtection,
+} from './desktop-quit-guard.mjs'
 
 export const APP_BEHAVIOR_STATE_VERSION = 2
 export const EXIT_PROTECTION_MODES = Object.freeze(['busy', 'always', 'never'])
@@ -166,14 +178,39 @@ const affectedTasksOf = (classified) => [
 ]
 
 /**
+ * Quit-time activity: a logged-out shell or a local worker that is not running
+ * cannot have in-flight local tasks, so treat those as idle instead of unknown.
+ * A running worker whose status is unreachable stays unknown and still prompts.
+ */
+export const resolveActivityForQuit = ({
+  activity,
+  workerRunning,
+  loggedIn,
+  stoppedByUser = false,
+} = {}) => {
+  if (loggedIn === false) return idleQuitActivity('not_logged_in')
+  if (workerRunning === false) {
+    return idleQuitActivity(stoppedByUser ? 'stopped_by_user' : 'worker_not_running')
+  }
+  return classifyLocalTaskActivity(activity)
+}
+
+/**
  * Decide whether the current activity must be protected on quit.
- * - busy (default): protect only when local tasks are running/queued or worker state is unknown.
+ * - busy (default): protect only when local tasks are running/queued or a running worker's state is unknown.
  * - always: always require confirmation, including when idle.
  * - never: never protect.
+ * Logged-out shells and a local worker that is not running never intercept quit.
  */
-export const evaluateExitProtection = ({ settings, activity } = {}) => {
+export const evaluateExitProtection = ({
+  settings,
+  activity,
+  workerRunning,
+  loggedIn,
+  stoppedByUser,
+} = {}) => {
   const normalizedSettings = normalizeAppBehaviorSettings(settings)
-  const classified = classifyLocalTaskActivity(activity)
+  const classified = resolveActivityForQuit({ activity, workerRunning, loggedIn, stoppedByUser })
   const tasks = affectedTasksOf(classified)
   const base = {
     mode: normalizedSettings.exitProtection,
@@ -184,11 +221,14 @@ export const evaluateExitProtection = ({ settings, activity } = {}) => {
   if (normalizedSettings.exitProtection === 'never') {
     return { ...base, protected: false, reason: 'protection_never' }
   }
+  if (shouldBypassExitProtection({ loggedIn, workerRunning })) {
+    return { ...base, protected: false, reason: classified.reason }
+  }
   if (classified.state === 'idle') {
     if (normalizedSettings.exitProtection === 'always') {
       return { ...base, protected: true, reason: 'always_confirm_idle' }
     }
-    return { ...base, protected: false, reason: 'idle' }
+    return { ...base, protected: false, reason: classified.reason === 'reported_idle' ? 'idle' : (classified.reason ?? 'idle') }
   }
   return {
     ...base,
@@ -358,6 +398,13 @@ export const createAppBehaviorController = (initial = {}) => {
 
   const resolveActivity = (activity) => classifyLocalTaskActivity(activity ?? lastActivity)
 
+  const resolveQuitActivity = (activity, context = {}) => resolveActivityForQuit({
+    activity: activity ?? lastActivity,
+    workerRunning: context.workerRunning,
+    loggedIn: context.loggedIn,
+    stoppedByUser: context.stoppedByUser,
+  })
+
   const observeLocalNode = ({
     workerRunning,
     controlPlaneConnection,
@@ -403,19 +450,29 @@ export const createAppBehaviorController = (initial = {}) => {
     isMac = false,
     forceQuit = false,
     epoch,
+    workerRunning,
+    loggedIn,
+    stoppedByUser,
   } = {}) => {
     if (epoch !== undefined && !isCurrentEpoch(epoch)) {
       return { decision: 'prompt', reason: 'stale_session', staleSession: true }
     }
-    const classified = resolveActivity(activity)
+    const quitContext = { workerRunning, loggedIn, stoppedByUser }
+    const classified = resolveQuitActivity(activity, quitContext)
     lastActivity = classified
-    const protection = evaluateExitProtection({ settings, activity: classified })
+    const protection = evaluateExitProtection({ settings, activity: classified, ...quitContext })
     const affectedTasks = affectedTasksOf(classified)
+    const bypassProtection = shouldBypassExitProtection(quitContext)
 
     if (draining) {
-      if (classified.state === 'idle') {
+      if (classified.state === 'idle' || bypassProtection) {
         draining = false
-        return { decision: 'allow', reason: 'tasks_drained', state: 'idle', taskCount: 0, tasks: [], protection }
+        return { decision: 'allow', reason: bypassProtection ? classified.reason : 'tasks_drained', state: 'idle', taskCount: 0, tasks: [], protection }
+      }
+      if (forceQuit) {
+        draining = false
+        lastProtectedQuitAtMs = null
+        return { decision: 'allow', reason: 'forced_confirmation', state: classified.state, taskCount: protection.taskCount, tasks: protection.tasks, protection }
       }
       return {
         decision: 'wait',
@@ -449,7 +506,7 @@ export const createAppBehaviorController = (initial = {}) => {
     }
   }
 
-  const chooseExitOption = (choice, { activity, nowMs = Date.now() } = {}) => {
+  const chooseExitOption = (choice, { activity, nowMs = Date.now(), workerRunning, loggedIn, stoppedByUser } = {}) => {
     if (choice === 'cancel') {
       draining = false
       lastProtectedQuitAtMs = null
@@ -457,12 +514,13 @@ export const createAppBehaviorController = (initial = {}) => {
     }
     if (choice === 'quit') {
       draining = false
+      lastProtectedQuitAtMs = null
       return { action: 'quit', forced: true }
     }
     if (choice === 'wait') {
-      const classified = resolveActivity(activity)
+      const classified = resolveQuitActivity(activity, { workerRunning, loggedIn, stoppedByUser })
       const tasks = affectedTasksOf(classified)
-      if (classified.state === 'idle') {
+      if (classified.state === 'idle' || shouldBypassExitProtection({ workerRunning, loggedIn })) {
         draining = false
         return { action: 'quit', forced: false, state: 'idle', taskCount: 0, tasks: [] }
       }
@@ -481,11 +539,11 @@ export const createAppBehaviorController = (initial = {}) => {
     return { action: 'stay', error: 'invalid_choice' }
   }
 
-  const tickDrain = ({ activity } = {}) => {
+  const tickDrain = ({ activity, workerRunning, loggedIn, stoppedByUser } = {}) => {
     if (!draining) return { action: 'idle' }
-    const classified = resolveActivity(activity)
+    const classified = resolveQuitActivity(activity, { workerRunning, loggedIn, stoppedByUser })
     const tasks = affectedTasksOf(classified)
-    if (classified.state === 'idle') {
+    if (classified.state === 'idle' || shouldBypassExitProtection({ workerRunning, loggedIn })) {
       draining = false
       return { action: 'quit', state: 'idle', taskCount: 0, tasks: [] }
     }

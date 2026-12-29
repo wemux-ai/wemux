@@ -110,7 +110,10 @@ test('退出保护：空闲不拦、忙碌先提示，取消留在应用，等�
   assert.equal(drain.stopAcceptingTasks, true)
   assert.equal(controller.getSnapshot().draining, true)
 
-  assert.equal(controller.evaluateQuit({ activity: busy, nowMs: 3000, isMac: true, forceQuit: true }).decision, 'wait')
+  assert.equal(controller.evaluateQuit({ activity: busy, nowMs: 3000, isMac: true }).decision, 'wait')
+  assert.equal(controller.evaluateQuit({ activity: busy, nowMs: 3000, isMac: true, forceQuit: true }).decision, 'allow')
+  assert.equal(controller.getSnapshot().draining, false)
+  assert.equal(controller.chooseExitOption('wait', { activity: busy, nowMs: 3100 }).action, 'drain')
   assert.equal(controller.tickDrain({ activity: unknown }).action, 'wait')
   assert.equal(controller.tickDrain({ activity: busy }).action, 'wait')
   assert.equal(controller.tickDrain({ activity: idle }).action, 'quit')
