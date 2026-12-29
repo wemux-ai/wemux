@@ -114,7 +114,13 @@ const withMockDesktop = async ({
         onUpdate: () => () => {},
       },
       localStorage: storage,
-      location: { pathname: '/', href: '/' },
+      location: {
+        origin: 'wemux-app://local',
+        protocol: 'wemux-app:',
+        hostname: 'local',
+        pathname: '/',
+        href: 'wemux-app://local/',
+      },
       dispatchEvent: (event: Event) => {
         events.push((event as CustomEvent).type)
         return true

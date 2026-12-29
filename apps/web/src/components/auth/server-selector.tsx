@@ -1,10 +1,15 @@
-// [INPUT]: User-entered server URL, persisted runtime-config custom server helpers, and shell-agnostic i18n copy.
+// [INPUT]: User-entered server URL, persisted runtime-config custom server helpers, native desktop bridge, and shell-agnostic i18n copy.
 // [OUTPUT]: Self-hosted server selector for native shells (desktop and mobile WebView) with responsive mobile layout.
-// [POS]: Login page server selector component; keeps URL validation and session clearing behavior intact without shell-specific wording.
+// [POS]: Login page server selector component; keeps URL validation and session clearing behavior intact without shell-specific wording, and delegates Electron reconnects to the main process.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from '../../lib/i18n/react'
+import {
+  connectDesktopToServer,
+  getDesktopServerUrlNative,
+  isElectronDesktopClient,
+} from '../../lib/native-client'
 import { clearCustomServerUrl, DEFAULT_SERVER_URL, getCustomServerUrl, setCustomServerUrl } from '../../lib/runtime-config'
 
 const normalizeServerSelectorUrl = (input: string): string => input.trim().replace(/\/+$/, '')
@@ -36,7 +41,21 @@ export function ServerSelector() {
   const [url, setUrl] = useState<string>(() => getCustomServerUrl() ?? '')
   const [message, setMessage] = useState<string>('')
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (!isElectronDesktopClient()) return
+    let cancelled = false
+    void getDesktopServerUrlNative().then((serverUrl) => {
+      if (cancelled || !serverUrl) return
+      // Preserve a legacy localStorage-only server selection until the user reconnects.
+      if (serverUrl === DEFAULT_SERVER_URL && getCustomServerUrl()) return
+      setUrl(serverUrl === DEFAULT_SERVER_URL ? '' : serverUrl)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleSave = async () => {
     const validated = validateServerSelectorUrl(url)
     if (!validated.ok) {
       setMessage(t('login.serverSelector.invalidUrl'))
@@ -44,6 +63,13 @@ export function ServerSelector() {
     }
     persistServerSelectorUrl(validated.url)
     setMessage(t('login.serverSelector.savedReconnecting'))
+    if (isElectronDesktopClient()) {
+      const connectedServerUrl = await connectDesktopToServer(validated.url || DEFAULT_SERVER_URL)
+      if (!connectedServerUrl) {
+        setMessage(t('login.serverSelector.connectFailed'))
+      }
+      return
+    }
     window.setTimeout(() => window.location.reload(), 300)
   }
 
@@ -74,7 +100,7 @@ export function ServerSelector() {
         />
         <button
           type="button"
-          onClick={handleSave}
+          onClick={() => void handleSave()}
           className="h-9 w-full shrink-0 rounded-lg bg-zinc-100 px-3 text-sm font-medium text-zinc-950 transition hover:bg-zinc-200 sm:h-8 sm:w-auto sm:text-xs"
         >
           {t('login.serverSelector.save')}

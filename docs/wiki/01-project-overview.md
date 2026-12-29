@@ -32,6 +32,10 @@ Wemux 是一个以 worker 为唯一代码执行入口的 AI 编排平台。
 ## 快速开始
 
 ```bash
+# 全新 checkout 一键准备并启动（安装依赖、生成环境变量、拉起基础设施、全栈 dev）
+pnpm quickstart
+
+# 或按手动步骤：
 # 安装依赖
 pnpm install
 

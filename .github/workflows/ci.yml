@@ -120,6 +120,9 @@ jobs:
       - name: OpenSandbox local dev config tests
         run: pnpm test:opensandbox
 
+      - name: Quickstart preflight and compose cold-start tests
+        run: pnpm test:quickstart
+
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
 

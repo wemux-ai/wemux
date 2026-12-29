@@ -42,6 +42,8 @@ module.exports = {
   },
   files: [
     'src/main.mjs',
+    'src/app-protocol.mjs',
+    'src/desktop-server-url.mjs',
     'src/agent-cursor/**',
     'src/desktop-web-target.mjs',
     'src/desktop-updater.mjs',
