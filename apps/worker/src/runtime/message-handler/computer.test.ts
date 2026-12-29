@@ -8,6 +8,8 @@ import { defaultExecutorFeatureFlags } from '@shared/user-experimental-settings'
 import { loadWorkerConfig, saveWorkerConfig } from '../../core/config'
 import { updateWorkerRuntimeState } from '../../core/runtime-state'
 import { handleComputerMessage } from './computer'
+import { hostComputerLocalActionHub } from '../../host/computer/local-action-events'
+import { resetHostComputerRuntimeForTests } from '../../host/computer/runtime'
 import type { ControlPlaneMessageHandlerParams } from './types'
 
 const withTempHostRuntime = async (run: () => Promise<void> | void) => {
@@ -193,5 +195,151 @@ test('computer messages route capability probes and session open denial through 
     await waitFor(() => closeSent.some((message) => message.type === 'computer.desktop.session.status' && message.status === 'closed'))
     const closedStatus = closeSent.find((message) => message.type === 'computer.desktop.session.status')
     assert.equal(closedStatus?.message, 'owner_closed')
+  })
+})
+
+
+test('worker message flow: fake Mac window read -> single AX press -> re-read, local overlay events, and approval revoke stops', async () => {
+  await withTempHostRuntime(async () => {
+    resetHostComputerRuntimeForTests()
+    hostComputerLocalActionHub.reset()
+    saveWorkerConfig({
+      ...loadWorkerConfig(),
+      executorId: 'executor-1',
+      executorToken: 'executor-token',
+      machineId: 'machine-1',
+      machineName: 'mac-mini',
+      featureFlags: { ...defaultExecutorFeatureFlags(), hostComputer: true },
+      hostComputer: {
+        enabled: true,
+        computerId: 'computer-1',
+        name: 'My Mac',
+        approvalStatus: 'approved',
+      },
+    })
+    const sent: ExecutorToControlPlaneMessage[] = []
+    dispatch({
+      type: 'executor.host-control.lease.state',
+      computerId: 'computer-1',
+      surface: 'pointer',
+      status: 'controlled',
+      leaseId: 'lease-1',
+      generation: 1,
+      epoch: 1,
+      holder: { actorType: 'bot', actorId: 'bot-a' },
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      at: '2026-12-29T00:00:00.000Z',
+    }, sent)
+
+    const computerRequest = (
+      requestId: string,
+      tool: 'computer.read_window' | 'computer.act_window',
+      args: Record<string, unknown>,
+      withLease = false,
+    ): ControlPlaneToExecutorMessage => ({
+      type: 'executor.computer.request',
+      executorId: 'executor-1',
+      requestId,
+      call: {
+        requestId,
+        computerId: 'computer-1',
+        botId: 'bot-a',
+        ownerUserId: 'user-a',
+        workspaceId: 'ws-1',
+        workspaceSessionId: 'sess-window-1',
+        tool,
+        arguments: args,
+        timeoutMs: 15_000,
+        at: '2026-12-29T00:00:00.000Z',
+      },
+      ...(withLease ? { leaseId: 'lease-1', leaseGeneration: 1, leaseEpoch: 1 } : {}),
+      at: '2026-12-29T00:00:00.000Z',
+    })
+    const dispatchRequest = (message: ControlPlaneToExecutorMessage) => {
+      assert.equal(handleComputerMessage(message, createParams(sent)), true)
+    }
+    type ComputerResponseMessage = Extract<ExecutorToControlPlaneMessage, { type: 'executor.computer.response' }>
+    const findResponse = (messages: ExecutorToControlPlaneMessage[], requestId: string) => messages.find(
+      (message): message is ComputerResponseMessage => message.type === 'executor.computer.response' && message.requestId === requestId,
+    )
+
+    dispatchRequest(computerRequest('req-read-1', 'computer.read_window', { windowId: 'fake-window-2' }))
+    await waitFor(() => Boolean(findResponse(sent, 'req-read-1')))
+    const readResponse = findResponse(sent, 'req-read-1')
+    assert.equal(readResponse?.ok, true)
+    const snapshotId = readResponse?.result?.snapshotId as string
+    assert.match(snapshotId, /^snap-/)
+    assert.equal(hostComputerLocalActionHub.getRecent().length, 0)
+
+    dispatchRequest(computerRequest('req-act-1', 'computer.act_window', {
+      windowId: 'fake-window-2',
+      snapshotId,
+      ref: 'e2',
+      action: 'press',
+    }, true))
+    await waitFor(() => Boolean(findResponse(sent, 'req-act-1')))
+    const actResponse = findResponse(sent, 'req-act-1')
+    assert.equal(actResponse?.ok, true)
+    assert.equal(actResponse?.result?.changed, true)
+    assert.equal(actResponse?.result?.executed, true)
+    const local = hostComputerLocalActionHub.getRecent()
+    assert.deepEqual(local.map((event) => event.kind), ['click', 'action_end'])
+    assert.equal(local[0]?.sessionId, 'sess-window-1')
+    assert.deepEqual(local[0]?.point, { x: 260, y: 256 })
+    assert.deepEqual(local[0]?.target, {
+      windowId: 'fake-window-2',
+      bounds: { x: 160, y: 120, width: 1024, height: 720 },
+      displayId: 'fake-display-1',
+    })
+    assert.equal(local[1]?.outcome, 'changed')
+    assert.equal(JSON.stringify(local).includes('Increment'), false)
+
+    // Replay of the consumed snapshot is rejected; a fresh read sees the updated counter value.
+    const outReplay: ExecutorToControlPlaneMessage[] = []
+    handleComputerMessage(computerRequest('req-act-replay', 'computer.act_window', {
+      windowId: 'fake-window-2',
+      snapshotId,
+      ref: 'e2',
+      action: 'press',
+    }, true), createParams(outReplay))
+    await waitFor(() => outReplay.some((message) => message.type === 'executor.computer.response'))
+    const replayResponse = outReplay.find((message): message is ComputerResponseMessage => message.type === 'executor.computer.response')
+    assert.equal(replayResponse?.ok, false)
+    assert.equal(replayResponse?.error?.code, 'stale_snapshot')
+
+    dispatchRequest(computerRequest('req-read-2', 'computer.read_window', { windowId: 'fake-window-2' }))
+    await waitFor(() => Boolean(findResponse(sent, 'req-read-2')))
+    const readAgain = findResponse(sent, 'req-read-2')
+    const rereadElements = readAgain?.result?.elements as Array<{ ref: string; value?: string }>
+    assert.equal(rereadElements.find((element) => element.ref === 'e1')?.value, 'Count: 1')
+
+    // Approval revoked: runtime is cleared with approval_revoked, cached snapshots dropped, further input denied.
+    const snapshotBeforeRevoke = readAgain?.result?.snapshotId as string
+    dispatch({
+      type: 'computer.approval.updated',
+      computerId: 'computer-1',
+      approvalStatus: 'revoked',
+      accessPolicy: { allowRemoteDesktop: false, allowAgentControl: false },
+      at: '2026-12-29T00:00:01.000Z',
+    }, sent)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const stopEvent = hostComputerLocalActionHub.getRecent().at(-1)
+    assert.equal(stopEvent?.kind, 'control_lost')
+    assert.equal(stopEvent?.stopReason, 'approval_revoked')
+    const outAfterRevoke: ExecutorToControlPlaneMessage[] = []
+    handleComputerMessage(computerRequest('req-act-revoked', 'computer.act_window', {
+      windowId: 'fake-window-2',
+      snapshotId: snapshotBeforeRevoke,
+      ref: 'e2',
+      action: 'press',
+    }, true), createParams(outAfterRevoke))
+    await waitFor(() => outAfterRevoke.some((message) => message.type === 'executor.computer.response'))
+    const revokedResponse = outAfterRevoke.find((message): message is ComputerResponseMessage => message.type === 'executor.computer.response')
+    assert.equal(revokedResponse?.ok, false)
+    assert.ok(['feature_disabled', 'control_lost', 'stale_snapshot'].includes(revokedResponse?.error?.code ?? ''))
+    assert.equal(hostComputerLocalActionHub.getRecent().filter((event) => event.kind === 'click').length, 1)
+
+    resetHostComputerRuntimeForTests()
+    hostComputerLocalActionHub.reset()
   })
 })

@@ -19,7 +19,7 @@
 | `agent-type.ts` / `custom-agent.ts` | Runtime（OpenCode/Codex/ClaudeCode/Pi）与自定义 Agent 契约 |
 | `bot.ts` / `bot-placement.ts` / `bot-attribution.ts` | 统一 BOT 只读契约（`botId = agents.id`）、`BotWorkItemKind`、`BotDto` 投影，以及 A1/A2/P3 共用的 `BotTarget`/策略 DTO/错误码与纯函数 `resolveBotPlacement`（默认 `cloud-headless`，兼容旧 `defaultExecutorId` 与 P2 电脑绑定；A2 所有执行入口共用）；A3 `BotPlacementSnapshot` 归属快照与 work-items/approvals/audit 投影 DTO |
 | `workspace-paths.ts` | worker 本地路径 helper（node/users/workspaces 分层 + playground 自由工作区路径 + P2 `computers/<cid>/bots/<bid>` BOT 隔离根与路径包含校验） |
-| `computer-policy.ts` / `computer-coordinates.ts` / `computer-tool-args.ts` | P2 电脑工具共享安全策略/脱敏/参数校验、逻辑与归一化坐标/DPI 换算 |
+| `computer-policy.ts` / `computer-coordinates.ts` / `computer-tool-args.ts` / `computer-window.ts` | P2 电脑工具共享安全策略/脱敏/参数校验、逻辑与归一化坐标/DPI 换算、精确窗口无障碍快照规范化/摘要/无文本差异；`types/computer-local-events.ts` 为本地蓝色光标浮层的无文本/无图像动作事件契约 |
 | `playground-workspace.ts` | 无项目自由工作区虚拟项目常量 / worktreeId 标识 / 判定（`__playground__`） |
 | `thread-message*.ts` | 消息双写模型与 fingerprint 差分规划器 |
 | `inbox.ts` | 统一收件箱数据模型 |

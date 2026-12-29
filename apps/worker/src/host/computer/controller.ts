@@ -8,10 +8,17 @@ import { randomUUID } from 'node:crypto'
 import type {
   ComputerActionEvent,
   ComputerActionEventType,
+  ComputerLocalActionEventKind,
+  ComputerLocalActionEvent,
+  ComputerRect,
+  ComputerWindowInfo,
   ComputerToolCallContext,
   ComputerToolError,
   ComputerToolErrorCode,
   ComputerToolResult,
+  ComputerWindowActInput,
+  ComputerWindowActResult,
+  ComputerWindowReadResult,
 } from '@shared/types'
 import {
   COMPUTER_TOOL_LIMITS,
@@ -22,8 +29,19 @@ import { parseComputerToolArguments } from '@shared/computer-tool-args'
 import { clampScreenshotRegion, resolveDisplayById, toLogicalPoint } from '@shared/computer-coordinates'
 import { createFakeHostComputerDriver } from './fake-driver'
 import { createHostComputerLeaseGuard, type HostComputerLeaseGuard, type LocalLeaseState } from './lease-guard'
+import { projectComputerActionEvent, type ComputerLocalActionEventDraft } from './local-action-events'
 import { buildScreenshotMeta, computeFittedScreenshotSize, isScreenshotBase64WithinLimit, isScreenshotWithinByteLimit } from './screenshot-encoder'
 import { HostComputerDriverError, type HostComputerDriver, type HostComputerRuntimeResult } from './types'
+import { digestWindowElements, resolveElementPoints, summarizeWindowAct } from './window-accessibility'
+
+const LOCAL_MIRROR_TYPES = new Set<string>(['cursor', 'click', 'type', 'key', 'scroll'])
+
+type LocalOverlayState = {
+  call: Pick<ComputerToolCallContext, 'requestId' | 'workspaceId' | 'workspaceSessionId'>
+  actionId: string
+  data?: Record<string, unknown>
+  displayId?: string
+}
 
 export type HostComputerRequestMessage = {
   executorId: string
@@ -42,6 +60,8 @@ export type HostComputerControllerDependencies = {
   generateId?: () => string
   leaseGuard?: HostComputerLeaseGuard
   maxCachedResponses?: number
+  /** Optional sink for text/image-free local overlay events (worker wires the loopback SSE hub here). */
+  onLocalActionEvent?: (event: ComputerLocalActionEventDraft) => void
 }
 
 const toolError = (
@@ -80,9 +100,56 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
   const activeControllers = new Map<string, AbortController>()
   const cachedResponses = new Map<string, HostComputerRuntimeResult>()
   const inFlight = new Set<string>()
+  let lastOverlay: LocalOverlayState | null = null
+  let lastCall: { call: LocalOverlayState['call']; actionId: string } | null = null
+
+  const publishLocal = (input: {
+    call: LocalOverlayState['call']
+    actionId?: string
+    kind: ComputerLocalActionEventKind
+    outcome?: ComputerLocalActionEvent['outcome']
+    stopReason?: string
+    data?: Record<string, unknown>
+    displayId?: string
+  }) => {
+    if (!deps.onLocalActionEvent) {
+      return
+    }
+    const projected = projectComputerActionEvent({
+      type: 'click',
+      data: input.data,
+      displayId: input.displayId,
+      kindOverride: input.kind,
+    })
+    if (!projected) {
+      return
+    }
+    const outcome = input.outcome ?? projected.outcome
+    const draft: ComputerLocalActionEventDraft = {
+      computerId,
+      kind: projected.kind,
+      ...(input.call.requestId ? { sessionId: input.call.workspaceSessionId ?? input.call.requestId } : {}),
+      ...(input.call.workspaceId ? { workspaceId: input.call.workspaceId } : {}),
+      ...(input.call.workspaceSessionId ? { workspaceSessionId: input.call.workspaceSessionId } : {}),
+      ...(input.call.requestId ? { requestId: input.call.requestId } : {}),
+      ...(input.actionId ? { actionId: input.actionId } : {}),
+      ...(projected.coordinateSpace && projected.point ? { coordinateSpace: projected.coordinateSpace, point: projected.point } : {}),
+      ...(projected.windowPoint ? { windowPoint: projected.windowPoint } : {}),
+      ...(projected.target ? { target: projected.target } : {}),
+      ...(projected.displayId ? { displayId: projected.displayId } : {}),
+      ...(projected.input ? { input: projected.input } : {}),
+      ...(projected.chars !== undefined ? { chars: projected.chars } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(input.stopReason ? { stopReason: input.stopReason } : {}),
+    }
+    deps.onLocalActionEvent(draft)
+    if (input.call.requestId) {
+      lastOverlay = { call: input.call, actionId: input.actionId ?? '', data: input.data, displayId: input.displayId }
+    }
+  }
 
   const leaseGuard = deps.leaseGuard ?? createHostComputerLeaseGuard({
-    onControlLost: async () => {
+    onControlLost: async (reason) => {
       for (const controller of activeControllers.values()) {
         controller.abort()
       }
@@ -91,6 +158,20 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       } catch {
         // Best effort modifier release; never let it mask control_lost.
       }
+      try {
+        await driver.windowAccessibility?.release()
+      } catch {
+        // Snapshot invalidation is best effort on the stop path.
+      }
+      const overlay = lastOverlay
+      publishLocal({
+        call: overlay?.call ?? lastCall?.call ?? { requestId: '' },
+        actionId: overlay?.actionId ?? lastCall?.actionId,
+        kind: reason === 'released' ? 'released' : 'control_lost',
+        stopReason: reason,
+        data: overlay?.data,
+        displayId: overlay?.displayId,
+      })
     },
   })
 
@@ -164,7 +245,9 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
         || tool === 'computer.type'
         || tool === 'computer.key'
         || tool === 'computer.scroll'
-        || tool === 'computer.launch_app')
+        || tool === 'computer.launch_app'
+        || tool === 'computer.read_window'
+        || tool === 'computer.act_window')
       && !permissions.accessibility
     ) {
       throw new HostComputerDriverError('accessibility_permission_denied', '辅助功能权限未授予，请在系统设置中授权。')
@@ -183,8 +266,19 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
   ): Promise<{ result: ComputerToolResult; events: ComputerActionEvent[] }> => {
     const events: ComputerActionEvent[] = []
     const displays = driver.getDisplayLayouts()
+    const emitLocal = (
+      kind: ComputerLocalActionEventKind,
+      data?: Record<string, unknown>,
+      displayId?: string,
+      extra: { outcome?: ComputerLocalActionEvent['outcome']; stopReason?: string } = {},
+    ) => {
+      publishLocal({ call, actionId, kind, data, displayId, ...extra })
+    }
     const pushEvent = (type: ComputerActionEventType, data?: Record<string, unknown>, displayId?: string) => {
       events.push(buildEvent({ type, call, actionId, displayId, data }))
+      if (LOCAL_MIRROR_TYPES.has(type)) {
+        emitLocal(type as ComputerLocalActionEventKind, data, displayId)
+      }
     }
 
     const tool = call.tool
@@ -226,6 +320,101 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
 
     if (tool === 'computer.active_window') {
       return { result: { actionId, window: await driver.getActiveWindow() }, events }
+    }
+
+    const windowAccessibility = driver.windowAccessibility
+    const requireWindowAccessibility = () => {
+      if (!windowAccessibility) {
+        throw new HostComputerDriverError(
+          'window_accessibility_unavailable',
+          '当前电脑不支持精确窗口辅助功能操作（需要 macOS 宿主侧车与辅助功能权限）。',
+        )
+      }
+      return windowAccessibility
+    }
+
+    if (tool === 'computer.read_window') {
+      const ax = requireWindowAccessibility()
+      const raw = await ax.readWindow({
+        windowId: String(args.windowId),
+        maxDepth: typeof args.maxDepth === 'number' ? args.maxDepth : undefined,
+        maxElements: typeof args.maxElements === 'number' ? args.maxElements : undefined,
+      })
+      if (signal.aborted) {
+        throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+      }
+      const result: ComputerWindowReadResult = {
+        actionId,
+        window: raw.window,
+        snapshotId: raw.snapshotId,
+        digest: digestWindowElements(raw.elements),
+        elements: raw.elements,
+        elementCount: raw.elementCount,
+        truncated: raw.truncated,
+        limits: raw.limits,
+        coordinateSpace: 'logical',
+        observedAt: now(),
+      }
+      return { result: { ...result }, events }
+    }
+
+    if (tool === 'computer.act_window') {
+      const ax = requireWindowAccessibility()
+      const windowId = String(args.windowId)
+      const snapshotId = String(args.snapshotId)
+      const ref = String(args.ref)
+      const action = args.action as ComputerWindowActInput
+      const text = action === 'set_text' ? String(args.text ?? '') : undefined
+      if (signal.aborted) {
+        // Stop wins before the single action is ever sent to the sidecar.
+        throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: false })
+      }
+      const raw = await ax.actWindow({
+        windowId,
+        snapshotId,
+        ref,
+        action,
+        ...(text !== undefined ? { text } : {}),
+        ...(call.targetPolicy ? { targetPolicy: call.targetPolicy } : {}),
+        signal,
+      })
+      if (signal.aborted) {
+        // The single AX action may already have been applied by the app; never report success after stop.
+        throw new HostComputerDriverError('control_lost', '操作已被接管或取消。', { partial: true })
+      }
+      const summary = summarizeWindowAct(raw)
+      const window: ComputerWindowInfo = raw.window
+      const points = resolveElementPoints(raw.element.bounds, window)
+      const windowBounds: ComputerRect = { ...window.bounds }
+      const eventData: Record<string, unknown> = {
+        ...(points ? { x: points.point.x, y: points.point.y, windowPoint: points.windowPoint } : {}),
+        windowId: window.windowId,
+        windowBounds,
+        ...(window.displayId ? { displayId: window.displayId } : {}),
+        input: raw.action,
+        elementRef: raw.ref,
+        changed: summary.changed,
+        coordinateSpace: 'logical',
+      }
+      // Worker action event to the control plane (no text/values/images in data).
+      pushEvent('click', eventData, window.displayId)
+      // Local overlay terminator: outcome only, still text-free.
+      emitLocal('action_end', { ...eventData, outcome: summary.changed ? 'changed' : 'unchanged' }, window.displayId, {
+        outcome: summary.changed ? 'changed' : 'unchanged',
+      })
+      const result: ComputerWindowActResult = {
+        actionId,
+        window: raw.window,
+        snapshotId,
+        ref,
+        action,
+        element: raw.element,
+        ...summary,
+        release: { snapshotConsumed: true, inputsReleased: true },
+        coordinateSpace: 'logical',
+        observedAt: now(),
+      }
+      return { result: { ...result }, events }
     }
 
     if (tool === 'computer.screenshot') {
@@ -505,12 +694,26 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
         }
       }
 
+      // Remember the call scope before execution so a takeover/stop during an action still identifies its session.
+      lastCall = {
+        call: {
+          requestId: call.requestId,
+          ...(call.workspaceId ? { workspaceId: call.workspaceId } : {}),
+          ...(call.workspaceSessionId ? { workspaceSessionId: call.workspaceSessionId } : {}),
+        },
+        actionId,
+      }
       inFlight.add(requestId)
       const abortController = new AbortController()
       activeControllers.set(requestId, abortController)
       try {
         ensurePermissionsForTool(call.tool)
         const executed = await executeTool(call, args, actionId, abortController.signal)
+        if (abortController.signal.aborted) {
+          return fail(requestId, actionId, toolError('control_lost', '操作已被接管或取消。', {
+            details: { partial: call.tool === 'computer.act_window' },
+          }))
+        }
         const response: HostComputerRuntimeResult = {
           ok: true,
           actionId,
@@ -524,8 +727,12 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
           const code = error.code === 'control_lost' && abortController.signal.aborted
             ? 'control_lost'
             : error.code
+          const details = {
+            ...(error.details ?? {}),
+            ...(error.partial !== undefined || code === 'control_lost' ? { partial: error.partial === true } : {}),
+          }
           return fail(requestId, actionId, toolError(code, error.message, {
-            ...(code === 'control_lost' ? { details: { partial: error.partial === true } } : error.details ? { details: error.details as ComputerToolError['details'] } : {}),
+            ...(Object.keys(details).length > 0 ? { details: details as ComputerToolError['details'] } : {}),
           }))
         }
         if (error instanceof Error && error.name === 'AbortError') {
@@ -545,11 +752,32 @@ export const createHostComputerController = (deps: HostComputerControllerDepende
       }
     },
 
-    reset() {
+    reset(reason = 'reset') {
+      for (const controller of activeControllers.values()) {
+        controller.abort()
+      }
+      const overlay = lastOverlay
+      const pendingCall = lastCall
+      lastOverlay = null
+      lastCall = null
+      void Promise.allSettled([
+        driver.releaseAllModifiers(),
+        driver.windowAccessibility?.release() ?? Promise.resolve(),
+      ]).catch(() => undefined)
       activeControllers.clear()
       cachedResponses.clear()
       inFlight.clear()
       leaseGuard.reset()
+      if (overlay || pendingCall || reason !== 'reset') {
+        publishLocal({
+          call: overlay?.call ?? pendingCall?.call ?? { requestId: '' },
+          actionId: overlay?.actionId ?? pendingCall?.actionId,
+          kind: reason === 'released' ? 'released' : 'control_lost',
+          stopReason: reason,
+          data: overlay?.data,
+          displayId: overlay?.displayId,
+        })
+      }
     },
   }
 

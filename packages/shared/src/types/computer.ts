@@ -200,6 +200,8 @@ export type ComputerToolName =
   | 'computer.cursor'
   | 'computer.list_windows'
   | 'computer.active_window'
+  | 'computer.read_window'
+  | 'computer.act_window'
   | 'computer.move'
   | 'computer.click'
   | 'computer.double_click'
@@ -229,6 +231,10 @@ export type ComputerToolErrorCode =
   | 'invalid_coordinates'
   | 'display_not_found'
   | 'window_not_found'
+  | 'target_changed'
+  | 'stale_snapshot'
+  | 'element_action_unsupported'
+  | 'window_accessibility_unavailable'
   | 'app_not_found'
   | 'unsupported_platform'
   | 'rate_limited'
@@ -253,6 +259,19 @@ export interface ComputerToolResult {
   [key: string]: unknown
 }
 
+/**
+ * Window-scoped action policy resolved by the control plane for the target window.
+ * The worker re-checks the live target window against it right before a single input,
+ * so a window that changed into a denied/sensitive app between preflight and action stops.
+ */
+export interface ComputerTargetWindowPolicy {
+  allowedApps?: string[]
+  deniedApps?: string[]
+  sensitiveActions?: 'deny' | 'ask'
+  /** True only when the owner approved this single action through the approval flow. */
+  sensitiveApprovalGranted?: boolean
+}
+
 export interface ComputerToolCallContext {
   requestId: string
   computerId: string
@@ -265,6 +284,8 @@ export interface ComputerToolCallContext {
   arguments: Record<string, unknown>
   timeoutMs: number
   at: string
+  /** Present for window-targeted input tools; never trusted from model arguments. */
+  targetPolicy?: ComputerTargetWindowPolicy
 }
 
 export interface ExecutorComputerContext {

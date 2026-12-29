@@ -56,7 +56,7 @@ type FakeExecutorHarness = ComputerToolExecutorAdapter & {
 
 const createFakeExecutorAdapter = (
   online = true,
-  options: { activeWindow?: ComputerWindowInfo | null } = {},
+  options: { activeWindow?: ComputerWindowInfo | null; windows?: ComputerWindowInfo[] } = {},
 ): FakeExecutorHarness => {
   const calls: FakeExecutorHarness['calls'] = []
   const leaseStates: FakeExecutorHarness['leaseStates'] = []
@@ -68,6 +68,9 @@ const createFakeExecutorAdapter = (
     getExecutor: () => executor,
     ...(options.activeWindow !== undefined
       ? { getActiveWindow: async () => options.activeWindow ?? null }
+      : {}),
+    ...(options.windows !== undefined
+      ? { listWindows: async () => options.windows ?? [] }
       : {}),
     sendLeaseState: (_computerId, message) => {
       leaseStates.push(message)
@@ -123,6 +126,36 @@ const createFakeExecutorAdapter = (
           displays: [],
           coordinateSpace: 'logical',
         }
+      } else if (tool === 'computer.read_window') {
+        result = {
+          actionId: `action-${calls.length}`,
+          window: (options.windows ?? [])[0] ?? null,
+          snapshotId: 'snap-000001-action',
+          digest: '0123456789abcdef',
+          elements: [{ ref: 'e0', depth: 0, role: 'AXWindow' }],
+          elementCount: 1,
+          truncated: false,
+          limits: { maxDepth: 8, maxElements: 250, maxValueChars: 400 },
+          coordinateSpace: 'logical',
+          observedAt: '2026-12-18T00:00:00.000Z',
+        }
+      } else if (tool === 'computer.act_window') {
+        result = {
+          actionId: `action-${calls.length}`,
+          window: (options.windows ?? [])[0] ?? null,
+          snapshotId: String(args.snapshotId ?? ''),
+          ref: String(args.ref ?? ''),
+          action: args.action === 'set_text' ? 'set_text' : 'press',
+          element: { ref: String(args.ref ?? ''), role: 'AXButton', bounds: { x: 10, y: 10, width: 20, height: 20 } },
+          executed: true,
+          changed: true,
+          beforeDigest: '0123456789abcdef',
+          afterDigest: 'fedcba9876543210',
+          diff: { added: 0, removed: 0, changed: 1 },
+          release: { snapshotConsumed: true, inputsReleased: true },
+          coordinateSpace: 'logical',
+          observedAt: '2026-12-18T00:00:00.000Z',
+        }
       }
       return {
         ok: true,
@@ -150,6 +183,7 @@ const createHarness = async (options: {
   featureEnabled?: boolean
   approvalsTimeoutMs?: number
   activeWindow?: ComputerWindowInfo | null
+  windows?: ComputerWindowInfo[]
 } = {}) => {
   let clock = '2026-12-18T00:00:00.000Z'
   let idSequence = 0
@@ -173,6 +207,7 @@ const createHarness = async (options: {
   ])
   const adapter = createFakeExecutorAdapter(options.online !== false, {
     activeWindow: options.activeWindow,
+    windows: options.windows,
   })
   const bindings = createComputerBindingService({
     store,
@@ -406,6 +441,201 @@ test('input tools auto-acquire lease, second BOT gets control_busy, human takeov
   const leaseState = await harness.leases.getLeaseState({ computerId: 'computer-1' })
   assert.equal(leaseState.status, 'controlled')
   assert.equal(leaseState.holder?.kind, 'human')
+})
+
+
+const targetTestWindow: ComputerWindowInfo = {
+  windowId: '4242',
+  appName: 'Notes',
+  bundleId: 'com.apple.Notes',
+  title: 'Scratch',
+  bounds: { x: 120, y: 140, width: 640, height: 480 },
+  displayId: 'main',
+  isActive: false,
+  isOnScreen: true,
+}
+
+test('read_window is read-only (no lease), requires windowInfo permission, and never accepts caller identity', async () => {
+  const harness = await createHarness({ windows: [targetTestWindow] })
+  const read = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.read_window',
+    args: { windowId: '4242', maxDepth: 4 },
+    workspaceSessionId: 'session-window',
+  })
+  assert.equal(read.ok, true)
+  if (!read.ok) return
+  assert.equal(read.result.snapshotId, 'snap-000001-action')
+  assert.equal(harness.adapter.calls.length, 1)
+  assert.equal(harness.adapter.calls[0]?.call.tool, 'computer.read_window')
+  assert.equal(harness.adapter.calls[0]?.leaseId, undefined)
+  assert.equal(harness.adapter.leaseStates.length, 0)
+
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  if (binding.ok && binding.value.binding) {
+    await harness.bindings.updateBinding('user-a', 'computer-1', binding.value.binding.id, {
+      permissions: { windowInfo: false },
+    })
+  }
+  const denied = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.read_window',
+    args: { windowId: '4242' },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) assert.equal(denied.error.code, 'permission_denied')
+  assert.equal(harness.adapter.calls.filter((call) => call.call.tool === 'computer.read_window').length, 1)
+
+  const spoofed = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000001-action', ref: 'e2', action: 'press', botId: 'bot-b' },
+  })
+  assert.equal(spoofed.ok, false)
+  if (!spoofed.ok) assert.equal(spoofed.error.code, 'invalid_arguments')
+})
+
+test('act_window acquires a lease, classifies the target window app (not the frontmost), and passes target policy to worker', async () => {
+  const frontmost: ComputerWindowInfo = { ...targetTestWindow, windowId: '9999', appName: 'TextEdit', bundleId: 'com.apple.TextEdit', isActive: true }
+  const harness = await createHarness({ activeWindow: frontmost, windows: [targetTestWindow] })
+  const output = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000001-action', ref: 'e2', action: 'press' },
+    workspaceId: 'ws-1',
+    workspaceSessionId: 'session-window',
+  })
+  assert.equal(output.ok, true)
+  if (!output.ok) return
+  assert.equal(output.result.executed, true)
+  assert.equal(output.result.changed, true)
+  assert.equal(harness.adapter.calls.length, 1)
+  const call = harness.adapter.calls[0]!
+  assert.equal(call.call.tool, 'computer.act_window')
+  assert.ok(call.leaseId)
+  assert.equal(call.leaseGeneration, 1)
+  assert.deepEqual(call.call.targetPolicy, {
+    sensitiveActions: 'ask',
+    sensitiveApprovalGranted: false,
+  })
+  assert.equal(harness.adapter.leaseStates.some((message) => message.status === 'controlled' && message.holder?.actorType === 'bot'), true)
+  const audits = await harness.state.audits
+  const actionAudit = audits.find((audit) => audit.eventType === 'computer.action' && audit.metadata?.tool === 'computer.act_window')
+  assert.ok(actionAudit)
+  assert.deepEqual(actionAudit.metadata?.argsSummary, {
+    windowId: '4242',
+    snapshotId: 'snap-000001-action',
+    ref: 'e2',
+    action: 'press',
+  })
+
+  // Missing target window is rejected before any lease or worker dispatch.
+  const callsBefore = harness.adapter.calls.length
+  const missing = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '7777', snapshotId: 'snap-000001-action', ref: 'e2', action: 'press' },
+  })
+  assert.equal(missing.ok, false)
+  if (!missing.ok) assert.equal(missing.error.code, 'window_not_found')
+  assert.equal(harness.adapter.calls.length, callsBefore)
+})
+
+test('act_window honours deniedApps/allowedApps and asks owner approval for a sensitive target window; typed text stays hidden', async () => {
+  const secretText = 'top-secret-window-text'
+  const harness = await createHarness({ windows: [targetTestWindow] })
+  const binding = await harness.bindings.getBotComputer('user-a', 'bot-a')
+  assert.equal(binding.ok, true)
+  const bindingId = binding.ok && binding.value.binding ? binding.value.binding.id : 'binding-1'
+
+  // set_text is an input action: the worker result is returned and the secret text never reaches audit/events/response.
+  const setText = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000002-action', ref: 'e3', action: 'set_text', text: secretText },
+    workspaceSessionId: 'session-window',
+  })
+  assert.equal(setText.ok, true)
+  assert.equal(JSON.stringify(setText).includes(secretText), false)
+  const audits = await harness.state.audits
+  assert.equal(JSON.stringify(audits).includes(secretText), false)
+  const lastCall = harness.adapter.calls.at(-1)!
+  assert.deepEqual(lastCall.call.targetPolicy, { sensitiveActions: 'ask', sensitiveApprovalGranted: false })
+  const recentEvents = harness.events.getRecentEvents('computer-1', 50)
+  assert.equal(JSON.stringify(recentEvents).includes(secretText), false)
+
+  // deniedApps denies the target window app before dispatch.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, { permissions: { deniedApps: ['notes'] } })
+  const callsBeforeDeny = harness.adapter.calls.length
+  const denied = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000003-action', ref: 'e2', action: 'press' },
+  })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) {
+    assert.equal(denied.error.code, 'permission_denied')
+    assert.match(denied.error.message, /app_denied/)
+  }
+  assert.equal(harness.adapter.calls.length, callsBeforeDeny)
+
+  // allowedApps that excludes the target app also denies.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, { permissions: { deniedApps: [], allowedApps: ['safari'] } })
+  const notAllowed = await harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000004-action', ref: 'e2', action: 'press' },
+  })
+  assert.equal(notAllowed.ok, false)
+  if (!notAllowed.ok) {
+    assert.equal(notAllowed.error.code, 'permission_denied')
+    assert.match(notAllowed.error.message, /app_not_allowed/)
+  }
+
+  // Sensitive target app with sensitiveActions=ask requires the existing owner approval before dispatch.
+  await harness.bindings.updateBinding('user-a', 'computer-1', bindingId, {
+    permissions: { deniedApps: [], allowedApps: undefined, sensitiveActions: 'ask' },
+  })
+  // simulate the window list reporting a sensitive app for the same window id
+  harness.adapter.listWindows = async () => [{ ...targetTestWindow, appName: '1Password', bundleId: 'com.1password.1password', title: 'Vault' }]
+  const pending = harness.toolService.handleToolCall({
+    ownerUserId: 'user-a',
+    botId: 'bot-a',
+    tool: 'computer.act_window',
+    args: { windowId: '4242', snapshotId: 'snap-000005-action', ref: 'e2', action: 'press' },
+    sessionId: 'session-main-1',
+  })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(harness.approvalNotifierRecords.length, 1)
+  const approval = harness.approvalNotifierRecords[0]!
+  assert.equal(approval.tool, 'computer.act_window')
+  assert.equal(approval.reason, 'sensitive_app_requires_approval')
+  assert.match(approval.title, /指定窗口/)
+  assert.equal(JSON.stringify(approval).includes(secretText), false)
+  assert.equal(harness.adapter.calls.some((call) => call.call.arguments.snapshotId === 'snap-000005-action'), false)
+  const approved = await harness.approvals.resolveApproval({
+    approvalId: approval.approvalId,
+    decision: 'approve',
+    userId: 'user-a',
+  })
+  assert.equal(approved.ok, true)
+  const approvedOutput = await pending
+  assert.equal(approvedOutput.ok, true)
+  const approvedCall = harness.adapter.calls.find((call) => call.call.arguments.snapshotId === 'snap-000005-action')
+  assert.ok(approvedCall?.leaseId)
+  assert.deepEqual(approvedCall?.call.targetPolicy, {
+    sensitiveActions: 'ask',
+    sensitiveApprovalGranted: true,
+  })
 })
 
 test('approval policy asks for launch_app/secret/hotkey, rejects without executing, and approves with lease recheck', async () => {

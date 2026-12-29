@@ -7,6 +7,7 @@ import {
   DEFAULT_BOT_COMPUTER_PERMISSIONS,
   type BotComputerPermissions,
   type BotComputerPermissionsPatch,
+  type ComputerTargetWindowPolicy,
   type ComputerToolName,
   type ComputerWindowInfo,
 } from './types/computer'
@@ -25,6 +26,8 @@ export const COMPUTER_TOOL_NAMES: ComputerToolName[] = [
   'computer.cursor',
   'computer.list_windows',
   'computer.active_window',
+  'computer.read_window',
+  'computer.act_window',
   'computer.move',
   'computer.click',
   'computer.double_click',
@@ -44,10 +47,12 @@ export const COMPUTER_READ_ONLY_TOOLS = new Set<ComputerToolName>([
   'computer.cursor',
   'computer.list_windows',
   'computer.active_window',
+  'computer.read_window',
   'computer.wait',
 ])
 
 export const COMPUTER_INPUT_TOOLS = new Set<ComputerToolName>([
+  'computer.act_window',
   'computer.move',
   'computer.click',
   'computer.double_click',
@@ -64,6 +69,7 @@ export const COMPUTER_LEASE_EXEMPT_TOOLS = new Set<ComputerToolName>([
   'computer.cursor',
   'computer.list_windows',
   'computer.active_window',
+  'computer.read_window',
   'computer.wait',
   'computer.request_control',
   'computer.release_control',
@@ -75,6 +81,8 @@ export const COMPUTER_TOOL_TIMEOUTS_MS: Record<ComputerToolName, number> = {
   'computer.cursor': 10_000,
   'computer.list_windows': 12_000,
   'computer.active_window': 10_000,
+  'computer.read_window': 15_000,
+  'computer.act_window': 20_000,
   'computer.move': 10_000,
   'computer.click': 12_000,
   'computer.double_click': 12_000,
@@ -105,6 +113,14 @@ export const COMPUTER_TOOL_LIMITS = {
   maxKeyModifiers: 6,
   maxScrollAmount: 20,
   maxDisplayCount: 16,
+  maxWindowSnapshotDepth: 12,
+  defaultWindowSnapshotDepth: 8,
+  maxWindowSnapshotElements: 400,
+  defaultWindowSnapshotElements: 250,
+  maxWindowValueChars: 400,
+  maxWindowTextTitleChars: 200,
+  windowSnapshotTtlMs: 15_000,
+  maxWindowSnapshots: 24,
 } as const
 
 export const COMPUTER_RATE_LIMITS = {
@@ -162,6 +178,42 @@ export const normalizeComputerPermissions = (
       ? { maxInputActionsPerMinute: Math.max(1, Math.min(COMPUTER_RATE_LIMITS.inputPerMinute, Math.floor(raw.maxInputActionsPerMinute))) }
       : {}),
   }
+}
+
+/**
+ * Re-check a window-targeted input against the control-plane target policy using the live window.
+ * Used by the worker immediately before a single action, so the window cannot drift into a denied,
+ * non-allowed, or unapproved sensitive app between server preflight and execution.
+ */
+export const classifyComputerTargetWindowAction = (params: {
+  window?: Pick<ComputerWindowInfo, 'appName' | 'bundleId' | 'title'> | null
+  policy?: ComputerTargetWindowPolicy
+}): { decision: 'allow' | 'deny' | 'ask'; reason: string } => {
+  const policy = params.policy
+  if (!policy) {
+    return { decision: 'allow', reason: 'no_target_policy' }
+  }
+  const permissions: BotComputerPermissions = {
+    ...DEFAULT_BOT_COMPUTER_PERMISSIONS,
+    sensitiveActions: policy.sensitiveActions === 'deny' ? 'deny' : 'ask',
+    ...(policy.allowedApps?.length ? { allowedApps: normalizeAppList(policy.allowedApps) } : {}),
+    ...(policy.deniedApps?.length ? { deniedApps: normalizeAppList(policy.deniedApps) } : {}),
+  }
+  if (isDeniedComputerApp(permissions, params.window?.appName, params.window?.bundleId)) {
+    return { decision: 'deny', reason: 'app_denied' }
+  }
+  if (!isAllowedComputerApp(permissions, params.window?.appName, params.window?.bundleId)) {
+    return { decision: 'deny', reason: 'app_not_allowed' }
+  }
+  if (isSensitiveComputerApp(params.window)) {
+    if (permissions.sensitiveActions === 'deny') {
+      return { decision: 'deny', reason: 'sensitive_actions_denied' }
+    }
+    if (policy.sensitiveApprovalGranted !== true) {
+      return { decision: 'ask', reason: 'sensitive_app_requires_approval' }
+    }
+  }
+  return { decision: 'allow', reason: 'target_window_allowed' }
 }
 
 const SENSITIVE_APP_PATTERNS = [
@@ -303,7 +355,7 @@ export const classifyComputerToolRisk = (params: {
     if ((tool === 'computer.screenshot') && !permissions.screenshot) {
       return { tier: 'read_only', decision: 'deny', reason: 'permission_denied' }
     }
-    if ((tool === 'computer.list_windows' || tool === 'computer.active_window' || tool === 'computer.info') && !permissions.windowInfo && tool !== 'computer.info') {
+    if ((tool === 'computer.list_windows' || tool === 'computer.active_window' || tool === 'computer.read_window' || tool === 'computer.info') && !permissions.windowInfo && tool !== 'computer.info') {
       return { tier: 'read_only', decision: 'deny', reason: 'permission_denied' }
     }
     return { tier: 'read_only', decision: 'allow', reason: 'read_only' }
@@ -324,6 +376,10 @@ export const classifyComputerToolRisk = (params: {
 
   if (isDeniedComputerApp(permissions, activeWindow?.appName, activeWindow?.bundleId)) {
     return { tier: 'forbidden', decision: 'deny', reason: 'app_denied' }
+  }
+
+  if (tool === 'computer.act_window' && !isAllowedComputerApp(permissions, activeWindow?.appName, activeWindow?.bundleId)) {
+    return { tier: 'forbidden', decision: 'deny', reason: 'app_not_allowed' }
   }
 
   if (tool === 'computer.launch_app') {
@@ -465,6 +521,20 @@ export const redactComputerToolArgs = (
       }
     case 'computer.wait':
       return { ms: typeof args.ms === 'number' ? args.ms : undefined }
+    case 'computer.read_window':
+      return {
+        windowId: summarizeSafeString(args.windowId, 32),
+        maxDepth: typeof args.maxDepth === 'number' ? args.maxDepth : undefined,
+        maxElements: typeof args.maxElements === 'number' ? args.maxElements : undefined,
+      }
+    case 'computer.act_window':
+      return {
+        windowId: summarizeSafeString(args.windowId, 32),
+        snapshotId: summarizeSafeString(args.snapshotId, 64),
+        ref: summarizeSafeString(args.ref, 16),
+        action: summarizeSafeString(args.action, 16),
+        ...(typeof args.text === 'string' ? { text: { length: args.text.length } } : {}),
+      }
     default:
       return {}
   }

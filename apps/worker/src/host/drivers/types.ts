@@ -7,11 +7,47 @@ import type {
   ComputerDisplayInfo,
   ComputerHostCapabilities,
   ComputerPermissionState,
+  ComputerRect,
+  ComputerWindowAXElement,
   ComputerWindowInfo,
+  ComputerWindowSnapshotLimits,
   DesktopCodec,
   DesktopInputEvent,
   DesktopSessionConfig,
 } from '@shared/types'
+
+export interface HostWindowAXReadRequest {
+  windowId: string
+  maxDepth?: number
+  maxElements?: number
+}
+
+export interface HostWindowAXReadResponse {
+  window: ComputerWindowInfo
+  snapshotId: string
+  elements: ComputerWindowAXElement[]
+  elementCount: number
+  truncated: boolean
+  limits: ComputerWindowSnapshotLimits
+}
+
+export interface HostWindowAXActRequest {
+  windowId: string
+  snapshotId: string
+  ref: string
+  action: 'press' | 'set_text'
+  text?: string
+}
+
+export interface HostWindowAXActResponse {
+  window: ComputerWindowInfo
+  snapshotId: string
+  ref: string
+  action: 'press' | 'set_text'
+  element: { ref: string; role: string; bounds?: ComputerRect }
+  before: { elements: ComputerWindowAXElement[] }
+  after: { elements: ComputerWindowAXElement[] }
+}
 
 export interface HostPermissionSnapshot {
   screenRecording: ComputerPermissionState
@@ -63,6 +99,10 @@ export interface HostDriver {
   stopCapture(): Promise<void>
   injectInput(event: DesktopInputEvent): Promise<HostDriverInjectResult>
   releaseAllInput(): Promise<void>
+  /** macOS sidecar: window-scoped AX snapshot read (no CGEvent, no pointer move, no focus steal). */
+  readWindowAX?(request: HostWindowAXReadRequest): Promise<HostWindowAXReadResponse>
+  /** macOS sidecar: one AXPress or value write on an element ref from the latest snapshot, then re-read. */
+  actWindowAX?(request: HostWindowAXActRequest): Promise<HostWindowAXActResponse>
   dispose(): Promise<void>
 }
 

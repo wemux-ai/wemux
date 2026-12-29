@@ -10,6 +10,7 @@ import type {
   ComputerActionEvent,
   ComputerActionEventType,
   ComputerApprovalRequestRecord,
+  ComputerTargetWindowPolicy,
   ComputerToolCallContext,
   ComputerToolError,
   ComputerToolErrorCode,
@@ -469,7 +470,25 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
 
       const permissions = normalizeComputerPermissions(resolved.binding.permissions)
       let activeWindow: import('@shared/types').ComputerWindowInfo | null = null
-      if (
+      if (tool === 'computer.act_window' && permissions.enabled) {
+        // Window-targeted input: classify and gate the target window's app, never the frontmost app.
+        const targetWindowId = typeof args.windowId === 'string' ? args.windowId : ''
+        if (typeof executors.listWindows === 'function') {
+          try {
+            const windows = await executors.listWindows(computerId)
+            activeWindow = windows.find((window) => window.windowId === targetWindowId) ?? null
+          } catch (error) {
+            return finishFailure(toolError(
+              'action_failed',
+              error instanceof Error && error.message ? `无法确认目标窗口：${error.message}` : '无法确认目标窗口。',
+              { retryable: true },
+            ))
+          }
+          if (!activeWindow) {
+            return finishFailure(toolError('window_not_found', `目标窗口不存在或当前不可见：${targetWindowId}`))
+          }
+        }
+      } else if (
         COMPUTER_INPUT_TOOLS.has(tool)
         && permissions.enabled
         && permissions.input
@@ -809,6 +828,16 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         }
       }
 
+      // The worker re-checks the live target window against this policy right before the single action.
+      const targetPolicy: ComputerTargetWindowPolicy | undefined = tool === 'computer.act_window'
+        ? {
+            ...(permissions.allowedApps?.length ? { allowedApps: permissions.allowedApps } : {}),
+            ...(permissions.deniedApps?.length ? { deniedApps: permissions.deniedApps } : {}),
+            sensitiveActions: permissions.sensitiveActions,
+            sensitiveApprovalGranted: policy.decision === 'ask',
+          }
+        : undefined
+
       publishEvent({
         computerId,
         type: 'action_start',
@@ -842,6 +871,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         arguments: args,
         timeoutMs,
         at: now(),
+        ...(targetPolicy ? { targetPolicy } : {}),
       }
 
       let response: Awaited<ReturnType<ComputerToolExecutorAdapter['executeTool']>>

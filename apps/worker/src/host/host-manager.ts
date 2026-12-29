@@ -15,6 +15,7 @@ import type {
 import { loadWorkerConfig, saveWorkerConfig } from '../core/config'
 import { getWorkerVersion } from '../core/app-root'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
+import type { HostDriver } from './drivers/types'
 import { buildHostCapabilities } from './host-capabilities'
 import {
   HostRuntime,
@@ -59,14 +60,16 @@ export const getHostRuntime = () => hostRuntime
 /**
  * Agent computer tools are supported on the fake driver (CI/dev proof) and on the
  * P1.3 macOS native sidecar driver when its sidecar binary is available.
+ * The darwin driver reports itself as `darwin-sidecar`; accept the legacy `darwin` alias too.
  */
-export const isHostComputerToolDriverAvailable = () => {
-  const driver = hostRuntime.getDriver()
+export const isSupportedComputerToolHostDriver = (driver: HostDriver | null | undefined) => {
   if (!driver || !driver.isAvailable()) {
     return false
   }
-  return driver.name === 'fake' || driver.name === 'darwin'
+  return driver.name === 'fake' || driver.name === 'darwin' || driver.name === 'darwin-sidecar'
 }
+
+export const isHostComputerToolDriverAvailable = () => isSupportedComputerToolHostDriver(hostRuntime.getDriver())
 
 const getActiveConfig = () => getWorkerRuntimeState().config ?? loadWorkerConfig()
 

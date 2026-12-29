@@ -79,6 +79,8 @@ export type ComputerToolExecutorAdapter = {
   }>
   /** Optional read-only preflight metadata for server-side risk classification. */
   getActiveWindow?(computerId: string): Promise<ComputerWindowInfo | null>
+  /** Optional read-only window list so window-targeted tools classify the target window, not the frontmost one. */
+  listWindows?(computerId: string): Promise<ComputerWindowInfo[]>
   sendLeaseState(computerId: string, message: Extract<ControlPlaneToExecutorMessage, { type: 'executor.host-control.lease.state' }>): boolean
 }
 
@@ -141,6 +143,28 @@ export const defaultComputerToolExecutorAdapter: ComputerToolExecutorAdapter = {
       return null
     }
   },
+  async listWindows(computerId) {
+    const at = new Date().toISOString()
+    const response = await executorWsService.requestComputerTool(computerId, {
+      call: {
+        requestId: randomUUID(),
+        computerId,
+        botId: 'risk-preflight',
+        ownerUserId: 'risk-preflight',
+        tool: 'computer.list_windows',
+        arguments: { includeOffscreen: true },
+        timeoutMs: 3_000,
+        at,
+      },
+      timeoutMs: 3_000,
+    })
+    if (!response.ok || !Array.isArray(response.result?.windows)) {
+      throw new Error(response.error?.message || '电脑未返回窗口列表。')
+    }
+    return response.result.windows
+      .map((item) => readPreflightWindowInfo(item))
+      .filter((item): item is ComputerWindowInfo => item !== null)
+  },
   sendLeaseState: (computerId, message) => dispatchExecutorTaskMessage(computerId, message),
 }
 
@@ -191,6 +215,13 @@ export const buildApprovalCopy = (
     return {
       title: 'BOT 请求执行系统级按键',
       prompt: `动作：${tool}\n原因：${reason}`,
+    }
+  }
+  if (tool === 'computer.act_window') {
+    const action = args.action === 'set_text' ? '写入文本（内容已隐藏）' : '点击元素'
+    return {
+      title: 'BOT 请求在指定窗口执行一次操作',
+      prompt: `动作：${tool}\n原因：${reason}\n窗口：${typeof args.windowId === 'string' ? args.windowId : '未知'}\n元素：${typeof args.ref === 'string' ? args.ref : '未知'}\n操作：${action}\n目标窗口所属应用可能包含敏感信息，请确认后再允许。`,
     }
   }
   return {

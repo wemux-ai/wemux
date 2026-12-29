@@ -92,3 +92,113 @@ test('host-driver adapter maps window enumeration errors to structured action_fa
     assert.match(result.error?.message ?? '', /window enumeration failed/)
   }
 })
+
+test('host-driver adapter exposes window AX read/act through the sidecar contract and maps structured errors', async () => {
+  const hostDriver = new FakeHostDriver()
+  const targetWindow = {
+    windowId: '4242',
+    appName: 'Notes',
+    bundleId: 'com.apple.Notes',
+    title: 'Scratch',
+    bounds: { x: 120, y: 140, width: 640, height: 480 },
+    displayId: 'fake-display-1',
+    isActive: false,
+    isOnScreen: true,
+  }
+  const beforeElements = [
+    { ref: 'e0', depth: 0, role: 'AXWindow', title: 'Scratch', bounds: { x: 120, y: 140, width: 640, height: 480 } },
+    { ref: 'e2', parentRef: 'e0', depth: 1, role: 'AXButton', title: 'Increment', enabled: true, bounds: { x: 160, y: 260, width: 120, height: 32 }, actions: ['AXPress'] },
+    { ref: 'e3', parentRef: 'e0', depth: 1, role: 'AXTextField', value: 'initial', bounds: { x: 160, y: 340, width: 240, height: 28 } },
+  ]
+  const afterElements = [...beforeElements.slice(0, 2), { ...beforeElements[2], value: 'written secret' }]
+  let actImpl: (request: { windowId: string; snapshotId: string; ref: string; action: 'press' | 'set_text'; text?: string }) => Promise<unknown> = async (request) => ({
+    window: targetWindow,
+    snapshotId: request.snapshotId,
+    ref: request.ref,
+    action: request.action,
+    element: { ref: request.ref, role: 'AXTextField', bounds: { x: 160, y: 340, width: 240, height: 28 } },
+    before: { elements: beforeElements },
+    after: { elements: afterElements },
+  })
+  Object.assign(hostDriver, {
+    readWindowAX: async (request: { windowId: string; maxDepth?: number; maxElements?: number }) => ({
+      window: targetWindow,
+      snapshotId: 'snap-adapter-01',
+      elements: beforeElements,
+      elementCount: beforeElements.length,
+      truncated: false,
+      limits: { maxDepth: request.maxDepth ?? 8, maxElements: request.maxElements ?? 250, maxValueChars: 400 },
+    }),
+    actWindowAX: (request: { windowId: string; snapshotId: string; ref: string; action: 'press' | 'set_text'; text?: string }) => actImpl(request),
+  })
+  const capabilities = await hostDriver.getCapabilities({ hostVersion: 'test' })
+  const driver = createHostDriverComputerToolAdapter({ driver: hostDriver, capabilities })
+  assert.ok(driver.windowAccessibility)
+  const controller = createHostComputerController({ driver, computerId: 'computer-1' })
+
+  const read = await controller.handleRequest(request('computer.read_window', { windowId: '4242', maxDepth: 3 }))
+  assert.equal(read.ok, true)
+  if (!read.ok) return
+  assert.equal(read.result?.snapshotId, 'snap-adapter-01')
+  assert.match(String(read.result?.digest), /^[0-9a-f]{16}$/)
+  assert.equal((read.result?.limits as { maxDepth: number }).maxDepth, 3)
+
+  controller.applyLeaseState({
+    status: 'controlled',
+    leaseId: 'lease-1',
+    generation: 1,
+    epoch: 1,
+    holderActorType: 'bot',
+    holderActorId: 'bot-a',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  })
+  const acted = await controller.handleRequest({ ...request('computer.act_window', {
+    windowId: '4242',
+    snapshotId: 'snap-adapter-01',
+    ref: 'e3',
+    action: 'set_text',
+    text: 'written secret',
+  }), leaseId: 'lease-1', leaseGeneration: 1, leaseEpoch: 1 })
+  assert.equal(acted.ok, true)
+  if (!acted.ok) return
+  assert.equal(acted.result?.changed, true)
+  const diff = acted.result?.diff as { changed: number; target?: { valueChanged: boolean; valueLengthAfter?: number } }
+  assert.equal(diff.changed, 1)
+  assert.equal(diff.target?.valueChanged, true)
+  assert.equal(diff.target?.valueLengthAfter, 'written secret'.length)
+  assert.equal(JSON.stringify(acted.result).includes('written secret'), false)
+  assert.notEqual(acted.result?.beforeDigest, acted.result?.afterDigest)
+
+  // Sidecar error code mapping: accessibility_not_trusted -> accessibility_permission_denied.
+  actImpl = async () => {
+    throw Object.assign(new Error('accessibility_not_trusted'), { code: 'accessibility_not_trusted' })
+  }
+  const read2 = await controller.handleRequest(request('computer.read_window', { windowId: '4242' }))
+  assert.equal(read2.ok, true)
+  const denied = await controller.handleRequest({ ...request('computer.act_window', {
+    windowId: '4242',
+    snapshotId: 'snap-adapter-01',
+    ref: 'e3',
+    action: 'press',
+  }), leaseId: 'lease-1', leaseGeneration: 1, leaseEpoch: 1 })
+  assert.equal(denied.ok, false)
+  if (!denied.ok) assert.equal(denied.error?.code, 'accessibility_permission_denied')
+
+  // target_changed after an executed action carries partial=true so callers never retry blindly.
+  actImpl = async () => {
+    throw Object.assign(new Error('target_changed'), { code: 'target_changed', executed: true })
+  }
+  const read3 = await controller.handleRequest(request('computer.read_window', { windowId: '4242' }))
+  assert.equal(read3.ok, true)
+  const changed = await controller.handleRequest({ ...request('computer.act_window', {
+    windowId: '4242',
+    snapshotId: 'snap-adapter-01',
+    ref: 'e2',
+    action: 'press',
+  }), leaseId: 'lease-1', leaseGeneration: 1, leaseEpoch: 1 })
+  assert.equal(changed.ok, false)
+  if (!changed.ok) {
+    assert.equal(changed.error?.code, 'target_changed')
+    assert.equal(changed.error?.details?.partial, true)
+  }
+})

@@ -4,7 +4,14 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type http from 'node:http'
-import type { ComputerHostEnrollLocalRequest, WorkerHostStatusResponse } from '@shared/types'
+import {
+  COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+  COMPUTER_LOCAL_ACTION_EVENTS_PATH,
+  COMPUTER_LOCAL_ACTION_EVENT_NAME,
+  COMPUTER_LOCAL_ACTION_READY_EVENT_NAME,
+  type ComputerHostEnrollLocalRequest,
+  type WorkerHostStatusResponse,
+} from '@shared/types'
 import { getWorkerVersion } from '../core/app-root'
 import { clearWorkerPairing, loadWorkerConfig } from '../core/config'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
@@ -17,6 +24,7 @@ import { RequestJsonError } from '../control-plane/request-json'
 import { disconnectWorkerControlPlane, reconnectWorkerControlPlane } from '../runtime/daemon'
 import { buildHostCapabilities } from '../host/host-capabilities'
 import { clearHostComputerRuntime, getActiveHostComputerController } from '../host/computer/runtime'
+import { formatLocalActionEventSse, hostComputerLocalActionHub } from '../host/computer/local-action-events'
 import {
   applyHostEnrollment,
   applyRotatedApprovalCode,
@@ -100,6 +108,46 @@ export const handleHostLocalApiRequest = async (params: {
 
   if (request.method === 'GET' && url.pathname === '/api/host/status') {
     sendJson(response, 200, attachHostControlState(buildHostStatus()))
+    return true
+  }
+
+  // Local overlay stream: text-free, image-free action events (cursor coordinates, target window,
+  // display, session, stop semantics). Loopback-only via the check above; never accepts writes.
+  if (request.method === 'GET' && url.pathname === COMPUTER_LOCAL_ACTION_EVENTS_PATH) {
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+    response.write(`event: ${COMPUTER_LOCAL_ACTION_READY_EVENT_NAME}\ndata: ${JSON.stringify({
+      version: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+      seq: hostComputerLocalActionHub.getSeq(),
+    })}\n\n`)
+    const unsubscribe = hostComputerLocalActionHub.subscribe((event) => {
+      try {
+        response.write(formatLocalActionEventSse(event))
+      } catch {
+        // Client went away; cleanup runs on close.
+      }
+    })
+    const keepAlive = setInterval(() => {
+      try {
+        response.write(': keep-alive\n\n')
+      } catch {
+        // Ignore write errors; close handler unsubscribes.
+      }
+    }, 15_000)
+    keepAlive.unref?.()
+    const cleanup = () => {
+      clearInterval(keepAlive)
+      unsubscribe()
+    }
+    // Clean up on response close/error (client disconnect); never on request 'close' alone,
+    // which can fire once the GET request is complete while the SSE stream is still open.
+    request.once('aborted', cleanup)
+    response.once('close', cleanup)
+    response.once('error', cleanup)
     return true
   }
 
@@ -196,7 +244,7 @@ export const handleHostLocalApiRequest = async (params: {
 
   if (request.method === 'POST' && url.pathname === '/api/host/stop') {
     await stopHostRuntime('local_stop', { notify: true, status: 'closed' })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('local_stop')
     const config = loadWorkerConfig()
     sendJson(response, 200, {
       ok: true,
@@ -229,14 +277,14 @@ export const handleHostLocalApiRequest = async (params: {
       routeSelection: undefined,
       lastError: 'Local host unpair completed.',
     })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('unpaired')
     sendJson(response, 200, { ok: true, status: attachHostControlState(buildHostStatus(cleared)) })
     return true
   }
 
   if (request.method === 'POST' && url.pathname === '/api/host/emergency-stop') {
     await stopHostRuntime('emergency_stop', { notify: true, status: 'closed' })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('emergency_stop')
     const next = emergencyStopHostLocally()
     updateWorkerRuntimeState({ config: next })
     sendJson(response, 200, {

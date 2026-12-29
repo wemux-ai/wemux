@@ -50,7 +50,7 @@ test('all computer.* tools are registered and disabled when binding/feature gate
   const tools = captureComputerTools({
     computerContext: { enabled: false, reason: 'computer_not_bound', executorId: 'computer-1' },
   })
-  assert.equal(tools.size, 16)
+  assert.equal(tools.size, 18)
   assert.equal([...tools.values()].every((tool) => tool.disabled), true)
   const info = tools.get('computer.info')!
   const result = await info.callback({})

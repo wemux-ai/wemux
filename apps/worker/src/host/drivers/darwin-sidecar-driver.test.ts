@@ -396,3 +396,178 @@ test(
     }
   },
 )
+
+const AX_FIXTURE_SCRIPT = `
+import fs from 'node:fs'
+import readline from 'node:readline'
+
+const token = process.env.WEMUX_HOST_NATIVE_TOKEN
+const logPath = process.env.FAKE_SIDECAR_LOG
+const write = (object) => process.stdout.write(JSON.stringify(object) + '\\n')
+const logCommand = (command) => {
+  if (logPath) fs.appendFileSync(logPath, JSON.stringify(command) + '\\n')
+}
+const windowInfo = {
+  windowId: 4242,
+  appName: 'Notes',
+  bundleId: 'com.apple.Notes',
+  title: 'Scratch',
+  bounds: { x: 120, y: 140, width: 640, height: 480 },
+  displayId: '1',
+  isActive: false,
+  isOnScreen: true,
+}
+const beforeElements = [
+  { ref: 'e0', depth: 0, role: 'AXWindow', title: 'Scratch', bounds: { x: 120, y: 140, width: 640, height: 480 } },
+  { ref: 'e2', parentRef: 'e0', depth: 1, role: 'AXButton', title: 'Increment', enabled: true, bounds: { x: 160, y: 260, width: 120, height: 32 }, actions: ['AXPress'] },
+  { ref: 'e3', parentRef: 'e0', depth: 1, role: 'AXTextField', value: 'initial', bounds: { x: 160, y: 340, width: 240, height: 28 } },
+]
+const afterElements = [
+  beforeElements[0],
+  beforeElements[1],
+  { ...beforeElements[2], value: 'changed value' },
+]
+
+const reader = readline.createInterface({ input: process.stdin })
+reader.on('line', (line) => {
+  let command
+  try {
+    command = JSON.parse(line)
+  } catch {
+    write({ id: null, ok: false, error: 'invalid_json' })
+    return
+  }
+  if (command.token !== token) {
+    write({ id: command.id ?? null, ok: false, error: 'unauthorized' })
+    return
+  }
+  logCommand(command)
+  if (command.type === 'hello') {
+    write({ id: command.id, ok: true, protocolVersion: 'wemux-host-darwin.v1', screenRecording: 'granted', accessibility: 'granted', displays: [{ id: '1', width: 1512, height: 982, scale: 2, primary: true }], encoders: ['h264', 'jpeg'] })
+    return
+  }
+  if (command.type === 'readWindowAX') {
+    if (command.windowId === '403') {
+      write({ id: command.id, ok: false, error: 'window_not_found' })
+      return
+    }
+    if (command.windowId === '401') {
+      write({ id: command.id, ok: false, error: 'accessibility_not_trusted' })
+      return
+    }
+    write({
+      id: command.id,
+      ok: true,
+      window: windowInfo,
+      snapshotId: 'snap-12345678',
+      elements: beforeElements,
+      elementCount: 3,
+      truncated: false,
+    })
+    return
+  }
+  if (command.type === 'actWindowAX') {
+    if (command.snapshotId === 'snap-expired-1') {
+      write({ id: command.id, ok: false, error: 'stale_snapshot' })
+      return
+    }
+    if (command.snapshotId === 'snap-changed-1') {
+      write({ id: command.id, ok: false, error: 'target_changed', executed: true })
+      return
+    }
+    write({
+      id: command.id,
+      ok: true,
+      window: windowInfo,
+      snapshotId: command.snapshotId,
+      ref: command.ref,
+      action: command.action,
+      element: { ref: command.ref, role: 'AXButton', bounds: { x: 160, y: 260, width: 120, height: 32 } },
+      executed: true,
+      before: { elements: beforeElements },
+      after: { elements: afterElements },
+    })
+    return
+  }
+  if (command.type === 'releaseAllInput' || command.type === 'stop') {
+    write({ id: command.id, ok: true })
+    return
+  }
+  write({ id: command.id, ok: false, error: 'unknown_command' })
+})
+`
+
+test('darwin sidecar driver adapts window-scoped AX read/act commands and maps structured errors', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'wemux-darwin-ax-test-'))
+  const fixturePath = path.join(directory, 'fake-ax-sidecar.mjs')
+  const logPath = path.join(directory, 'commands.log')
+  await writeFile(fixturePath, AX_FIXTURE_SCRIPT, 'utf8')
+  const driver = createDarwinSidecarDriver({
+    binaryPath: process.execPath,
+    spawnArgs: [fixturePath],
+    env: { FAKE_SIDECAR_LOG: logPath },
+    requestTimeoutMs: 2_000,
+  })
+  try {
+    const read = await driver.readWindowAX({ windowId: '4242', maxDepth: 4, maxElements: 40 })
+    assert.equal(read.window.windowId, '4242')
+    assert.equal(read.window.appName, 'Notes')
+    assert.equal(read.window.isActive, false)
+    assert.equal(read.snapshotId, 'snap-12345678')
+    assert.deepEqual(read.limits, { maxDepth: 4, maxElements: 40, maxValueChars: 400 })
+    assert.equal(read.truncated, false)
+    assert.deepEqual(read.elements.map((element) => element.ref), ['e0', 'e2', 'e3'])
+
+    const acted = await driver.actWindowAX({
+      windowId: '4242',
+      snapshotId: 'snap-12345678',
+      ref: 'e3',
+      action: 'set_text',
+      text: 'changed value',
+    })
+    assert.equal(acted.action, 'set_text')
+    assert.equal(acted.element.role, 'AXButton')
+    assert.deepEqual(acted.element.bounds, { x: 160, y: 260, width: 120, height: 32 })
+    assert.equal(acted.before.elements.find((element) => element.ref === 'e3')?.value, 'initial')
+    assert.equal(acted.after.elements.find((element) => element.ref === 'e3')?.value, 'changed value')
+
+    await assert.rejects(
+      () => driver.readWindowAX({ windowId: '403' }),
+      (error: Error & { code?: string }) => error.code === 'window_not_found',
+    )
+    await assert.rejects(
+      () => driver.readWindowAX({ windowId: '401' }),
+      (error: Error & { code?: string }) => error.code === 'accessibility_not_trusted',
+    )
+    await assert.rejects(
+      () => driver.actWindowAX({ windowId: '4242', snapshotId: 'snap-expired-1', ref: 'e2', action: 'press' }),
+      (error: Error & { code?: string }) => error.code === 'stale_snapshot',
+    )
+    await assert.rejects(
+      () => driver.actWindowAX({ windowId: '4242', snapshotId: 'snap-changed-1', ref: 'e2', action: 'press' }),
+      (error: Error & { code?: string; executed?: boolean }) => error.code === 'target_changed' && error.executed === true,
+    )
+
+    await driver.releaseAllInput()
+    await driver.dispose()
+
+    const logged = (await readFile(logPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+    const readCommand = logged.find((entry) => entry.type === 'readWindowAX')
+    assert.equal(readCommand?.windowId, '4242')
+    assert.equal(readCommand?.maxDepth, 4)
+    assert.equal(readCommand?.maxElements, 40)
+    const actCommand = logged.find((entry) => entry.type === 'actWindowAX' && entry.snapshotId === 'snap-12345678')
+    assert.equal(actCommand?.action, 'set_text')
+    assert.equal(actCommand?.text, 'changed value')
+    // press commands never carry a text field.
+    const pressCommand = logged.find((entry) => entry.type === 'actWindowAX' && entry.snapshotId === 'snap-expired-1')
+    assert.equal(pressCommand && 'text' in pressCommand, false)
+    assert.equal(logged.some((entry) => entry.type === 'input'), false, 'window AX commands never use global input injection')
+  } finally {
+    await driver.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

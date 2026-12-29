@@ -6,13 +6,14 @@
 import type { WorkerConfig } from '@shared/types'
 import { getWorkerVersion } from '../../core/app-root'
 import { buildHostCapabilities } from '../host-capabilities'
-import { getHostRuntime } from '../host-manager'
+import { getHostRuntime, isSupportedComputerToolHostDriver } from '../host-manager'
 import {
   createDefaultHostComputerDriver,
   createHostComputerController,
   type HostComputerController,
 } from './controller'
 import { createHostDriverComputerToolAdapter } from './host-driver-adapter'
+import { hostComputerLocalActionHub } from './local-action-events'
 
 type CachedRuntime = {
   computerId: string
@@ -45,9 +46,11 @@ export const getHostComputerController = (
     const capabilities = config.hostComputer?.capabilities
       ?? hostRuntime.getCapabilitiesSnapshot()
       ?? buildHostCapabilities({ hostVersion: getWorkerVersion() })
-    if (hostDriver && hostDriver.isAvailable() && hostDriver.name === 'darwin') {
+    if (hostDriver && isSupportedComputerToolHostDriver(hostDriver) && hostDriver.name !== 'fake') {
+      // Real macOS sidecar: legacy pointer/keyboard tools stay foreground (global CGEvent),
+      // while read_window/act_window use the sidecar's AX window-scoped commands.
       driver = createHostDriverComputerToolAdapter({ driver: hostDriver, capabilities })
-    } else if (hostDriver && hostDriver.isAvailable() && hostDriver.name === 'fake') {
+    } else if (hostDriver && isSupportedComputerToolHostDriver(hostDriver)) {
       driver = createDefaultHostComputerDriver({ driver: 'fake', hostVersion: getWorkerVersion(), capabilities })
     } else {
       driver = createDefaultHostComputerDriver({ hostVersion: getWorkerVersion() })
@@ -56,6 +59,9 @@ export const getHostComputerController = (
   const controller = createHostComputerController({
     driver,
     computerId,
+    onLocalActionEvent: (event) => {
+      hostComputerLocalActionHub.publish(event)
+    },
   })
   cached = { computerId, driverKey, controller }
   return controller
@@ -71,9 +77,10 @@ export const getActiveHostComputerController = (config?: WorkerConfig) => {
   return cached.controller
 }
 
-export const clearHostComputerRuntime = () => {
+export const clearHostComputerRuntime = (reason = 'reset') => {
   if (cached) {
-    cached.controller.reset()
+    // Abort in-flight actions, release inputs, drop window snapshots, and announce the stop reason.
+    cached.controller.reset(reason)
     cached = null
   }
 }

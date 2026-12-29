@@ -20,6 +20,8 @@ const TOOL_DESCRIPTIONS: Record<ComputerToolName, string> = {
   'computer.cursor': '读取当前系统光标位置与所在显示器（逻辑坐标）。',
   'computer.list_windows': '列出绑定电脑上的可见窗口（可过滤 app）。',
   'computer.active_window': '读取当前前台窗口与所属应用。',
+  'computer.read_window': '按 windowId 读取指定窗口的无障碍元素快照（macOS 精确窗口，不经全局键鼠、不移动指针、不抢焦点）。返回 snapshotId 与元素引用 eN、角色、标题/值（密码框隐藏）及全局逻辑坐标；只读、不需要控制租约，需要窗口信息权限与辅助功能授权。',
+  'computer.act_window': '对指定窗口快照中的一个元素执行且仅执行一次操作：press（AXPress 点击）或 set_text（写入文本框）。快照一次性使用并立即失效，执行后自动回读该窗口并返回 changed 与不含文本的变化统计；目标窗口变更、失焦不可靠、权限撤销、人接管或租约失效即停止且不重试。需要控制租约与输入权限。',
   'computer.move': '移动鼠标到全局逻辑坐标或归一化坐标；需要控制租约。',
   'computer.click': '在指定坐标（缺省当前光标）点击鼠标；需要控制租约，敏感应用会自动请求审批。',
   'computer.double_click': '双击指定坐标（clickCount=2）；需要控制租约。',

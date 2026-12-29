@@ -19,6 +19,8 @@ import type {
   DesktopSessionConfig,
 } from '@shared/types'
 import { COMPUTER_DESKTOP_PROTOCOL_VERSION } from '@shared/types'
+import { normalizeWindowSnapshotElements, resolveWindowSnapshotLimits } from '@shared/computer-window'
+import type { ComputerRect } from '@shared/types'
 import { normalizeHostPermissionSnapshot } from '../host-permissions'
 import { buildMacKeyFlags, resolveMacKeyCode } from './mac-keymap'
 import type {
@@ -26,6 +28,10 @@ import type {
   HostDriverCaptureCallbacks,
   HostDriverInjectResult,
   HostPermissionSnapshot,
+  HostWindowAXActRequest,
+  HostWindowAXActResponse,
+  HostWindowAXReadRequest,
+  HostWindowAXReadResponse,
 } from './types'
 
 export const HOST_DARWIN_SIDECAR_BINARY_NAME = 'wemux-host-darwin'
@@ -334,8 +340,14 @@ export class DarwinSidecarDriver implements HostDriver {
         pending.resolve(parsed)
       } else {
         const code = typeof parsed.error === 'string' ? parsed.error : 'sidecar_command_failed'
-        const error = sidecarError(code, typeof parsed.message === 'string' ? parsed.message : code)
-        ;(error as Error & { response?: SidecarResponse }).response = parsed
+        const error = sidecarError(code, typeof parsed.message === 'string' ? parsed.message : code) as Error & {
+          response?: SidecarResponse
+          executed?: boolean
+        }
+        error.response = parsed
+        if (parsed.executed === true) {
+          error.executed = true
+        }
         pending.reject(error)
       }
       return
@@ -618,6 +630,86 @@ export class DarwinSidecarDriver implements HostDriver {
     }
     const response = await this.request<SidecarResponse & { window?: unknown }>({ type: 'activeWindow' })
     return normalizeSidecarWindowInfo(response.window)
+  }
+
+  async readWindowAX(request: HostWindowAXReadRequest): Promise<HostWindowAXReadResponse> {
+    if (!this.isAvailable()) {
+      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+    }
+    const limits = resolveWindowSnapshotLimits({ maxDepth: request.maxDepth, maxElements: request.maxElements })
+    const response = await this.request<SidecarResponse & Record<string, unknown>>({
+      type: 'readWindowAX',
+      windowId: request.windowId,
+      maxDepth: limits.maxDepth,
+      maxElements: limits.maxElements,
+    })
+    const window = normalizeSidecarWindowInfo(response.window)
+    const snapshotId = typeof response.snapshotId === 'string' ? response.snapshotId.trim() : ''
+    if (!window || !snapshotId) {
+      throw sidecarError('invalid_response', 'sidecar readWindowAX returned an invalid window or snapshot id')
+    }
+    const elements = normalizeWindowSnapshotElements(response.elements)
+    const elementCount = typeof response.elementCount === 'number' && Number.isFinite(response.elementCount)
+      ? Math.max(elements.length, Math.round(response.elementCount))
+      : elements.length
+    return {
+      window,
+      snapshotId,
+      elements,
+      elementCount,
+      truncated: response.truncated === true || elements.length < elementCount,
+      limits,
+    }
+  }
+
+  async actWindowAX(request: HostWindowAXActRequest): Promise<HostWindowAXActResponse> {
+    if (!this.isAvailable()) {
+      throw sidecarError('sidecar_unavailable', 'wemux-host-darwin sidecar is not available')
+    }
+    // Longer timeout: the sidecar waits briefly for the app to settle, then re-reads the target window.
+    const response = await this.request<SidecarResponse & Record<string, unknown>>({
+      type: 'actWindowAX',
+      windowId: request.windowId,
+      snapshotId: request.snapshotId,
+      ref: request.ref,
+      action: request.action,
+      ...(request.action === 'set_text' ? { text: request.text ?? '' } : {}),
+    }, Math.max(8_000, this.timeoutMs()))
+    const window = normalizeSidecarWindowInfo(response.window)
+    const snapshotId = typeof response.snapshotId === 'string' ? response.snapshotId.trim() : ''
+    const ref = typeof response.ref === 'string' ? response.ref.trim() : ''
+    const action = response.action === 'set_text' ? 'set_text' : response.action === 'press' ? 'press' : null
+    if (!window || !snapshotId || !ref || !action) {
+      throw sidecarError('invalid_response', 'sidecar actWindowAX returned an invalid result envelope')
+    }
+    const elementRecord = response.element && typeof response.element === 'object' && !Array.isArray(response.element)
+      ? response.element as Record<string, unknown>
+      : {}
+    const elementRole = typeof elementRecord.role === 'string' && elementRecord.role.trim() ? elementRecord.role.trim() : 'AXUnknown'
+    const elementBounds = elementRecord.bounds && typeof elementRecord.bounds === 'object' && !Array.isArray(elementRecord.bounds)
+      ? elementRecord.bounds as Record<string, unknown>
+      : null
+    const bounds: ComputerRect | undefined = elementBounds
+      && typeof elementBounds.x === 'number' && typeof elementBounds.y === 'number'
+      && typeof elementBounds.width === 'number' && typeof elementBounds.height === 'number'
+      && elementBounds.width > 0 && elementBounds.height > 0
+      ? { x: elementBounds.x, y: elementBounds.y, width: elementBounds.width, height: elementBounds.height }
+      : undefined
+    const before = response.before && typeof response.before === 'object'
+      ? normalizeWindowSnapshotElements((response.before as Record<string, unknown>).elements)
+      : []
+    const after = response.after && typeof response.after === 'object'
+      ? normalizeWindowSnapshotElements((response.after as Record<string, unknown>).elements)
+      : []
+    return {
+      window,
+      snapshotId,
+      ref,
+      action,
+      element: { ref, role: elementRole, ...(bounds ? { bounds } : {}) },
+      before: { elements: before },
+      after: { elements: after },
+    }
   }
 
   private serializeConfig(config: DesktopSessionConfig) {

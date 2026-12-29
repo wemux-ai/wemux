@@ -147,3 +147,18 @@ test('approval updates, rotation, emergency stop, and local opt-in state mirror 
     assert.equal(config.hostComputer?.enabled, false)
   })
 })
+
+test('isSupportedComputerToolHostDriver accepts fake, darwin, and the darwin-sidecar driver name', async () => {
+  const { isSupportedComputerToolHostDriver } = await import('./host-manager')
+  const make = (name: string, available: boolean) => ({
+    name,
+    isAvailable: () => available,
+  }) as unknown as Parameters<typeof isSupportedComputerToolHostDriver>[0]
+  assert.equal(isSupportedComputerToolHostDriver(make('fake', true)), true)
+  assert.equal(isSupportedComputerToolHostDriver(make('darwin', true)), true)
+  assert.equal(isSupportedComputerToolHostDriver(make('darwin-sidecar', true)), true)
+  assert.equal(isSupportedComputerToolHostDriver(make('darwin-sidecar', false)), false)
+  assert.equal(isSupportedComputerToolHostDriver(make('win32', true)), false)
+  assert.equal(isSupportedComputerToolHostDriver(null), false)
+  assert.equal(isSupportedComputerToolHostDriver(undefined), false)
+})

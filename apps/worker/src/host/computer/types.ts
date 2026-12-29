@@ -97,6 +97,8 @@ export interface HostComputerDriver {
   scroll(request: HostComputerScrollRequest): Promise<{ deltaX: number; deltaY: number }>
   launchApp(request: HostComputerLaunchAppRequest): Promise<{ launched: true; pid?: number; window?: ComputerWindowInfo | null; waitedMs: number }>
   releaseAllModifiers(): Promise<void>
+  /** Window-scoped accessibility actions (macOS sidecar). Absent on platforms that cannot target one window precisely. */
+  windowAccessibility?: import('./window-accessibility').HostComputerWindowAccessibility
   dispose?(): void
 }
 

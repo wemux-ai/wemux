@@ -10,11 +10,17 @@ import type {
   ComputerDisplayLayout,
   ComputerHostCapabilities,
   ComputerPermissionsSnapshot,
+  ComputerToolErrorCode,
   ComputerWindowInfo,
   DesktopInputEvent,
 } from '@shared/types'
 import type { HostDriver, HostDriverFrame } from '../drivers/types'
 import { computeFittedScreenshotSize } from './screenshot-encoder'
+import {
+  digestWindowElements,
+  normalizeWindowSnapshotElements,
+  type HostComputerWindowAccessibility,
+} from './window-accessibility'
 import {
   HostComputerDriverError,
   type HostComputerDriver,
@@ -129,6 +135,97 @@ const mapWindowInfoError = (error: unknown): HostComputerDriverError => {
   return new HostComputerDriverError('action_failed', error instanceof Error ? error.message : '读取窗口信息失败。')
 }
 
+const WINDOW_AX_ERROR_CODES = new Set<ComputerToolErrorCode>([
+  'accessibility_permission_denied',
+  'target_changed',
+  'stale_snapshot',
+  'window_not_found',
+  'element_action_unsupported',
+  'control_lost',
+  'permission_denied',
+  'approval_required',
+  'invalid_arguments',
+  'timeout',
+])
+
+const mapWindowAccessibilityError = (error: unknown): HostComputerDriverError => {
+  if (error instanceof HostComputerDriverError) {
+    return error
+  }
+  const record = error && typeof error === 'object' ? error as { code?: unknown; message?: unknown; executed?: unknown; partial?: unknown } : {}
+  const rawCode = typeof record.code === 'string' ? record.code : ''
+  if (rawCode === 'accessibility_not_trusted') {
+    return new HostComputerDriverError('accessibility_permission_denied', '辅助功能权限未授予，无法读取或操作目标窗口。')
+  }
+  const code: ComputerToolErrorCode = rawCode === 'snapshot_expired'
+    ? 'stale_snapshot'
+    : rawCode === 'sidecar_timeout'
+      ? 'timeout'
+      : WINDOW_AX_ERROR_CODES.has(rawCode as ComputerToolErrorCode)
+        ? rawCode as ComputerToolErrorCode
+        : 'action_failed'
+  // Keep the driver-layer message when present; AX values/titles never flow through driver errors.
+  const message = typeof record.message === 'string' && record.message.trim()
+    ? record.message
+    : '窗口辅助功能操作失败。'
+  const partial = record.partial === true || record.executed === true
+  return new HostComputerDriverError(code, message, { ...(partial ? { partial: true } : {}) })
+}
+
+const createHostDriverWindowAccessibility = (driver: HostDriver): HostComputerWindowAccessibility | undefined => {
+  if (!driver.readWindowAX || !driver.actWindowAX) {
+    return undefined
+  }
+  return {
+    async readWindow(request) {
+      try {
+        const response = await driver.readWindowAX!({
+          windowId: request.windowId,
+          ...(request.maxDepth !== undefined ? { maxDepth: request.maxDepth } : {}),
+          ...(request.maxElements !== undefined ? { maxElements: request.maxElements } : {}),
+        })
+        return {
+          window: response.window,
+          snapshotId: response.snapshotId,
+          elements: normalizeWindowSnapshotElements(response.elements),
+          elementCount: response.elementCount,
+          truncated: response.truncated,
+          limits: response.limits,
+        }
+      } catch (error) {
+        throw mapWindowAccessibilityError(error)
+      }
+    },
+    async actWindow(request) {
+      try {
+        const response = await driver.actWindowAX!({
+          windowId: request.windowId,
+          snapshotId: request.snapshotId,
+          ref: request.ref,
+          action: request.action,
+          ...(request.text !== undefined ? { text: request.text } : {}),
+        })
+        const before = { digest: digestWindowElements(response.before.elements), elements: response.before.elements }
+        const after = { digest: digestWindowElements(response.after.elements), elements: response.after.elements }
+        return {
+          window: response.window,
+          snapshotId: response.snapshotId,
+          ref: response.ref,
+          action: response.action,
+          element: response.element,
+          before,
+          after,
+        }
+      } catch (error) {
+        throw mapWindowAccessibilityError(error)
+      }
+    },
+    async release() {
+      await driver.releaseAllInput().catch(() => undefined)
+    },
+  }
+}
+
 export const createHostDriverComputerToolAdapter = (params: {
   driver: HostDriver
   capabilities: ComputerHostCapabilities
@@ -190,8 +287,10 @@ export const createHostDriverComputerToolAdapter = (params: {
     return resolved.value
   }
 
+  const windowAccessibility = createHostDriverWindowAccessibility(driver)
   const adapter: HostComputerDriver = {
     platform: capabilities.os.family,
+    ...(windowAccessibility ? { windowAccessibility } : {}),
     getCapabilities: () => capabilities,
     getDisplayLayouts: () => displays,
     getPermissions: permissions,
