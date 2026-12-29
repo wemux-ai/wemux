@@ -3,6 +3,7 @@
 ## 常用命令
 
 ```bash
+pnpm quickstart           # 全新 checkout 一键安装依赖、生成环境变量、启动基础设施并拉起全栈
 pnpm install              # 安装依赖
 pnpm dev                  # 启动全栈（Turbo TUI 分屏）
 pnpm dev:preview          # 预览 worker 连接 preview 控制面
