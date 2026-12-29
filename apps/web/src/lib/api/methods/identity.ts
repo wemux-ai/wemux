@@ -131,6 +131,25 @@ export const identityMethods = {
 
     return payload
   },
+  prepareEmailLogin: async (turnstileToken: string) => {
+    const response = await fetch(resolveApiUrl('/api/auth/email/prepare'), {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ turnstileToken }),
+    })
+
+    const contentType = response.headers.get('content-type') ?? ''
+    const payload = contentType.includes('application/json')
+      ? await response.json() as GoogleLoginPrepareResponse
+      : { message: await response.text(), ok: false } satisfies GoogleLoginPrepareResponse
+
+    if (!response.ok) {
+      throw new Error(payload.message || `Request failed: ${response.status}`)
+    }
+
+    return payload
+  },
   bridgeGoogleSession: async () => {
     const response = await fetch(resolveApiUrl('/api/auth/google/bridge'), {
       method: 'POST',

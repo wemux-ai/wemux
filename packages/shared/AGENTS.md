@@ -32,6 +32,7 @@
 | `docs-seo.ts` | 文档站 SEO 纯契约：`og:locale`、en/zh 实际翻译对的 hreflang 交替链接、可索引文档页面/站点地图条目（排除 `/docs` 重定向与旧链接） |
 | `marketing-faq.ts` / `marketing-structured-data.ts` | 公开 FAQ 单一数据源与 JSON-LD（Organization / SoftwareApplication / FAQPage / CollectionPage 等） |
 | `site-seo.ts` / `marketing-site-seo.ts` / `site-seo-config.ts` | sitemap、robots（含 AI crawler 分组与环境 host 判定）、站点 SEO 配置 |
+| `turnstile-origin.ts` | Turnstile 来源策略：仅 http(s) 主机名可加载组件；`wemux-app://` 等自定义协议跳过强制校验 |
 | `utils.ts` | 通用纯函数 |
 
 ## 对外接口

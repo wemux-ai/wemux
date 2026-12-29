@@ -1,8 +1,8 @@
 /**
- * [INPUT]: Auth HTTP requests, auth repositories, billing policy, and workspace membership services.
+ * [INPUT]: Auth HTTP requests, auth repositories, billing policy, workspace membership services, and Turnstile origin policy.
  * [OUTPUT]: Authentication, profile, team, invitation, and personal access token HTTP routes.
- * [POS]: Server auth route boundary; validates requests and preserves shared response contracts.
- * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ * [POS]: Server auth route boundary; Google OAuth is independent of Turnstile, while email login still verifies Turnstile on supported http(s) origins.
+ * [PROTOCOL]: Update this header when auth or Turnstile contracts change, then check apps/server/AGENTS.md.
  */
 
 import type { Hono, MiddlewareHandler } from 'hono'
@@ -42,7 +42,7 @@ import { betterAuthAccounts } from '../storage/postgres/schema'
 import { resolveEnvAdminEmails } from './admin-routes'
 import { getDrizzleDb } from '../storage/postgres/drizzle-db'
 import { hashPassword, verifyPassword } from 'better-auth/crypto'
-import { createTurnstileLoginCookieValue, hasValidTurnstileLoginCookie, isTurnstileLoginEnabled, resolveTurnstileSiteKey, turnstileLoginCookieMaxAge, turnstileLoginCookieName, verifyTurnstileToken } from '../services/turnstile-service'
+import { createTurnstileLoginCookieValue, hasValidTurnstileLoginCookie, isTurnstileLoginEnabled, resolveTurnstileSiteKey, shouldEnforceTurnstileForRequest, turnstileLoginCookieMaxAge, turnstileLoginCookieName, verifyTurnstileToken } from '../services/turnstile-service'
 import { getCommercialGate } from '../services/gate/commercial-gate'
 import {
   buildMobileAuthReturnUrl,
@@ -53,6 +53,29 @@ import {
 const resolveRequestIp = (forwardedFor: string | undefined, fallbackIp: string | undefined) => {
   const candidate = forwardedFor?.split(',')[0]?.trim() || fallbackIp?.trim() || ''
   return candidate || undefined
+}
+
+const resolveTurnstileRequestOrigin = (c: import('hono').Context) => ({
+  origin: c.req.header('origin'),
+  referer: c.req.header('referer'),
+})
+
+const issueTurnstileLoginCookie = (c: import('hono').Context) => {
+  setCookie(c, turnstileLoginCookieName, createTurnstileLoginCookieValue(), {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: turnstileLoginCookieMaxAge,
+  })
+}
+
+const verifyTurnstileLoginCookie = (c: import('hono').Context) => {
+  if (!shouldEnforceTurnstileForRequest(resolveTurnstileRequestOrigin(c))) {
+    return true
+  }
+
+  return hasValidTurnstileLoginCookie(getCookie(c, turnstileLoginCookieName))
 }
 
 export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) => {
@@ -121,8 +144,8 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
     })
   })
 
-  app.post('/api/auth/google/prepare', async (c) => {
-    if (!isTurnstileLoginEnabled()) {
+  const prepareTurnstileLogin = async (c: import('hono').Context) => {
+    if (!shouldEnforceTurnstileForRequest(resolveTurnstileRequestOrigin(c))) {
       return c.json({ ok: true })
     }
 
@@ -142,16 +165,12 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       return c.json({ message: verification.message || '人机验证失败，请稍后再试。' }, 403)
     }
 
-    setCookie(c, turnstileLoginCookieName, createTurnstileLoginCookieValue(), {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: turnstileLoginCookieMaxAge,
-    })
-
+    issueTurnstileLoginCookie(c)
     return c.json({ ok: true })
-  })
+  }
+
+  app.post('/api/auth/google/prepare', prepareTurnstileLogin)
+  app.post('/api/auth/email/prepare', prepareTurnstileLogin)
 
   const resolveGoogleOAuthUser = async (
     c: import('hono').Context,
@@ -232,13 +251,6 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       return c.json({ message: 'Google 登录状态不存在，请重新登录。', needsLogin: true }, 401)
     }
 
-    if (isTurnstileLoginEnabled()) {
-      const turnstileCookie = getCookie(c, turnstileLoginCookieName)
-      if (!hasValidTurnstileLoginCookie(turnstileCookie)) {
-        return c.json({ message: '请先完成人机验证后，再重新发起 Google 登录。', needsLogin: true }, 403)
-      }
-    }
-
     const result = await completeGoogleLogin(c, sessionUser)
     if (!result.ok) {
       return c.json({ message: result.message }, result.status)
@@ -263,21 +275,9 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
       return c.json({ message: '登录请求无效。' }, 400)
     }
 
-    let turnstileVerified = false
-    if (isTurnstileLoginEnabled()) {
-      if (!payload.data.turnstileToken) {
-        return c.json({ message: '请先完成人机验证。' }, 400)
-      }
-      const remoteIp = resolveRequestIp(
-        c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for'),
-        c.req.header('x-real-ip'),
-      )
-      const verification = await verifyTurnstileToken(payload.data.turnstileToken, remoteIp)
-      if (!verification.ok) {
-        return c.json({ message: verification.message || '人机验证失败，请稍后再试。' }, 403)
-      }
-      turnstileVerified = true
-    }
+    // Google OAuth is the anti-abuse check for this handoff. Turnstile is not
+    // required, including when the widget cannot load in a native shell.
+    const turnstileVerified = true
 
     const flow = await mobileAuthHandoffService.startFlow({ turnstileVerified })
     c.header('Cache-Control', 'no-store')
@@ -425,6 +425,10 @@ export const registerAuthRoutes = (app: Hono, requireAuth: MiddlewareHandler) =>
     const sessionUser = session?.user
     if (!sessionUser?.email) {
       return c.json({ message: '邮箱登录状态不存在，请重新登录。', needsLogin: true }, 401)
+    }
+
+    if (!verifyTurnstileLoginCookie(c)) {
+      return c.json({ message: '请先完成人机验证后，再重新发起邮箱登录。', needsLogin: true }, 403)
     }
 
     // 邮箱密码登录必须先完成邮箱验证（仅当配置了真实邮件发送；未配置时注册即成功，不做验证拦截）
