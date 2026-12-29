@@ -164,7 +164,7 @@ export function TaskWorkspaceDialog({
               <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-4">
                 <p className="text-xs font-medium uppercase tracking-[0.2em] text-zinc-500">执行配置</p>
                 <div className="mt-4 grid gap-4">
-                  <FieldBlock label="执行节点" hint="工作区会在这个节点上准备仓库并启动会话。">
+                  <FieldBlock label="执行节点" hint="工作区会在这个节点上准备仓库并启动执行。">
                     <ExecutorSelect
                       value={activeExecutorId}
                       options={[
@@ -192,7 +192,7 @@ export function TaskWorkspaceDialog({
                     <SearchableSelect
                       value={workspaceWorkingDirectoryMode}
                       options={[
-                        { value: 'worktree', label: '隔离目录（worktree）', description: '适合并行会话与安全试验' },
+                        { value: 'worktree', label: '隔离目录（worktree）', description: '适合隔离执行与安全试验' },
                         { value: 'original-dir', label: '原始目录', description: '直接复用当前仓库目录' },
                       ]}
                       placeholder="选择目录模式"
@@ -263,7 +263,7 @@ export function TaskWorkspaceDialog({
               <div className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-4">
                 <p className="text-xs font-medium uppercase tracking-[0.2em] text-zinc-500">工作区信息</p>
                 <div className="mt-4 grid gap-4">
-                  <FieldBlock label="工作区标题" hint="建议写成这次上下文的短标题，后续会出现在列表和聊天页。">
+                  <FieldBlock label="工作区标题" hint="建议写成这次上下文的短标题，后续会出现在工作区列表。">
                     <Input
                       value={newWorkspaceName}
                       onChange={(event) => onNameChange(event.target.value)}
@@ -306,7 +306,7 @@ export function TaskWorkspaceDialog({
                   </Button>
                 </DrawerClose>
                 <Button onClick={onSubmit} disabled={submitDisabled} className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200">
-                  {selectedWorkspaceId ? '保存并打开工作区' : '创建工作区并打开'}
+                  {selectedWorkspaceId ? '保存工作区' : '创建工作区'}
                 </Button>
               </div>
             </div>

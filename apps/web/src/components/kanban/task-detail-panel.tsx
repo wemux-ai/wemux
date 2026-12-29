@@ -1,11 +1,10 @@
 /**
  * [INPUT]: Selected Kanban task, collaboration options, realtime workspace invalidations, and task mutation APIs.
- * [OUTPUT]: Editable task drawer with assignment, Agent activity, workspace, subtasks, and comment collaboration mutations.
+ * [OUTPUT]: Editable task drawer with assignment, execution logs, read-only workspace results, subtasks, and comments, without session controls.
  * [POS]: Kanban task-detail composition root; execution remains delegated to server/worker flows.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
@@ -13,12 +12,10 @@ import {
 import { sortWorkspaceSessions } from '@shared/task-workspace'
 import type { TaskCommentReactionEmoji } from '@shared/task-comment-reaction'
 import { TASK_COMMENT_ATTACHMENT_MAX_BYTES, type TaskChatAttachment } from '@shared/task-chat-attachment'
-import { useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { api, getAuthHeaders, resolveApiUrl, type CreateWorkspaceResponse, type TaskWorkspaceBindingResponse } from '../../lib/api'
+import { api, getAuthHeaders, resolveApiUrl } from '../../lib/api'
 import { Button } from '../../components/ui/button'
-import { DeleteWorkspaceDialog, type DeleteWorkspaceOptions } from '../workspaces/delete-workspace-dialog'
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from '../../components/ui/drawer'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
@@ -29,15 +26,7 @@ import { useAuth } from '../../lib/auth-context'
 import { useProjectWorkspacesData } from '../../lib/use-project-workspaces-data'
 import { isTaskAwaitingConfirmation } from '../../lib/runtime-status'
 import { getTaskAssigneeOptionId } from '../../lib/project-collaboration-data'
-import {
-  readWorkspaceCreateBaseBranchPreference,
-  readWorkspaceCreateRuntimePreference,
-  writeWorkspaceCreateBaseBranchPreference,
-  writeWorkspaceCreateRuntimePreference,
-} from '../../lib/workspace-create-preferences'
-import { workspaceQueryKeys } from '../../lib/workspace-query-keys'
 import { shouldShowWorkspaceInUserLists } from '../../lib/workspace-visibility'
-import { workspacesPageQueryKeys, type WorkspacesPageDirectoryData } from '../workspaces/workspaces-page-queries'
 import { CreateTaskModal, type CreateTaskFormPayload } from './create-task-modal'
 import { TaskDeleteDialog } from './task-detail-panel-dialogs'
 import { TaskEnhancementSection } from './task-enhancement-section'
@@ -52,11 +41,9 @@ import { parseTaskAgentActivityStreamEvent, TaskAgentExecutionLog } from './task
 import { TaskTimeline } from './task-timeline'
 import {
   resolvePreferredExecutorId,
-  resolveTaskBranchSelectionState,
   type TaskDetailPanelProps,
 } from './task-detail-panel-helpers'
-import { TaskWorkspaceCreatePanel } from './task-workspace-create-panel'
-import type { AppState, ExecutorRecord, ExecutionModelOption, Project, Task, TaskCommentMention, WorkspaceSession, Workspace } from '@shared/types'
+import type { Task, TaskCommentMention } from '@shared/types'
 import type { ApiResponse, TaskAgentActivityRecord, TaskAgentRetrySessionMode, UpdateTaskPayload } from '../../lib/api'
 
 const formatDateTimeInputPart = (value: number) => String(value).padStart(2, '0')
@@ -118,46 +105,6 @@ const buildTaskUpdatePayload = (params: {
   }
 }
 
-const resolveProjectCloneBlockReason = (project?: Project | null) => {
-  if (project?.repositoryCloneStatus === 'cloning') {
-    return '项目仓库仍在执行节点上克隆，请等待完成后再创建工作区。'
-  }
-
-  if (project?.repositoryCloneStatus === 'failed') {
-    return project.repositoryCloneMessage?.trim()
-      ? `项目仓库克隆失败：${project.repositoryCloneMessage}`
-      : '项目仓库克隆失败，请先修复项目仓库后再创建工作区。'
-  }
-
-  return ''
-}
-
-const upsertWorkspaceSession = (
-  workspaceSessions: WorkspaceSession[],
-  workspaceSession?: WorkspaceSession | null,
-) => {
-  if (!workspaceSession) {
-    return workspaceSessions
-  }
-
-  return workspaceSessions.some((item) => item.id === workspaceSession.id)
-    ? workspaceSessions.map((item) => (item.id === workspaceSession.id ? workspaceSession : item))
-    : [workspaceSession, ...workspaceSessions]
-}
-
-const applyWorkspaceBindingResponseToState = (
-  current: AppState,
-  response: TaskWorkspaceBindingResponse,
-) => ({
-  ...response.state,
-  workspaceSessions: upsertWorkspaceSession(
-    response.state.workspaceSessions.length > 0
-      ? response.state.workspaceSessions
-      : current.workspaceSessions,
-    response.workspaceSession,
-  ),
-})
-
 type TaskDraftSnapshot = {
   taskId: string
   title: string
@@ -198,25 +145,18 @@ export function TaskDetailPanel({
   executors,
   open,
   onClose,
-  onCleanup,
   onDelete,
-  onAssignExecutor,
-  onOpenWorkspaceSession,
   onTaskUpdate,
   onAssignTask,
   onCreateSubtask,
   busy,
 }: TaskDetailPanelProps) {
   const { projectWorkspacesRevision, runMutation, state, setState } = useApp()
-  const queryClient = useQueryClient()
   const { user } = useAuth()
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [deleteTaskChecked, setDeleteTaskChecked] = useState(true)
   const [deleteTaskWorkspaces, setDeleteTaskWorkspaces] = useState(false)
   const [showSubtaskCreateModal, setShowSubtaskCreateModal] = useState(false)
-  const [showWorkspaceCreate, setShowWorkspaceCreate] = useState(false)
-  const [deleteWorkspaceTarget, setDeleteWorkspaceTarget] = useState<Workspace | null>(null)
-  const [deleteWorkspaceBusy, setDeleteWorkspaceBusy] = useState(false)
   const [taskTitleInput, setTaskTitleInput] = useState(task.title)
   const [taskDescriptionInput, setTaskDescriptionInput] = useState(task.description)
   const [taskStatusInput, setTaskStatusInput] = useState<Task['status']>(task.status)
@@ -235,28 +175,10 @@ export function TaskDetailPanel({
   const [agentActivityActionId, setAgentActivityActionId] = useState('')
   const [agentTranscriptEventId, setAgentTranscriptEventId] = useState('')
   const [agentTranscriptSignals, setAgentTranscriptSignals] = useState<Record<string, string>>({})
-  const [newWorkspaceName, setNewWorkspaceName] = useState(task.title || '新工作区')
-  const [newWorkspaceExecutorId, setNewWorkspaceExecutorId] = useState('')
-  const [workspaceAgentType, setWorkspaceAgentType] = useState<Task['agentType']>(task.agentType)
-  const [workspaceWorkingDirectoryMode, setWorkspaceWorkingDirectoryMode] = useState<Workspace['workingDirectoryMode']>('worktree')
-  const [workspaceExecutionModel, setWorkspaceExecutionModel] = useState('')
-  const [modelOptions, setModelOptions] = useState<Array<{ id: string; modelId: string; providerId: string; isDefault?: boolean; source?: ExecutionModelOption['source'] }>>([])
-  const [modelLoading, setModelLoading] = useState(false)
-  const [defaultModel, setDefaultModel] = useState('')
-  const [modelMessage, setModelMessage] = useState('')
-  const [branchOptions, setBranchOptions] = useState<string[]>([])
-  const [branchSources, setBranchSources] = useState<Record<string, 'remote' | 'local-only'> | undefined>(undefined)
-  const [branchLoading, setBranchLoading] = useState(false)
-  const [branchMessage, setBranchMessage] = useState('')
-  const [selectedBranch, setSelectedBranch] = useState(task.baseBranch || task.baseBranchHint || '')
-  const [selectedExecutorId, setSelectedExecutorId] = useState('')
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState('')
-  const [launchingWorkspace, setLaunchingWorkspace] = useState(false)
   const {
     refreshProjectWorkspaces,
     workspaces,
     workspacesLoading,
-    setWorkspaces,
   } = useProjectWorkspacesData(open ? task.projectId : '')
   const [taskSaving, setTaskSaving] = useState(false)
   const latestDraftRef = useRef<TaskDraftSnapshot>(createTaskDraftSnapshot(task))
@@ -301,24 +223,6 @@ export function TaskDetailPanel({
     () => executors.find((executor) => executor.executorId === preferredExecutorId)?.name ?? '未选择节点',
     [executors, preferredExecutorId],
   )
-  const workspaceScopedProjectIds = useMemo(() => {
-    const currentWorkspaceId = project?.workspaceId?.trim() || ''
-    return state.projects
-      .filter((item) => currentWorkspaceId ? item.workspaceId?.trim() === currentWorkspaceId : true)
-      .map((item) => item.id)
-  }, [project?.workspaceId, state.projects])
-  const projectIdsKey = useMemo(
-    () => workspaceScopedProjectIds.join('|'),
-    [workspaceScopedProjectIds],
-  )
-  const selectedWorkspace = useMemo(
-    () => workspaceOptions.find((workspace) => workspace.id === selectedWorkspaceId) ?? null,
-    [selectedWorkspaceId, workspaceOptions],
-  )
-  const activeExecutorId = selectedExecutorId || newWorkspaceExecutorId || selectedWorkspace?.executorNodeId || preferredExecutorId
-  const workspaceConfigReady = Boolean(selectedWorkspaceId || activeExecutorId)
-  const requiresWorkspaceBaseBranch = workspaceWorkingDirectoryMode !== 'original-dir'
-  const projectCloneBlockReason = selectedWorkspaceId ? '' : resolveProjectCloneBlockReason(project)
   const pendingConfirmationWorkspace = useMemo(
     () => (awaitingConfirmation && primarySession?.workspaceId
       ? workspaceOptions.find((workspace) => workspace.id === primarySession.workspaceId) ?? null
@@ -352,56 +256,9 @@ export function TaskDetailPanel({
     [taskBindings, workspaceOptions],
   )
 
-  const buildWorkspaceLaunchPrompt = () => {
-    const sections = [
-      task.title.trim() ? `${task.title.trim()}` : '',
-      task.description.trim() ? `${task.description.trim()}` : '',
-    ].filter(Boolean)
-
-    return sections.join('\n\n')
-  }
-
-  const applyCreateWorkspaceResponseToCaches = (
-    response: CreateWorkspaceResponse,
-    projectId: string,
-  ) => {
-    setWorkspaces(response.workspaces)
-    queryClient.setQueryData(
-      workspaceQueryKeys.projectWorkspaces(projectId),
-      {
-        project: response.project ?? project ?? null,
-        workspaces: response.workspaces,
-      },
-    )
-    queryClient.setQueryData<WorkspacesPageDirectoryData>(
-      workspacesPageQueryKeys.directory(projectIdsKey),
-      (current) => current
-        ? {
-            ...current,
-            updatedProjects: response.project
-              ? current.updatedProjects.some((item) => item.id === response.project?.id)
-                ? current.updatedProjects.map((item) => (item.id === response.project?.id ? response.project : item))
-                : [response.project, ...current.updatedProjects]
-              : current.updatedProjects,
-            workspacesByProject: {
-              ...current.workspacesByProject,
-              [projectId]: response.workspaces,
-            },
-          }
-        : current,
-    )
-    if (response.project) {
-      setState((current) => ({
-        ...current,
-        projects: current.projects.map((item) => (item.id === response.project?.id ? response.project : item)),
-      }))
-    }
-  }
-
   useEffect(() => {
     if (!open) {
       projectWorkspacesRevisionRef.current = projectWorkspacesRevision
-      setShowWorkspaceCreate(false)
       return
     }
   }, [open, projectWorkspacesRevision, task.id, task.projectId])
@@ -495,10 +352,6 @@ export function TaskDetailPanel({
   }, [open, task.id])
 
   useEffect(() => {
-    setShowWorkspaceCreate(false)
-  }, [task.id])
-
-  useEffect(() => {
     if (!open) {
       return
     }
@@ -537,10 +390,6 @@ export function TaskDetailPanel({
   }, [])
 
   useEffect(() => {
-    setSelectedWorkspaceId((current: string) => current || taskBindings[0]?.workspaceId || '')
-  }, [taskBindings])
-
-  useEffect(() => {
     if (!showDeleteConfirm) {
       return
     }
@@ -548,231 +397,6 @@ export function TaskDetailPanel({
     setDeleteTaskChecked(true)
     setDeleteTaskWorkspaces(false)
   }, [showDeleteConfirm])
-
-  useEffect(() => {
-    if (!showWorkspaceCreate || !activeExecutorId) {
-      setModelOptions([])
-      setDefaultModel('')
-      setModelMessage('')
-      setModelLoading(false)
-      return
-    }
-
-    let cancelled = false
-    setModelLoading(true)
-
-    void api.listAgentModels(workspaceAgentType, activeExecutorId)
-      .then((response) => {
-        if (cancelled) {
-          return
-        }
-
-        setModelOptions(response.models)
-        setDefaultModel(response.defaultModel ?? '')
-        setModelMessage(response.message ?? '')
-        setWorkspaceExecutionModel((current) => resolveMatchingAgentExecutionModelOptionId(workspaceAgentType, response.models, current))
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return
-        }
-
-        setModelOptions([])
-        setDefaultModel('')
-        setModelMessage(error instanceof Error ? error.message : '执行节点未返回可用模型，请检查节点在线状态和 OpenCode 配置。')
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setModelLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeExecutorId, showWorkspaceCreate, workspaceAgentType])
-
-  useEffect(() => {
-    if (!showWorkspaceCreate) {
-      return
-    }
-
-    setNewWorkspaceName(task.title || '新工作区')
-  }, [showWorkspaceCreate, task.title])
-
-  useEffect(() => {
-    if (!showWorkspaceCreate) {
-      return
-    }
-
-    setSelectedExecutorId((current) => current || preferredExecutorId)
-    setNewWorkspaceExecutorId((current) => current || preferredExecutorId)
-    setSelectedBranch((current) => current || readWorkspaceCreateBaseBranchPreference(task.projectId) || task.baseBranch || task.baseBranchHint || '')
-  }, [preferredExecutorId, showWorkspaceCreate, task.baseBranch, task.baseBranchHint, task.projectId])
-
-  useEffect(() => {
-    if (!showWorkspaceCreate || workspaceWorkingDirectoryMode === 'original-dir') {
-      setBranchOptions([])
-      setBranchLoading(false)
-      setSelectedBranch('')
-      setBranchMessage('原始目录模式会直接使用当前目录所在分支。')
-      return
-    }
-
-    if (!showWorkspaceCreate || !workspaceConfigReady) {
-      setBranchOptions([])
-      setBranchSources(undefined)
-      setBranchLoading(false)
-      setBranchMessage('请先选择执行节点。')
-      return
-    }
-
-    if (!selectedWorkspaceId && !activeExecutorId) {
-      setBranchOptions([])
-      setBranchSources(undefined)
-      setBranchLoading(false)
-      setBranchMessage('请先选择执行节点。')
-      return
-    }
-
-    if (!selectedWorkspaceId && projectCloneBlockReason) {
-      setBranchOptions([])
-      setBranchSources(undefined)
-      setSelectedBranch('')
-      setBranchLoading(false)
-      setBranchMessage(projectCloneBlockReason)
-      return
-    }
-
-    let cancelled = false
-    setBranchLoading(true)
-    setBranchMessage('')
-
-    const requestBranches = api.listProjectBranches(task.projectId, activeExecutorId)
-
-    void requestBranches
-      .then((response) => {
-        if (cancelled) {
-          return
-        }
-
-        if (!response.ok && response.branches.length === 0) {
-          setBranchOptions([])
-          setBranchSources(undefined)
-          setSelectedBranch('')
-          setBranchMessage(response.message?.trim() || '分支列表加载失败')
-          return
-        }
-
-        const preferredBranch = readWorkspaceCreateBaseBranchPreference(task.projectId)
-        const nextBranchState = resolveTaskBranchSelectionState({
-          branches: response.branches,
-          currentBranch: selectedBranch || preferredBranch,
-          preferredBranches: [preferredBranch, task.baseBranch || '', task.baseBranchHint || ''],
-          defaultBranch: response.defaultBranch,
-          fallbackBranch: project?.defaultBranch,
-          message: response.message,
-        })
-        setBranchOptions(nextBranchState.branchOptions)
-        setBranchSources(response.branchSources)
-        setSelectedBranch(nextBranchState.selectedBranch)
-        setBranchMessage(nextBranchState.branchMessage)
-      })
-      .catch((error) => {
-        if (cancelled) {
-          return
-        }
-
-        const preferredBranch = readWorkspaceCreateBaseBranchPreference(task.projectId)
-        const nextBranchState = resolveTaskBranchSelectionState({
-          branches: [],
-          currentBranch: selectedBranch || preferredBranch,
-          preferredBranches: [preferredBranch, task.baseBranch || '', task.baseBranchHint || ''],
-          fallbackBranch: project?.defaultBranch,
-          message: `${error instanceof Error ? error.message : '分支列表加载失败'} 已先回退到默认分支。`,
-        })
-        setBranchOptions(nextBranchState.branchOptions)
-        setBranchSources(undefined)
-        setSelectedBranch(nextBranchState.selectedBranch)
-        setBranchMessage(nextBranchState.branchMessage)
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setBranchLoading(false)
-        }
-      })
-
-    return () => {
-      cancelled = true
-    }
-  }, [activeExecutorId, project?.defaultBranch, projectCloneBlockReason, selectedWorkspaceId, showWorkspaceCreate, task.baseBranch, task.baseBranchHint, task.projectId, workspaceConfigReady, workspaceWorkingDirectoryMode])
-
-  const handleOpenWorkspaceCreate = () => {
-    const runtimePreference = readWorkspaceCreateRuntimePreference(task.projectId)
-    const preferredBranch = readWorkspaceCreateBaseBranchPreference(task.projectId)
-    const nextWorkingDirectoryMode = project?.versionControl === 'none'
-      ? 'original-dir'
-      : runtimePreference.workingDirectoryMode ?? 'worktree'
-
-    setNewWorkspaceExecutorId(preferredExecutorId)
-    setNewWorkspaceName(task.title || '新工作区')
-    setSelectedWorkspaceId('')
-    setSelectedExecutorId(preferredExecutorId)
-    setWorkspaceAgentType(runtimePreference.agentType ?? task.agentType)
-    setWorkspaceWorkingDirectoryMode(nextWorkingDirectoryMode)
-    setWorkspaceExecutionModel('')
-    setSelectedBranch(preferredBranch || task.baseBranch || task.baseBranchHint || '')
-    setShowWorkspaceCreate(true)
-  }
-
-  const handleDeleteWorkspace = async (workspace: Workspace) => {
-    setDeleteWorkspaceTarget(workspace)
-  }
-
-  const handleArchiveWorkspace = async (workspace: Workspace, archived: boolean) => {
-    const response = await runMutation(() => api.archiveWorkspace(workspace.id, archived))
-    if (!response) {
-      return
-    }
-
-    setWorkspaces(response.workspaces)
-    const nextTask = response.state.tasks.find((item) => item.id === task.id)
-    if (nextTask) {
-      onTaskUpdate(nextTask)
-    }
-
-    if (archived && selectedWorkspaceId === workspace.id) {
-      setSelectedWorkspaceId('')
-    }
-  }
-
-  const handleConfirmDeleteWorkspace = async (options: DeleteWorkspaceOptions) => {
-    const workspace = deleteWorkspaceTarget
-    if (!workspace) {
-      return
-    }
-
-    setDeleteWorkspaceBusy(true)
-    try {
-      const response = await runMutation(() => api.deleteWorkspace(workspace.id, options))
-      if (!response) {
-        return
-      }
-
-      setWorkspaces((current) => current.filter((item) => item.id !== workspace.id))
-      const nextTask = response.state.tasks.find((item) => item.id === task.id)
-      if (nextTask) {
-        onTaskUpdate(nextTask)
-      }
-
-      if (selectedWorkspaceId === workspace.id) {
-        setSelectedWorkspaceId('')
-      }
-      setDeleteWorkspaceTarget(null)
-    } finally {
-      setDeleteWorkspaceBusy(false)
-    }
-  }
 
   const handleSubmitComment = async (payload: {
     parentCommentId?: string
@@ -950,25 +574,13 @@ export function TaskDetailPanel({
     try {
       const response = await api.retryTaskAgentActivity(task.id, eventId, sessionMode)
       setAgentActivities(response.activities)
-      toast.success(sessionMode === 'fresh' ? '已用干净会话重新加入 Bot 队列。' : '已续接原会话重新加入 Bot 队列。')
+      toast.success('已重新加入 Bot 队列。')
       return true
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '重试 Bot 执行失败。')
       return false
     } finally {
       setAgentActivityActionId('')
-    }
-  }
-
-  const handleOpenAgentConversation = async (sessionId: string) => {
-    try {
-      const response = await api.selectMainChatSession(sessionId)
-      if (response.state.selectedMainChatSessionId !== sessionId) {
-        throw new Error('这条 Bot 对话已不存在或无法访问。')
-      }
-      window.location.assign('/chat')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '打开 Bot 对话失败。')
     }
   }
 
@@ -1131,110 +743,6 @@ export function TaskDetailPanel({
     }
   }
 
-  const handleSubmitWorkspace = async () => {
-    if (launchingWorkspace) {
-      return
-    }
-
-    if (!selectedWorkspaceId && projectCloneBlockReason) {
-      toast.error(projectCloneBlockReason)
-      return
-    }
-
-    setLaunchingWorkspace(true)
-
-    try {
-      let workspaceId = selectedWorkspaceId
-      const creatingNewWorkspace = !workspaceId
-      const selectedBaseBranch = requiresWorkspaceBaseBranch ? selectedBranch.trim() : ''
-      const selectedModel = workspaceExecutionModel.trim()
-      writeWorkspaceCreateRuntimePreference(task.projectId, {
-        agentType: workspaceAgentType,
-        workingDirectoryMode: workspaceWorkingDirectoryMode,
-      })
-      if (selectedBaseBranch) {
-        writeWorkspaceCreateBaseBranchPreference(task.projectId, selectedBaseBranch)
-      }
-
-      if (!workspaceId) {
-        const response = await api.createWorkspace(task.projectId, {
-          executorNodeId: newWorkspaceExecutorId || selectedExecutorId,
-          agentType: workspaceAgentType,
-          name: newWorkspaceName,
-          nameOrigin: 'manual',
-          titleOrigin: 'manual',
-          workingDirectoryMode: workspaceWorkingDirectoryMode,
-          suggestedBaseBranch: selectedBaseBranch || undefined,
-          taskId: task.id,
-        })
-        applyCreateWorkspaceResponseToCaches(response, task.projectId)
-        workspaceId = response.workspace.id
-        setSelectedWorkspaceId(workspaceId)
-      } else if (selectedWorkspace && activeExecutorId && selectedWorkspace.executorNodeId !== activeExecutorId) {
-        const response = await api.updateWorkspace(selectedWorkspace.id, {
-          name: newWorkspaceName,
-          executorNodeId: activeExecutorId,
-          taskId: task.id,
-        })
-        setWorkspaces(response.workspaces)
-      } else if (selectedWorkspace && selectedWorkspace.name !== newWorkspaceName.trim()) {
-        const response = await api.updateWorkspace(selectedWorkspace.id, {
-          name: newWorkspaceName,
-        })
-        setWorkspaces(response.workspaces)
-      }
-
-      const bindResponse = await api.bindTaskWorkspace(task.id, workspaceId, {
-        baseBranch: selectedBaseBranch || undefined,
-        agentType: workspaceAgentType,
-        workingDirectoryMode: workspaceWorkingDirectoryMode,
-      })
-      setState((current) => applyWorkspaceBindingResponseToState(current, bindResponse))
-
-      const boundWorkspaceSessionId = bindResponse.workspaceSessionId ?? bindResponse.workspaceSession?.id
-      if (!boundWorkspaceSessionId) {
-        throw new Error('工作区会话创建失败')
-      }
-
-      let latestTask = bindResponse.state.tasks.find((item) => item.id === task.id) ?? null
-      if (selectedModel) {
-        const modelResponse = await api.updateTaskModelCompact(
-          task.id,
-          selectedModel,
-          activeExecutorId,
-          workspaceId,
-          boundWorkspaceSessionId,
-        )
-        setState((current) => ({
-          ...current,
-          tasks: current.tasks.map((item) => (item.id === modelResponse.task.id ? modelResponse.task : item)),
-          workspaceSessions: upsertWorkspaceSession(current.workspaceSessions, modelResponse.workspaceSession),
-        }))
-        latestTask = modelResponse.task
-      }
-
-      if (latestTask) {
-        onTaskUpdate(latestTask)
-      }
-
-      const launchPrompt = buildWorkspaceLaunchPrompt()
-      const launchId = launchPrompt ? crypto.randomUUID() : undefined
-      setShowWorkspaceCreate(false)
-      onOpenWorkspaceSession(
-        workspaceId,
-        boundWorkspaceSessionId,
-        launchId,
-        launchPrompt || undefined,
-        selectedBaseBranch || undefined,
-        false,
-      )
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '创建工作区失败')
-    } finally {
-      setLaunchingWorkspace(false)
-    }
-  }
-
   return (
     <Drawer open={open} onOpenChange={(isOpen) => !isOpen && onClose()} direction="right" modal={false}>
       <DrawerContent
@@ -1242,7 +750,7 @@ export function TaskDetailPanel({
         className="dark data-[vaul-drawer-direction=right]:max-w-[456px] border-l !border-zinc-900 bg-[#0c0c0e] text-zinc-100 shadow-[-12px_0_28px_rgba(0,0,0,0.28)] backdrop-blur-none"
       >
         <DrawerTitle className="sr-only">任务详情</DrawerTitle>
-        <DrawerDescription className="sr-only">查看任务详情、工作区、子任务和评论。</DrawerDescription>
+        <DrawerDescription className="sr-only">查看任务详情、执行结果、子任务和评论。</DrawerDescription>
         <style>{workspacePendingKeyframes}</style>
 
         <div className="flex h-full flex-col">
@@ -1253,30 +761,28 @@ export function TaskDetailPanel({
               </span>
             </div>
             <div className="flex items-center gap-1">
-              {!showWorkspaceCreate ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="任务操作"
-                      className="h-7 w-7 rounded-md text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
-                    >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuItem
-                      onSelect={() => setShowDeleteConfirm(true)}
-                      disabled={busy}
-                      className="text-rose-300 focus:text-rose-200"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      删除任务
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="任务操作"
+                    className="h-7 w-7 rounded-md text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+                  >
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuItem
+                    onSelect={() => setShowDeleteConfirm(true)}
+                    disabled={busy}
+                    className="text-rose-300 focus:text-rose-200"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    删除任务
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <DrawerClose asChild>
                 <Button
                   autoFocus
@@ -1292,47 +798,7 @@ export function TaskDetailPanel({
           </div>
 
           <div className="min-h-0 flex-1 bg-[#0c0c0e]">
-            {showWorkspaceCreate ? (
-              <TaskWorkspaceCreatePanel
-                task={task}
-                projectName={project?.name}
-                executors={executors}
-                preferredExecutorName={preferredExecutorName}
-                workspaceWorkingDirectoryMode={workspaceWorkingDirectoryMode}
-                workspaceExecutionModel={workspaceExecutionModel}
-                workspaceAgentType={workspaceAgentType}
-                activeExecutorId={activeExecutorId}
-                selectedBranch={selectedBranch}
-                newWorkspaceName={newWorkspaceName}
-                defaultModel={defaultModel}
-                modelMessage={modelMessage}
-                modelOptions={modelOptions}
-                modelLoading={modelLoading}
-                branchOptions={branchOptions}
-                branchSources={branchSources}
-                branchLoading={branchLoading}
-                branchMessage={branchMessage}
-                createBlockedReason={projectCloneBlockReason}
-                workspaceConfigReady={workspaceConfigReady}
-                launchingWorkspace={launchingWorkspace}
-                busy={busy}
-                onBack={() => setShowWorkspaceCreate(false)}
-                onNameChange={setNewWorkspaceName}
-                onWorkingDirectoryModeChange={setWorkspaceWorkingDirectoryMode}
-                onAgentTypeChange={(agentType) => {
-                  setWorkspaceAgentType(agentType)
-                  setWorkspaceExecutionModel('')
-                }}
-                onModelChange={setWorkspaceExecutionModel}
-                onBranchChange={setSelectedBranch}
-                onExecutorChange={(executorId) => {
-                  setSelectedExecutorId(executorId)
-                  setNewWorkspaceExecutorId(executorId)
-                }}
-                onSubmit={() => void handleSubmitWorkspace()}
-              />
-            ) : (
-              <ScrollArea className="h-full">
+            <ScrollArea className="h-full">
                 <div className="space-y-6 px-5 py-5">
                   <TaskDetailHero
                     task={task}
@@ -1361,9 +827,7 @@ export function TaskDetailPanel({
                     task={task}
                     activities={agentActivities}
                     workspaces={boundWorkspaces}
-                    workspaceSessions={taskSessions}
                     loading={agentActivitiesLoading || workspacesLoading}
-                    onOpenWorkspace={onOpenWorkspaceSession}
                     onOpenAgentActivity={setAgentTranscriptEventId}
                   />
 
@@ -1380,7 +844,6 @@ export function TaskDetailPanel({
                     onCancel={(eventId) => void handleCancelAgentActivity(eventId)}
                     onRetry={handleRetryAgentActivity}
                     onTranscriptEventIdChange={setAgentTranscriptEventId}
-                    onOpenConversation={(sessionId) => void handleOpenAgentConversation(sessionId)}
                   />
 
                   <TaskDetailWorkspaceSection
@@ -1393,16 +856,8 @@ export function TaskDetailPanel({
                     preferredExecutorName={preferredExecutorName}
                     workspaces={boundWorkspaces}
                     workspaceSessions={taskSessions}
-                    selectedWorkspaceId={selectedWorkspaceId}
                     pendingConfirmationWorkspaceId={pendingConfirmationWorkspace?.id}
                     loading={workspacesLoading}
-                    busy={busy}
-                    onCreateWorkspace={handleOpenWorkspaceCreate}
-                    onOpenWorkspaceSession={(workspaceId, workspaceSessionId) => {
-                      onOpenWorkspaceSession(workspaceId, workspaceSessionId)
-                    }}
-                    onArchiveWorkspace={handleArchiveWorkspace}
-                    onDeleteWorkspace={handleDeleteWorkspace}
                   />
 
                   <TaskDetailSubtasksSection
@@ -1438,7 +893,6 @@ export function TaskDetailPanel({
                   />
                 </div>
               </ScrollArea>
-            )}
           </div>
 
           <CreateTaskModal
@@ -1564,26 +1018,6 @@ export function TaskDetailPanel({
             onDeleteTaskChange={setDeleteTaskChecked}
             onDeleteTaskWorkspacesChange={setDeleteTaskWorkspaces}
             onSubmit={() => void handleConfirmDelete()}
-          />
-          <DeleteWorkspaceDialog
-            open={Boolean(deleteWorkspaceTarget)}
-            workspaceName={deleteWorkspaceTarget?.name || ''}
-            branchName={deleteWorkspaceTarget?.codeBranchName || ''}
-            busy={deleteWorkspaceBusy}
-            onOpenChange={(open) => {
-              if (!open && !deleteWorkspaceBusy) {
-                setDeleteWorkspaceTarget(null)
-              }
-            }}
-            onConfirm={handleConfirmDeleteWorkspace}
-            title="确认删除工作区「{{name}}」？"
-            description="这会同时删除该工作区对应的本地隔离目录，并解除相关任务里的工作区关联。"
-            localBranchLabel="同时删除本地工作分支"
-            localBranchHint="只会尝试删除 Wemux 创建的受管 worktree 分支。"
-            remoteBranchLabel="同时删除远程工作分支"
-            remoteBranchHint="会删除对应的 origin 分支；勾选后也会一并删除本地分支。"
-            cancelText="取消"
-            confirmText="删除工作区"
           />
         </div>
       </DrawerContent>

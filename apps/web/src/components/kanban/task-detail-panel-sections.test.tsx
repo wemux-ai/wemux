@@ -67,7 +67,7 @@ test('task detail workspace cards consume canonical pull request bindings', () =
     id: workspaceSessionId,
     workspaceId,
     taskId,
-    title: 'PRD更新v2',
+    title: '不展示的子会话',
     status: 'active',
     branchName: 'vibemux/f47d-prd更新v2',
     baseBranch: 'dev',
@@ -137,20 +137,38 @@ test('task detail workspace cards consume canonical pull request bindings', () =
       preferredExecutorName=""
       workspaces={[workspace]}
       workspaceSessions={[workspaceSession]}
-      selectedWorkspaceId={workspaceId}
       pendingConfirmationWorkspaceId=""
       loading={false}
-      busy={false}
-      onCreateWorkspace={() => {}}
-      onOpenWorkspaceSession={() => {}}
-      onArchiveWorkspace={async () => {}}
-      onDeleteWorkspace={async () => {}}
     />,
   )
 
   assert.match(html, /PRD更新v2/)
+  assert.match(html, /工作区结果/)
   assert.match(html, /data-task-pull-request-url="https:\/\/github\.com\/wemux-ai\/wemux\/pull\/89"/)
   assert.match(html, /#89/)
+  assert.doesNotMatch(html, /不展示的子会话/)
+  assert.doesNotMatch(html, /data-workspace-session-id/)
+  assert.doesNotMatch(html, /打开|新建|归档|删除|会话|更多/)
+})
+
+test('task detail workspace summary renders no session management or session jump controls', () => {
+  const html = renderToStaticMarkup(
+    <TaskDetailWorkspaceSection
+      project={null}
+      task={{ id: taskId, projectId, title: 'Task', comments: [], history: [] } as unknown as Task}
+      projectPullRequests={[]}
+      projectPullRequestBindings={[]}
+      taskBindings={[]}
+      executors={[]}
+      preferredExecutorName=""
+      workspaces={[]}
+      workspaceSessions={[]}
+      loading={false}
+    />,
+  )
+
+  assert.match(html, /暂无工作区/)
+  assert.doesNotMatch(html, /立即创建|新建|打开|会话|工作区会话/)
 })
 
 test('task comment shows the Agent currently processing that comment', () => {
