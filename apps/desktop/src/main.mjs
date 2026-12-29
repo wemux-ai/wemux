@@ -2004,6 +2004,19 @@ const registerIpc = () => {
         })
         return result.canceled ? null : (result.filePaths[0] ?? null)
       }
+      case 'show_item_in_folder': {
+        const targetPath = typeof args.path === 'string' ? args.path.trim() : ''
+        if (
+          !targetPath
+          || targetPath.includes('\0')
+          || !path.isAbsolute(targetPath)
+          || targetPath.split(/[\\/]+/).includes('..')
+        ) {
+          throw new Error('invalid path')
+        }
+        shell.showItemInFolder(targetPath)
+        return true
+      }
       case 'autostart_is_enabled':
         return app.getLoginItemSettings().openAtLogin
       case 'autostart_set_enabled': {

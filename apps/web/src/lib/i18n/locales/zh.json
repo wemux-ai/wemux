@@ -4365,6 +4365,20 @@
   "chat": {
     "main": {
       "you": "你"
+    },
+    "fileAttachment": {
+      "download": "下载",
+      "copyPath": "复制路径",
+      "pathCopied": "已复制路径",
+      "openFolder": "打开所在目录",
+      "verified": "已校验",
+      "copied": "已复制",
+      "lanDirect": "局域网直连 · LAN P2P",
+      "cloudRelay": "云端中转 · Cloud Relay",
+      "kindFile": "文件",
+      "kindVideo": "视频",
+      "kindImage": "图片",
+      "kindCode": "代码"
     }
   },
   "runtimeTarget": {

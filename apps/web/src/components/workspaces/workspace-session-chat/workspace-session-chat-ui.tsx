@@ -1,7 +1,7 @@
 /**
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
- * [INPUT]: Workspace task-chat messages, Agent lifecycle state, tool calls, and user interaction callbacks.
- * [OUTPUT]: Shared transcript, status, tool-call, and typing UI for workspace sessions and main Agent Chat.
+ * [INPUT]: Workspace task-chat messages, Agent lifecycle state, tool calls, file/transfer attachments, and user interaction callbacks.
+ * [OUTPUT]: Shared transcript, status, tool-call, file-card, and typing UI for workspace sessions and main Agent Chat.
  * [POS]: Presentation layer only; it renders canonical chat and Agent state without owning their persistence or dispatch.
  */
 import { memo, useMemo, useState, type ReactNode } from 'react'
@@ -13,6 +13,8 @@ import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import type { TaskChatQueueEntry } from '@shared/task-chat-session'
 import { getToolCallPersistenceDisplay } from '@shared/tool-call-persistence'
 import type { AgentRunningStatus, AgentType, ExecutionLog, ToolCall } from '@shared/types'
+import { ChatFileAttachmentList, ChatFileTransferToolResult } from '../../chat/chat-file-attachment-card'
+import { chatFileCardsFromAttachments, parseChatFileToolCards } from '../../chat/chat-file-attachment-model'
 import { CollapsibleMessageBody } from '../../chat/collapsible-message-body'
 import { MentionNode, type ChatMentionTarget } from '../../chat/mention-text'
 import { remarkMentions } from '../../chat/remark-mentions'
@@ -382,49 +384,47 @@ function MessageAttachments({
   containerClassName?: string
   imageClassName?: string
 }) {
-  const imageAttachments = attachments.filter((attachment) => (attachment.contentType || '').startsWith('image/'))
+  const imageAttachments = attachments.filter((attachment) => (attachment.contentType || attachment.mimeType || '').startsWith('image/'))
+  const fileAttachments = attachments.filter((attachment) => !(attachment.contentType || attachment.mimeType || '').startsWith('image/'))
   const galleryItems: PreviewableImageGalleryItem[] = imageAttachments.map((attachment) => ({
     src: resolveAttachmentUrl(attachment.url),
     alt: attachment.filename,
   }))
+  const fileCards = chatFileCardsFromAttachments(fileAttachments).map((card) => ({
+    ...card,
+    downloadUrl: card.downloadUrl ? resolveAttachmentUrl(card.downloadUrl) : undefined,
+  }))
+  const imageMetaCards = chatFileCardsFromAttachments(
+    imageAttachments.filter((attachment) => Boolean(
+      attachment.sizeBytes !== undefined
+      || attachment.sha256
+      || attachment.channel
+      || attachment.targetPath,
+    )),
+  )
 
   return (
-    <div className={cn('mt-3 flex flex-wrap gap-2 select-none', containerClassName)}>
-      {attachments.map((attachment) => {
-        const isImageAttachment = (attachment.contentType || '').startsWith('image/')
-        if (isImageAttachment) {
-          const galleryIndex = imageAttachments.findIndex((item) => item.id === attachment.id)
-          return (
-            <PreviewableImage
-              key={attachment.id}
-              src={resolveAttachmentUrl(attachment.url)}
-              alt={attachment.filename}
-              galleryItems={galleryItems}
-              galleryIndex={galleryIndex}
-              triggerClassName="group overflow-hidden rounded-xl border border-zinc-700/70 bg-black/20"
-              imageClassName={cn('h-28 w-28 object-cover transition-transform group-hover:scale-[1.03]', imageClassName)}
-            />
-          )
-        }
-
-        return (
-          <a
-            key={attachment.id}
-            href={resolveAttachmentUrl(attachment.url)}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-h-14 min-w-0 max-w-[20rem] items-center gap-3 rounded-xl border border-zinc-700/70 bg-black/20 px-3 py-2 text-zinc-100 transition hover:border-zinc-600 hover:bg-zinc-900/70"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-400">
-              <File className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium">{attachment.filename}</p>
-              <p className="truncate text-[10px] text-zinc-500">{attachment.contentType || '附件'}</p>
-            </div>
-          </a>
-        )
-      })}
+    <div className={cn('mt-3 flex flex-col gap-2 select-none', containerClassName)}>
+      {imageAttachments.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {imageAttachments.map((attachment) => {
+            const galleryIndex = imageAttachments.findIndex((item) => item.id === attachment.id)
+            return (
+              <PreviewableImage
+                key={attachment.id}
+                src={resolveAttachmentUrl(attachment.url)}
+                alt={attachment.filename}
+                galleryItems={galleryItems}
+                galleryIndex={galleryIndex}
+                triggerClassName="group overflow-hidden rounded-xl border border-zinc-700/70 bg-black/20"
+                imageClassName={cn('h-28 w-28 object-cover transition-transform group-hover:scale-[1.03]', imageClassName)}
+              />
+            )
+          })}
+        </div>
+      ) : null}
+      {imageMetaCards.length > 0 ? <ChatFileAttachmentList cards={imageMetaCards} /> : null}
+      {fileCards.length > 0 ? <ChatFileAttachmentList cards={fileCards} /> : null}
     </div>
   )
 }
@@ -1249,6 +1249,7 @@ export function WorkspaceToolActionRow({
 }) {
   const { tool } = item
   const display = getToolCallPersistenceDisplay(tool)
+  const fileCards = parseChatFileToolCards({ name: tool.name, args: display.args, result: display.result })
   const [expanded, setExpanded] = useState(false)
   const hasContent = Boolean(display.args || display.result)
   const Icon = resolveWorkspaceToolActionIcon(item.kind)
@@ -1330,6 +1331,7 @@ export function WorkspaceToolActionRow({
             ) : null}
           </div>
         ) : null}
+        <ChatFileTransferToolResult cards={fileCards} />
       </div>
     </div>
   )

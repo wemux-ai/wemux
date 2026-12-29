@@ -4366,6 +4366,20 @@
   "chat": {
     "main": {
       "you": "You"
+    },
+    "fileAttachment": {
+      "download": "Download",
+      "copyPath": "Copy path",
+      "pathCopied": "Path copied",
+      "openFolder": "Show in folder",
+      "verified": "Verified",
+      "copied": "Copied",
+      "lanDirect": "LAN Direct · LAN P2P",
+      "cloudRelay": "Cloud Relay",
+      "kindFile": "File",
+      "kindVideo": "Video",
+      "kindImage": "Image",
+      "kindCode": "Code"
     }
   },
   "runtimeTarget": {

@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
+import type { FileTransferChannel } from './file-transfer'
 import { isRecord } from './utils'
 
 export const TASK_COMMENT_ATTACHMENT_LIMIT = 5
@@ -24,7 +25,24 @@ export interface TaskChatAttachment {
   sizeBytes?: number
   sha256?: string
   transferId?: string
+  /** Drive / 传输结果里的文件 id；kind=drive 时与 driveFileId 对齐 */
+  fileId?: string
+  mimeType?: string
+  channel?: FileTransferChannel
+  fallbackReason?: string
+  targetPath?: string
+  durationMs?: number
 }
+
+const FILE_TRANSFER_CHANNELS = new Set<FileTransferChannel>(['lan_direct', 'cloud_relay'])
+
+const readTrimmedString = (value: unknown) => (
+  typeof value === 'string' && value.trim() ? value.trim() : undefined
+)
+
+const readNonNegativeNumber = (value: unknown) => (
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+)
 
 export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment[] => {
   if (!Array.isArray(value)) {
@@ -39,24 +57,28 @@ export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment
     const id = typeof item.id === 'string' ? item.id.trim() : ''
     const url = typeof item.url === 'string' ? item.url.trim() : ''
     const filename = typeof item.filename === 'string' ? item.filename.trim() : ''
-    const contentType = typeof item.contentType === 'string' ? item.contentType.trim() : undefined
+    const mimeType = readTrimmedString(item.mimeType)
+    const contentType = readTrimmedString(item.contentType) || mimeType
     if (!id || !url || !filename) {
       return []
     }
 
     const kind = item.kind === 'drive' ? 'drive' : item.kind === 'transfer' ? 'transfer' : 'file'
-    const driveFileId = typeof item.driveFileId === 'string' && item.driveFileId.trim()
-      ? item.driveFileId.trim()
-      : undefined
+    const fileId = readTrimmedString(item.fileId)
+    const driveFileId = readTrimmedString(item.driveFileId) || (kind === 'drive' ? fileId : undefined)
 
     const driveWorkspaceId = typeof item.driveWorkspaceId === 'string' && item.driveWorkspaceId.trim()
       ? item.driveWorkspaceId.trim()
       : null
-    const sizeBytes = typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes) && item.sizeBytes >= 0
-      ? item.sizeBytes
+    const sizeBytes = readNonNegativeNumber(item.sizeBytes)
+    const sha256 = readTrimmedString(item.sha256)
+    const transferId = readTrimmedString(item.transferId)
+    const channel = typeof item.channel === 'string' && FILE_TRANSFER_CHANNELS.has(item.channel as FileTransferChannel)
+      ? item.channel as FileTransferChannel
       : undefined
-    const sha256 = typeof item.sha256 === 'string' && item.sha256.trim() ? item.sha256.trim() : undefined
-    const transferId = typeof item.transferId === 'string' && item.transferId.trim() ? item.transferId.trim() : undefined
+    const fallbackReason = readTrimmedString(item.fallbackReason)
+    const targetPath = readTrimmedString(item.targetPath)
+    const durationMs = readNonNegativeNumber(item.durationMs)
 
     return [{
       id,
@@ -69,6 +91,12 @@ export const normalizeTaskChatAttachments = (value: unknown): TaskChatAttachment
       ...(sizeBytes !== undefined ? { sizeBytes } : {}),
       ...(sha256 ? { sha256 } : {}),
       ...(kind === 'transfer' && transferId ? { transferId } : {}),
+      ...(fileId ? { fileId } : {}),
+      ...(mimeType ? { mimeType } : {}),
+      ...(channel ? { channel } : {}),
+      ...(fallbackReason ? { fallbackReason } : {}),
+      ...(targetPath ? { targetPath } : {}),
+      ...(durationMs !== undefined ? { durationMs } : {}),
     } satisfies TaskChatAttachment]
   })
 }

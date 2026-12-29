@@ -420,6 +420,7 @@ test('IPC authorization rejects remote privileged commands, subframes, and untru
     'computer_host_emergency_stop',
     'computer_host_enroll',
     'select_directory',
+    'show_item_in_folder',
     'meeting_models_status',
     'meeting_model_download',
     'meeting_model_delete',
