@@ -710,11 +710,13 @@ const runCommandCaptured = ({ command, args, spawnImpl = spawn, env = process.en
   child.once?.('error', () => finish({ ok: false, error: 'installer_spawn_failed', code: null }))
   child.once?.('exit', (code, signal) => finish({ ok: code === 0, code, signal: signal ?? null }))
   if (timeoutMs > 0) {
+    // Keep this timeout ref'd while the installer is pending: an unref'd timer
+    // lets the event loop drain early and leaves the promise (and caller's
+    // cleanup) unresolved. finish() clears it on exit/error/timeout.
     timer = setTimeout(() => {
       try { child.kill?.() } catch {}
       finish({ ok: false, error: 'installer_timeout', code: null })
     }, timeoutMs)
-    timer.unref?.()
   }
 })
 

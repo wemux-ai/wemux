@@ -275,6 +275,8 @@ test('installLocalWorker sanitizes installer stderr/stdout, spawn errors, and ti
     assert.equal(spawnError.error, 'installer_spawn_failed')
     assert.equal(JSON.stringify(spawnError).includes('ENOENT'), false)
 
+    let hangChild = null
+    const timeoutsBefore = process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
     const timedOut = await installLocalWorker({
       serverUrl: 'https://wemux.ai',
       pairingCode: 'ABCD1234',
@@ -282,11 +284,17 @@ test('installLocalWorker sanitizes installer stderr/stdout, spawn errors, and ti
       tmpdir: tempRoot,
       timeoutMs: 15,
       fetchImpl: async () => scriptResponse(),
-      spawnImpl: () => createMockChild({ hang: true }),
+      spawnImpl: () => {
+        hangChild = createMockChild({ hang: true })
+        return hangChild
+      },
     })
     assert.equal(timedOut.ok, false)
     assert.equal(timedOut.error, 'installer_timeout')
+    assert.equal(hangChild.killCalls, 1)
     assert.deepEqual(readdirSync(tempRoot), [])
+    const timeoutsAfter = process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
+    assert.equal(timeoutsAfter, timeoutsBefore, 'installer timeout timer must be cleared')
   } finally {
     rmSync(tempRoot, { recursive: true, force: true })
   }
