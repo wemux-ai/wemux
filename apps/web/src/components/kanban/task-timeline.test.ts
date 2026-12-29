@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 import type { Task } from '@shared/types'
 
 import type { TaskAgentActivityRecord } from '../../lib/api'
 import { buildTaskTimelineEntries } from './task-timeline-model'
+import { TaskTimeline } from './task-timeline'
 
 const baseTask = (): Task => ({
   id: 'task-1',
@@ -97,7 +100,6 @@ test('buildTaskTimelineEntries orders assignment, comment mention, Agent lifecyc
     task,
     activities: [waitingActivity()],
     workspaces: [{ id: 'workspace-1', name: 'Web', projectId: task.projectId } as never],
-    workspaceSessions: [],
   })
 
   assert.equal(entries[0]?.kind, 'workspace_changed')
@@ -132,7 +134,7 @@ test('buildTaskTimelineEntries excludes delivery comments and does not emit acce
     },
   )
 
-  const entries = buildTaskTimelineEntries({ task, activities: [], workspaces: [], workspaceSessions: [] })
+  const entries = buildTaskTimelineEntries({ task, activities: [], workspaces: [] })
 
   assert.equal(entries.length, 2)
   assert.equal(entries[0]?.detail, 'Keep going')
@@ -148,7 +150,7 @@ test('buildTaskTimelineEntries attributes task creation to its persisted creator
     avatarUrl: '/avatars/ceo.png',
   }
 
-  const entries = buildTaskTimelineEntries({ task, activities: [], workspaces: [], workspaceSessions: [] })
+  const entries = buildTaskTimelineEntries({ task, activities: [], workspaces: [] })
   const created = entries.find((entry) => entry.kind === 'created')
 
   assert.deepEqual(created, {
@@ -179,7 +181,6 @@ test('buildTaskTimelineEntries projects legacy task.assigned activity when assig
       updatedAt: '2026-07-23T10:00:00.000Z',
     }],
     workspaces: [],
-    workspaceSessions: [],
   })
 
   assert.equal(entries.filter((entry) => entry.kind === 'assignment').length, 1)
@@ -199,7 +200,6 @@ test('buildTaskTimelineEntries names workspace Attention instead of a generic qu
       updatedAt: '2026-07-23T10:03:00.000Z',
     }],
     workspaces: [],
-    workspaceSessions: [],
   })
 
   assert.equal(entries.find((entry) => entry.kind === 'agent_queued')?.title, 'Builder 已收到工作区完成通知')
@@ -218,7 +218,6 @@ test('Agent lifecycle entries keep one activity identity and expose the run summ
     task,
     activities: [activity],
     workspaces: [],
-    workspaceSessions: [],
   })
   const lifecycleEntries = entries.filter((entry) => entry.activityId === activity.id)
 
@@ -229,4 +228,20 @@ test('Agent lifecycle entries keep one activity identity and expose the run summ
     lifecycleEntries.find((entry) => entry.kind === 'agent_finished')?.detail,
     'Updated README and verified the focused tests.',
   )
+})
+
+test('TaskTimeline renders task activity without workspace jumps or session rows', () => {
+  const task = baseTask()
+  const html = renderToStaticMarkup(
+    React.createElement(TaskTimeline, {
+      task,
+      activities: [waitingActivity()],
+      workspaces: [{ id: 'workspace-1', name: 'Web', projectId: task.projectId } as never],
+      loading: false,
+      onOpenAgentActivity: () => {},
+    }),
+  )
+
+  assert.match(html, /任务时间线/)
+  assert.doesNotMatch(html, /打开工作区|会话/)
 })

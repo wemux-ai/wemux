@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Selected Kanban task, collaboration options, realtime workspace invalidations, and task mutation APIs.
- * [OUTPUT]: Editable task drawer with assignment, Agent activity, workspace, subtasks, and comment collaboration mutations.
+ * [OUTPUT]: Editable task drawer with assignment, execution logs, workspace results and management, subtasks, and comments, without session controls.
  * [POS]: Kanban task-detail composition root; execution remains delegated to server/worker flows.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -201,7 +201,6 @@ export function TaskDetailPanel({
   onCleanup,
   onDelete,
   onAssignExecutor,
-  onOpenWorkspaceSession,
   onTaskUpdate,
   onAssignTask,
   onCreateSubtask,
@@ -351,15 +350,6 @@ export function TaskDetailPanel({
       .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime()),
     [taskBindings, workspaceOptions],
   )
-
-  const buildWorkspaceLaunchPrompt = () => {
-    const sections = [
-      task.title.trim() ? `${task.title.trim()}` : '',
-      task.description.trim() ? `${task.description.trim()}` : '',
-    ].filter(Boolean)
-
-    return sections.join('\n\n')
-  }
 
   const applyCreateWorkspaceResponseToCaches = (
     response: CreateWorkspaceResponse,
@@ -950,25 +940,13 @@ export function TaskDetailPanel({
     try {
       const response = await api.retryTaskAgentActivity(task.id, eventId, sessionMode)
       setAgentActivities(response.activities)
-      toast.success(sessionMode === 'fresh' ? '已用干净会话重新加入 Bot 队列。' : '已续接原会话重新加入 Bot 队列。')
+      toast.success('已重新加入 Bot 队列。')
       return true
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '重试 Bot 执行失败。')
       return false
     } finally {
       setAgentActivityActionId('')
-    }
-  }
-
-  const handleOpenAgentConversation = async (sessionId: string) => {
-    try {
-      const response = await api.selectMainChatSession(sessionId)
-      if (response.state.selectedMainChatSessionId !== sessionId) {
-        throw new Error('这条 Bot 对话已不存在或无法访问。')
-      }
-      window.location.assign('/chat')
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '打开 Bot 对话失败。')
     }
   }
 
@@ -1193,7 +1171,7 @@ export function TaskDetailPanel({
 
       const boundWorkspaceSessionId = bindResponse.workspaceSessionId ?? bindResponse.workspaceSession?.id
       if (!boundWorkspaceSessionId) {
-        throw new Error('工作区会话创建失败')
+        throw new Error('工作区绑定失败')
       }
 
       let latestTask = bindResponse.state.tasks.find((item) => item.id === task.id) ?? null
@@ -1217,17 +1195,9 @@ export function TaskDetailPanel({
         onTaskUpdate(latestTask)
       }
 
-      const launchPrompt = buildWorkspaceLaunchPrompt()
-      const launchId = launchPrompt ? crypto.randomUUID() : undefined
       setShowWorkspaceCreate(false)
-      onOpenWorkspaceSession(
-        workspaceId,
-        boundWorkspaceSessionId,
-        launchId,
-        launchPrompt || undefined,
-        selectedBaseBranch || undefined,
-        false,
-      )
+      toast.success('已创建工作区。')
+      void refreshProjectWorkspaces(true)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '创建工作区失败')
     } finally {
@@ -1242,7 +1212,7 @@ export function TaskDetailPanel({
         className="dark data-[vaul-drawer-direction=right]:max-w-[456px] border-l !border-zinc-900 bg-[#0c0c0e] text-zinc-100 shadow-[-12px_0_28px_rgba(0,0,0,0.28)] backdrop-blur-none"
       >
         <DrawerTitle className="sr-only">任务详情</DrawerTitle>
-        <DrawerDescription className="sr-only">查看任务详情、工作区、子任务和评论。</DrawerDescription>
+        <DrawerDescription className="sr-only">查看任务详情、执行结果、子任务和评论。</DrawerDescription>
         <style>{workspacePendingKeyframes}</style>
 
         <div className="flex h-full flex-col">
@@ -1361,9 +1331,7 @@ export function TaskDetailPanel({
                     task={task}
                     activities={agentActivities}
                     workspaces={boundWorkspaces}
-                    workspaceSessions={taskSessions}
                     loading={agentActivitiesLoading || workspacesLoading}
-                    onOpenWorkspace={onOpenWorkspaceSession}
                     onOpenAgentActivity={setAgentTranscriptEventId}
                   />
 
@@ -1380,7 +1348,6 @@ export function TaskDetailPanel({
                     onCancel={(eventId) => void handleCancelAgentActivity(eventId)}
                     onRetry={handleRetryAgentActivity}
                     onTranscriptEventIdChange={setAgentTranscriptEventId}
-                    onOpenConversation={(sessionId) => void handleOpenAgentConversation(sessionId)}
                   />
 
                   <TaskDetailWorkspaceSection
@@ -1398,9 +1365,6 @@ export function TaskDetailPanel({
                     loading={workspacesLoading}
                     busy={busy}
                     onCreateWorkspace={handleOpenWorkspaceCreate}
-                    onOpenWorkspaceSession={(workspaceId, workspaceSessionId) => {
-                      onOpenWorkspaceSession(workspaceId, workspaceSessionId)
-                    }}
                     onArchiveWorkspace={handleArchiveWorkspace}
                     onDeleteWorkspace={handleDeleteWorkspace}
                   />
