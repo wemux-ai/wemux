@@ -129,6 +129,9 @@ jobs:
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
 
+      - name: Host sidecar packaging and standalone worker boundary tests
+        run: pnpm exec tsx --test apps/worker/src/host/drivers/darwin-sidecar-driver.test.ts
+
       - name: Desktop overlay tests
         run: node --test apps/desktop/src/overlays/*.test.mjs
 

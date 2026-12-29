@@ -9,7 +9,10 @@ const sourceDir = path.join(repoRoot, 'apps/meeting-runtime/native')
 const buildDir = path.join(sourceDir, 'build')
 mkdirSync(buildDir, { recursive: true })
 const cmakeConfigureArgs = ['-S', sourceDir, '-B', buildDir, '-DCMAKE_BUILD_TYPE=Release']
-if (process.platform === 'darwin') cmakeConfigureArgs.push('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64')
+if (process.platform === 'darwin') {
+  cmakeConfigureArgs.push('-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64')
+  cmakeConfigureArgs.push('-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0')
+}
 
 const run = (args) => {
   const result = spawnSync('cmake', args, { cwd: repoRoot, stdio: 'inherit' })

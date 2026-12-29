@@ -22,7 +22,7 @@
 | `runtime/` | daemon、doctor、终端（terminal-session/zellij）、消息分发（`message-handler/`）、本地仓库探测、mesh、desktop-sandbox、browser-runner、model-config-export |
 | `local-api/` | 本地 HTTP API + Worker Console 静态资源（默认 48121）；`write-auth.ts` 统一校验所有写请求的 loopback Host/remote、精确同源 Origin、Fetch Metadata 与 JSON/空 Content-Type |
 | `preview-ingress/` `preview-tunnel/` | 预览入口与隧道（Local Direct / Gateway / Tunnel） |
-| `host/` | Computer 宿主运行时：双 opt-in、能力/权限探测、fake/darwin sidecar 驱动、输入租约二次校验、出站 host 隧道；macOS 原生侧车在 `native/host-darwin/`（P1.3），Windows 延后 P1.4；`host/computer/` 为 P2 Agent 电脑工具控制器（fake driver + lease-guard + screenshot 限制 + macOS 精确窗口无障碍 `read_window`/`act_window` 与 `local-action-events` 本地 SSE 事件中心） |
+| `host/` | Computer 宿主运行时：双 opt-in、能力/权限探测、fake/darwin sidecar 驱动、输入租约二次校验、出站 host 隧道；macOS 原生侧车在 `native/host-darwin/`（P1.3），Windows 延后 P1.4。独立 npm/installer worker 不打包、不在运行时编译 `wemux-host-darwin`；缺二进制时 fail-closed 并给出构建/路径说明。`host/computer/` 为 P2 Agent 电脑工具控制器（fake driver + lease-guard + screenshot 限制 + macOS 精确窗口无障碍 `read_window`/`act_window` 与 `local-action-events` 本地 SSE 事件中心） |
 | `update/` `cli/` `web/` `service/` | 版本检查、CLI、控制台 UI、服务安装 |
 
 ## 对外接口

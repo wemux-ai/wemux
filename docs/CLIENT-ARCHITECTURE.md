@@ -34,7 +34,7 @@ pnpm build:desktop
 pnpm build:mobile
 ```
 
-Desktop packages are produced by Electron Builder. Mobile native projects can be generated with `pnpm mobile:init`; production signing remains owned by the iOS/Android release credentials rather than repository source.
+Desktop packages are produced by Electron Builder. macOS packages require macOS 13.0 and ship architecture-matched `wemux-host-darwin` plus `wemux-meeting-runtime` helpers. Signed release builds use a Developer ID Application identity, Hardened Runtime, and Apple notarization; community builds without certificate secrets stay unsigned. Standalone worker installs do not bundle the macOS Computer Use sidecar: build it with `pnpm build:host-native` or let the desktop app inject the packaged binary. Mobile native projects can be generated with `pnpm mobile:init`; production signing remains owned by the iOS/Android release credentials rather than repository source.
 
 ## Mobile self-build
 
