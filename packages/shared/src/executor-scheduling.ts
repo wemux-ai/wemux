@@ -20,6 +20,8 @@ export type ExecutorSchedulingCandidate = {
   executor: ExecutorRecord
   projectBindingHit: boolean
   online: boolean
+  /** Online and not temporarily refusing new task assignments. */
+  acceptingTasks: boolean
   availableSlots: number
   runningCount: number
   localQueuedCount: number
@@ -83,6 +85,8 @@ export const buildExecutorSchedulingCandidates = (params: {
       const successes = recentTerminalTasks.filter((task) => SUCCESS_TASK_STATUSES.includes(task.status)).length
       const failureRate = clampFailureRate(failures, successes)
       const online = executor.status === 'online'
+      const intakePaused = executor.presence?.intakePaused === true
+      const acceptingTasks = online && !intakePaused
       const effectiveRunningCount = Math.max(activeCount, runningCount)
       const availableSlots = Math.max(0, executor.maxConcurrency - effectiveRunningCount)
       const projectBindingHit = params.projectBindings.some((binding) => binding.projectId === params.projectId && binding.nodeId === executor.executorId && binding.isActive)
@@ -99,6 +103,9 @@ export const buildExecutorSchedulingCandidates = (params: {
         reasons.push('命中项目绑定')
       }
       reasons.push(online ? '执行器在线' : '执行器离线，保留队列')
+      if (online && intakePaused) {
+        reasons.push('执行器等待任务结束后退出，暂停接收新任务，保留队列')
+      }
       reasons.push(availableSlots > 0 ? `剩余 ${availableSlots} 个并发槽位` : '当前无空闲槽位，先进入控制面队列')
       if (recentTerminalTasks.length > 0) {
         reasons.push(`近期失败率 ${Math.round(failureRate * 100)}%`)
@@ -109,6 +116,7 @@ export const buildExecutorSchedulingCandidates = (params: {
         executor,
         projectBindingHit,
         online,
+        acceptingTasks,
         availableSlots,
         runningCount,
         localQueuedCount,
@@ -138,6 +146,10 @@ export const buildExecutorSchedulingCandidates = (params: {
       const onlineDiff = Number(right.online) - Number(left.online)
       if (onlineDiff !== 0) {
         return onlineDiff
+      }
+      const acceptingDiff = Number(right.acceptingTasks) - Number(left.acceptingTasks)
+      if (acceptingDiff !== 0) {
+        return acceptingDiff
       }
 
       const freeSlotDiff = Number(right.availableSlots > 0) - Number(left.availableSlots > 0)

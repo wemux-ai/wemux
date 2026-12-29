@@ -1,5 +1,5 @@
-// [INPUT]: Desktop native bridge commands (app_behavior_get/set, local_node_status/stop/start) and settings shell props.
-// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, and truthful manual local-node stop/start states.
+// [INPUT]: Desktop native bridge commands (app_behavior_get/set/cancel_wait, local_node_status/stop/start) and settings shell props.
+// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, cancel-wait/retry-resume action, and truthful manual local-node stop/start states.
 // [POS]: Desktop-only settings surface; device-local preferences are persisted by the Electron main process and only trusted local main frames may change them.
 // [PROTOCOL]: Update this header when the settings contract changes, then check apps/desktop/AGENTS.md.
 
@@ -33,6 +33,11 @@ type AppBehaviorSnapshot = {
     controlPlaneDisconnected?: boolean
   } | null
   draining: boolean
+  exitWait?: {
+    active?: boolean
+    intakePausePending?: boolean
+    intakePausePort?: number | null
+  }
   localNodeStatus: {
     running?: boolean
     online?: boolean
@@ -170,6 +175,22 @@ export function AppBehaviorPanel({
       const result = await invokeNativeShell<LocalNodeActionResult>('local_node_start')
       if (!result?.ok) {
         setNotice(startFailureText(result))
+      }
+      await refresh()
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const cancelWait = async () => {
+    setBusyAction('cancel-wait')
+    setNotice(null)
+    try {
+      const result = await invokeNativeShell<{ ok?: boolean; canceled?: boolean; reason?: string }>('app_behavior_cancel_wait')
+      if (result && result.ok === false) {
+        setNotice(zh
+          ? '等待已取消，但尚未确认本机节点恢复接收任务；请点击“重试恢复接单”。'
+          : 'Waiting was cancelled, but the local node has not confirmed it accepts new tasks yet. Use “Retry restoring task intake”.')
       }
       await refresh()
     } finally {
@@ -315,6 +336,28 @@ export function AppBehaviorPanel({
                   {snapshot.draining ? (
                     <p className="mt-1 text-xs text-amber-300">
                       {zh ? '正在等待本机任务结束，本机节点已暂停接收新任务；取消等待或切换会话后会恢复接收任务。' : 'Waiting for local tasks to finish; the local node is paused from taking new tasks and resumes if waiting is cancelled or the session scope changes.'}
+                    </p>
+                  ) : null}
+                  {snapshot.draining || snapshot.exitWait?.intakePausePending ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => { void cancelWait() }}
+                        disabled={busyAction !== null}
+                        className="border-amber-500/40 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20"
+                      >
+                        {busyAction === 'cancel-wait' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
+                        {snapshot.draining
+                          ? (zh ? '取消等待并恢复接单' : 'Cancel waiting and restore intake')
+                          : (zh ? '重试恢复接单' : 'Retry restoring task intake')}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {!snapshot.draining && snapshot.exitWait?.intakePausePending ? (
+                    <p className="mt-1 text-xs text-amber-300">
+                      {zh ? '本次退出等待的暂停尚未确认解除，本机节点可能仍在拒收新任务；请点击“重试恢复接单”。' : 'The pause from the exit wait is not confirmed released yet; the local node may still refuse new tasks. Use “Retry restoring task intake”.'}
                     </p>
                   ) : null}
                 </div>

@@ -1,5 +1,5 @@
 // [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, local-node stop/start verification results, and renderer IPC authorization metadata.
-// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, and trusted-local-main-frame settings authorization.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), exit protection and wait-for-tasks draining decisions, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
 // [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
 
@@ -11,6 +11,7 @@ export const EXIT_PROMPT_DOUBLE_PRESS_MS = 2_000
 export const APP_BEHAVIOR_COMMANDS = Object.freeze([
   'app_behavior_get',
   'app_behavior_set',
+  'app_behavior_cancel_wait',
   'local_node_status',
   'local_node_stop',
   'local_node_start',
@@ -255,6 +256,21 @@ export const authorizeAppBehaviorCommand = ({
 }
 
 /**
+ * Tray entry for exit-wait recovery. Independent of window mode so a remote
+ * frontend (which has no local IPC bridge) still gets a reachable cancel/retry
+ * action from the main-process tray.
+ */
+export const resolveExitWaitTrayAction = ({ draining = false, intakePausePending = false } = {}) => {
+  if (draining) {
+    return { action: 'cancel', label: '取消等待退出并恢复接单' }
+  }
+  if (intakePausePending) {
+    return { action: 'retry_resume', label: '重试恢复本机节点接单' }
+  }
+  return null
+}
+
+/**
  * Stateful, Electron-free coordinator for app-behavior behavior. All transient
  * quit/drain state is scoped to a session epoch; switching server/account scope
  * or logging out bumps the epoch so late async results from the old session are
@@ -484,6 +500,21 @@ export const createAppBehaviorController = (initial = {}) => {
   const clearDrain = () => {
     draining = false
     return { draining }
+  }
+
+  // Cancel only the temporary exit-wait state. Device-local settings and a
+  // verified manual stop stay untouched; main.mjs restores this wait's intake.
+  const cancelWait = () => {
+    const wasDraining = draining
+    draining = false
+    lastProtectedQuitAtMs = null
+    return {
+      ok: true,
+      canceled: wasDraining,
+      draining,
+      localNodeDesiredState,
+      stoppedByUser: stoppedByUser(),
+    }
   }
 
   // Preflight only: busy/unknown activity refuses stop and never mutates the
@@ -716,6 +747,7 @@ export const createAppBehaviorController = (initial = {}) => {
     chooseExitOption,
     tickDrain,
     clearDrain,
+    cancelWait,
     stopLocalNode,
     confirmLocalNodeStop,
     startLocalNode,

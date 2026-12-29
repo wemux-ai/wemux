@@ -126,6 +126,7 @@ export interface ExecutorLatencySnapshot {
 export interface ExecutorPresenceSnapshot {
   runningTaskIds: string[]
   queuedTaskIds: string[]
+  intakePaused?: boolean
   lastHeartbeatAt: string
   telemetry?: ExecutorTelemetrySnapshot
   latency?: ExecutorLatencySnapshot
@@ -523,6 +524,10 @@ export interface ExecutorWorkspaceOperationEvent {
 
 export interface ExecutorAgentPromptResult extends AgentPromptResultBase {
   abortReason?: ExecutorAgentPromptAbortReason
+  /** True when the request was refused only temporarily and can be retried later. */
+  retryable?: boolean
+  /** Stable machine-readable refusal code, e.g. `task_intake_paused`. */
+  reasonCode?: string
 }
 
 export type ExecutorAgentPromptAbortReason =

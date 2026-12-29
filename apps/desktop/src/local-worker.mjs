@@ -1,9 +1,9 @@
-// [INPUT]: Desktop packaging environment, local worker console ports, installed worker CLI/service state, and pairing config.
-// [OUTPUT]: Port candidates, TCP probe results, ensure decisions, local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
-// [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details.
+// [INPUT]: Desktop packaging environment, main-owned control-plane config, local worker console ports, installed worker CLI/service state, and pairing config.
+// [OUTPUT]: Port candidates, TCP probe results, ensure decisions, main-bound first-run installer (official `/install/worker.sh` / `/install.ps1`, redirect-refusing, sanitized errors), local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
+// [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details and never lets renderer input choose the installer origin.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -565,6 +565,255 @@ export const pairLocalWorkerWithCode = async ({
     return {
       ok: false,
       error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+const WORKER_INSTALL_SCRIPT_MAX_BYTES = 2_000_000
+const WORKER_INSTALL_TIMEOUT_MS = 6 * 60_000
+const LOOPBACK_INSTALL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+export const OFFICIAL_CONTROL_PLANE_ORIGIN = 'https://wemux.ai'
+export const DEV_CONTROL_PLANE_ORIGIN = 'http://127.0.0.1:8989'
+export const DESKTOP_CONTROL_PLANE_URL_ENV = 'WEMUX_DESKTOP_CONTROL_PLANE_URL'
+
+/**
+ * The first-run installer downloads the official worker install script from
+ * the control-plane origin and runs it with the one-time pairing code. Only
+ * HTTPS origins (or loopback HTTP for isolated development) are accepted and
+ * arguments are passed as an argv array, never through a shell string.
+ */
+export const validateWorkerInstallServerUrl = (value) => {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  if (!raw) return null
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.username || url.password || url.search || url.hash) return null
+  if (url.protocol === 'https:') return url.origin
+  if (url.protocol === 'http:' && LOOPBACK_INSTALL_HOSTS.has(url.hostname)) return url.origin
+  return null
+}
+
+export const isValidPairingCode = (value) => /^[A-Za-z0-9_-]{4,64}$/.test(typeof value === 'string' ? value.trim() : '')
+
+/**
+ * Main-owned installer origin. The renderer never supplies this URL: the main
+ * process binds it to its configured control plane (explicit launcher env,
+ * configured remote frontend origin, or the official/dev default). An invalid
+ * explicit value fails closed instead of silently falling back elsewhere.
+ */
+export const resolveDesktopControlPlaneOrigin = ({
+  env = process.env,
+  isPackaged = false,
+  remoteOrigin = '',
+} = {}) => {
+  const explicit = typeof env?.[DESKTOP_CONTROL_PLANE_URL_ENV] === 'string'
+    ? env[DESKTOP_CONTROL_PLANE_URL_ENV].trim()
+    : ''
+  if (explicit) {
+    return validateWorkerInstallServerUrl(explicit)
+  }
+  if (typeof remoteOrigin === 'string' && remoteOrigin.trim()) {
+    return validateWorkerInstallServerUrl(remoteOrigin)
+  }
+  if (!isPackaged) {
+    const devCloudUrl = typeof env?.WEMUX_CLOUD_URL === 'string' ? env.WEMUX_CLOUD_URL.trim() : ''
+    if (devCloudUrl) {
+      return validateWorkerInstallServerUrl(devCloudUrl)
+    }
+    return DEV_CONTROL_PLANE_ORIGIN
+  }
+  return OFFICIAL_CONTROL_PLANE_ORIGIN
+}
+
+/**
+ * IPC request gate for `install_local_worker`: pairing code only from the
+ * renderer, origin only from the main-owned control plane.
+ */
+export const buildMainBoundInstallRequest = ({ rendererArgs, controlPlaneOrigin } = {}) => {
+  if (rendererArgs && typeof rendererArgs === 'object' && Object.prototype.hasOwnProperty.call(rendererArgs, 'serverUrl')) {
+    return { ok: false, error: 'install_source_main_bound' }
+  }
+  const pairingCode = typeof rendererArgs?.pairingCode === 'string' ? rendererArgs.pairingCode.trim() : ''
+  if (!isValidPairingCode(pairingCode)) {
+    return { ok: false, error: 'invalid pairing code' }
+  }
+  const serverUrl = validateWorkerInstallServerUrl(controlPlaneOrigin)
+  if (!serverUrl) {
+    return { ok: false, error: 'control_plane_not_configured' }
+  }
+  return { ok: true, serverUrl, pairingCode }
+}
+
+/**
+ * The official Unix installer is `/install/worker.sh` (full script with
+ * `--pairing-code/--server-url/--name`). `/install` is only a short bootstrap
+ * that downloads `worker.sh` without accepting those flags, so it is rejected.
+ * Windows `/install.ps1` is already the full parameterized script.
+ */
+export const resolveWorkerInstallScriptUrl = (serverUrl, platform = process.platform) => {
+  const baseUrl = validateWorkerInstallServerUrl(serverUrl)
+  if (!baseUrl) return null
+  return new URL(platform === 'win32' ? '/install.ps1' : '/install/worker.sh', baseUrl).toString()
+}
+
+export const isOfficialWorkerInstallScript = (script, { platform = process.platform } = {}) => {
+  if (typeof script !== 'string' || !script) return false
+  if (platform === 'win32') {
+    return script.includes('param(')
+      && script.includes('[string]$PairingCode')
+      && script.includes('[string]$ServerUrl')
+      && script.includes('$manifestUrl = "$ServerUrl/install/worker/manifest.json"')
+      && script.includes('connect --pairing-code $PairingCode --server-url $ServerUrl')
+      && script.includes('service install --name $ServiceName')
+  }
+  return script.startsWith('#!/usr/bin/env bash')
+    && script.includes('set -euo pipefail')
+    && /(^|\n)\s*--pairing-code\)/.test(script)
+    && /(^|\n)\s*--server-url\)/.test(script)
+    && /(^|\n)\s*--name\)/.test(script)
+    && script.includes('PAIRING_CODE=""')
+    && script.includes('connect --pairing-code "$PAIRING_CODE" --server-url "$SERVER_URL"')
+    && script.includes('$SERVER_URL/install/worker/manifest.json')
+    && script.includes('WORKER_WRAPPER')
+}
+
+const runCommandCaptured = ({ command, args, spawnImpl = spawn, env = process.env, timeoutMs = WORKER_INSTALL_TIMEOUT_MS } = {}) => new Promise((resolve) => {
+  let settled = false
+  let timer = null
+  const finish = (result) => {
+    if (settled) return
+    settled = true
+    if (timer) clearTimeout(timer)
+    resolve(result)
+  }
+  let child
+  try {
+    child = spawnImpl(command, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env,
+    })
+  } catch {
+    finish({ ok: false, error: 'installer_spawn_failed', code: null })
+    return
+  }
+  // Drain output so the installer never blocks on a full pipe, but never
+  // surface it in results/logs: it can contain local paths or pairing data.
+  child.stdout?.resume?.()
+  child.stderr?.resume?.()
+  child.stdout?.on?.('data', () => {})
+  child.stderr?.on?.('data', () => {})
+  child.once?.('error', () => finish({ ok: false, error: 'installer_spawn_failed', code: null }))
+  child.once?.('exit', (code, signal) => finish({ ok: code === 0, code, signal: signal ?? null }))
+  if (timeoutMs > 0) {
+    // Keep this timeout ref'd while the installer is pending: an unref'd timer
+    // lets the event loop drain early and leaves the promise (and caller's
+    // cleanup) unresolved. finish() clears it on exit/error/timeout.
+    timer = setTimeout(() => {
+      try { child.kill?.() } catch {}
+      finish({ ok: false, error: 'installer_timeout', code: null })
+    }, timeoutMs)
+  }
+})
+
+export const installLocalWorker = async ({
+  serverUrl,
+  pairingCode,
+  name = '',
+  platform = process.platform,
+  fetchImpl = fetch,
+  spawnImpl = spawn,
+  tmpdir = os.tmpdir(),
+  env = process.env,
+  timeoutMs = WORKER_INSTALL_TIMEOUT_MS,
+  mkdtempImpl = mkdtempSync,
+  writeFileImpl = writeFileSync,
+  rmImpl = rmSync,
+} = {}) => {
+  const baseUrl = validateWorkerInstallServerUrl(serverUrl)
+  if (!baseUrl) {
+    return { ok: false, error: 'invalid install server url' }
+  }
+  const code = typeof pairingCode === 'string' ? pairingCode.trim() : ''
+  if (!isValidPairingCode(code)) {
+    return { ok: false, error: 'invalid pairing code' }
+  }
+  const isWindows = platform === 'win32'
+  const scriptUrl = resolveWorkerInstallScriptUrl(baseUrl, platform)
+  let script
+  try {
+    const response = await fetchImpl(scriptUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: { Accept: 'text/plain' },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (response.type === 'opaqueredirect' || response.redirected || (response.status >= 300 && response.status < 400)) {
+      return { ok: false, error: 'installer_redirect_rejected', scriptUrl }
+    }
+    if (!response.ok) {
+      return { ok: false, error: 'installer_http_error', statusCode: response.status, scriptUrl }
+    }
+    const responseUrl = typeof response.url === 'string' ? response.url.trim() : ''
+    if (responseUrl && validateWorkerInstallServerUrl(responseUrl) !== baseUrl) {
+      return { ok: false, error: 'installer_redirect_rejected', scriptUrl }
+    }
+    const contentType = typeof response.headers?.get === 'function' ? (response.headers.get('content-type') || '').toLowerCase() : ''
+    if (contentType.includes('text/html') || contentType.includes('application/json')) {
+      return { ok: false, error: 'installer_script_invalid', scriptUrl }
+    }
+    script = await response.text()
+  } catch (error) {
+    const errorName = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
+    return {
+      ok: false,
+      error: errorName === 'TimeoutError' || errorName === 'AbortError' ? 'installer_download_timeout' : 'installer_download_failed',
+      scriptUrl,
+    }
+  }
+  if (!script || script.length > WORKER_INSTALL_SCRIPT_MAX_BYTES) {
+    return { ok: false, error: 'installer_script_invalid', scriptUrl }
+  }
+  if (!isOfficialWorkerInstallScript(script, { platform })) {
+    return { ok: false, error: 'installer_script_invalid', scriptUrl }
+  }
+
+  let tempDir = null
+  try {
+    tempDir = mkdtempImpl(path.join(tmpdir, 'wemux-worker-install-'))
+    const scriptPath = path.join(tempDir, isWindows ? 'install.ps1' : 'install.sh')
+    writeFileImpl(scriptPath, script, { mode: 0o600 })
+    const workerName = typeof name === 'string' ? name.trim() : ''
+    const command = isWindows ? 'powershell.exe' : '/bin/bash'
+    const args = isWindows
+      ? [
+          '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath,
+          '-PairingCode', code, '-ServerUrl', baseUrl,
+          ...(workerName ? ['-WorkerName', workerName] : []),
+        ]
+      : [
+          scriptPath, '--pairing-code', code, '--server-url', baseUrl,
+          ...(workerName ? ['--name', workerName] : []),
+        ]
+    const result = await runCommandCaptured({ command, args, spawnImpl, env, timeoutMs })
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error || 'installer_exit_nonzero',
+        exitCode: result.code ?? null,
+        scriptUrl,
+      }
+    }
+    return { ok: true, exitCode: result.code ?? 0, scriptUrl }
+  } catch {
+    return { ok: false, error: 'installer_failed', scriptUrl }
+  } finally {
+    if (tempDir) {
+      try { rmImpl(tempDir, { recursive: true, force: true }) } catch {}
     }
   }
 }

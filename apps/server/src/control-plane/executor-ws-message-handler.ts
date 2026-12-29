@@ -87,6 +87,7 @@ import {
 const reconcileControlPlaneTaskQueue = () => import('./task-dispatch')
   .then(({ reconcileControlPlaneTaskQueue: reconcile }) => reconcile())
 import { syncExecutorWorkspaceTerminalRuntimeSummaries } from './executor-terminal-runtime'
+import { buildPausedIntakeRequeue, isPausedIntakeTaskRejection } from './task-intake-ack'
 
 const EXECUTOR_SESSION_QUEUE_WAIT_MESSAGE = '执行节点执行队列已满，当前会话正在排队，等待空闲槽位后自动开始。'
 const EXECUTOR_SESSION_RESUME_MESSAGE = '执行节点已接手当前会话，正在启动。'
@@ -539,6 +540,7 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           executorId: message.executorId,
           runningTaskIds: message.runningTaskIds,
           queuedTaskIds: message.queuedTaskIds,
+          intakePaused: typeof message.intakePaused === 'boolean' ? message.intakePaused : undefined,
           lastHeartbeatAt: receivedAt,
           telemetry: message.telemetry,
           mesh: message.mesh,
@@ -600,6 +602,7 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
           executorId: message.executorId,
           runningTaskIds: message.runningTaskIds,
           queuedTaskIds: message.queuedTaskIds,
+          intakePaused: typeof message.intakePaused === 'boolean' ? message.intakePaused : undefined,
           lastHeartbeatAt: receivedAt,
           telemetry: message.telemetry,
           mesh: message.mesh,
@@ -738,6 +741,30 @@ export const handleExecutorMessage = (executorId: string, raw: string) => {
             taskId: message.taskId,
             isFailure: true,
           })
+          return
+        }
+
+        if (isPausedIntakeTaskRejection(message)) {
+          const updatedAt = new Date().toISOString()
+          logExecutorEvent({
+            executorId,
+            eventType: 'task.ack',
+            message: '执行器正在等待任务结束并退出，暂不接收新任务；任务已退回控制面队列，未标记失败。',
+            payload: message as unknown as Record<string, unknown>,
+            taskId: task.id,
+            originTaskId: task.originTaskId,
+            projectId: task.projectId,
+            isFailure: false,
+          })
+          updateDistributedTask(buildPausedIntakeRequeue(task, updatedAt))
+          syncDistributedTaskEvent({
+            taskId: task.id,
+            status: 'queued',
+            message: '本机节点正在等待任务结束并退出，暂不接收新任务；任务已回到控制面队列。',
+            at: updatedAt,
+          })
+          // The next paused heartbeat skips this executor and reconciles the
+          // queue, so we deliberately avoid an immediate redispatch loop.
           return
         }
 

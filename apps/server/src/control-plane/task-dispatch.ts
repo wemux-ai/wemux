@@ -152,7 +152,7 @@ export const reconcileControlPlaneTaskQueue = async () => {
     const candidates = buildCandidateMap(latestTask, executors)
     const selected = latestTask.executorNodeId
       ? candidates.find((candidate) => candidate.executor.executorId === latestTask.executorNodeId) ?? null
-      : candidates[0] ?? null
+      : candidates.find((candidate) => candidate.acceptingTasks) ?? null
 
     if (!selected) {
       continue
@@ -166,7 +166,7 @@ export const reconcileControlPlaneTaskQueue = async () => {
       })
     }
 
-    if (!selected.online || selected.availableSlots <= 0) {
+    if (!selected.online || !selected.acceptingTasks || selected.availableSlots <= 0) {
       continue
     }
 

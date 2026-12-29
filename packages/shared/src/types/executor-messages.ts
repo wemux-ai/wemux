@@ -137,6 +137,8 @@ export type ExecutorToControlPlaneMessage =
       mesh?: WorkerMeshStatus
       runningTaskIds?: string[]
       queuedTaskIds?: string[]
+      /** True while the worker is temporarily refusing new task assignments (exit-wait draining). */
+      intakePaused?: boolean
       terminalSessions?: WorkspaceTerminalSessionDescriptor[]
       host?: ComputerHostCapabilities
     }
@@ -145,6 +147,8 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       runningTaskIds: string[]
       queuedTaskIds: string[]
+      /** True while the worker is temporarily refusing new task assignments (exit-wait draining). */
+      intakePaused?: boolean
       localServerPort?: number
       localServerInstanceId?: string
       previewExposureMode?: 'private' | 'public-ingress'
@@ -223,6 +227,8 @@ export type ExecutorToControlPlaneMessage =
       executorId: string
       accepted: boolean
       reason?: string
+      /** Stable machine-readable rejection code, e.g. `task_intake_paused` (retryable, must not fail the task). */
+      reasonCode?: string
     }
   | {
       type: 'task.event'

@@ -9,6 +9,7 @@ import {
   evaluateExitProtection,
   normalizeAppBehaviorSettings,
   parseAppBehaviorState,
+  resolveExitWaitTrayAction,
   serializeAppBehaviorState,
   validateAppBehaviorPatch,
 } from './desktop-app-behavior.mjs'
@@ -335,6 +336,30 @@ test('退出后继续运行节点需明确开启；默认退出停节点，手�
   assert.equal(authorized.shouldDisconnectLocalNodeOnExit(), false)
 })
 
+test('取消等待只清除临时 draining，不复活手动停用节点也不改设备偏好', () => {
+  const controller = createAppBehaviorController({ settings: { exitProtection: 'always', keepLocalNodeRunningAfterExit: true } })
+  assert.equal(controller.stopLocalNode({ activity: idle }).ok, true)
+  assert.equal(controller.confirmLocalNodeStop(verifiedStop).ok, true)
+  controller.evaluateQuit({ activity: busy, nowMs: 1000 })
+  assert.equal(controller.chooseExitOption('wait', { activity: busy }).action, 'drain')
+  assert.equal(controller.getSnapshot().draining, true)
+
+  const firstCancel = controller.cancelWait()
+  assert.equal(firstCancel.ok, true)
+  assert.equal(firstCancel.canceled, true)
+  assert.equal(firstCancel.draining, false)
+  assert.equal(firstCancel.localNodeDesiredState, 'stopped')
+  assert.equal(firstCancel.stoppedByUser, true)
+  assert.equal(controller.getSnapshot().settings.keepLocalNodeRunningAfterExit, true)
+  assert.equal(controller.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).reason, 'stopped_by_user')
+  assert.equal(controller.evaluateQuit({ activity: busy }).decision, 'prompt')
+
+  const secondCancel = controller.cancelWait()
+  assert.equal(secondCancel.ok, true)
+  assert.equal(secondCancel.canceled, false)
+  assert.equal(controller.getSnapshot().stoppedByUser, true)
+})
+
 test('切换服务器/账号 scope 会重置临时退出保护与排队状态，并隔离旧会话异步结果', () => {
   const controller = createAppBehaviorController({ scopeKey: 'server-a:user-1' })
   const oldEpoch = controller.getSnapshot().epoch
@@ -379,8 +404,25 @@ test('切换服务器/账号 scope 会重置临时退出保护与排队状态，
   assert.equal(controller.planLocalNodeStart({ epoch: nextScope.epoch, scopeKey: 'wrong-scope', appMode: 'local' }).reason, 'scope_mismatch')
 })
 
+test('退出等待的托盘取消/重试入口不依赖窗口模式，等待中和暂停待恢复时都有可达入口', () => {
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: true, intakePausePending: false }), {
+    action: 'cancel',
+    label: '取消等待退出并恢复接单',
+  })
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: true, intakePausePending: true }), {
+    action: 'cancel',
+    label: '取消等待退出并恢复接单',
+  })
+  assert.deepEqual(resolveExitWaitTrayAction({ draining: false, intakePausePending: true }), {
+    action: 'retry_resume',
+    label: '重试恢复本机节点接单',
+  })
+  assert.equal(resolveExitWaitTrayAction({ draining: false, intakePausePending: false }), null)
+  assert.equal(resolveExitWaitTrayAction(), null)
+})
+
 test('仅可信本机主帧可读改应用行为与停启本机节点', () => {
-  for (const command of ['app_behavior_get', 'app_behavior_set', 'local_node_status', 'local_node_stop', 'local_node_start']) {
+  for (const command of ['app_behavior_get', 'app_behavior_set', 'app_behavior_cancel_wait', 'local_node_status', 'local_node_stop', 'local_node_start']) {
     assert.equal(authorizeAppBehaviorCommand({ command, ...trustedAuth }).allowed, true, command)
   }
   const denied = [

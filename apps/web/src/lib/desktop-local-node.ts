@@ -1,5 +1,5 @@
 // [INPUT]: Desktop Electron bridge, authenticated control-plane executor/agent APIs, and local worker status payloads.
-// [OUTPUT]: Desktop local node auto-online helper, pairing decision helpers, primary Bot executor binding, and cache refresh.
+// [OUTPUT]: Desktop local node auto-online helper (first-run installer request with pairing code only; origin stays main-bound), pairing decision helpers, primary Bot executor binding, and cache refresh.
 // [POS]: Web-side authenticated bootstrap that turns the Mac running the desktop client into an online local executor node.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -29,6 +29,7 @@ export type DesktopLocalWorkerStatus = {
 export type DesktopLocalNodePairingDecision =
   | { action: 'unavailable'; reason: string }
   | { action: 'online'; executorId: string }
+  | { action: 'wait'; executorId: string }
   | { action: 'pair' }
 
 export const resolveDesktopLocalNodePairingDecision = (params: {
@@ -43,8 +44,13 @@ export const resolveDesktopLocalNodePairingDecision = (params: {
     }
   }
   const executorId = typeof status.executorId === 'string' ? status.executorId.trim() : ''
-  if (executorId && (params.visibleExecutors ?? []).some((executor) => executor.executorId === executorId)) {
-    return { action: 'online', executorId }
+  const existing = executorId
+    ? (params.visibleExecutors ?? []).find((executor) => executor.executorId === executorId)
+    : undefined
+  if (existing) {
+    return existing.status === 'online'
+      ? { action: 'online', executorId }
+      : { action: 'wait', executorId }
   }
   return { action: 'pair' }
 }
@@ -80,17 +86,23 @@ const waitForOnlineExecutor = async (
   loadExecutors: () => Promise<ExecutorRecord[]>,
   attempts = 20,
   delayMs = 500,
-): Promise<boolean> => {
+): Promise<{ online: boolean; listUnavailable: boolean }> => {
+  let observedExecutorList = false
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const executors = await loadExecutors().catch(() => [])
-    if (executors.some((executor) => executor.executorId === executorId && executor.status === 'online')) {
-      return true
+    try {
+      const executors = await loadExecutors()
+      observedExecutorList = true
+      if (executors.some((executor) => executor.executorId === executorId && executor.status === 'online')) {
+        return { online: true, listUnavailable: false }
+      }
+    } catch {
+      // A failed list read is not evidence the node is offline; keep retrying below.
     }
     if (attempt < attempts - 1 && delayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, delayMs))
     }
   }
-  return false
+  return { online: false, listUnavailable: !observedExecutorList }
 }
 
 const refreshLocalNodeCaches = () => {
@@ -116,26 +128,75 @@ export type EnsureDesktopLocalNodeResult = {
   ok: boolean
   executorId?: string
   boundBotId?: string
+  online?: boolean
   skipped?: boolean
+  retryable?: boolean
   error?: string
+  bindError?: string
 }
 
-export const ensureDesktopLocalNodeOnline = async (): Promise<EnsureDesktopLocalNodeResult> => {
+export const ensureDesktopLocalNodeOnline = async (options: {
+  waitAttempts?: number
+  waitDelayMs?: number
+} = {}): Promise<EnsureDesktopLocalNodeResult> => {
   if (!isDesktopNativeClient()) {
     return { ok: false, skipped: true }
   }
-  const ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
+  let ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
   if (!ensured) {
     return { ok: false, error: 'local worker unavailable' }
   }
-  const visibleExecutors = (await api.listExecutors().catch(() => ({ executors: [] }))).executors
+
+  let installedExecutorId = ''
+  if (!ensured.running) {
+    if (ensured.reason !== 'not_installed') {
+      return { ok: false, error: ensured.error || ensured.reason || 'local worker unavailable' }
+    }
+    // First run on a new computer: install the official worker with a
+    // one-time private code. The main process binds the installer origin to
+    // its own configured control plane; the renderer never supplies a URL.
+    const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
+    const installed = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('install_local_worker', {
+      pairingCode: pairing.pairingCode.pairingCode,
+    })
+    if (!installed?.ok) {
+      return { ok: false, error: installed?.error || 'local worker install failed' }
+    }
+    installedExecutorId = typeof installed.executorId === 'string' ? installed.executorId.trim() : ''
+    ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
+    if (!ensured?.running) {
+      return { ok: false, error: ensured?.error || ensured?.reason || 'local worker unavailable after install' }
+    }
+  }
+
+  const executorList = await api.listExecutors()
+    .then((response) => ({ ok: true as const, executors: response.executors }))
+    .catch(() => ({ ok: false as const }))
+  const knownExecutorId = installedExecutorId
+    || (typeof ensured.executorId === 'string' ? ensured.executorId.trim() : '')
+  if (!executorList.ok && (knownExecutorId || ensured.paired)) {
+    // Keep the existing binding when executor visibility cannot be read.
+    // Re-pairing here would mint a new code and replace a healthy paired node.
+    return {
+      ok: false,
+      ...(knownExecutorId ? { executorId: knownExecutorId } : {}),
+      online: false,
+      retryable: true,
+      error: 'executor_list_unavailable',
+    }
+  }
+  const visibleExecutors = executorList.ok ? executorList.executors : []
   const decision = resolveDesktopLocalNodePairingDecision({ status: ensured, visibleExecutors })
   if (decision.action === 'unavailable') {
     return { ok: false, error: decision.reason }
   }
 
-  let executorId = decision.action === 'online' ? decision.executorId : ''
-  if (decision.action === 'pair') {
+  let executorId = decision.action === 'pair' ? '' : decision.executorId
+  let alreadyOnline = decision.action === 'online'
+  if (installedExecutorId) {
+    executorId = installedExecutorId
+    alreadyOnline = false
+  } else if (decision.action === 'pair') {
     const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
     const paired = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('pair_local_worker', {
       pairingCode: pairing.pairingCode.pairingCode,
@@ -146,13 +207,45 @@ export const ensureDesktopLocalNodeOnline = async (): Promise<EnsureDesktopLocal
     executorId = paired.executorId.trim()
   }
 
-  await waitForOnlineExecutor(executorId, async () => (await api.listExecutors()).executors)
-  const boundBotId = await bindPrimaryBotToExecutor(executorId).catch(() => '')
+  let online = alreadyOnline
+  let listUnavailable = false
+  if (!alreadyOnline) {
+    const waitResult = await waitForOnlineExecutor(
+      executorId,
+      async () => (await api.listExecutors()).executors,
+      options.waitAttempts,
+      options.waitDelayMs,
+    )
+    online = waitResult.online
+    listUnavailable = waitResult.listUnavailable
+  }
+  if (!online) {
+    return {
+      ok: false,
+      executorId,
+      online: false,
+      ...(listUnavailable ? { retryable: true } : {}),
+      error: listUnavailable ? 'executor_list_unavailable' : 'local_node_offline',
+    }
+  }
+
+  let boundBotId = ''
+  try {
+    boundBotId = await bindPrimaryBotToExecutor(executorId)
+  } catch (error) {
+    return {
+      ok: false,
+      executorId,
+      online: true,
+      error: 'primary_bot_bind_failed',
+      ...(error instanceof Error ? { bindError: error.message } : {}),
+    }
+  }
   refreshLocalNodeCaches()
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(DESKTOP_LOCAL_NODE_ONLINE_EVENT, {
       detail: { executorId, boundBotId: boundBotId || undefined },
     }))
   }
-  return { ok: true, executorId, boundBotId: boundBotId || undefined }
+  return { ok: true, executorId, online: true, boundBotId: boundBotId || undefined }
 }
