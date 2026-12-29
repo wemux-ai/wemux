@@ -1,5 +1,5 @@
-// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/deep-link-delivery, src/injected-bridge, src/native-bridge
-// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, single-delivery deep links and update events
+// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/auth-handoff, src/deep-link-delivery, src/injected-bridge, src/native-bridge, src/system-auth
+// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, single-delivery deep links, system-browser auth return and update events
 // [POS]: Mobile native entry shell; owns the WebView container and bridge wiring, not product UI or control-plane state
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -18,9 +18,14 @@ import {
 } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
 import { resolveMobileAppUrl } from './src/app-url'
+import { isMobileAuthCallbackUrl } from './src/auth-handoff'
 import { createDeepLinkDelivery } from './src/deep-link-delivery'
 import { buildInjectedNativeBridge } from './src/injected-bridge'
 import { handleMobileBridgeRequest, type MobileBridgeRequest } from './src/native-bridge'
+import {
+  createSystemBrowserAuth,
+  type MobileAuthSession,
+} from './src/system-auth'
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -44,17 +49,96 @@ true;
 
 export default function App() {
   const webViewRef = useRef<WebView>(null)
+  const webReadyRef = useRef(false)
+  const pendingAuthSession = useRef<MobileAuthSession | null>(null)
+  const pendingAuthFailure = useRef<string | null>(null)
   const [canGoBack, setCanGoBack] = useState(false)
   const [loadError, setLoadError] = useState('')
   const injectedBridge = useMemo(
     () => buildInjectedNativeBridge(Platform.OS),
     [],
   )
+  const systemAuth = useMemo(() => createSystemBrowserAuth({
+    fetch: (...args) => fetch(...args),
+    openUrl: (url) => Linking.openURL(url),
+  }), [])
+
+  const injectAuthSession = (session: MobileAuthSession) => {
+    if (!webReadyRef.current || !webViewRef.current) {
+      pendingAuthSession.current = session
+      return
+    }
+    pendingAuthSession.current = null
+    pendingAuthFailure.current = null
+    const redirectPath = session.user.onboardingCompletedAt || session.user.onboardingDismissedAt
+      ? '/dashboard'
+      : '/onboarding'
+    const userJson = JSON.stringify(session.user)
+    webViewRef.current.injectJavaScript(`
+try {
+  localStorage.setItem('auth_token', ${JSON.stringify(session.token)});
+  localStorage.setItem('user', ${JSON.stringify(userJson)});
+  window.location.replace(${JSON.stringify(redirectPath)});
+} catch (error) {}
+true;
+`)
+  }
+
+  const injectAuthFailure = (reason: string) => {
+    if (!webReadyRef.current || !webViewRef.current) {
+      pendingAuthFailure.current = reason
+      return
+    }
+    pendingAuthFailure.current = null
+    webViewRef.current.injectJavaScript(serializeInjectedEvent('wemux-mobile-auth', {
+      status: 'failed',
+      reason,
+    }))
+  }
+
+  const flushPendingAuth = () => {
+    if (pendingAuthSession.current) {
+      injectAuthSession(pendingAuthSession.current)
+      return
+    }
+    if (pendingAuthFailure.current) {
+      injectAuthFailure(pendingAuthFailure.current)
+    }
+  }
+
+  const handleAuthCallback = (url: string) => {
+    void systemAuth.completeSystemBrowserAuth(url).then((result) => {
+      if (result.status === 'completed') {
+        injectAuthSession(result.session)
+        return
+      }
+      if (result.status === 'ignored') {
+        return
+      }
+      injectAuthFailure(result.status === 'failed' ? result.reason : result.status)
+    }).catch(() => {
+      injectAuthFailure('auth_failed')
+    })
+  }
+
   const [deepLinkDelivery] = useState(() =>
     createDeepLinkDelivery({
-      getInitialURL: () => Linking.getInitialURL(),
+      getInitialURL: async () => {
+        const url = await Linking.getInitialURL()
+        if (url && isMobileAuthCallbackUrl(url)) {
+          handleAuthCallback(url)
+          return null
+        }
+        return url
+      },
       addUrlListener: (listener) => {
-        const subscription = Linking.addEventListener('url', ({ url }) => listener(url))
+        const subscription = Linking.addEventListener('url', ({ url }) => {
+          if (isMobileAuthCallbackUrl(url)) {
+            handleAuthCallback(url)
+            return
+          }
+          listener(url)
+        })
         return () => subscription.remove()
       },
       inject: (urls) => {
@@ -92,10 +176,27 @@ true;
       return
     }
 
-    const response = await handleMobileBridgeRequest(
-      request,
-      () => deepLinkDelivery.takePending(),
-    )
+    const response = request.command === 'start_system_auth'
+      ? await (async () => {
+          try {
+            const args = request.args ?? {}
+            const result = await systemAuth.startSystemBrowserAuth({
+              apiBaseUrl: typeof args.apiBaseUrl === 'string' ? args.apiBaseUrl : '',
+              turnstileToken: typeof args.turnstileToken === 'string' && args.turnstileToken.trim()
+                ? args.turnstileToken.trim()
+                : undefined,
+              dev: __DEV__,
+              appUrl,
+            })
+            return { id: request.id, result }
+          } catch (error) {
+            return { id: request.id, error: error instanceof Error ? error.message : String(error) }
+          }
+        })()
+      : await handleMobileBridgeRequest(
+          request,
+          () => deepLinkDelivery.takePending(),
+        )
     webViewRef.current?.injectJavaScript(serializeInjectedEvent('wemux-mobile-response', response))
     if (request.command === 'install_update' && !response.error) {
       webViewRef.current?.injectJavaScript(`
@@ -122,9 +223,14 @@ true;
         onNavigationStateChange={handleNavigationChange}
         onLoadStart={() => {
           setLoadError('')
+          webReadyRef.current = false
           deepLinkDelivery.setWebReady(false)
         }}
-        onLoadEnd={() => deepLinkDelivery.setWebReady(true)}
+        onLoadEnd={() => {
+          webReadyRef.current = true
+          deepLinkDelivery.setWebReady(true)
+          flushPendingAuth()
+        }}
         onError={(event) => setLoadError(event.nativeEvent.description || 'Unable to load Wemux')}
         onHttpError={(event) => setLoadError(`HTTP ${event.nativeEvent.statusCode}`)}
         onContentProcessDidTerminate={() => webViewRef.current?.reload()}

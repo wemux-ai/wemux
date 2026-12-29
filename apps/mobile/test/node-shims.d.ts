@@ -4,6 +4,8 @@ declare module 'node:assert/strict' {
     deepEqual: (actual: unknown, expected: unknown, message?: string) => void
     match: (actual: string, pattern: RegExp) => void
     doesNotThrow: (fn: () => void) => void
+    throws: (fn: () => void) => void
+    rejects: (fn: () => Promise<unknown>) => Promise<void>
   }
   export default assert
 }

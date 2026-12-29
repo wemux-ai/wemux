@@ -160,6 +160,18 @@ const invokeNative = async <T>(cmd: string, args?: Record<string, unknown>): Pro
 export const invokeNativeShell = <T>(cmd: string, args?: Record<string, unknown>) =>
   invokeNative<T>(cmd, args)
 
+/** Invoke a native shell command and surface bridge failures to the caller. */
+export const invokeNativeShellOrThrow = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+  if (!isNativeClient() || typeof window === 'undefined') {
+    throw new Error('native invoke unavailable')
+  }
+  const invoke = getNativeShellBridge()?.invoke
+  if (!invoke) {
+    throw new Error('native invoke unavailable')
+  }
+  return (await invoke(cmd, args)) as T
+}
+
 /** Read the control-plane origin persisted by the Electron main process. */
 export const getDesktopServerUrlNative = () => isElectronDesktopClient()
   ? invokeNative<string>('desktop_server_url')

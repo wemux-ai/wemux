@@ -30,7 +30,7 @@ const resolveBaseUrl = () => {
   return `http://127.0.0.1:${port}`
 }
 
-const resolveAppBaseUrl = () => {
+export const resolveAppBaseUrl = () => {
   const configured = process.env.VITE_APP_BASE_URL?.trim()
     || process.env.PUBLIC_APP_URL?.trim()
     || process.env.APP_BASE_URL?.trim()
@@ -40,6 +40,8 @@ const resolveAppBaseUrl = () => {
 
   return trimTrailingSlash(resolveBaseUrl())
 }
+
+export const resolveBetterAuthBaseUrl = () => trimTrailingSlash(resolveBaseUrl())
 
 export const resolveTrustedOrigins = () => {
   const values = [

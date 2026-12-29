@@ -15,8 +15,8 @@ import { isCommunityEdition, useAppBrand } from '../lib/app-brand'
 import { useAuth } from '../lib/auth-context'
 import { useTranslation } from '../lib/i18n/react'
 import { buildNoIndexHead } from '../lib/marketing-site'
-import { isMacNativeClient, isNativeClient } from '../lib/native-client'
-import { isDesktopServerLocked, resolveCanonicalLoopbackUrl } from '../lib/runtime-config'
+import { invokeNativeShellOrThrow, isMacNativeClient, isNativeClient, isReactNativeMobileClient } from '../lib/native-client'
+import { isDesktopServerLocked, resolveAbsoluteApiUrl, resolveCanonicalLoopbackUrl } from '../lib/runtime-config'
 import { cn } from '../lib/utils'
 
 export const Route = createFileRoute('/login')({
@@ -80,6 +80,7 @@ export function LoginPage() {
   const isTurnstileEnabled = Boolean(turnstileSiteKey)
   const isMacNative = isMacNativeClient()
   const isNativeShell = isNativeClient()
+  const isReactNativeMobile = isReactNativeMobileClient()
 
   const redirectAfterLogin = (response: NonNullable<GoogleBridgeResponse['user']>) => {
     window.location.href = response.onboardingCompletedAt || response.onboardingDismissedAt ? '/dashboard' : '/onboarding'
@@ -205,6 +206,23 @@ export function LoginPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    if (!isReactNativeMobile || typeof window === 'undefined') {
+      return
+    }
+    const onMobileAuth = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: string; reason?: string }>).detail
+      if (detail?.status !== 'failed') {
+        return
+      }
+      setLoading(false)
+      setHasOAuthError(true)
+      setError(language === 'zh' ? '系统浏览器登录未完成，请重试。' : 'System browser sign-in did not finish. Please try again.')
+    }
+    window.addEventListener('wemux-mobile-auth', onMobileAuth)
+    return () => window.removeEventListener('wemux-mobile-auth', onMobileAuth)
+  }, [isReactNativeMobile, language])
+
   const handleGoogleLogin = async () => {
     const canonicalUrl = resolveCanonicalLoopbackUrl()
     if (canonicalUrl) {
@@ -221,6 +239,26 @@ export function LoginPage() {
     setError('')
     setTurnstileMessage('')
     setLoading(true)
+    if (isReactNativeMobile) {
+      try {
+        const started = await invokeNativeShellOrThrow<{ opened?: boolean }>('start_system_auth', {
+          apiBaseUrl: resolveAbsoluteApiUrl(''),
+          ...(isTurnstileEnabled ? { turnstileToken } : {}),
+        })
+        if (!started?.opened) {
+          throw new Error(tr('无法打开系统浏览器登录，请稍后再试。', 'Unable to open system browser sign-in. Please try again later.'))
+        }
+      } catch (error) {
+        if (isTurnstileEnabled) {
+          setTurnstileToken('')
+          setTurnstileResetKey((current) => current + 1)
+        }
+        setError(getErrorMessage(error, tr('无法打开系统浏览器登录，请稍后再试。', 'Unable to open system browser sign-in. Please try again later.')))
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
     try {
       if (isTurnstileEnabled) {
         await api.prepareGoogleLogin(turnstileToken)
