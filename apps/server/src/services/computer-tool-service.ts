@@ -1,5 +1,5 @@
 // [INPUT]: MCP/BOT Computer tool calls, binding/lease/approval services, executor transport (including read-only active-window preflight), and user feature flags.
-// [OUTPUT]: Policy/rate-limit/approval-gated Computer tool execution with lease fencing, active-window risk checks, redacted events/audit, and structured errors.
+// [OUTPUT]: Policy/rate-limit/approval-gated Computer tool execution with lease fencing, active-window risk checks, post-approval revalidation (same binding/computer, fresh permissions/target), redacted events/audit, and structured errors.
 // [POS]: Server-authoritative orchestration for Agent Computer tools (P2); never executes OS actions in the control plane.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -10,11 +10,13 @@ import type {
   ComputerActionEvent,
   ComputerActionEventType,
   ComputerApprovalRequestRecord,
+  ComputerTargetWindowPolicy,
   ComputerToolCallContext,
   ComputerToolError,
   ComputerToolErrorCode,
   ComputerToolName,
   ComputerToolResult,
+  ComputerWindowInfo,
   ControlPlaneToExecutorMessage,
   ExecutorComputerContext,
   LeaseHolderDto,
@@ -125,6 +127,13 @@ export type ComputerToolCallOutput =
     }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+const sameApprovedWindow = (expected: ComputerWindowInfo, actual: ComputerWindowInfo) => (
+  expected.windowId === actual.windowId
+  && expected.appName.trim() === actual.appName.trim()
+  && (expected.bundleId?.trim() ?? '') === (actual.bundleId?.trim() ?? '')
+  && expected.title.trim() === actual.title.trim()
+)
 
 type RateLimitBucket = {
   timestamps: number[]
@@ -449,6 +458,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
       }
 
       const computerId = resolved.computer.id
+      const initialBindingId = resolved.binding.id
       computerIdForAudit = computerId
       auditContext.context = resolved.context
       if (input.executorId && input.executorId !== computerId) {
@@ -467,9 +477,57 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
       const promptKey = promptKeyFor(input)
       activePromptKeyByBot.set(input.botId, promptKey)
 
-      const permissions = normalizeComputerPermissions(resolved.binding.permissions)
-      let activeWindow: import('@shared/types').ComputerWindowInfo | null = null
-      if (
+      let permissions = normalizeComputerPermissions(resolved.binding.permissions)
+      let activeWindow: ComputerWindowInfo | null = null
+      const windowTargetedTool = tool === 'computer.act_window' || tool === 'computer.read_window'
+      const fetchTargetWindow = async (): Promise<
+        | { ok: true; window: ComputerWindowInfo }
+        | { ok: false; error: ComputerToolError }
+      > => {
+        // Window-targeted read/input: classify and gate the target window's app, never the frontmost app.
+        // If the live window cannot be confirmed, fail closed before any tool runs.
+        const targetWindowId = typeof args.windowId === 'string' ? args.windowId : ''
+        if (typeof executors.listWindows !== 'function') {
+          return {
+            ok: false,
+            error: toolError('action_failed', '无法确认目标窗口：当前执行器不支持窗口列表。', { retryable: true }),
+          }
+        }
+        let windows: ComputerWindowInfo[]
+        try {
+          windows = await executors.listWindows(computerId)
+        } catch (error) {
+          return {
+            ok: false,
+            error: toolError(
+              'action_failed',
+              error instanceof Error && error.message ? `无法确认目标窗口：${error.message}` : '无法确认目标窗口。',
+              { retryable: true },
+            ),
+          }
+        }
+        const target = windows.find((window) => window.windowId === targetWindowId) ?? null
+        if (!target) {
+          return {
+            ok: false,
+            error: toolError('window_not_found', `目标窗口不存在或当前不可见：${targetWindowId}`),
+          }
+        }
+        if (!(target.appName.trim() || target.bundleId?.trim())) {
+          return {
+            ok: false,
+            error: toolError('action_failed', `无法确认目标窗口身份：${targetWindowId}`, { retryable: true }),
+          }
+        }
+        return { ok: true, window: target }
+      }
+      if (windowTargetedTool && permissions.enabled) {
+        const fetched = await fetchTargetWindow()
+        if (!fetched.ok) {
+          return finishFailure(fetched.error)
+        }
+        activeWindow = fetched.window
+      } else if (
         COMPUTER_INPUT_TOOLS.has(tool)
         && permissions.enabled
         && permissions.input
@@ -481,7 +539,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
           activeWindow = null
         }
       }
-      const policy = classifyComputerToolRisk({
+      let policy = classifyComputerToolRisk({
         tool,
         args,
         permissions,
@@ -796,7 +854,8 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
             return finishFailure(error, { computerId, approvalId })
           }
         }
-        // Re-resolve binding after approval: owner may have revoked permissions while waiting.
+        // Re-resolve binding after approval: owner may have revoked permissions, switched binding/computer,
+        // changed authorization or target window metadata while waiting. Re-evaluate with fresh state.
         resolved = await effectiveBindings.resolveBotComputerContext({
           ownerUserId: input.ownerUserId,
           botId: input.botId,
@@ -807,7 +866,67 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         if (!resolved.ok) {
           return finishFailure(toolError('permission_denied', resolved.message), { computerId, approvalId })
         }
+        if (resolved.binding.id !== initialBindingId || resolved.computer.id !== computerId) {
+          return finishFailure(toolError('permission_denied', '等待审批期间绑定或电脑已变更，已拒绝执行。'), { computerId, approvalId })
+        }
+        const postApprovalGate = featureGate(input.ownerUserId, {
+          executorId: computerId,
+          executorCapabilities: resolved.executor?.capabilities,
+          computer: { hostCapabilities: resolved.computer.hostCapabilities },
+        })
+        if (!postApprovalGate.enabled) {
+          return finishFailure(toolError('feature_disabled', postApprovalGate.reason || '电脑工具未开启。'), { computerId, approvalId })
+        }
+        permissions = normalizeComputerPermissions(resolved.binding.permissions)
+        auditContext.context = resolved.context
+        if (windowTargetedTool) {
+          const approvedWindow = activeWindow
+          const fetched = await fetchTargetWindow()
+          if (!fetched.ok) {
+            return finishFailure(fetched.error, { computerId, approvalId })
+          }
+          if (!approvedWindow || !sameApprovedWindow(approvedWindow, fetched.window)) {
+            return finishFailure(toolError('permission_denied', '等待审批期间目标窗口已变更，已拒绝执行。'), { computerId, approvalId })
+          }
+          activeWindow = fetched.window
+        }
+        policy = classifyComputerToolRisk({
+          tool,
+          args,
+          permissions,
+          ...(activeWindow ? { activeWindow } : {}),
+        })
+        if (policy.decision === 'deny') {
+          return finishFailure(toolError('permission_denied', `当前权限或安全策略禁止该操作（${policy.reason}）。`), { computerId, approvalId })
+        }
+        if (acquiredLease) {
+          const finalBeat = await leases.heartbeat({
+            computerId,
+            leaseId: acquiredLease.leaseId,
+            epoch: acquiredLease.epoch,
+            holderKind: 'agent',
+            holderAgentId: input.botId,
+            holderConnectionId: connectionId,
+          })
+          if (!finalBeat.ok) {
+            yieldedKeys.add(yieldKey(input.botId, promptKey))
+            return finishFailure(
+              toolError('control_lost', '等待审批期间控制权已被接管。', { details: { partial: false } }),
+              { computerId, approvalId },
+            )
+          }
+        }
       }
+
+      // The worker re-checks the live target window against this policy right before reading or acting.
+      const targetPolicy: ComputerTargetWindowPolicy | undefined = windowTargetedTool
+        ? {
+            ...(permissions.allowedApps?.length ? { allowedApps: permissions.allowedApps } : {}),
+            ...(permissions.deniedApps?.length ? { deniedApps: permissions.deniedApps } : {}),
+            sensitiveActions: permissions.sensitiveActions,
+            sensitiveApprovalGranted: policy.decision === 'ask',
+          }
+        : undefined
 
       publishEvent({
         computerId,
@@ -842,6 +961,7 @@ export const createComputerToolService = (deps: ComputerToolServiceDependencies 
         arguments: args,
         timeoutMs,
         at: now(),
+        ...(targetPolicy ? { targetPolicy } : {}),
       }
 
       let response: Awaited<ReturnType<ComputerToolExecutorAdapter['executeTool']>>

@@ -12,6 +12,7 @@ import type {
 } from '@shared/types'
 import { buildComputerDisplayLayouts, clampScreenshotRegion, toLogicalPoint } from '@shared/computer-coordinates'
 import { buildHostCapabilities } from '../host-capabilities'
+import { createFakeWindowAccessibilityDriver } from './fake-window-accessibility'
 import { buildScreenshotMeta, computeFittedScreenshotSize } from './screenshot-encoder'
 import {
   HostComputerDriverError,
@@ -112,9 +113,11 @@ export const createFakeHostComputerDriver = (options: {
     return resolved.value
   }
 
+  const windowAccessibility = createFakeWindowAccessibilityDriver()
   const driver: FakeHostComputerDriver = {
     platform: capabilities.os.family,
     actions,
+    windowAccessibility,
     reset() {
       actions.length = 0
       cursor = {
@@ -250,6 +253,8 @@ export const createFakeHostComputerDriver = (options: {
     },
     async releaseAllModifiers() {
       actions.push({ type: 'release_modifiers' })
+      // Dropping cached window snapshots mirrors the sidecar's releaseAllInput behaviour.
+      await windowAccessibility.release().catch(() => undefined)
     },
   }
 

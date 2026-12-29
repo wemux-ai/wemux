@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  authorizeLocalActionEventSubscription,
   authorizeLocalWorkerWriteRequest,
   isLoopbackLocalRequest,
   isStateChangingLocalApiMethod,
@@ -280,4 +281,95 @@ test('authorizeLocalWorkerWriteRequest rejects cross-site fetch metadata and sim
       'content-type': 'application/merge-patch+json',
     },
   }).allowed, true)
+})
+
+const baseSubscriptionInput = {
+  method: 'GET',
+  remoteAddress: '127.0.0.1',
+  localPort: 48121,
+  headers: {
+    host: '127.0.0.1:48121',
+    accept: 'text/event-stream',
+  } as Record<string, string | string[] | undefined>,
+}
+
+const assertSubscriptionDenied = (
+  decision: ReturnType<typeof authorizeLocalActionEventSubscription>,
+  code: string,
+  statusCode = 403,
+) => {
+  assert.equal(decision.allowed, false)
+  if (decision.allowed) return
+  assert.equal(decision.code, code)
+  assert.equal(decision.statusCode, statusCode)
+}
+
+test('authorizeLocalActionEventSubscription accepts only the trusted desktop main-process SSE request shape', () => {
+  assert.deepEqual(authorizeLocalActionEventSubscription(baseSubscriptionInput), {
+    allowed: true,
+    reason: 'loopback_action_subscriber',
+  })
+  assert.equal(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '[::1]:48121', accept: 'text/event-stream, */*;q=0.1' },
+  }).allowed, true)
+  assert.equal(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: 'localhost:48121', accept: 'TEXT/EVENT-STREAM' },
+  }).allowed, true)
+  // Node/undici fetch (the desktop main-process bridge) sends this single fetch-mode header.
+  assert.equal(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', 'sec-fetch-mode': 'cors' },
+  }).allowed, true)
+})
+
+test('authorizeLocalActionEventSubscription rejects writes, non-loopback sockets, bad hosts, browser origins, and non-SSE accept', () => {
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({ ...baseSubscriptionInput, method: 'POST' }), 'method_not_allowed', 405)
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({ ...baseSubscriptionInput, method: 'OPTIONS' }), 'method_not_allowed', 405)
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({ ...baseSubscriptionInput, remoteAddress: '10.0.0.8' }), 'non_loopback_remote')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: 'evil.example:48121', accept: 'text/event-stream' },
+  }), 'invalid_host')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48122', accept: 'text/event-stream' },
+  }), 'invalid_host')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', origin: 'http://127.0.0.1:48121' },
+  }), 'forbidden_origin')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', origin: 'https://evil.example' },
+  }), 'forbidden_origin')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', origin: 'null' },
+  }), 'forbidden_origin')
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', referer: 'http://127.0.0.1:48121/' },
+  }), 'forbidden_referer')
+  for (const header of ['sec-fetch-site', 'sec-fetch-dest', 'sec-fetch-user']) {
+    assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+      ...baseSubscriptionInput,
+      headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', [header]: 'same-origin' },
+    }), 'forbidden_fetch_metadata')
+  }
+  for (const mode of ['same-origin', 'navigate', 'no-cors']) {
+    assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+      ...baseSubscriptionInput,
+      headers: { host: '127.0.0.1:48121', accept: 'text/event-stream', 'sec-fetch-mode': mode },
+    }), 'forbidden_fetch_metadata')
+  }
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121' },
+  }), 'unsupported_accept', 406)
+  assertSubscriptionDenied(authorizeLocalActionEventSubscription({
+    ...baseSubscriptionInput,
+    headers: { host: '127.0.0.1:48121', accept: 'application/json, */*' },
+  }), 'unsupported_accept', 406)
 })

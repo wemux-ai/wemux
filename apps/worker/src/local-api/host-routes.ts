@@ -1,10 +1,17 @@
-// [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, and host/enroll client helpers.
-// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop; cross-origin/simple/non-loopback writes fail closed with 403 before mutation.
+// [INPUT]: Loopback worker local API host requests (state-changing writes pass the shared write-auth guard), active computer lease state, host/enroll client helpers, and trusted local overlay subscribers.
+// [OUTPUT]: Local-only /api/host/* endpoints: enroll, status (including active control holder), rotate, enable, stop, unpair, emergency-stop, and a GET-only minimized SSE action stream that rejects browser Origin/Host/fetch-metadata before any headers (loopback/browser filtering, not local-process authentication).
 // [POS]: Worker local host control boundary; never exposed to non-loopback sources (P1.1/P2).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type http from 'node:http'
-import type { ComputerHostEnrollLocalRequest, WorkerHostStatusResponse } from '@shared/types'
+import {
+  COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+  COMPUTER_LOCAL_ACTION_EVENTS_PATH,
+  COMPUTER_LOCAL_ACTION_EVENT_NAME,
+  COMPUTER_LOCAL_ACTION_READY_EVENT_NAME,
+  type ComputerHostEnrollLocalRequest,
+  type WorkerHostStatusResponse,
+} from '@shared/types'
 import { getWorkerVersion } from '../core/app-root'
 import { clearWorkerPairing, loadWorkerConfig } from '../core/config'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
@@ -17,6 +24,7 @@ import { RequestJsonError } from '../control-plane/request-json'
 import { disconnectWorkerControlPlane, reconnectWorkerControlPlane } from '../runtime/daemon'
 import { buildHostCapabilities } from '../host/host-capabilities'
 import { clearHostComputerRuntime, getActiveHostComputerController } from '../host/computer/runtime'
+import { formatLocalActionEventSse, hostComputerLocalActionHub } from '../host/computer/local-action-events'
 import {
   applyHostEnrollment,
   applyRotatedApprovalCode,
@@ -29,6 +37,7 @@ import {
   stopHostRuntime,
 } from '../host/host-manager'
 import {
+  authorizeLocalActionEventSubscription,
   authorizeLocalWorkerWriteRequest,
   isLoopbackLocalRequest,
   isStateChangingLocalApiMethod,
@@ -100,6 +109,59 @@ export const handleHostLocalApiRequest = async (params: {
 
   if (request.method === 'GET' && url.pathname === '/api/host/status') {
     sendJson(response, 200, attachHostControlState(buildHostStatus()))
+    return true
+  }
+
+  // Local overlay stream: text-free, image-free action events (cursor coordinates, target window,
+  // display, session, stop semantics). Read-only loopback stream; browser/rebound-host requests that
+  // do not match the desktop main-process bridge shape are rejected before any SSE headers are sent.
+  // This does not authenticate same-user non-browser local processes; no shared secret is used.
+  if (url.pathname === COMPUTER_LOCAL_ACTION_EVENTS_PATH) {
+    const authorization = authorizeLocalActionEventSubscription({
+      method: request.method,
+      remoteAddress: request.socket.remoteAddress,
+      localPort: request.socket.localPort,
+      headers: request.headers,
+    })
+    if (!authorization.allowed) {
+      sendJson(response, authorization.statusCode, { message: authorization.message, code: authorization.code })
+      return true
+    }
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    response.write(`event: ${COMPUTER_LOCAL_ACTION_READY_EVENT_NAME}\ndata: ${JSON.stringify({
+      v: COMPUTER_LOCAL_ACTION_EVENT_VERSION,
+      seq: hostComputerLocalActionHub.getSeq(),
+    })}\n\n`)
+    const unsubscribe = hostComputerLocalActionHub.subscribe((event) => {
+      try {
+        response.write(formatLocalActionEventSse(event))
+      } catch {
+        // Client went away; cleanup runs on close.
+      }
+    })
+    const keepAlive = setInterval(() => {
+      try {
+        response.write(': keep-alive\n\n')
+      } catch {
+        // Ignore write errors; close handler unsubscribes.
+      }
+    }, 15_000)
+    keepAlive.unref?.()
+    const cleanup = () => {
+      clearInterval(keepAlive)
+      unsubscribe()
+    }
+    // Clean up on response close/error (client disconnect); never on request 'close' alone,
+    // which can fire once the GET request is complete while the SSE stream is still open.
+    request.once('aborted', cleanup)
+    response.once('close', cleanup)
+    response.once('error', cleanup)
     return true
   }
 
@@ -196,7 +258,7 @@ export const handleHostLocalApiRequest = async (params: {
 
   if (request.method === 'POST' && url.pathname === '/api/host/stop') {
     await stopHostRuntime('local_stop', { notify: true, status: 'closed' })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('local_stop')
     const config = loadWorkerConfig()
     sendJson(response, 200, {
       ok: true,
@@ -229,14 +291,14 @@ export const handleHostLocalApiRequest = async (params: {
       routeSelection: undefined,
       lastError: 'Local host unpair completed.',
     })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('unpaired')
     sendJson(response, 200, { ok: true, status: attachHostControlState(buildHostStatus(cleared)) })
     return true
   }
 
   if (request.method === 'POST' && url.pathname === '/api/host/emergency-stop') {
     await stopHostRuntime('emergency_stop', { notify: true, status: 'closed' })
-    clearHostComputerRuntime()
+    clearHostComputerRuntime('emergency_stop')
     const next = emergencyStopHostLocally()
     updateWorkerRuntimeState({ config: next })
     sendJson(response, 200, {

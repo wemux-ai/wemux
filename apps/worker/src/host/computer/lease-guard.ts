@@ -3,6 +3,9 @@
 // [POS]: Worker-side second line of defense for Computer input injection (server remains authoritative).
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
+import type { ComputerToolName } from '@shared/types'
+import { COMPUTER_LEASE_EXEMPT_TOOLS } from '@shared/computer-policy'
+
 export type LocalLeaseState = {
   status: 'free' | 'controlled' | 'yielded'
   leaseId?: string
@@ -128,14 +131,9 @@ export const createHostComputerLeaseGuard = (deps: {
     },
 
     isInputLeaseRequiredTool(tool: string) {
-      return tool !== 'computer.info'
-        && tool !== 'computer.screenshot'
-        && tool !== 'computer.cursor'
-        && tool !== 'computer.list_windows'
-        && tool !== 'computer.active_window'
-        && tool !== 'computer.wait'
-        && tool !== 'computer.request_control'
-        && tool !== 'computer.release_control'
+      // Shared policy list is the single source of truth: computer.read_window is read-only,
+      // computer.act_window requires a live BOT lease like every other input tool.
+      return !COMPUTER_LEASE_EXEMPT_TOOLS.has(tool as ComputerToolName)
     },
 
     reset() {

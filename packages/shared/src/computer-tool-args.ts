@@ -12,6 +12,9 @@ const coordinateSpaceSchema = z.enum(['logical', 'normalized'])
 const modifierSchema = z.enum(['cmd', 'ctrl', 'alt', 'shift', 'fn'])
 const buttonSchema = z.enum(['left', 'right', 'middle'])
 const displayIdSchema = z.string().trim().min(1).max(128)
+const windowIdSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{1,40}$/, 'windowId 格式无效（仅字母、数字、下划线、连字符）。')
+const snapshotIdSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{8,64}$/, 'snapshotId 格式无效。')
+const elementRefSchema = z.string().trim().regex(/^e\d{1,4}$/, 'ref 必须来自最近一次 read_window 快照（如 e3）。')
 
 const pointFields = {
   x: z.number().finite().optional(),
@@ -44,6 +47,18 @@ export const computerToolInputShapes = {
     includeOffscreen: z.boolean().optional(),
   },
   'computer.active_window': {},
+  'computer.read_window': {
+    windowId: windowIdSchema,
+    maxDepth: z.number().int().min(0).max(COMPUTER_TOOL_LIMITS.maxWindowSnapshotDepth).optional(),
+    maxElements: z.number().int().min(1).max(COMPUTER_TOOL_LIMITS.maxWindowSnapshotElements).optional(),
+  },
+  'computer.act_window': {
+    windowId: windowIdSchema,
+    snapshotId: snapshotIdSchema,
+    ref: elementRefSchema,
+    action: z.enum(['press', 'set_text']),
+    text: z.string().min(1).max(COMPUTER_TOOL_LIMITS.maxTypeTextChars).optional(),
+  },
   'computer.move': {
     x: z.number().finite(),
     y: z.number().finite(),
@@ -192,6 +207,17 @@ export const parseComputerToolArguments = (
 
   if (tool === 'computer.type' && typeof args.text === 'string' && args.text.length === 0) {
     return { ok: false, error: invalidArgs('text 不能为空。') }
+  }
+
+  if (tool === 'computer.act_window') {
+    const action = args.action
+    if (action === 'set_text' && typeof args.text !== 'string') {
+      return { ok: false, error: invalidArgs('set_text 需要 text。') }
+    }
+    if (action === 'press' && args.text !== undefined) {
+      // One action per snapshot: press must not smuggle text; use a fresh read_window + set_text.
+      return { ok: false, error: invalidArgs('press 不接受 text；如需输入文本请重新读取窗口后使用 set_text。') }
+    }
   }
 
   return { ok: true, args }

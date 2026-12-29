@@ -1,6 +1,6 @@
-// [INPUT]: Local worker HTTP method, socket remote address/local port, and Host/Origin/Referer/Sec-Fetch/Content-Type headers.
-// [OUTPUT]: Fail-closed local worker write authorization decisions that block cross-origin, simple-form, DNS-rebinding, and non-loopback writes.
-// [POS]: Centralized trust boundary for state-changing local worker HTTP endpoints and host API writes.
+// [INPUT]: Local worker HTTP method, socket remote address/local port, and Host/Origin/Referer/Sec-Fetch/Content-Type/Accept headers.
+// [OUTPUT]: Fail-closed local worker write authorization and loopback-only action-event subscriber decisions that block cross-origin, simple-form, DNS-rebinding, browser-origin, and non-loopback callers (browser filtering is not local-process authentication).
+// [POS]: Centralized trust boundary for state-changing local worker HTTP endpoints, host API writes, and the read-only overlay SSE stream.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type http from 'node:http'
@@ -281,4 +281,126 @@ export const authorizeLocalWorkerWriteRequest = (
     return { allowed: true, reason: 'same_origin_console' }
   }
   return { allowed: true, reason: 'trusted_local_no_origin' }
+}
+
+export type LocalActionEventSubscriptionDenyCode =
+  | 'method_not_allowed'
+  | 'non_loopback_remote'
+  | 'invalid_host'
+  | 'forbidden_origin'
+  | 'forbidden_referer'
+  | 'forbidden_fetch_metadata'
+  | 'unsupported_accept'
+
+export type LocalActionEventSubscriptionAuthorization =
+  | { allowed: true; reason: 'loopback_action_subscriber' }
+  | { allowed: false; statusCode: 403 | 405 | 406; code: LocalActionEventSubscriptionDenyCode; message: string }
+
+const BROWSER_FETCH_METADATA_HEADERS = [
+  'sec-fetch-site',
+  'sec-fetch-dest',
+  'sec-fetch-user',
+] as const
+
+const acceptEventStream = (headers: LocalWorkerWriteAuthorizationInput['headers']) => {
+  const accept = getSingleHeader(headers, 'accept')
+  if (!accept.present || !accept.valid) {
+    return false
+  }
+  return accept.value
+    .split(',')
+    .map((entry) => entry.split(';', 1)[0]?.trim().toLowerCase())
+    .includes('text/event-stream')
+}
+
+/**
+ * Loopback-only subscriber gate for the read-only overlay action-event SSE stream.
+ * The desktop main-process bridge (Node fetch) opens literal
+ * `http://127.0.0.1:<port>/api/host/action-events` with `Accept: text/event-stream`,
+ * `Sec-Fetch-Mode: cors` and no origin/browser metadata. Browsers attach `Origin` (plus
+ * `Sec-Fetch-Site`/`Dest`), including DNS-rebound pages that hit loopback with a foreign `Host`;
+ * those fail closed before any SSE headers or events are written.
+ *
+ * This filters browsers and rebound hosts only. It does not authenticate other same-user local
+ * processes (no shared secret in the unchanged desktop bridge); event minimization is the boundary.
+ */
+export const authorizeLocalActionEventSubscription = (
+  input: LocalWorkerWriteAuthorizationInput,
+): LocalActionEventSubscriptionAuthorization => {
+  if ((input.method ?? '').trim().toUpperCase() !== 'GET') {
+    return {
+      allowed: false,
+      statusCode: 405,
+      code: 'method_not_allowed',
+      message: 'Local action event stream is read-only.',
+    }
+  }
+  if (!isLoopbackLocalRequest(input.remoteAddress)) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'non_loopback_remote',
+      message: 'Local action event stream requires a loopback connection.',
+    }
+  }
+
+  const host = getSingleHeader(input.headers, 'host')
+  const parsedHost = host.present && host.valid
+    ? parseLoopbackRequestHost(host.value, input.localPort)
+    : null
+  if (!parsedHost) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'invalid_host',
+      message: 'Local action event stream requires a loopback Host matching the local port.',
+    }
+  }
+
+  if (getSingleHeader(input.headers, 'origin').present) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'forbidden_origin',
+      message: 'Browser-origin requests cannot subscribe to local action events.',
+    }
+  }
+  if (getSingleHeader(input.headers, 'referer').present) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'forbidden_referer',
+      message: 'Browser-origin requests cannot subscribe to local action events.',
+    }
+  }
+  for (const header of BROWSER_FETCH_METADATA_HEADERS) {
+    if (getSingleHeader(input.headers, header).present) {
+      return {
+        allowed: false,
+        statusCode: 403,
+        code: 'forbidden_fetch_metadata',
+        message: 'Browser fetch metadata is not accepted on local action events.',
+      }
+    }
+  }
+  const fetchMode = getSingleHeader(input.headers, 'sec-fetch-mode')
+  if (fetchMode.present && (!fetchMode.valid || fetchMode.value.trim().toLowerCase() !== 'cors')) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      code: 'forbidden_fetch_metadata',
+      message: 'Browser fetch metadata is not accepted on local action events.',
+    }
+  }
+
+  if (!acceptEventStream(input.headers)) {
+    return {
+      allowed: false,
+      statusCode: 406,
+      code: 'unsupported_accept',
+      message: 'Local action event stream requires Accept: text/event-stream.',
+    }
+  }
+
+  return { allowed: true, reason: 'loopback_action_subscriber' }
 }

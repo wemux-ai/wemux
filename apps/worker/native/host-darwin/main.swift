@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import Darwin
 import CoreImage
 import CoreMedia
 import CoreVideo
@@ -259,6 +260,7 @@ func collectWindowInfo(includeOffscreen: Bool) -> [[String: Any]] {
         }
         var entry: [String: Any] = [
             "windowId": windowId,
+            "pid": pid,
             "appName": appName,
             "title": title,
             "bounds": [
@@ -1141,6 +1143,497 @@ final class CaptureController: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+// MARK: - Window-scoped Accessibility (read snapshot -> single AX action -> re-read)
+
+private typealias AXGetWindowFunction = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+
+private let axGetWindowSymbol: AXGetWindowFunction? = {
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else {
+        return nil
+    }
+    return unsafeBitCast(symbol, to: AXGetWindowFunction.self)
+}()
+
+private func rectFromWindowInfo(_ info: [String: Any]) -> CGRect? {
+    guard let bounds = info["bounds"] as? [String: Any],
+          let x = doubleValue(bounds["x"]), let y = doubleValue(bounds["y"]),
+          let width = doubleValue(bounds["width"]), let height = doubleValue(bounds["height"]),
+          x.isFinite, y.isFinite, width.isFinite, height.isFinite, width > 1, height > 1 else {
+        return nil
+    }
+    return CGRect(x: x, y: y, width: width, height: height)
+}
+
+private func boundsEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 0.5) -> Bool {
+    return abs(a.origin.x - b.origin.x) <= tolerance
+        && abs(a.origin.y - b.origin.y) <= tolerance
+        && abs(a.size.width - b.size.width) <= tolerance
+        && abs(a.size.height - b.size.height) <= tolerance
+}
+
+private func axStringAttribute(_ element: AXUIElement, _ attribute: String) -> String? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success, let value = value else {
+        return nil
+    }
+    if let string = value as? String {
+        return string
+    }
+    return nil
+}
+
+private func axBoolAttribute(_ element: AXUIElement, _ attribute: String) -> Bool? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success, let value = value else {
+        return nil
+    }
+    if let number = value as? NSNumber {
+        return number.boolValue
+    }
+    if let boolValue = value as? Bool {
+        return boolValue
+    }
+    return nil
+}
+
+private func axBounds(_ element: AXUIElement) -> CGRect? {
+    var positionRef: CFTypeRef?
+    var sizeRef: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionRef) == .success,
+          let positionValue = positionRef,
+          AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+          let sizeValue = sizeRef else {
+        return nil
+    }
+    guard CFGetTypeID(positionValue) == AXValueGetTypeID(), CFGetTypeID(sizeValue) == AXValueGetTypeID() else {
+        return nil
+    }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(unsafeBitCast(positionValue, to: AXValue.self), .cgPoint, &point),
+          AXValueGetValue(unsafeBitCast(sizeValue, to: AXValue.self), .cgSize, &size),
+          point.x.isFinite, point.y.isFinite, size.width.isFinite, size.height.isFinite,
+          size.width > 0, size.height > 0 else {
+        return nil
+    }
+    return CGRect(origin: point, size: size)
+}
+
+private func axSubroleText(_ element: AXUIElement) -> String? {
+    axStringTruncated(axStringAttribute(element, kAXSubroleAttribute), 64)
+}
+
+private func isSecureAXField(role: String, subrole: String?) -> Bool {
+    role == "AXSecureTextField" || subrole == "AXSecureTextField"
+}
+
+private func axValueText(_ element: AXUIElement, role: String, subrole: String? = nil) -> (text: String?, truncated: Bool) {
+    // Secure input fields (by role OR subrole) never expose their value through snapshots.
+    if isSecureAXField(role: role, subrole: subrole) {
+        return (nil, false)
+    }
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success, let value = value else {
+        return (nil, false)
+    }
+    let raw: String?
+    if let string = value as? String {
+        raw = string
+    } else if let number = value as? NSNumber {
+        raw = number.stringValue
+    } else {
+        raw = nil
+    }
+    guard let text = raw, !text.isEmpty else {
+        return (nil, false)
+    }
+    if text.count > 400 {
+        return (String(text.prefix(400)), true)
+    }
+    return (text, false)
+}
+
+private func axActionNames(_ element: AXUIElement) -> [String] {
+    var namesRef: CFArray?
+    guard AXUIElementCopyActionNames(element, &namesRef) == .success, let names = namesRef else {
+        return []
+    }
+    var out: [String] = []
+    let count = CFArrayGetCount(names)
+    for index in 0..<count {
+        guard out.count < 24, let raw = CFArrayGetValueAtIndex(names, index) else { continue }
+        let name = unsafeBitCast(raw, to: CFString.self) as String
+        if !name.isEmpty && !out.contains(name) {
+            out.append(String(name.prefix(64)))
+        }
+    }
+    return out
+}
+
+private func axChildren(_ element: AXUIElement) -> [AXUIElement] {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success, let value = value else {
+        return []
+    }
+    guard CFGetTypeID(value) == CFArrayGetTypeID() else {
+        return []
+    }
+    let array = unsafeBitCast(value, to: CFArray.self)
+    let count = min(CFArrayGetCount(array), 200)
+    var children: [AXUIElement] = []
+    children.reserveCapacity(count)
+    for index in 0..<count {
+        guard let raw = CFArrayGetValueAtIndex(array, index) else { continue }
+        children.append(unsafeBitCast(raw, to: AXUIElement.self))
+    }
+    return children
+}
+
+private func axWindowNumber(_ element: AXUIElement) -> CGWindowID? {
+    guard let symbol = axGetWindowSymbol else {
+        return nil
+    }
+    var windowNumber: CGWindowID = 0
+    guard symbol(element, &windowNumber) == .success, windowNumber != 0 else {
+        return nil
+    }
+    return windowNumber
+}
+
+private func axStringTruncated(_ value: String?, _ maxLength: Int) -> String? {
+    guard let value = value else { return nil }
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+        return nil
+    }
+    return String(trimmed.prefix(maxLength))
+}
+
+final class WindowAccessibilityController {
+    struct StoredElement {
+        let ref: String
+        let element: AXUIElement
+        let role: String
+        let subrole: String?
+        let boundsDict: [String: Any]?
+    }
+
+    struct StoredSnapshot {
+        let id: String
+        let windowId: String
+        let pid: Int
+        let appName: String
+        let bundleId: String?
+        let bounds: CGRect
+        let createdAt: Date
+        let maxDepth: Int
+        let maxElements: Int
+        let elements: [StoredElement]
+        let elementDicts: [[String: Any]]
+    }
+
+    private var snapshots: [String: StoredSnapshot] = [:]
+    private let snapshotTtl: TimeInterval = 15
+    private let maxSnapshots = 24
+    private let maxValueChars = 400
+    private let maxTitleChars = 200
+    private let messagingTimeoutSeconds: Float = 0.75
+    private let actionSettleMicroseconds: UInt32 = 120_000
+
+    func invalidateAll() {
+        snapshots.removeAll()
+    }
+
+    private func pruneExpired() {
+        let cutoff = Date().addingTimeInterval(-snapshotTtl)
+        for (id, snapshot) in snapshots where snapshot.createdAt < cutoff {
+            snapshots.removeValue(forKey: id)
+        }
+    }
+
+    private func findLiveWindow(windowId: String) -> (info: [String: Any], pid: Int, bounds: CGRect)? {
+        let windows = collectWindowInfo(includeOffscreen: false)
+        guard let info = windows.first(where: { ($0["windowId"] as? String) == windowId }) else {
+            return nil
+        }
+        guard let pid = intValue(info["pid"]), pid > 0, (info["isOnScreen"] as? Bool) == true, let bounds = rectFromWindowInfo(info) else {
+            return nil
+        }
+        var cleaned = info
+        cleaned.removeValue(forKey: "pid")
+        return (cleaned, pid, bounds)
+    }
+
+    private func axWindowElement(appElement: AXUIElement, windowId: String, liveInfo: [String: Any]) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &value) == .success, let value = value else {
+            return nil
+        }
+        guard CFGetTypeID(value) == CFArrayGetTypeID() else {
+            return nil
+        }
+        let array = unsafeBitCast(value, to: CFArray.self)
+        let count = CFArrayGetCount(array)
+        var candidates: [AXUIElement] = []
+        candidates.reserveCapacity(count)
+        for index in 0..<count {
+            guard let raw = CFArrayGetValueAtIndex(array, index) else { continue }
+            candidates.append(unsafeBitCast(raw, to: AXUIElement.self))
+        }
+        if let targetNumber = CGWindowID(windowId) {
+            for candidate in candidates {
+                if let number = axWindowNumber(candidate), number == targetNumber {
+                    return candidate
+                }
+            }
+        }
+        // Fallback when the private window-number symbol is unavailable: unique title + bounds match.
+        guard let liveBounds = rectFromWindowInfo(liveInfo), let liveTitle = axStringTruncated(liveInfo["title"] as? String, maxTitleChars) else {
+            return nil
+        }
+        var fallbackMatch: AXUIElement?
+        for candidate in candidates {
+            let title = axStringTruncated(axStringAttribute(candidate, kAXTitleAttribute), maxTitleChars) ?? ""
+            guard title == liveTitle, let bounds = axBounds(candidate), boundsEqual(bounds, liveBounds, tolerance: 2) else {
+                continue
+            }
+            if fallbackMatch != nil {
+                return nil // ambiguous window match: fail closed
+            }
+            fallbackMatch = candidate
+        }
+        return fallbackMatch
+    }
+
+    private func captureElements(windowElement: AXUIElement, maxDepth: Int, maxElements: Int) -> (dicts: [[String: Any]], stored: [StoredElement], truncated: Bool) {
+        var dicts: [[String: Any]] = []
+        var stored: [StoredElement] = []
+        var stack: [(element: AXUIElement, depth: Int, parentRef: String?)] = [(windowElement, 0, nil)]
+        var truncated = false
+        while let item = stack.popLast() {
+            if dicts.count >= maxElements {
+                truncated = true
+                break
+            }
+            let ref = "e\(dicts.count)"
+            let role = axStringAttribute(item.element, kAXRoleAttribute) ?? "AXUnknown"
+            let subrole = axSubroleText(item.element)
+            let secureField = isSecureAXField(role: role, subrole: subrole)
+            var entry: [String: Any] = ["ref": ref, "depth": item.depth, "role": String(role.prefix(64))]
+            if let parentRef = item.parentRef {
+                entry["parentRef"] = parentRef
+            }
+            if let subrole = subrole {
+                entry["subrole"] = subrole
+            }
+            if let title = axStringTruncated(axStringAttribute(item.element, kAXTitleAttribute), maxTitleChars) {
+                entry["title"] = title
+            }
+            if let description = axStringTruncated(axStringAttribute(item.element, kAXDescriptionAttribute), maxTitleChars) {
+                entry["description"] = description
+            }
+            if !secureField {
+                let value = axValueText(item.element, role: role, subrole: subrole)
+                if let text = value.text {
+                    entry["value"] = String(text.prefix(maxValueChars))
+                    if value.truncated || text.count > maxValueChars {
+                        entry["valueTruncated"] = true
+                    }
+                }
+            }
+            if let enabled = axBoolAttribute(item.element, kAXEnabledAttribute) {
+                entry["enabled"] = enabled
+            }
+            if let focused = axBoolAttribute(item.element, kAXFocusedAttribute) {
+                entry["focused"] = focused
+            }
+            if let selected = axBoolAttribute(item.element, kAXSelectedAttribute) {
+                entry["selected"] = selected
+            }
+            let bounds = axBounds(item.element)
+            var boundsDict: [String: Any]?
+            if let bounds = bounds {
+                let dict: [String: Any] = [
+                    "x": Double(bounds.origin.x),
+                    "y": Double(bounds.origin.y),
+                    "width": Double(bounds.size.width),
+                    "height": Double(bounds.size.height),
+                ]
+                entry["bounds"] = dict
+                boundsDict = dict
+            }
+            let actions = axActionNames(item.element)
+            if !actions.isEmpty {
+                entry["actions"] = actions
+            }
+            dicts.append(entry)
+            stored.append(StoredElement(ref: ref, element: item.element, role: role, subrole: subrole, boundsDict: boundsDict))
+            if item.depth < maxDepth && !secureField {
+                let children = axChildren(item.element)
+                for child in children.reversed() {
+                    stack.append((child, item.depth + 1, ref))
+                }
+            }
+        }
+        return (dicts, stored, truncated)
+    }
+
+    func read(windowId: String, maxDepth: Int, maxElements: Int) -> (extra: [String: Any]?, error: String?) {
+        guard AXIsProcessTrusted() else {
+            invalidateAll()
+            return (nil, "accessibility_not_trusted")
+        }
+        pruneExpired()
+        guard let live = findLiveWindow(windowId: windowId) else {
+            return (nil, "window_not_found")
+        }
+        let appElement = AXUIElementCreateApplication(pid_t(live.pid))
+        AXUIElementSetMessagingTimeout(appElement, messagingTimeoutSeconds)
+        guard let windowElement = axWindowElement(appElement: appElement, windowId: windowId, liveInfo: live.info) else {
+            return (nil, "window_not_found")
+        }
+        AXUIElementSetMessagingTimeout(windowElement, messagingTimeoutSeconds)
+        let captured = captureElements(windowElement: windowElement, maxDepth: maxDepth, maxElements: maxElements)
+        let snapshotId = UUID().uuidString.lowercased()
+        if snapshots.count >= maxSnapshots, let oldest = snapshots.values.min(by: { $0.createdAt < $1.createdAt }) {
+            snapshots.removeValue(forKey: oldest.id)
+        }
+        let bounds = rectFromWindowInfo(live.info) ?? .zero
+        snapshots[snapshotId] = StoredSnapshot(
+            id: snapshotId,
+            windowId: windowId,
+            pid: live.pid,
+            appName: live.info["appName"] as? String ?? "",
+            bundleId: live.info["bundleId"] as? String,
+            bounds: bounds,
+            createdAt: Date(),
+            maxDepth: maxDepth,
+            maxElements: maxElements,
+            elements: captured.stored,
+            elementDicts: captured.dicts
+        )
+        return ([
+            "window": live.info,
+            "snapshotId": snapshotId,
+            "elements": captured.dicts,
+            "elementCount": captured.dicts.count,
+            "truncated": captured.truncated,
+            "limits": [
+                "maxDepth": maxDepth,
+                "maxElements": maxElements,
+                "maxValueChars": maxValueChars,
+            ],
+        ], nil)
+    }
+
+    func act(windowId: String, snapshotId: String, ref: String, action: String, text: String?) -> (extra: [String: Any]?, error: String?, executed: Bool) {
+        guard AXIsProcessTrusted() else {
+            invalidateAll()
+            return (nil, "accessibility_not_trusted", false)
+        }
+        pruneExpired()
+        // One-shot: consume the snapshot before any validation so the same snapshot/ref can never be replayed.
+        guard let snapshot = snapshots.removeValue(forKey: snapshotId) else {
+            return (nil, "stale_snapshot", false)
+        }
+        guard snapshot.windowId == windowId else {
+            return (nil, "stale_snapshot", false)
+        }
+        guard action == "press" || action == "set_text" else {
+            return (nil, "invalid_arguments", false)
+        }
+        if action == "set_text" && text == nil {
+            return (nil, "invalid_arguments", false)
+        }
+        guard let live = findLiveWindow(windowId: windowId) else {
+            return (nil, "target_changed", false)
+        }
+        let liveAppName = live.info["appName"] as? String ?? ""
+        let liveBundleId = live.info["bundleId"] as? String
+        guard live.pid == snapshot.pid,
+              boundsEqual(live.bounds, snapshot.bounds),
+              liveAppName == snapshot.appName,
+              (liveBundleId ?? "") == (snapshot.bundleId ?? "") else {
+            return (nil, "target_changed", false)
+        }
+        guard let target = snapshot.elements.first(where: { $0.ref == ref }) else {
+            return (nil, "stale_snapshot", false)
+        }
+        // The element must still be the same kind of live element before the single action:
+        // both role and subrole must match, including a normal field that became AXSecureTextField.
+        guard let liveRole = axStringAttribute(target.element, kAXRoleAttribute), liveRole == target.role else {
+            return (nil, "target_changed", false)
+        }
+        let liveSubrole = axSubroleText(target.element)
+        guard (liveSubrole ?? "") == (target.subrole ?? "") else {
+            return (nil, "target_changed", false)
+        }
+        if isSecureAXField(role: liveRole, subrole: liveSubrole) {
+            return (nil, "element_action_unsupported", false)
+        }
+        if let enabled = axBoolAttribute(target.element, kAXEnabledAttribute), enabled == false {
+            return (nil, "element_action_unsupported", false)
+        }
+        let appElement = AXUIElementCreateApplication(pid_t(live.pid))
+        AXUIElementSetMessagingTimeout(appElement, messagingTimeoutSeconds)
+        AXUIElementSetMessagingTimeout(target.element, messagingTimeoutSeconds)
+
+        if action == "press" {
+            guard axActionNames(target.element).contains("AXPress") else {
+                return (nil, "element_action_unsupported", false)
+            }
+            let result = AXUIElementPerformAction(target.element, kAXPressAction as CFString)
+            guard result == .success else {
+                return (nil, result == .actionUnsupported || result == .attributeUnsupported ? "element_action_unsupported" : "action_failed", false)
+            }
+        } else {
+            let writableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"]
+            guard writableRoles.contains(target.role), let textValue = text else {
+                return (nil, "element_action_unsupported", false)
+            }
+            let result = AXUIElementSetAttributeValue(target.element, kAXValueAttribute as CFString, textValue as CFString)
+            guard result == .success else {
+                return (nil, result == .actionUnsupported || result == .attributeUnsupported || result == .illegalArgument ? "element_action_unsupported" : "action_failed", false)
+            }
+        }
+
+        // Give the app a short, bounded moment to settle, then re-read the same window for verification.
+        usleep(actionSettleMicroseconds)
+        guard AXIsProcessTrusted() else {
+            invalidateAll()
+            return (["executed": true], "accessibility_not_trusted", true)
+        }
+        guard let afterLive = findLiveWindow(windowId: windowId),
+              afterLive.pid == snapshot.pid,
+              boundsEqual(afterLive.bounds, snapshot.bounds),
+              (afterLive.info["appName"] as? String ?? "") == snapshot.appName,
+              ((afterLive.info["bundleId"] as? String) ?? "") == (snapshot.bundleId ?? "") else {
+            return (["executed": true], "target_changed", true)
+        }
+        let afterApp = AXUIElementCreateApplication(pid_t(afterLive.pid))
+        AXUIElementSetMessagingTimeout(afterApp, messagingTimeoutSeconds)
+        guard let afterWindowElement = axWindowElement(appElement: afterApp, windowId: windowId, liveInfo: afterLive.info) else {
+            return (["executed": true], "target_changed", true)
+        }
+        AXUIElementSetMessagingTimeout(afterWindowElement, messagingTimeoutSeconds)
+        let after = captureElements(windowElement: afterWindowElement, maxDepth: snapshot.maxDepth, maxElements: snapshot.maxElements)
+        var elementOut: [String: Any] = ["ref": target.ref, "role": target.role]
+        if let boundsDict = target.boundsDict {
+            elementOut["bounds"] = boundsDict
+        }
+        return ([
+            "window": afterLive.info,
+            "snapshotId": snapshotId,
+            "ref": ref,
+            "action": action,
+            "element": elementOut,
+            "executed": true,
+            "before": ["elements": snapshot.elementDicts],
+            "after": ["elements": after.dicts],
+        ], nil, true)
+    }
+}
+
 let token = ProcessInfo.processInfo.environment["WEMUX_HOST_NATIVE_TOKEN"] ?? ""
 if token.isEmpty {
     FileHandle.standardError.write(Data("WEMUX_HOST_NATIVE_TOKEN is required\n".utf8))
@@ -1149,6 +1642,7 @@ if token.isEmpty {
 
 let writer = JsonLineWriter()
 let injector = InputInjector()
+let windowAX = WindowAccessibilityController()
 let capture = CaptureController(writer: writer)
 let commandQueue = DispatchQueue(label: "wemux.host.command")
 
@@ -1201,6 +1695,42 @@ func handleCommand(_ type: String, _ command: [String: Any], _ requestId: Any?) 
         let snapshot = activeWindowSnapshot()
         respond(requestId, ok: true, extra: ["window": snapshot.window, "app": snapshot.app])
 
+    case "readWindowAX":
+        let windowId = command["windowId"] as? String ?? ""
+        let maxDepth = max(0, min(12, intValue(command["maxDepth"]) ?? 8))
+        let maxElements = max(1, min(400, intValue(command["maxElements"]) ?? 250))
+        if windowId.isEmpty {
+            respond(requestId, ok: false, error: "invalid_arguments")
+        } else {
+            let result = windowAX.read(windowId: windowId, maxDepth: maxDepth, maxElements: maxElements)
+            if let error = result.error {
+                respond(requestId, ok: false, error: error)
+            } else {
+                respond(requestId, ok: true, extra: result.extra ?? [:])
+            }
+        }
+
+    case "actWindowAX":
+        let windowId = command["windowId"] as? String ?? ""
+        let snapshotId = command["snapshotId"] as? String ?? ""
+        let ref = command["ref"] as? String ?? ""
+        let action = command["action"] as? String ?? ""
+        let text = command["text"] as? String
+        if windowId.isEmpty || snapshotId.isEmpty || ref.isEmpty {
+            respond(requestId, ok: false, error: "invalid_arguments")
+        } else {
+            let result = windowAX.act(windowId: windowId, snapshotId: snapshotId, ref: ref, action: action, text: text)
+            if let error = result.error {
+                var extra: [String: Any] = result.extra ?? [:]
+                if result.executed {
+                    extra["executed"] = true
+                }
+                respond(requestId, ok: false, extra: extra, error: error)
+            } else {
+                respond(requestId, ok: true, extra: result.extra ?? [:])
+            }
+        }
+
     case "startCapture":
         let parsedConfig = CaptureConfig.parse(command["config"])
         let requestedDisplayId = command["displayId"] as? String
@@ -1236,11 +1766,13 @@ func handleCommand(_ type: String, _ command: [String: Any], _ requestId: Any?) 
 
     case "releaseAllInput":
         injector.releaseAll()
+        windowAX.invalidateAll()
         respond(requestId, ok: true)
 
     case "stop":
         capture.stop()
         injector.releaseAll()
+        windowAX.invalidateAll()
         respond(requestId, ok: true)
 
     default:
@@ -1277,5 +1809,6 @@ while let line = readLine() {
 commandQueue.sync {
     capture.stop()
     injector.releaseAll()
+    windowAX.invalidateAll()
 }
 exit(0)

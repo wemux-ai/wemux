@@ -64,7 +64,7 @@ export const handleComputerMessage = (
     }
     applyHostApprovalUpdated(message.approvalStatus, message.accessPolicy)
     if (message.approvalStatus === 'revoked' || message.approvalStatus === 'rejected') {
-      clearHostComputerRuntime()
+      clearHostComputerRuntime(message.approvalStatus === 'revoked' ? 'approval_revoked' : 'approval_rejected')
     }
     params.setConfig(loadWorkerConfig())
     params.syncRuntimeState()
