@@ -52,6 +52,7 @@ module.exports = {
     'src/desktop-web-target.mjs',
     'src/desktop-updater.mjs',
     'src/desktop-app-behavior.mjs',
+    'src/desktop-quit-guard.mjs',
     'src/local-node-control.mjs',
     'src/local-worker.mjs',
     'src/computer-host.mjs',
