@@ -123,6 +123,9 @@ jobs:
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
 
+      - name: Desktop overlay tests
+        run: node --test apps/desktop/src/overlays/*.test.mjs
+
       - name: Host remote spike tests (desktop dev prototype)
         run: node --test apps/desktop/src/host-remote/*.test.mjs
 
