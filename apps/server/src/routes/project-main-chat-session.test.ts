@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AppState, MainChatSession } from '@shared/types'
 import {
+  coalesceEnsureDefaultChatSession,
   createCustomAgentChatSession,
   createMainChatSession,
   resolveNewCustomAgentChatSessionDefaults,
@@ -288,4 +289,48 @@ test('ensureDefaultCustomAgentChatSession creates once when agent has no session
   assert.equal(second.created, false)
   assert.equal(second.session.id, first.session.id)
   assert.equal(second.state.mainChatSessions.length, 1)
+})
+
+test('coalesceEnsureDefaultChatSession runs one ensure per Bot and reuses its in-flight result', async () => {
+  const inFlight = new Map<string, Promise<{ sessionId: string }>>()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let calls = 0
+  const ensure = async () => {
+    calls += 1
+    await gate
+    return { sessionId: 'session-only' }
+  }
+
+  const first = coalesceEnsureDefaultChatSession(inFlight, 'user-1:agent-1', ensure)
+  const second = coalesceEnsureDefaultChatSession(inFlight, 'user-1:agent-1', ensure)
+  const otherBot = coalesceEnsureDefaultChatSession(inFlight, 'user-1:agent-2', async () => ({ sessionId: 'session-other' }))
+  assert.equal(calls, 1)
+  release()
+
+  const [firstResult, secondResult, otherResult] = await Promise.all([first, second, otherBot])
+  assert.equal(calls, 1)
+  assert.equal(firstResult, secondResult)
+  assert.equal(firstResult.sessionId, 'session-only')
+  assert.equal(otherResult.sessionId, 'session-other')
+  assert.equal(inFlight.size, 0)
+})
+
+test('coalesceEnsureDefaultChatSession clears a failed ensure so a later retry can run', async () => {
+  const inFlight = new Map<string, Promise<{ sessionId: string }>>()
+  let calls = 0
+  const failed = coalesceEnsureDefaultChatSession(inFlight, 'user-1:agent-1', async () => {
+    calls += 1
+    throw new Error('model unavailable')
+  })
+  await assert.rejects(failed, /model unavailable/)
+  assert.equal(inFlight.size, 0)
+
+  const retried = await coalesceEnsureDefaultChatSession(inFlight, 'user-1:agent-1', async () => {
+    calls += 1
+    return { sessionId: 'session-retry' }
+  })
+  assert.equal(calls, 2)
+  assert.equal(retried.sessionId, 'session-retry')
+  assert.equal(inFlight.size, 0)
 })

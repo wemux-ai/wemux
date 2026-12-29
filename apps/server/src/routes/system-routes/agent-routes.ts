@@ -1,4 +1,5 @@
 import type { Hono, MiddlewareHandler } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { basename } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
@@ -31,7 +32,7 @@ import {
   streamMainChatResponse,
   validateMainChatModel,
 } from '../project-main-chat'
-import { ensureDefaultCustomAgentChatSession, resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
+import { coalesceEnsureDefaultChatSession, ensureDefaultCustomAgentChatSession, resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
 import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import {
   findConflictingAgentName,
@@ -57,6 +58,14 @@ const readAgentInboxScope = (value?: string): InboxQueryScope => (
 )
 
 export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHandler) => {
+  const defaultChatSessionEnsureInFlight = new Map<string, Promise<{
+    ok: true
+    payload: Awaited<ReturnType<typeof withState>>
+  } | {
+    ok: false
+    status: ContentfulStatusCode
+    message: string
+  }>>()
   const mainChatSessionCreateSchema = z.object({
     title: z.string().trim().optional(),
     executorId: z.string().trim().optional(),
@@ -835,58 +844,74 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
       return c.json({ message: 'Bot 不存在。' }, 404)
     }
 
-    const state = ensureMainChatState(loadState(), userId)
-    const existing = pickDefaultMainChatSessionForAgent(state.mainChatSessions, id)
-    if (existing) {
-      const ensured = ensureDefaultCustomAgentChatSession({
-        state,
-        agentId: id,
-        ownerUserId: userId,
-        preferLocalExecution: payload.preferLocalExecution,
-      })
-      return c.json(await withState(ensured.state, '已打开默认会话。', userId))
-    }
+    const outcome = await coalesceEnsureDefaultChatSession(
+      defaultChatSessionEnsureInFlight,
+      `${userId}:${id}`,
+      async () => {
+        const state = ensureMainChatState(loadState(), userId)
+        const existing = pickDefaultMainChatSessionForAgent(state.mainChatSessions, id)
+        if (existing) {
+          const ensured = ensureDefaultCustomAgentChatSession({
+            state,
+            agentId: id,
+            ownerUserId: userId,
+            preferLocalExecution: payload.preferLocalExecution,
+          })
+          return {
+            ok: true as const,
+            payload: await withState(ensured.state, '已打开默认会话。', userId),
+          }
+        }
 
-    const defaults = resolveNewCustomAgentChatSessionDefaults({
-      sessions: state.mainChatSessions,
-      selectedSessionId: state.selectedMainChatSessionId,
-      customAgentId: id,
-      preferLocalExecution: payload.preferLocalExecution,
-      preferredLocalExecutorId: payload.executorId,
-    })
-    const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
-    if (requestedExecutorId && payload.executorId?.trim()) {
-      const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
-      if (!visibleExecutorIds.has(requestedExecutorId)) {
-        return c.json({ message: '执行节点不可见或无权限访问。' }, 403)
-      }
-    }
+        const defaults = resolveNewCustomAgentChatSessionDefaults({
+          sessions: state.mainChatSessions,
+          selectedSessionId: state.selectedMainChatSessionId,
+          customAgentId: id,
+          preferLocalExecution: payload.preferLocalExecution,
+          preferredLocalExecutorId: payload.executorId,
+        })
+        const requestedExecutorId = payload.executorId?.trim() || defaults.executorId
+        if (requestedExecutorId && payload.executorId?.trim()) {
+          const visibleExecutorIds = new Set(listVisibleExecutorsForUser(userId).map((executor) => executor.executorId))
+          if (!visibleExecutorIds.has(requestedExecutorId)) {
+            return { ok: false as const, status: 403 as const, message: '执行节点不可见或无权限访问。' }
+          }
+        }
 
-    const requestedExecutionModel = payload.executionModel?.trim() || defaults.executionModel
-    const ensured = ensureDefaultCustomAgentChatSession({
-      state,
-      agentId: id,
-      ownerUserId: userId,
-      title: payload.title?.trim() || '新会话',
-      executorId: requestedExecutorId,
-      executionModel: requestedExecutionModel,
-      workspaceId: payload.workspaceId?.trim() || undefined,
-      preferLocalExecution: payload.preferLocalExecution,
-    })
-    const modelCheck = await validateMainChatModel(userId, ensured.session, requestedExecutionModel)
-    if (!modelCheck.ok) {
-      return c.json({ message: modelCheck.message }, modelCheck.status)
-    }
+        const requestedExecutionModel = payload.executionModel?.trim() || defaults.executionModel
+        const ensured = ensureDefaultCustomAgentChatSession({
+          state,
+          agentId: id,
+          ownerUserId: userId,
+          title: payload.title?.trim() || '新会话',
+          executorId: requestedExecutorId,
+          executionModel: requestedExecutionModel,
+          workspaceId: payload.workspaceId?.trim() || undefined,
+          preferLocalExecution: payload.preferLocalExecution,
+        })
+        const modelCheck = await validateMainChatModel(userId, ensured.session, requestedExecutionModel)
+        if (!modelCheck.ok) {
+          return { ok: false as const, status: modelCheck.status, message: modelCheck.message }
+        }
 
-    if (ensured.created) {
-      touchAgentWorkdirSession(id, ensured.session.id)
-    }
+        if (ensured.created) {
+          touchAgentWorkdirSession(id, ensured.session.id)
+        }
 
-    return c.json(await withState(
-      ensured.state,
-      ensured.created ? '已创建默认会话。' : '已打开默认会话。',
-      userId,
-    ))
+        return {
+          ok: true as const,
+          payload: await withState(
+            ensured.state,
+            ensured.created ? '已创建默认会话。' : '已打开默认会话。',
+            userId,
+          ),
+        }
+      },
+    )
+    if (!outcome.ok) {
+      return c.json({ message: outcome.message }, outcome.status)
+    }
+    return c.json(outcome.payload)
   })
 
   app.post('/api/agents/:id/chat/sessions', requireAuth, async (c) => {

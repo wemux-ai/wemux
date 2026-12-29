@@ -4,7 +4,7 @@
  * [POS]: Direct Agent and workspace group conversations; task assignment remains Agent-only.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { setMobileBottomNavHidden, setMobileSiteHeaderHidden } from '../../lib/mobile-bottom-nav'
@@ -56,6 +56,10 @@ export function ChatRoutePage() {
   const dmState = useDmChatState({ language })
   const persistedGroupChatPreferences = readWorkspaceGroupChatPreferences()
   const [mobileView, setMobileView] = useState<'list' | 'detail'>('list')
+  // An explicit ?agentId=/?sessionId= link is authoritative for the first Bot sync pass.
+  // Multiplying the generic agent sync on that same commit raced legacy ?sessionId= selection
+  // and could bounce the user back to the default session.
+  const explicitRouteTargetPendingRef = useRef(false)
   const [selectedTarget, setSelectedTarget] = useState<{ kind: 'agent' | 'group' | 'dm'; id: string }>({
     kind: persistedGroupChatPreferences.selectedTarget?.kind || 'agent',
     id: persistedGroupChatPreferences.selectedTarget?.id || controller.selectedChatAgent?.id || '',
@@ -123,6 +127,7 @@ export function ChatRoutePage() {
         : undefined
       const targetAgentId = agentId || targetSession?.customAgentId?.trim() || ''
       if (targetAgentId) {
+        explicitRouteTargetPendingRef.current = true
         setSelectedAgentId(targetAgentId)
         setSelectedTarget({ kind: 'agent', id: targetAgentId })
       }
@@ -256,6 +261,10 @@ export function ChatRoutePage() {
 
   useEffect(() => {
     if (selectedTarget.kind !== 'agent' || !resolvedAgentTargetId) return
+    if (explicitRouteTargetPendingRef.current) {
+      explicitRouteTargetPendingRef.current = false
+      return
+    }
 
     if (selectedTarget.id !== resolvedAgentTargetId) {
       setSelectedTarget({ kind: 'agent', id: resolvedAgentTargetId })
