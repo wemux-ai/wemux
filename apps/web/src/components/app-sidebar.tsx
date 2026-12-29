@@ -1,3 +1,8 @@
+// [INPUT]: Authenticated app state, agents/executors/workspaces data, route location and sidebar collapse state.
+// [OUTPUT]: Desktop/mobile sidebar (expanded panel or AppSidebarRail) with navigation destinations, workspace/project sections, Bot chats and footer account/tools.
+// [POS]: Primary application sidebar; passes work items and low-frequency system items to AppSidebarRail.
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import { getProjectColor } from "@shared/project-color"
 import { sortProjectsByDisplayOrder } from "@shared/project-workspace-order"
@@ -10,9 +15,9 @@ import {
   Cloud,
   Cpu,
   FileText,
+  Gauge,
   Inbox,
-  LayoutDashboard,
-  LayoutGrid,
+  Layers,
   MessageSquare,
   Orbit,
   PencilLine,
@@ -23,6 +28,7 @@ import {
   Search,
   Settings,
   Workflow,
+  type LucideIcon,
 } from "lucide-react"
 import { lazy, Suspense, type DragEventHandler, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -94,7 +100,7 @@ const ProjectEditDialog = lazy(() => import("./project-edit-dialog").then((modul
 
 type SidebarNavigationItem = {
   label: string
-  icon: typeof LayoutDashboard
+  icon: LucideIcon
   path: string
   badgeCount?: number
   dot?: boolean
@@ -169,7 +175,7 @@ function SidebarPanelLink({
   onClick,
 }: {
   currentPath: string
-  icon: typeof LayoutDashboard
+  icon: LucideIcon
   badgeCount?: number
   dot?: boolean
   isAlpha?: boolean
@@ -635,8 +641,8 @@ export function AppSidebar() {
   })
 
   const workItems: SidebarNavigationItem[] = [
-    { label: t("nav.dashboard"), icon: LayoutDashboard, path: "/dashboard" },
-    { label: t("nav.workspaces"), icon: LayoutGrid, path: "/workspaces" },
+    { label: t("nav.dashboard"), icon: Gauge, path: "/dashboard" },
+    { label: t("nav.workspaces"), icon: Layers, path: "/workspaces" },
     { label: t("nav.drive"), icon: Cloud, path: "/drive" },
     ...(experimentalSettings.meetingListening
       ? [{ label: t("nav.meetingRecords"), icon: Radio, path: "/meeting-records" }]
@@ -658,7 +664,7 @@ export function AppSidebar() {
   ]
   const systemItems: Array<{
     label: string
-    icon: typeof LayoutDashboard
+    icon: LucideIcon
     path: string
     isAlpha?: boolean
     meta?: ReactNode

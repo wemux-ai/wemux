@@ -1,8 +1,14 @@
+// [INPUT]: Current collaboration workspace, signed-in user, available workspaces and switcher callbacks.
+// [OUTPUT]: Workspace/organisation switcher; in the Mac rail the collapsed trigger renders a deterministic colored identity tile, with org switching, creation and management still in the menu.
+// [POS]: Shared workspace menu consumed by AppSidebar (expanded/mobile) and AppSidebarRail (collapsed).
+// [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
 import { Check, ChevronsUpDown, Plus, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import type { User } from '../lib/auth-context'
 import { type CollaborationWorkspace, resolveMediaUrl } from '../lib/api'
 import { cn } from '../lib/utils'
+import { getWorkspaceTileTheme } from '../lib/workspace-tile-theme'
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar'
 import { Button } from './ui/button'
 import {
@@ -60,8 +66,10 @@ export function AppSidebarWorkspaceSwitcher({
   const title = currentWorkspace?.name || `${user?.name || '我的'} 的组织`
   const currentWorkspaceMeta = currentWorkspace?.description?.trim() || DEFAULT_ORG_META
   const showDefaultBadge = currentWorkspaceMeta === DEFAULT_ORG_META
-  const triggerAvatarSize = compact ? 28 : (railCompact && collapsed ? 24 : 22)
-  const itemAvatarSize = compact ? 36 : 22
+  const isRailTile = railCompact && collapsed && !compact
+  const usesColorIdentityTile = railCompact && !compact
+  const triggerAvatarSize = compact ? 28 : (isRailTile ? 28 : 22)
+  const itemAvatarSize = compact ? 36 : (usesColorIdentityTile ? 28 : 22)
 
   const handleCreateWorkspace = async () => {
     const normalizedName = draftName.trim()
@@ -89,26 +97,37 @@ export function AppSidebarWorkspaceSwitcher({
               "text-zinc-100 transition-colors hover:bg-zinc-900/60 data-[state=open]:bg-zinc-900/60 data-[state=open]:text-zinc-50",
               collapsed
                 ? railCompact
-                  ? "h-9 w-9 justify-center rounded-xl px-0"
+                  ? "h-9 w-9 justify-center rounded-xl border-0 px-0 text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 aria-expanded:bg-white/[0.07] aria-expanded:text-zinc-100 data-[state=open]:bg-white/[0.07] data-[state=open]:text-zinc-100"
                   : "h-10 w-10 justify-center rounded-xl px-0"
                 : compact
                   ? "h-11 w-full justify-start gap-2.5 rounded-xl px-2 text-left"
                   : "h-8 w-full justify-start gap-1.5 rounded-md px-1 text-left",
             )}
             title={title}
+            aria-label={collapsed ? `切换组织：${title}` : undefined}
             data-testid="sidebar-workspace-switcher"
+            data-active-tile={isRailTile ? 'true' : 'false'}
           >
             <Avatar
               className={cn(
-                "shrink-0 border border-zinc-800 bg-zinc-900",
-                compact ? "rounded-lg" : "rounded-md",
+                "shrink-0 bg-zinc-900",
+                compact
+                  ? "rounded-lg border border-zinc-800"
+                  : isRailTile
+                    ? "rounded-[9px] border border-white/15 shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+                    : "rounded-md border border-zinc-800",
               )}
               style={{ width: triggerAvatarSize, height: triggerAvatarSize }}
             >
               <AvatarImage src={resolveMediaUrl(currentWorkspace?.avatarUrl)} />
               <AvatarFallback className={cn(
-                "bg-zinc-900 font-semibold text-zinc-100",
-                compact ? "rounded-lg text-[11px]" : "rounded-md text-[10px]",
+                compact ? "rounded-lg text-[11px] font-semibold" : "rounded-md text-[10px]",
+                isRailTile
+                  ? cn(
+                      "bg-gradient-to-br text-[11px] font-bold tracking-[-0.02em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] [text-shadow:0_1px_1px_rgba(0,0,0,0.35)]",
+                      getWorkspaceTileTheme(title),
+                    )
+                  : "bg-zinc-900 font-semibold text-zinc-100",
               )}>
                 {getWorkspaceInitials(currentWorkspace?.name || user?.name || 'WS')}
               </AvatarFallback>
@@ -159,15 +178,24 @@ export function AppSidebarWorkspaceSwitcher({
               >
                 <Avatar
                   className={cn(
-                    "shrink-0 border border-zinc-800 bg-zinc-950",
-                    compact ? "rounded-xl" : "rounded-md",
+                    "shrink-0 bg-zinc-950",
+                    compact
+                      ? "rounded-xl border border-zinc-800"
+                      : usesColorIdentityTile
+                        ? "rounded-[9px] border border-white/15"
+                        : "rounded-md border border-zinc-800",
                   )}
                   style={{ width: itemAvatarSize, height: itemAvatarSize }}
                 >
                   <AvatarImage src={resolveMediaUrl(workspace.avatarUrl)} />
                   <AvatarFallback className={cn(
-                    "bg-zinc-900 font-semibold text-zinc-100",
-                    compact ? "rounded-xl text-[11px]" : "rounded-md text-[10px]",
+                    compact ? "rounded-xl text-[11px] font-semibold text-zinc-100" : "rounded-md text-[10px]",
+                    usesColorIdentityTile
+                      ? cn(
+                          "bg-gradient-to-br text-[11px] font-bold tracking-[-0.02em] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] [text-shadow:0_1px_1px_rgba(0,0,0,0.35)]",
+                          getWorkspaceTileTheme(workspace.name),
+                        )
+                      : "bg-zinc-900 font-semibold text-zinc-100",
                   )}>
                     {getWorkspaceInitials(workspace.name)}
                   </AvatarFallback>
