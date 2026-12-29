@@ -33,6 +33,7 @@ import { cn } from '../lib/utils'
 import { Card } from '../components/ui/card'
 import { SidebarInset, SidebarPanel, SidebarProvider, useSidebar } from '../components/ui/sidebar'
 import { AppSidebar } from '../components/app-sidebar'
+import { AppTitlebarChrome } from '../components/app-titlebar-chrome'
 import { SiteHeader } from '../components/site-header'
 import { ThemeProvider, useTheme } from '../components/theme-provider'
 import { PersistentWorkspaceTerminalProvider } from '../components/workspaces/persistent-workspace-terminal'
@@ -221,34 +222,37 @@ function AppShellFrame() {
 
   return (
     <>
-      <SidebarPanel>
-        <AppSidebar />
-      </SidebarPanel>
-      <SidebarInset>
-        <div
-          data-route={routeName}
-          className={cn(
-            "wemux-app-frame flex h-full min-h-0 w-full flex-col text-zinc-100",
-            isMacNative ? "bg-transparent" : "bg-black",
-            isMobile && "pt-[env(safe-area-inset-top)]",
-          )}
-        >
-          <SiteHeader />
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        {!isMobile ? <AppTitlebarChrome /> : null}
+        <SidebarPanel>
+          <AppSidebar />
+        </SidebarPanel>
+        <SidebarInset>
           <div
+            data-route={routeName}
             className={cn(
-              "wemux-app-content flex flex-1 min-h-0 flex-col",
-              isDesktopShell
-                ? "overflow-hidden"
-                : "bg-black",
-              isMobile && !mobileBottomNavHidden && "pb-[var(--mobile-bottom-nav-offset)]",
+              "wemux-app-frame flex h-full min-h-0 w-full flex-col text-zinc-100",
+              isMacNative ? "bg-transparent" : "bg-black",
+              isMobile && "pt-[env(safe-area-inset-top)]",
             )}
           >
-            <div className="flex flex-1 min-h-0 flex-col overflow-auto">
-              <Outlet />
+            <SiteHeader />
+            <div
+              className={cn(
+                "wemux-app-content flex flex-1 min-h-0 flex-col",
+                isDesktopShell
+                  ? "overflow-hidden"
+                  : "bg-black",
+                isMobile && !mobileBottomNavHidden && "pb-[var(--mobile-bottom-nav-offset)]",
+              )}
+            >
+              <div className="flex flex-1 min-h-0 flex-col overflow-auto">
+                <Outlet />
+              </div>
             </div>
           </div>
-        </div>
-      </SidebarInset>
+        </SidebarInset>
+      </div>
       {isMobile ? <MobileBottomNav /> : null}
       <RealtimeNotifierBridge />
       <DesktopLocalNodeAutoEnroll />

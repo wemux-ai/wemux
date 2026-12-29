@@ -1,5 +1,5 @@
 // [INPUT]: Authenticated app state, agents/executors/workspaces data, route location and sidebar collapse state.
-// [OUTPUT]: Desktop/mobile sidebar (expanded panel or AppSidebarRail) with navigation destinations, workspace/project sections, Bot chats and footer account/tools.
+// [OUTPUT]: Desktop/mobile sidebar (expanded panel and AppSidebarRail) with navigation destinations, workspace/project sections, Bot chats and footer account/tools.
 // [POS]: Primary application sidebar; passes work items and low-frequency system items to AppSidebarRail.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -10,7 +10,6 @@ import { resolvePrimaryAgentId } from '../lib/custom-agent/primary'
 import {
   BarChart3,
   BrainCircuit,
-  ChevronLeft,
   Clock3,
   Cloud,
   Cpu,
@@ -40,9 +39,9 @@ import { api, resolveMediaUrl, type AgentRecord, type CollaborationWorkspace } f
 import type { ExecutorRecord } from "@shared/types"
 import { useApp } from "../lib/app-provider"
 import { useInbox } from "../lib/inbox-provider"
-import { AppHistoryNav } from "./app-history-nav"
 import { AppSidebarRail, SidebarHelpMenu } from "./app-sidebar-rail"
 import { getSidebarRailLayout } from "./app-sidebar-rail-layout"
+import { getExpandedSidebarHeaderPaddingLeftPx } from "./app-titlebar-layout"
 import {
   mergeProjectSectionOrder,
   reorderProjectIds,
@@ -565,7 +564,7 @@ export function AppSidebar() {
   const { user, logout } = useAuth()
   const experimentalSettings = useExperimentalSettings()
   const { state, selectedProjectId, setSelectedProjectId, setState, busy, runMutation } = useApp()
-  const { collapsed, setCollapsed, isMobile, mobileOpen, setMobileOpen } = useSidebar()
+  const { collapsed, isMobile, mobileOpen, setMobileOpen } = useSidebar()
   const isMacNative = !isMobile && isMacNativeClient()
   const workspaceSessionUnreadState = useWorkspaceSessionUnreadSnapshot()
   const { badgeCount: inboxUnreadGroups } = useInbox()
@@ -1267,7 +1266,8 @@ export function AppSidebar() {
     setMobileOpen(false)
   }
 
-  const showExpandedPanel = isMobile || !collapsed
+  const railLayout = getSidebarRailLayout(isMacNative)
+  const desktopSidebarWidthPx = collapsed ? railLayout.widthPx : sidebarWidth
 
   return (
     <>
@@ -1280,54 +1280,53 @@ export function AppSidebar() {
         />
       ) : null}
       <aside
+        id="app-sidebar"
+        data-testid="app-sidebar"
         className={cn(
           "wemux-shell-sidebar text-zinc-100",
           isMobile
-            ? "fixed inset-y-0 left-0 z-40 flex w-[min(88vw,17.6rem)] max-w-[17.6rem] translate-x-0 border-r border-transparent bg-transparent shadow-2xl shadow-black/40 transition-transform duration-200 ease-out"
-            : isMacNative
-              ? "relative flex h-full shrink-0 bg-transparent transition-[width] duration-300"
-              : "relative flex h-full shrink-0 bg-transparent shadow-none transition-[width] duration-300",
+            ? "fixed inset-y-0 left-0 z-40 flex w-[min(88vw,17.6rem)] max-w-[17.6rem] translate-x-0 overflow-hidden border-r border-transparent bg-transparent shadow-2xl shadow-black/40 transition-transform duration-200 ease-out motion-reduce:transition-none"
+            : "relative flex h-full shrink-0 overflow-hidden bg-transparent transition-[width,min-width,max-width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           isResizing && !isMobile && "duration-0",
-          !isMobile && (collapsed
-            ? getSidebarRailLayout(isMacNative).asideClassName
-            : "w-[17.6rem] min-w-[17.6rem] max-w-[17.6rem]"),
           isMobile && !mobileOpen && "-translate-x-full"
         )}
         style={
-          !isMobile && !collapsed
-            ? { width: `${sidebarWidth}px`, minWidth: `${sidebarWidth}px`, maxWidth: `${sidebarWidth}px` }
+          !isMobile
+            ? { width: `${desktopSidebarWidthPx}px`, minWidth: `${desktopSidebarWidthPx}px`, maxWidth: `${desktopSidebarWidthPx}px` }
             : undefined
         }
       >
-      <div className="flex w-full pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
-        {showExpandedPanel ? (
-          <div className="flex min-w-0 flex-1 flex-col bg-transparent">
+      <div
+        className={cn(
+          "flex h-full pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]",
+          isMobile ? "w-full" : "relative w-full overflow-hidden",
+        )}
+      >
+        <div
+            className={cn(
+              "flex h-full flex-col bg-transparent",
+              isMobile
+                ? "min-w-0 flex-1"
+                : "shrink-0 overflow-hidden transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              !isMobile && collapsed && "pointer-events-none opacity-0",
+            )}
+            style={!isMobile ? { width: `${sidebarWidth}px`, minWidth: `${sidebarWidth}px` } : undefined}
+            aria-hidden={!isMobile && collapsed ? true : undefined}
+          >
             <div
               data-native-drag-region={isMacNative ? 'deep' : undefined}
               className={cn(
                 "flex items-center",
                 isMacNative
-                  ? "h-10 bg-transparent pl-[76px] pr-2"
+                  ? "h-10 bg-transparent pr-2"
                   : isMobile
                     ? "h-10 bg-transparent px-3"
-                    : "h-10 bg-transparent px-2",
+                    : "h-10 bg-transparent pr-2",
               )}
+              style={!isMobile ? { paddingLeft: getExpandedSidebarHeaderPaddingLeftPx(isMacNative) } : undefined}
             >
               {isMacNative ? (
-                <>
-                  <AppHistoryNav />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    title={t('sidebar.collapseSidebar')}
-                    onClick={() => setCollapsed(true)}
-                    className="ml-auto h-8 w-8 shrink-0 rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
-                  >
-                    <ChevronLeft size={15} />
-                    <span className="sr-only">{t('sidebar.collapseSidebar')}</span>
-                  </Button>
-                </>
+                <div className="h-10 w-full" aria-hidden="true" />
               ) : (
                 <div className="flex w-full items-center gap-1.5">
                   <div className="min-w-0 flex-1">
@@ -1342,31 +1341,18 @@ export function AppSidebar() {
                     />
                   </div>
                   {!isMobile ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={requestGlobalSearchOpen}
-                        data-testid="sidebar-global-search"
-                        title={language === 'zh' ? '搜索全部内容' : 'Search everything'}
-                        className="h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
-                      >
-                        <Search size={16} />
-                        <span className="sr-only">{language === 'zh' ? '搜索' : 'Search'}</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        title={t('sidebar.collapseSidebar')}
-                        onClick={() => setCollapsed(true)}
-                        className="h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
-                      >
-                        <ChevronLeft size={16} />
-                        <span className="sr-only">{t('sidebar.collapseSidebar')}</span>
-                      </Button>
-                    </>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={requestGlobalSearchOpen}
+                      data-testid="sidebar-global-search"
+                      title={language === 'zh' ? '搜索全部内容' : 'Search everything'}
+                      className="h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
+                    >
+                      <Search size={16} />
+                      <span className="sr-only">{language === 'zh' ? '搜索' : 'Search'}</span>
+                    </Button>
                   ) : null}
                 </div>
               )}
@@ -1848,25 +1834,33 @@ export function AppSidebar() {
               </div>
             </div>
           </div>
-        ) : (
-          <AppSidebarRail
-            isMacNative={isMacNative}
-            currentPath={currentPath}
-            user={user}
-            currentWorkspace={currentWorkspace}
-            workspaces={collaborationWorkspaces}
-            workItems={workItems}
-            systemItems={systemItems}
-            onSelectWorkspace={handleSelectWorkspace}
-            onCreateWorkspace={handleCreateWorkspace}
-            onOpenWorkspaceSettings={openWorkspaceSettings}
-            onExpand={() => setCollapsed(false)}
-            onCreateTask={openCreateTaskModal}
-            onOpenSearch={requestGlobalSearchOpen}
-            onLogout={() => void logout()}
-            onCommunity={openCommunityDialog}
-          />
-        )}
+        {!isMobile ? (
+          <div
+            className={cn(
+              "absolute inset-y-0 left-0 flex transition-opacity duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              collapsed ? "opacity-100" : "pointer-events-none opacity-0",
+            )}
+            style={{ width: `${railLayout.widthPx}px` }}
+            aria-hidden={!collapsed}
+          >
+            <AppSidebarRail
+              isMacNative={isMacNative}
+              currentPath={currentPath}
+              user={user}
+              currentWorkspace={currentWorkspace}
+              workspaces={collaborationWorkspaces}
+              workItems={workItems}
+              systemItems={systemItems}
+              onSelectWorkspace={handleSelectWorkspace}
+              onCreateWorkspace={handleCreateWorkspace}
+              onOpenWorkspaceSettings={openWorkspaceSettings}
+              onCreateTask={openCreateTaskModal}
+              onOpenSearch={requestGlobalSearchOpen}
+              onLogout={() => void logout()}
+              onCommunity={openCommunityDialog}
+            />
+          </div>
+        ) : null}
       </div>
       {!collapsed && !isMobile ? (
         <div

@@ -446,6 +446,14 @@ html.wemux-react-native-window {
   backdrop-filter: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .wemux-shell-sidebar,
+  .wemux-shell-sidebar * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
 /* Match the app-frame glass so the sidebar's traffic-light row and the
    page-tabs strip composite identically and read as one continuous surface
    (mirrors the native vibrancy treatment). */

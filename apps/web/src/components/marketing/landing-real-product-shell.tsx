@@ -20,7 +20,6 @@ import type { CSSProperties } from 'react'
 import {
   BarChart3,
   Bot,
-  ChevronLeft,
   ChevronsUpDown,
   Cloud,
   Clock3,
@@ -29,6 +28,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   MessageCircle,
+  PanelLeft,
   PieChart,
   Plug,
   Plus,
@@ -334,16 +334,16 @@ function DesktopSidebar({
 
   return (
     <aside className="wemux-shell-sidebar flex w-[260px] shrink-0 flex-col border-r border-white/[0.08]">
-      {/* 第一行：macOS 红绿灯区（pl-[72px]，与真实 isMacNative 头部一致）+ 折叠按钮 */}
-      <div className="flex h-10 items-center bg-transparent pl-[72px] pr-2">
+      {/* 第一行：macOS 红绿灯区后紧挨侧边栏开关（与真实标题栏固定位置一致） */}
+      <div className="flex h-10 items-center bg-transparent pl-[76px] pr-2">
         <Button
           type="button"
           variant="ghost"
           size="icon"
           title={t('sidebar.collapseSidebar')}
-          className="ml-auto h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
+          className="h-7 w-7 shrink-0 rounded-md text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
         >
-          <ChevronLeft size={16} />
+          <PanelLeft size={16} />
         </Button>
       </div>
 

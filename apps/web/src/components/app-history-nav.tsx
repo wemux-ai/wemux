@@ -1,6 +1,6 @@
 // [INPUT]: TanStack Router history actions/location plus optional presentational props for static rendering.
 // [OUTPUT]: In-app Back/Forward titlebar buttons with truthful disabled states; navigation never leaves the app's own history entries.
-// [POS]: Native Mac titlebar controls (expanded sidebar header and collapsed-shell header).
+// [POS]: Native Mac titlebar controls in the window-fixed titlebar chrome.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useCallback, useSyncExternalStore } from 'react'
@@ -75,8 +75,7 @@ export function AppHistoryNavButtons({
 /** Track only the entries created inside this app document; index 0 is the first in-app entry. */
 export function useInAppHistoryNavigation() {
   const router = useRouter()
-  // The tracker lives on the router history, so expanding/collapsing the sidebar
-  // (which remounts AppHistoryNav between the header and the rail) keeps Forward history.
+  // The tracker lives on the router history, so remounting AppHistoryNav keeps Forward history.
   const tracker = getInAppHistoryTracker(router.history)
   const historyState = useSyncExternalStore(tracker.subscribe, tracker.getSnapshot, tracker.getSnapshot)
 

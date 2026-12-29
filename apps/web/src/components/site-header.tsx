@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Current route, application state, mobile actions, and notification inbox.
- * [OUTPUT]: Persistent application header with route title, tabs, and global actions.
+ * [OUTPUT]: Persistent application header with route title, tabs, mobile drawer trigger, and global actions.
  * [POS]: Top-level authenticated shell header.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,7 +12,8 @@ import { useTranslation } from "../lib/i18n/react"
 import { MOBILE_SITE_HEADER_VISIBILITY_EVENT } from "../lib/mobile-bottom-nav"
 import { isMacNativeClient } from "../lib/native-client"
 import { cn } from "../lib/utils"
-import { AppHistoryNav } from "./app-history-nav"
+import { getCollapsedTitlebarHeaderPaddingLeftPx } from "./app-titlebar-layout"
+import { getSidebarRailLayout } from "./app-sidebar-rail-layout"
 import { PageTabsBar } from "./page-tabs-bar"
 import { Button } from "./ui/button"
 import { useSidebar } from "./ui/sidebar"
@@ -24,6 +25,9 @@ export function SiteHeader() {
   const { collapsed, isMobile, toggleMobile } = useSidebar()
   const [hidden, setHidden] = useState(false)
   const isMacNative = !isMobile && isMacNativeClient()
+  const collapsedHeaderPaddingLeft = !isMobile && collapsed
+    ? getCollapsedTitlebarHeaderPaddingLeftPx(isMacNative, getSidebarRailLayout(isMacNative).widthPx)
+    : undefined
   const path = location.pathname
   const searchParams = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search)
   const kanbanProjectId = searchParams?.get('projectId')?.trim() || selectedProjectId
@@ -92,8 +96,9 @@ export function SiteHeader() {
           ? "flex h-12 items-center gap-2 px-3 sm:px-4"
           : cn(
               "flex h-10 items-center gap-2",
-              isMacNative && collapsed ? "pl-6 pr-2" : "px-2",
+              collapsed ? "pr-2" : "px-2",
             )}
+        style={collapsedHeaderPaddingLeft ? { paddingLeft: collapsedHeaderPaddingLeft } : undefined}
       >
         {isMobile ? (
           <Button
@@ -114,7 +119,6 @@ export function SiteHeader() {
             </p>
           </div>
         ) : null}
-        {isMacNative && collapsed ? <AppHistoryNav className="pr-1" /> : null}
         {!isMobile ? <PageTabsBar title={title} nativeTitlebar={isMacNative} /> : null}
         {isMobile && mobileHeaderActions ? (
           <div className="ml-2 flex shrink-0 items-center gap-2">
