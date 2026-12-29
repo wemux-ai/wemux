@@ -1,0 +1,143 @@
+/* Shared overlay tokens and primitives. Keep base pixel sizes aligned with overlay-geometry.mjs. */
+
+:root {
+  color-scheme: dark;
+  --overlay-bg: rgba(18, 18, 22, 0.88);
+  --overlay-bg-strong: rgba(18, 18, 22, 0.94);
+  --overlay-border: rgba(255, 255, 255, 0.12);
+  --overlay-border-strong: rgba(255, 255, 255, 0.18);
+  --overlay-text: #f5f5f7;
+  --overlay-muted: #a1a1aa;
+  --overlay-faint: #71717a;
+  --overlay-running: #60a5fa;
+  --overlay-waiting: #fbbf24;
+  --overlay-completed: #34d399;
+  --overlay-error: #f87171;
+  --overlay-idle: #71717a;
+  --overlay-focus: #93c5fd;
+  --overlay-hover: rgba(255, 255, 255, 0.07);
+  --overlay-pressed: rgba(255, 255, 255, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  color: var(--overlay-text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+button:focus {
+  outline: none;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--overlay-focus);
+  outline-offset: 2px;
+}
+
+.icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--overlay-muted);
+  font-size: 15px;
+  line-height: 1;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.icon-button:hover {
+  background: var(--overlay-hover);
+  color: var(--overlay-text);
+}
+
+.icon-button:active {
+  background: var(--overlay-pressed);
+}
+
+.icon-button-close:hover {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--overlay-idle);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.04);
+}
+
+.status-dot.tone-running {
+  background: var(--overlay-running);
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.55);
+}
+
+.status-dot.tone-waiting {
+  background: var(--overlay-waiting);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.55);
+  animation: overlay-pulse 1.8s ease-in-out infinite;
+}
+
+.status-dot.tone-completed {
+  background: var(--overlay-completed);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
+}
+
+.status-dot.tone-error {
+  background: var(--overlay-error);
+  box-shadow: 0 0 8px rgba(248, 113, 113, 0.55);
+}
+
+.status-dot.tone-idle {
+  background: var(--overlay-idle);
+}
+
+@keyframes overlay-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.tone-waiting {
+    animation: none;
+  }
+  * {
+    transition: none !important;
+  }
+}

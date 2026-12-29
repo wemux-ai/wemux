@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/updater modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, exit intake pause + verified exit node stop, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -87,6 +87,8 @@ import {
   createAgentCursorOverlay,
   createWorkerAgentCursorBridge,
 } from './agent-cursor/index.mjs'
+import { createDesktopOverlays } from './overlays/desktop-overlays.mjs'
+import { createDesktopOverlayHost } from './overlays/desktop-overlay-host.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -179,6 +181,8 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow = null
 let tray = null
+let desktopOverlays = null
+let desktopOverlayHost = null
 let agentCursorOverlay = null
 let agentCursorWorkerBridge = null
 let isQuitting = false
@@ -1590,6 +1594,28 @@ const createTrayMenu = () => {
       click: retryRemoteFrontend,
     })
   }
+  items.push({ type: 'separator' })
+  items.push({
+    label: '顶部灵动岛',
+    type: 'checkbox',
+    checked: desktopOverlays?.island?.isEnabled?.() === true,
+    enabled: Boolean(desktopOverlays),
+    click: () => {
+      desktopOverlays?.toggleIsland()
+      updateTrayWorkerStatus()
+    },
+  })
+  items.push({
+    label: '左侧 Bot 停靠',
+    type: 'checkbox',
+    checked: desktopOverlays?.dock?.isEnabled?.() === true,
+    enabled: Boolean(desktopOverlays),
+    click: () => {
+      desktopOverlays?.toggleDock()
+      updateTrayWorkerStatus()
+    },
+  })
+  items.push({ type: 'separator' })
   items.push(
     { label: describeWorkerTrayStatus(), enabled: false },
     { label: describeHostTrayStatus(), enabled: false },
@@ -2352,6 +2378,7 @@ const openMainWindow = (target, { fallback = null } = {}) => {
     mainWindow = window
     windowMode = target.mode
     windowTrustedOrigin = target.origin
+    desktopOverlays?.refreshMainWindow()
     applyAppBehaviorScopeForTarget(target)
     remoteFallbackInfo = fallback
     const isCurrentWindow = () => mainWindow === window && !window.isDestroyed()
@@ -2456,6 +2483,10 @@ const finalizeQuit = async () => {
   } catch (error) {
     console.warn('[desktop] failed to finalize local node on exit', error)
   }
+  desktopOverlays?.dispose()
+  desktopOverlays = null
+  desktopOverlayHost?.dispose()
+  desktopOverlayHost = null
   agentCursorWorkerBridge?.dispose()
   agentCursorWorkerBridge = null
   agentCursorOverlay?.dispose()
@@ -2599,6 +2630,10 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', (event) => {
     if (quitFinalizing || isQuitting) {
       isQuitting = true
+      desktopOverlays?.dispose()
+      desktopOverlays = null
+      desktopOverlayHost?.dispose()
+      desktopOverlayHost = null
       agentCursorWorkerBridge?.dispose()
       agentCursorWorkerBridge = null
       agentCursorOverlay?.dispose()
@@ -2636,18 +2671,6 @@ if (!gotSingleInstanceLock) {
       if (app.isPackaged) registerAppProtocol()
       registerIpc()
       configureUpdater()
-      // Agent cursor overlays only follow the trusted local worker SSE stream (loopback read-only);
-      // no windows appear until the worker emits authoritative native actions.
-      agentCursorOverlay = createAgentCursorOverlay({
-        app,
-        screen,
-        BrowserWindow,
-        overlaySession: session.fromPartition(AGENT_CURSOR_PARTITION),
-      })
-      agentCursorOverlay.start()
-      agentCursorWorkerBridge = createWorkerAgentCursorBridge({ overlay: agentCursorOverlay })
-      agentCursorWorkerBridge.setPort(workerTrayStatus.running ? workerTrayStatus.port : null)
-
       const devUrl = process.env.WEMUX_DESKTOP_DEV_URL || DEFAULT_DEV_WEB_URL
       localWebTarget = resolveLocalWebTarget({ isPackaged: app.isPackaged, devUrl })
       const initialTarget = resolveDesktopWebTarget({
@@ -2681,8 +2704,41 @@ if (!gotSingleInstanceLock) {
         version: app.getVersion(),
         copyright: 'Wemux',
       })
-      createTray()
       openMainWindow(initialTarget)
+      desktopOverlayHost = createDesktopOverlayHost({
+        ipcMain,
+        getMainWindow: () => mainWindow,
+        authorizeSender: (event) => authorizeDesktopIpcEvent(event, 'overlay_bridge').allowed,
+        isLocalFrontend: () => windowMode === 'local',
+        showMainWindow,
+        logger: console,
+      })
+      desktopOverlays = createDesktopOverlays({
+        app,
+        BrowserWindow,
+        ipcMain,
+        screen,
+        getMainWindow: () => mainWindow,
+        getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
+        host: desktopOverlayHost.host,
+        onPreferencesChanged: () => {
+          if (tray) updateTrayWorkerStatus()
+        },
+        logger: console,
+      })
+      desktopOverlays.refreshMainWindow()
+      // The cursor follows only the trusted local worker's read-only SSE stream.
+      // Start it after the main window to keep Electron startup ordering stable.
+      agentCursorOverlay = createAgentCursorOverlay({
+        app,
+        screen,
+        BrowserWindow,
+        overlaySession: session.fromPartition(AGENT_CURSOR_PARTITION),
+      })
+      agentCursorOverlay.start()
+      agentCursorWorkerBridge = createWorkerAgentCursorBridge({ overlay: agentCursorOverlay })
+      agentCursorWorkerBridge.setPort(workerTrayStatus.running ? workerTrayStatus.port : null)
+      createTray()
       void ensureLocalWorkerInBackground()
       globalShortcut.register('CommandOrControl+Shift+W', toggleMainWindow)
       dispatchDeepLinks(takeDeepLinksFromArgv(process.argv))

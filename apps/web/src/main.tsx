@@ -8,6 +8,8 @@ import { RouterProvider } from '@tanstack/react-router'
 import { Download, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AppDialogProvider } from './components/ui/app-dialog-provider'
+import { DesktopOverlayBridge } from './components/desktop-overlay-bridge'
+import { buildMainChatRouteForBot } from './lib/desktop-overlay-bridge'
 import { getDefaultDocumentTitle } from './lib/document-title'
 import { AppProvider } from './lib/app-provider'
 import { AuthProvider } from './lib/auth-context'
@@ -298,6 +300,11 @@ setupNativeDeepLinkListener((route) => {
   router.history.push(route)
 })
 
+// 桌面悬浮层：打开 Bot 时复用主聊天页的 ?agentId= 深链入口。
+const openMainChatFromOverlay = (botId: string) => {
+  router.history.push(buildMainChatRouteForBot(botId))
+}
+
 class AppCrashBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state: { error: Error | null } = { error: null }
 
@@ -333,6 +340,7 @@ const app = (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AppProvider>
+          <DesktopOverlayBridge openMainChat={openMainChatFromOverlay} />
           <AppDialogProvider>
             <AppCrashBoundary>
               <RouterProvider router={router} />
