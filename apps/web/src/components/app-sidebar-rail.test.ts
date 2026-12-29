@@ -43,7 +43,6 @@ test('rail column: Bot entry first, then workspace identity tile, then scrollabl
   const moreIndex = railSource.indexOf('<SidebarRailMoreMenu')
   const footerIndex = railSource.indexOf('data-testid="sidebar-rail-footer"')
   const searchIndex = railSource.indexOf('testId="sidebar-rail-search"')
-  const expandIndex = railSource.indexOf('testId="sidebar-rail-expand"')
   const helpIndex = railSource.indexOf('<SidebarHelpMenu')
   const userIndex = railSource.indexOf('<UserMenuPopover')
 
@@ -55,9 +54,9 @@ test('rail column: Bot entry first, then workspace identity tile, then scrollabl
   assert.ok(workItemsIndex < moreIndex)
   assert.ok(moreIndex < footerIndex)
   assert.ok(footerIndex < searchIndex)
-  assert.ok(searchIndex < expandIndex)
-  assert.ok(expandIndex < helpIndex)
+  assert.ok(searchIndex < helpIndex)
   assert.ok(helpIndex < userIndex)
+  assert.equal(railSource.includes('sidebar-rail-expand'), false)
   assert.match(railSource, /to=\{"\/agents" as never\}/)
   assert.match(railSource, /<ScrollArea className="w-full min-h-0 flex-1" data-testid="sidebar-rail-scroll">/)
   assert.match(railSource, /railCompact=\{isMacNative\}/)
@@ -115,7 +114,7 @@ test('rail route helpers keep Dashboard on "/" and scope Bot entry to the Bots h
   assert.equal(isSidebarRailBotEntryActive('/dashboard'), false)
 })
 
-test('low-frequency destinations move into a keyboard-ready More menu, while new-task/expand/search/help stay direct controls with tooltips', () => {
+test('low-frequency destinations move into a keyboard-ready More menu, while new-task/search/help stay direct controls with tooltips', () => {
   const railSource = readSource('./app-sidebar-rail.tsx')
   assert.match(railSource, /function SidebarRailMoreMenu/)
   assert.match(railSource, /data-testid="sidebar-rail-more"/)
@@ -147,7 +146,7 @@ test('low-frequency destinations move into a keyboard-ready More menu, while new
   assert.match(actionBlock, /onClick=\{onClick\}/)
   assert.match(actionBlock, /<span className="sr-only">\{label\}<\/span>/)
   assert.ok(railSource.includes('testId="sidebar-rail-search"'))
-  assert.ok(railSource.includes('testId="sidebar-rail-expand"'))
+  assert.equal(railSource.includes('testId="sidebar-rail-expand"'), false)
   assert.ok(railSource.includes('testId="sidebar-rail-new-task"'))
 })
 
@@ -210,11 +209,11 @@ test('top strip aligns with the Mac window controls: full-width 40px drag region
   const layout = getSidebarRailLayout(true)
   assert.equal(layout.panelClassName.includes('px-'), false, 'horizontal padding must not shrink the drag strip; content is centered by the flex column')
   const railSource = readSource('./app-sidebar-rail.tsx')
-  const dragIndex = railSource.indexOf('data-native-drag-region="deep"')
+  const dragIndex = railSource.indexOf('data-testid="sidebar-rail-drag-strip"')
   assert.ok(dragIndex > 0)
-  const dragBlock = railSource.slice(dragIndex, dragIndex + 320)
+  const dragBlock = railSource.slice(Math.max(0, dragIndex - 180), dragIndex + 220)
+  assert.match(dragBlock, /data-native-drag-region=\{isMacNative \? 'deep' : undefined\}/)
   assert.match(dragBlock, /h-10 w-full shrink-0/)
-  assert.match(dragBlock, /data-testid="sidebar-rail-drag-strip"/)
   // The drag strip is the first thing inside the rail, before the Bot/workspace cluster.
   assert.ok(dragIndex < railSource.indexOf('data-testid="sidebar-rail-bot-entry"'))
 
@@ -230,14 +229,17 @@ test('top strip aligns with the Mac window controls: full-width 40px drag region
 test('Mac titlebar places history nav right of traffic lights in both expanded and collapsed sidebar states without covering tabs', () => {
   const sidebarSource = readSource('./app-sidebar.tsx')
   const headerSource = readSource('./site-header.tsx')
+  const chromeSource = readSource('./app-titlebar-chrome.tsx')
 
-  assert.match(sidebarSource, /"h-10 bg-transparent pl-\[76px\] pr-2"/)
-  assert.match(sidebarSource, /<AppHistoryNav \/>/)
-  assert.match(headerSource, /isMacNative && collapsed \? <AppHistoryNav className="pr-1" \/> : null/)
-  assert.match(headerSource, /isMacNative && collapsed \? "pl-6 pr-2" : "px-2"/)
+  assert.match(chromeSource, /getTitlebarToggleLeftPx\(isMacNative\)/)
+  assert.match(chromeSource, /<AppHistoryNav \/>/)
+  assert.match(chromeSource, /<AppSidebarToggle/)
+  assert.equal(sidebarSource.includes('<AppHistoryNav'), false)
+  assert.equal(headerSource.includes('<AppHistoryNav'), false)
+  assert.match(headerSource, /getCollapsedTitlebarHeaderPaddingLeftPx/)
   assert.match(headerSource, /isMobile\s*\?\s*"flex h-12 items-center gap-2 px-3 sm:px-4"/)
   assert.match(headerSource, /<PageTabsBar title=\{title\} nativeTitlebar=\{isMacNative\} \/>/)
   assert.match(readSource('./app-history-nav.tsx'), /const tracker = getInAppHistoryTracker\(router\.history\)/)
   assert.match(readSource('../lib/in-app-history.ts'), /const trackers = new WeakMap<object, InAppHistoryTracker>\(\)/)
-  assert.equal(sidebarSource.includes('const { collapsed, setCollapsed, isMobile, mobileOpen, setMobileOpen } = useSidebar()'), true)
+  assert.equal(sidebarSource.includes('const { collapsed, isMobile, mobileOpen, setMobileOpen } = useSidebar()'), true)
 })

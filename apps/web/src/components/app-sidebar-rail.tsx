@@ -14,7 +14,6 @@ import {
   LogOut,
   MessageCircle,
   MessagesSquare,
-  PanelLeftOpen,
   Plus,
   Search,
   type LucideIcon,
@@ -412,7 +411,6 @@ export function AppSidebarRail({
   onCommunity,
   onCreateTask,
   onCreateWorkspace,
-  onExpand,
   onLogout,
   onOpenSearch,
   onOpenWorkspaceSettings,
@@ -428,7 +426,6 @@ export function AppSidebarRail({
   onCommunity: () => void
   onCreateTask: () => void
   onCreateWorkspace: (name: string) => Promise<void>
-  onExpand: () => void
   onLogout: () => void
   onOpenSearch: () => void
   onOpenWorkspaceSettings: () => void
@@ -450,14 +447,12 @@ export function AppSidebarRail({
         layout.panelClassName,
       )}
     >
-      {isMacNative ? (
-        <div
-          data-native-drag-region="deep"
-          data-testid="sidebar-rail-drag-strip"
-          className="h-10 w-full shrink-0"
-          aria-hidden="true"
-        />
-      ) : null}
+      <div
+        data-native-drag-region={isMacNative ? 'deep' : undefined}
+        data-testid="sidebar-rail-drag-strip"
+        className="h-10 w-full shrink-0"
+        aria-hidden="true"
+      />
 
       <nav
         aria-label={t('sidebar.railIdentity')}
@@ -566,13 +561,6 @@ export function AppSidebarRail({
           label={language === 'zh' ? '搜索' : 'Search'}
           onClick={onOpenSearch}
           testId="sidebar-rail-search"
-        />
-        <SidebarRailActionButton
-          compact={isMacNative}
-          icon={PanelLeftOpen}
-          label={t('sidebar.expandSidebar')}
-          onClick={onExpand}
-          testId="sidebar-rail-expand"
         />
         <SidebarHelpMenu
           compact
