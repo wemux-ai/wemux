@@ -320,6 +320,36 @@ test('desktop login enrollment stays pending until the owner approves, then beco
   }
 })
 
+test('pending desktop computer with same-ID online worker dispatches ordinary work on the executor without approving the computer', async () => {
+  const harness = createDesktopRuntimeHarness()
+  const { enrolled } = await harness.enrollDesktop({
+    ownerUserId: 'user-a',
+    machineId: 'desktop-machine-trial',
+    machineName: 'MAC-TRIAL',
+    name: 'Mac trial computer',
+  })
+  const computerId = enrolled.computer.id
+  assert.equal(computerId, enrolled.executorId)
+  assert.equal(enrolled.computer.approvalStatus, 'pending_approval')
+
+  const ordinary = await dispatchRuntimeTarget(harness)
+  assert.equal(ordinary.ok, true)
+  if (ordinary.ok) {
+    assert.deepEqual(ordinary.target, { kind: 'executor', executorId: computerId })
+    assert.equal(ordinary.executorNodeId, computerId)
+    assert.equal(ordinary.source, 'first-online-local-computer')
+  }
+
+  const explicitComputer = await dispatchRuntimeTarget(harness, {
+    explicitTarget: { kind: 'computer', computerId },
+  })
+  assert.equal(explicitComputer.ok, false)
+  if (!explicitComputer.ok) {
+    assert.equal(explicitComputer.code, 'node_not_approved')
+    assert.equal(explicitComputer.status, 403)
+  }
+})
+
 test('designated computer returns the harmless marker; offline target refuses without switching; reconnect resumes on the same computer', async () => {
   const harness = createDesktopRuntimeHarness()
   const first = await harness.enrollDesktop({
