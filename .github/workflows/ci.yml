@@ -123,6 +123,9 @@ jobs:
       - name: Quickstart preflight and compose cold-start tests
         run: pnpm test:quickstart
 
+      - name: Self-host production compose tests
+        run: pnpm test:selfhost
+
       - name: Desktop unit tests
         run: node --test apps/desktop/src/*.test.mjs
 

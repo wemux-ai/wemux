@@ -9,7 +9,7 @@
 │ 一台服务器（或任意可跑 Docker 的机器）   │
 │  ├─ control-plane（web + server 一体） │
 │  ├─ Postgres 16                       │
-│  └─ MinIO（S3 兼容对象存储）           │
+│  └─ RustFS（S3 兼容对象存储）          │
 └──────────────┬───────────────────────┘
                │ WEMUX_NODE_URL / 配对码
 ┌──────────────▼───────────────────────┐
@@ -146,7 +146,7 @@ cp .env.production.example .env.production
 docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up -d --build
 ```
 
-首次启动自动：建库 → 跑 Drizzle 迁移 → 起 MinIO 并建桶 → 起控制面。
+首次启动自动：建库 → 跑 Drizzle 迁移 → 起 RustFS 并建桶 → 起控制面。
 验证：`curl http://localhost:8989/api/health` 应返回 `{"ok":true,...}`。
 
 > HTTPS：建议在控制面前放 Caddy / Nginx / Cloudflare Tunnel 做 TLS 终止，
@@ -223,13 +223,118 @@ pnpm install && pnpm dev:worker
 
 ## 五、升级
 
+升级前请先停止写入并备份 Postgres 数据与对象存储卷。`docker compose down` **不要加 `-v`**，也不要删除任何旧数据卷。
+
+```bash
+# 旧栈仍在运行时先做 Postgres 逻辑备份（按需把 wemux 换成实际库名）
+set -a; . ./.env.production; set +a
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production \
+  exec -T postgres pg_dump -U "${POSTGRES_USER:-wemux}" wemux > postgres-backup.sql
+
+# 停止旧栈但保留数据卷
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production down
+
+# 备份当前对象存储卷（卷名可用 docker volume ls 确认；旧栈已停止，快照一致）
+# 仍在 MinIO 的旧实例用 wemux_wemux-minio-data；已切到 RustFS 的实例用 wemux_wemux-object-storage-data
+OBJECT_VOLUME=wemux_wemux-object-storage-data
+if docker volume inspect wemux_wemux-minio-data >/dev/null 2>&1 &&
+   ! docker volume inspect wemux_wemux-object-storage-data >/dev/null 2>&1; then
+  OBJECT_VOLUME=wemux_wemux-minio-data
+fi
+docker run --rm -v "${OBJECT_VOLUME}:/data" -v "$PWD":/backup alpine \
+  tar czf "/backup/${OBJECT_VOLUME}-$(date +%F-%H%M%S).tar.gz" -C /data .
+```
+
+新部署或已完成下方迁移的实例：
+
 ```bash
 git pull
 docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up -d --build
 # 迁移在 server 启动时自动执行（Drizzle），无需手工 db:migrate
 ```
 
-升级前建议备份 Postgres 卷与 MinIO 卷。
+### 从 MinIO 迁移到 RustFS（2026-10 之前部署的实例）
+
+MinIO 官方镜像已不再提供匿名拉取，内置对象存储改为 RustFS，数据卷由 `wemux-minio-data` 换成 `wemux-object-storage-data`。新版 compose 不会挂载或删除旧卷，迁移完成前请保持原样。RustFS 与 MinIO 的磁盘数据布局不同，需要先通过旧 MinIO 服务读出对象，再写入新桶。
+
+前置检查：
+
+- 旧部署应已在本机缓存 `minio/minio` 镜像（`docker image ls minio/minio`）。若本机没有缓存，请先不要升级或删除旧容器，继续用旧 compose 启动旧 MinIO 完成导出（该镜像可能已无法重新拉取）。
+- 以下步骤假设新旧凭据一致（`OBJECT_STORAGE_ACCESS_KEY_ID` / `OBJECT_STORAGE_SECRET_ACCESS_KEY`）。若更换过凭据，临时 MinIO 与第一次 `aws` 命令使用旧凭据，RustFS 与第二次 `aws` 命令使用新凭据。
+- 新版 `object-storage-init` 最多等待约 60 秒（30 次 × 2 秒）；初始化失败会以非 0 退出，`server` 不会在初始化成功前启动。
+
+```bash
+# 1. 按上一节停止旧栈并完成备份，然后更新代码
+git pull
+
+# 2. 只启动新对象存储与建桶初始化任务，暂不启动 server
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up -d object-storage
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up object-storage-init
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production ps -a object-storage-init
+# 确认 object-storage-init 退出码为 0
+
+# 3. 用本机缓存的旧镜像临时挂载旧卷（只加入 compose 网络，不发布端口）
+set -a; . ./.env.production; set +a
+docker run -d --name wemux-minio-old --network wemux_default \
+  -e MINIO_ROOT_USER="${OBJECT_STORAGE_ACCESS_KEY_ID:-wemux}" \
+  -e MINIO_ROOT_PASSWORD="$OBJECT_STORAGE_SECRET_ACCESS_KEY" \
+  -v wemux_wemux-minio-data:/data minio/minio server /data
+
+# 4. 从旧 MinIO 导出到宿主机目录（同时保留一份可恢复的副本）
+mkdir -p ./object-storage-migration
+docker run --rm --network wemux_default \
+  -e AWS_ACCESS_KEY_ID="${OBJECT_STORAGE_ACCESS_KEY_ID:-wemux}" \
+  -e AWS_SECRET_ACCESS_KEY="$OBJECT_STORAGE_SECRET_ACCESS_KEY" \
+  -e AWS_DEFAULT_REGION="${OBJECT_STORAGE_REGION:-us-east-1}" \
+  -e AWS_EC2_METADATA_DISABLED=true \
+  -v "$PWD/object-storage-migration:/backup" amazon/aws-cli:2.38.5 \
+  s3 sync "s3://${OBJECT_STORAGE_BUCKET:-wemux}" /backup \
+  --endpoint-url http://wemux-minio-old:9000
+
+# 5. 导入新 RustFS 桶
+docker run --rm --network wemux_default \
+  -e AWS_ACCESS_KEY_ID="${OBJECT_STORAGE_ACCESS_KEY_ID:-wemux}" \
+  -e AWS_SECRET_ACCESS_KEY="$OBJECT_STORAGE_SECRET_ACCESS_KEY" \
+  -e AWS_DEFAULT_REGION="${OBJECT_STORAGE_REGION:-us-east-1}" \
+  -e AWS_EC2_METADATA_DISABLED=true \
+  -v "$PWD/object-storage-migration:/backup" amazon/aws-cli:2.38.5 \
+  s3 sync /backup "s3://${OBJECT_STORAGE_BUCKET:-wemux}" \
+  --endpoint-url http://object-storage:9000
+
+# 6. 验证：确认对新桶 dry-run 无待同步项（可再对比旧 MinIO 与新 RustFS 的对象列表）
+docker run --rm --network wemux_default \
+  -e AWS_ACCESS_KEY_ID="${OBJECT_STORAGE_ACCESS_KEY_ID:-wemux}" \
+  -e AWS_SECRET_ACCESS_KEY="$OBJECT_STORAGE_SECRET_ACCESS_KEY" \
+  -e AWS_DEFAULT_REGION="${OBJECT_STORAGE_REGION:-us-east-1}" \
+  -e AWS_EC2_METADATA_DISABLED=true \
+  -v "$PWD/object-storage-migration:/backup" amazon/aws-cli:2.38.5 \
+  s3 sync /backup "s3://${OBJECT_STORAGE_BUCKET:-wemux}" --dryrun \
+  --endpoint-url http://object-storage:9000
+
+# 7. 验证通过后移除临时 MinIO，再启动完整栈
+docker rm -f wemux-minio-old
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up -d --build
+```
+
+验证前不要删除旧卷或迁移备份目录。确认新桶可正常读取历史头像/Drive 文件后，才可清理备份与旧卷：
+
+```bash
+# docker volume rm wemux_wemux-minio-data  # 仅在确认新桶数据完整且已留备份后执行
+```
+
+回滚到 MinIO（保留原有数据）：
+
+```bash
+# 1. 停止新栈（不要加 -v）
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production down
+# 2. 切回升级前的 compose/env 并启动；旧的 wemux-minio-data 卷从未被改动
+git checkout <升级前提交> -- deploy/docker/docker-compose.production.yml .env.production.example
+docker compose -f deploy/docker/docker-compose.production.yml --env-file .env.production up -d --build
+```
+
+回滚只恢复升级前的对象；切换后写入 `wemux-object-storage-data` 的新数据不会自动回到 MinIO。如需保留切换后的增量，请先按上面第 4–6 步从 RustFS 反向同步到备份目录，再启动旧 MinIO 导入，并保留新卷直到确认无需回滚。Drizzle 迁移不会自动回退，若新版本已跑过不兼容的数据库迁移，回滚应用版本时需同时用升级前备份恢复 Postgres。若旧部署使用过自定义 `OBJECT_STORAGE_CONSOLE_PORT`，回滚后需改回旧变量 `MINIO_CONSOLE_PORT`。
+
+`MINIO_CONSOLE_PORT` 仍然兼容，新变量名为 `OBJECT_STORAGE_CONSOLE_PORT`。
 
 ## 五·五、AI 运维健康检查
 
@@ -266,8 +371,8 @@ curl "https://your-domain/api/health/detailed?token=$WEMUX_HEALTH_TOKEN"
 | `/api/health` 不通 | 看 `docker compose logs server`；常见为 DATABASE_URL 或迁移失败 |
 | worker 显示离线 | 检查 worker 与服务器网络（同网/公网可达）；确认 WEMUX_NODE_URL 配置 |
 | 任务卡「无执行节点」 | 确认 worker 已配对在线；OpenCode 任务需要 worker 上配置了模型 |
-| 上传头像/图片失败 | 确认 MinIO 健康且 `OBJECT_STORAGE_*` 与 compose 内一致 |
-| 想换 R2/S3 | 把 compose 的 MinIO 换成任意 S3 兼容服务，改 `OBJECT_STORAGE_ENDPOINT` 等环境变量 |
+| 上传头像/图片失败 | 确认 `object-storage` 容器健康且 `OBJECT_STORAGE_*` 与 compose 内一致 |
+| 想换 R2/S3 | 把 compose 的 `object-storage` 换成任意 S3 兼容服务，改 `OBJECT_STORAGE_ENDPOINT` 等环境变量 |
 
 
 ## 七、社区版能力边界

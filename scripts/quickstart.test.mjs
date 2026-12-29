@@ -68,17 +68,18 @@ test('hybrid and full docker stacks initialize wemux preview/production database
   }
 })
 
-test('production compose passes object-storage credentials into minio-init', () => {
+test('production compose passes object-storage credentials into object-storage-init', () => {
   const production = parseCompose('deploy/docker/docker-compose.production.yml')
   assert.equal(
-    production.services['minio-init'].environment.MINIO_ROOT_USER,
+    production.services['object-storage-init'].environment.AWS_ACCESS_KEY_ID,
     '${OBJECT_STORAGE_ACCESS_KEY_ID:-wemux}',
   )
   assert.equal(
-    production.services['minio-init'].environment.MINIO_ROOT_PASSWORD,
+    production.services['object-storage-init'].environment.AWS_SECRET_ACCESS_KEY,
     '${OBJECT_STORAGE_SECRET_ACCESS_KEY:?set OBJECT_STORAGE_SECRET_ACCESS_KEY in .env.production}',
   )
-  assert.equal(production.services['minio-init'].environment.MINIO_BUCKET, '${OBJECT_STORAGE_BUCKET:-wemux}')
+  assert.equal(production.services['object-storage-init'].environment.BUCKET, '${OBJECT_STORAGE_BUCKET:-wemux}')
+  assert.equal(production.services['object-storage'].image, 'rustfs/rustfs:1.0.3')
   assert.equal(
     production.services.server.build.dockerfile,
     'deploy/docker/Dockerfile.control-plane',

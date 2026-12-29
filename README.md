@@ -138,7 +138,7 @@ Wemux keeps humans in the loop while agents do the heavy lifting:
 └── docs/          Documentation (self-hosting, telemetry, roadmap, …)
 ```
 
-Storage: PostgreSQL (Drizzle migrations) + S3-compatible object storage (R2/MinIO).
+Storage: PostgreSQL (Drizzle migrations) + S3-compatible object storage (R2/RustFS).
 
 ## Quick start (self-hosted)
 
