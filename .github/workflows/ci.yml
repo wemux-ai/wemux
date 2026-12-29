@@ -126,6 +126,9 @@ jobs:
       - name: Host remote spike tests (desktop dev prototype)
         run: node --test apps/desktop/src/host-remote/*.test.mjs
 
+      - name: Check i18n parity
+        run: node scripts/check-i18n-parity.mjs
+
       - name: Public source boundary（受限实现和材料不得进入公开仓）
         if: github.repository == 'wemux-ai/wemux'
         run: |
