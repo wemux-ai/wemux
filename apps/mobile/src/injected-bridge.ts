@@ -1,3 +1,26 @@
+// [INPUT]: Platform name
+// [OUTPUT]: WebView bootstrap script exposing window.__WEMUX_MOBILE__ plus an iOS-only CJK font fallback style
+// [POS]: Runs before page content in react-native-webview; mirrors Electron preload's narrow bridge contract
+// [PROTOCOL]: Update this header on change, then check AGENTS.md
+
+const IOS_CJK_FONT_FALLBACK_CSS = `
+html.wemux-react-native-window body {
+  font-family: "Inter Variable", "PingFang SC", "PingFang TC", "PingFangUI", "Hiragino Sans GB", "Heiti SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+html.wemux-react-native-window .font-sans {
+  font-family: "PingFang SC", "PingFang TC", "PingFangUI", "Hiragino Sans GB", "Heiti SC", ui-sans-serif, system-ui, sans-serif;
+}
+`
+
+const iosCjkFontFallbackScript = `
+  if (!document.getElementById('wemux-ios-cjk-font-fallback')) {
+    const fontStyle = document.createElement('style');
+    fontStyle.id = 'wemux-ios-cjk-font-fallback';
+    fontStyle.textContent = ${JSON.stringify(IOS_CJK_FONT_FALLBACK_CSS)};
+    document.documentElement.appendChild(fontStyle);
+  }
+`
+
 // Runs inside react-native-webview and exposes the same narrow contract as Electron preload.
 export const buildInjectedNativeBridge = (platform: string) => `
 (() => {
@@ -64,6 +87,7 @@ export const buildInjectedNativeBridge = (platform: string) => `
   });
 
   document.documentElement.classList.add('wemux-react-native-window');
+  ${platform === 'ios' ? iosCjkFontFallbackScript : ''}
   return true;
 })();
 true;
