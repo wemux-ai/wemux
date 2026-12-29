@@ -1,6 +1,6 @@
 // [INPUT]: Login requests, Turnstile widget state, and the current window origin.
 // [OUTPUT]: Login page with Google as the primary action and email as the secondary path.
-// [POS]: Login page. Google OAuth stays available even when Turnstile is loading or unsupported on wemux-app://.
+// [POS]: Login page. Google OAuth stays available even when Turnstile is loading; the widget is skipped only on wemux-app://local.
 // [PROTOCOL]: Update this header when login layout or Turnstile gating changes, then check apps/web/AGENTS.md.
 
 import { useEffect, useState } from 'react'
@@ -16,6 +16,7 @@ import { useTranslation } from '../lib/i18n/react'
 import {
   isGoogleLoginButtonDisabled,
   resolveCurrentLoginOrigin,
+  shouldEnforceLoginTurnstile,
   shouldRenderLoginTurnstile,
 } from '../lib/login-turnstile'
 import {
@@ -92,6 +93,10 @@ export function LoginPage() {
   const loginOrigin = resolveCurrentLoginOrigin()
   const isTurnstileEnabled = Boolean(turnstileSiteKey)
   const isTurnstileVisible = shouldRenderLoginTurnstile({
+    turnstileEnabled: isTurnstileEnabled,
+    origin: loginOrigin,
+  })
+  const isTurnstileRequired = shouldEnforceLoginTurnstile({
     turnstileEnabled: isTurnstileEnabled,
     origin: loginOrigin,
   })
@@ -432,7 +437,7 @@ export function LoginPage() {
             <EmailPasswordPanel
               tr={tr}
               emailConfigured={emailConfigured}
-              turnstileRequired={isTurnstileVisible}
+              turnstileRequired={isTurnstileRequired}
               turnstileToken={turnstileToken}
               onTurnstileReset={resetTurnstile}
               onSuccess={handlePasswordLoginSuccess}

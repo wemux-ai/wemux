@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Auth HTTP requests, auth repositories, billing policy, workspace membership services, and Turnstile origin policy.
  * [OUTPUT]: Authentication, profile, team, invitation, and personal access token HTTP routes.
- * [POS]: Server auth route boundary; Google OAuth is independent of Turnstile, while email login still verifies Turnstile on supported http(s) origins.
+ * [POS]: Server auth route boundary; Google OAuth is independent of Turnstile, while email login verifies Turnstile except on the bundled desktop origin wemux-app://local.
  * [PROTOCOL]: Update this header when auth or Turnstile contracts change, then check apps/server/AGENTS.md.
  */
 

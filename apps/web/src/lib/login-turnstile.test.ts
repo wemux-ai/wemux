@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   isGoogleLoginButtonDisabled,
+  shouldEnforceLoginTurnstile,
   shouldRenderLoginTurnstile,
   shouldRequireLoginTurnstileToken,
+  shouldSkipLoginTurnstile,
 } from './login-turnstile'
 
 test('Google login stays clickable while Turnstile is loading, failed, or unfinished', () => {
@@ -42,6 +44,8 @@ test('https login pages still render Turnstile when it is enabled', () => {
 })
 
 test('bundled desktop wemux-app origin skips Turnstile rendering and token checks', () => {
+  assert.equal(shouldSkipLoginTurnstile('wemux-app://local'), true)
+  assert.equal(shouldSkipLoginTurnstile('wemux-app://local/'), true)
   assert.equal(shouldRenderLoginTurnstile({
     turnstileEnabled: true,
     origin: 'wemux-app://local',
@@ -51,4 +55,23 @@ test('bundled desktop wemux-app origin skips Turnstile rendering and token check
     origin: 'wemux-app://local',
     token: '',
   }), false)
+})
+
+test('forged non-http(s) login origins cannot skip Turnstile token checks', () => {
+  for (const origin of ['foo://bar', 'file://', 'null', '']) {
+    assert.equal(shouldSkipLoginTurnstile(origin), false, origin)
+    assert.equal(shouldRenderLoginTurnstile({
+      turnstileEnabled: true,
+      origin,
+    }), false, origin)
+    assert.equal(shouldEnforceLoginTurnstile({
+      turnstileEnabled: true,
+      origin,
+    }), true, origin)
+    assert.equal(shouldRequireLoginTurnstileToken({
+      turnstileEnabled: true,
+      origin,
+      token: '',
+    }), true, origin)
+  }
 })

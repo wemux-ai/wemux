@@ -1,13 +1,10 @@
-// [INPUT]: Turnstile token and the caller Origin/Referer.
+// [INPUT]: Turnstile token and the caller Origin header.
 // [OUTPUT]: Widget enablement, request-origin enforcement, cookie helpers, and siteverify results.
-// [POS]: Turnstile verification service. HTTPS web logins stay protected; bundled desktop custom-protocol origins skip the widget because Cloudflare hostname checks cannot succeed there.
+// [POS]: Turnstile verification service. HTTPS web logins stay protected; only the bundled desktop origin wemux-app://local skips the widget because Cloudflare hostname checks cannot succeed there.
 // [PROTOCOL]: Update this header when Turnstile verification or origin policy changes, then check apps/server/AGENTS.md.
 
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import {
-  resolveTurnstileClientOrigin,
-  shouldEnforceTurnstileForClientOrigin,
-} from '@shared/turnstile-origin'
+import { shouldEnforceTurnstileForClientOrigin } from '@shared/turnstile-origin'
 
 import { resolveBetterAuthSecret } from './auth-secrets'
 
@@ -70,9 +67,11 @@ export const shouldEnforceTurnstileForRequest = (params: {
   origin?: string | null
   referer?: string | null
 }) => {
+  // Skip only when the Origin header itself is the packaged desktop origin.
+  // A missing Origin, or a Referer-only desktop URL, fails closed.
   return shouldEnforceTurnstileForClientOrigin({
     turnstileEnabled: isTurnstileLoginEnabled(),
-    origin: resolveTurnstileClientOrigin(params),
+    origin: params.origin,
   })
 }
 

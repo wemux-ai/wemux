@@ -55,10 +55,20 @@ test('https web requests still enforce Turnstile when it is enabled', () => {
 test('bundled desktop custom-protocol requests skip Turnstile enforcement', () => {
   enableTurnstile()
   assert.equal(shouldEnforceTurnstileForRequest({ origin: 'wemux-app://local' }), false)
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: 'wemux-app://local/' }), false)
+})
+
+test('forged or missing origins cannot skip Turnstile enforcement', () => {
+  enableTurnstile()
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: 'https://wemux.ai' }), true)
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: 'foo://bar' }), true)
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: 'file://' }), true)
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: 'null' }), true)
+  assert.equal(shouldEnforceTurnstileForRequest({ origin: '' }), true)
   assert.equal(shouldEnforceTurnstileForRequest({
     origin: '',
     referer: 'wemux-app://local/login',
-  }), false)
+  }), true)
 })
 
 test('https requests cannot skip Turnstile by omitting a token', async () => {

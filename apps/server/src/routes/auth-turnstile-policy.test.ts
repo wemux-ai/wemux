@@ -4,6 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 
 const authRoutesSource = readFileSync(path.join(process.cwd(), 'apps/server/src/routes/auth-routes.ts'), 'utf8')
+const httpRoutesSource = readFileSync(path.join(process.cwd(), 'apps/server/src/routes/http.ts'), 'utf8')
+const betterAuthSource = readFileSync(path.join(process.cwd(), 'apps/server/src/services/better-auth-service.ts'), 'utf8')
 
 const sliceRoute = (marker: string, nextMarker: string) => {
   const start = authRoutesSource.indexOf(marker)
@@ -32,4 +34,12 @@ test('mobile Google handoff no longer requires a Turnstile token', () => {
   const mobileInit = sliceRoute("app.post('/api/auth/mobile/handoff/init'", "app.get('/api/auth/mobile/handoff/authorize'")
   assert.match(mobileInit, /turnstileVerified = true/)
   assert.doesNotMatch(mobileInit, /请先完成人机验证/)
+})
+
+test('desktop Turnstile skip does not wrap identity login rate limits', () => {
+  assert.match(httpRoutesSource, /app\.all\('\/api\/identity\/\*'/)
+  assert.match(httpRoutesSource, /return auth\.handler\(c\.req\.raw\)/)
+  assert.doesNotMatch(httpRoutesSource, /shouldEnforceTurnstileForRequest|isDesktopTurnstileBypassOrigin/)
+  assert.doesNotMatch(betterAuthSource, /rateLimit:\s*\{[^}]*enabled:\s*false/)
+  assert.match(betterAuthSource, /trustedOrigins: resolveTrustedOrigins\(\)/)
 })

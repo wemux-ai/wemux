@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   ELECTRON_APP_ORIGIN,
+  isDesktopTurnstileBypassOrigin,
   isTurnstileSupportedOrigin,
   isTurnstileUnsupportedOrigin,
   resolveTurnstileClientOrigin,
@@ -21,6 +22,15 @@ test('Turnstile is unsupported on the bundled Electron custom protocol', () => {
   assert.equal(isTurnstileSupportedOrigin('file:///tmp/index.html'), false)
 })
 
+test('desktop bypass origin canonicalizes trailing slash and path variants', () => {
+  assert.equal(isDesktopTurnstileBypassOrigin('wemux-app://local'), true)
+  assert.equal(isDesktopTurnstileBypassOrigin('wemux-app://local/'), true)
+  assert.equal(isDesktopTurnstileBypassOrigin('wemux-app://local/login'), true)
+  assert.equal(isDesktopTurnstileBypassOrigin('wemux-app://LOCAL'), true)
+  assert.equal(isDesktopTurnstileBypassOrigin('wemux-app://local:443'), false)
+  assert.equal(isDesktopTurnstileBypassOrigin('https://wemux.ai'), false)
+})
+
 test('web https origins still enforce Turnstile when it is enabled', () => {
   assert.equal(shouldEnforceTurnstileForClientOrigin({
     turnstileEnabled: true,
@@ -32,11 +42,24 @@ test('web https origins still enforce Turnstile when it is enabled', () => {
   }), true)
 })
 
-test('desktop custom-protocol origins skip Turnstile enforcement', () => {
+test('only the bundled desktop origin skips Turnstile enforcement', () => {
   assert.equal(shouldEnforceTurnstileForClientOrigin({
     turnstileEnabled: true,
     origin: ELECTRON_APP_ORIGIN,
   }), false)
+  assert.equal(shouldEnforceTurnstileForClientOrigin({
+    turnstileEnabled: true,
+    origin: 'wemux-app://local/',
+  }), false)
+})
+
+test('forged non-http(s) origins still enforce Turnstile when it is enabled', () => {
+  for (const origin of ['foo://bar', 'file://', 'file:///tmp/index.html', 'file://localhost', 'null', 'custom://evil']) {
+    assert.equal(shouldEnforceTurnstileForClientOrigin({
+      turnstileEnabled: true,
+      origin,
+    }), true, origin)
+  }
 })
 
 test('missing origin fails closed while Turnstile is enabled', () => {
@@ -45,12 +68,16 @@ test('missing origin fails closed while Turnstile is enabled', () => {
     origin: '',
   }), true)
   assert.equal(shouldEnforceTurnstileForClientOrigin({
+    turnstileEnabled: true,
+    origin: null,
+  }), true)
+  assert.equal(shouldEnforceTurnstileForClientOrigin({
     turnstileEnabled: false,
     origin: 'https://wemux.ai',
   }), false)
 })
 
-test('referer origin is used when Origin is absent', () => {
+test('canonical origin prefers Origin and can still parse a desktop Referer', () => {
   assert.equal(resolveTurnstileClientOrigin({
     origin: '',
     referer: 'wemux-app://local/login',
