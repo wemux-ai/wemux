@@ -3,15 +3,19 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import { changeLanguage } from '../../lib/i18n'
 import { Route } from '../../routes/download'
 import { DownloadPage } from './download-page'
 import {
   DOWNLOAD_MANIFEST_URL,
   buildDownloadUrl,
+  detectArch,
   isUsableDownloadsManifest,
   loadLiveDownloadsManifest,
   parsePlatforms,
   resolveDownloadsManifest,
+  resolveMacArch,
+  resolvePrimaryDownload,
   type DesktopDownloadsManifest,
   type R2DownloadsManifest,
 } from './download-manifest'
@@ -20,37 +24,39 @@ const fallbackManifest = JSON.parse(
   readFileSync(new URL('../../data/desktop-downloads.json', import.meta.url), 'utf8'),
 ) as DesktopDownloadsManifest
 
-const publishedV0133Manifest: DesktopDownloadsManifest = {
-  version: '0.3.133',
-  generatedAt: '2026-12-28T13:03:59.041Z',
+const publishedV0135Manifest: DesktopDownloadsManifest = {
+  version: '0.3.135',
+  generatedAt: '2026-12-30T11:28:07.175Z',
   files: [
     {
-      name: 'Wemux-0.3.133-arm64-mac.zip',
-      size: 167597023,
-      sha512: 'SP9M+7WOK1Jpt1I7ngaFlrNm9SVbdTqJwhwXw21z08ikOtdTC9jQ1dm0sNcPr9Wwls5x4jHl3Q/pSNmhyyTJZg==',
+      name: 'Wemux-0.3.135-arm64-mac.zip',
+      size: 169101980,
+      sha512: 'R4hxlpltXRKz4vIupBkq+Z7JVR5zE5D4ujsgtbNS5yhbMAZZ6m+QBchlSuu8GYgwG0zb+U0vloLDdbRdqFkP+g==',
     },
     {
-      name: 'Wemux-0.3.133-arm64.dmg',
-      size: 169075151,
-      sha512: 'rKQrXP4VB4lRRJuV3jQ1zDSm3IhXYjW3YJqGTskF926TyC1dP9KnDU6zfidAg/z9vs4Gr5j63zX3Rh4t03UPPw==',
+      name: 'Wemux-0.3.135-arm64.dmg',
+      size: 172227381,
+      sha512: 'TG6xSUwIBgisA3douP1OAPMgikFhvYAar7KT11/hlDB70Saa51cxk9V41J2RfaJzifXR8yMxIPIt4uxGhEqkjg==',
     },
     {
-      name: 'Wemux-0.3.133-mac.zip',
-      size: 174561483,
-      sha512: 'BgH/50wbrfqUrG7/GzXuIPKxKB9YbYYNq02Rx7j5SFEdzaoAEIJtpBI7eYYWaXqaH+z0vKqVFSrsSa2ABSjskw==',
+      name: 'Wemux-0.3.135-mac.zip',
+      size: 174803139,
+      sha512: 'Bch9mfzrVw6uJDJOqG1z28P42+VwuZkvVwaktXuGxJ2AR9dXNHMCodlX9zxvPYwWzxpF1a9zyocxQYTaFt6OHg==',
     },
     {
-      name: 'Wemux-0.3.133-x64-setup.exe',
-      size: 147605828,
-      sha512: '92udRenMlarxwZ1BUdrbwQMmqdjJ5KyHp6Bz1r/1oDE+UmHVEWuyefKt5aAH8sjJV79mMXO9HpSCc3Cbug5wZg==',
+      name: 'Wemux-0.3.135-x64-setup.exe',
+      size: 147745876,
+      sha512: 'bvyuT/gZpfmohYXYL52ezfyRogfi1LJIw9wuVvdz7Y6ho7GbwATFsF5zZMcs+3GYNSgVfA2ajyGUUTKzd3gHNA==',
     },
     {
-      name: 'Wemux-0.3.133-x64.dmg',
-      size: 176075600,
-      sha512: 'STK/U1kHLT6y9xL0rEweSKYoOHj2RtdY/l9xgNwwoOTt18NITVzVhFeEfVbE9YqhaFhohukHk5FcK4RUILxq6A==',
+      name: 'Wemux-0.3.135-x64.dmg',
+      size: 178236723,
+      sha512: '6Ya+6cL4QBnCuQ3ZUq8LNthGbrZVJQF+xqMuLMkVjnz22QBXA+4raJnj5AgQfn12YvU6ZiEmOXzGmd/umZ/67g==',
     },
   ],
 }
+
+const frozenIntelMacUA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), {
@@ -59,47 +65,133 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
     ...init,
   })
 
-test('fallback manifest matches the published v0.3.133 release with all five files', () => {
-  assert.deepEqual(fallbackManifest, publishedV0133Manifest)
-  assert.equal(fallbackManifest.version, '0.3.133')
+test('fallback manifest matches the published v0.3.135 release with all five files', () => {
+  assert.deepEqual(fallbackManifest, publishedV0135Manifest)
+  assert.equal(fallbackManifest.version, '0.3.135')
   assert.equal(fallbackManifest.files.length, 5)
   assert.equal(isUsableDownloadsManifest(fallbackManifest), true)
 })
 
-test('three architecture installers resolve to downloads.wemux.ai URLs for v0.3.133', () => {
+test('three architecture installers resolve to downloads.wemux.ai URLs for v0.3.135', () => {
   const platforms = parsePlatforms(fallbackManifest, null, 'other')
   assert.deepEqual(platforms.map((platform) => platform.id), ['macos-arm64', 'macos-x64', 'windows-x64'])
   assert.deepEqual(platforms.map((platform) => platform.url), [
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-arm64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-x64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-x64-setup.exe',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64-setup.exe',
   ])
   for (const platform of platforms) {
     assert.equal(platform.url, buildDownloadUrl(platform.file.name))
-    assert.equal(platform.file.name.includes('0.3.133'), true)
+    assert.equal(platform.file.name.includes('0.3.135'), true)
     assert.equal(platform.recommended, false)
   }
 
   assert.equal(parsePlatforms(fallbackManifest, 'arm64', 'macos')[0]?.recommended, true)
   assert.equal(parsePlatforms(fallbackManifest, 'x64', 'macos')[1]?.recommended, true)
+  assert.equal(parsePlatforms(fallbackManifest, null, 'macos')[0]?.recommended, true)
   assert.equal(parsePlatforms(fallbackManifest, null, 'windows')[2]?.recommended, true)
 })
 
-test('initial SSR HTML (scripts disabled) renders v0.3.133 installers and checksums from the fallback manifest', () => {
-  const html = renderToStaticMarkup(<DownloadPage manifest={fallbackManifest} />)
-  assert.match(html, /v0\.3\.133 · macOS/)
-  for (const platform of parsePlatforms(fallbackManifest, null, 'other')) {
-    assert.ok(html.includes(`href="${platform.url}"`), `missing download link ${platform.url}`)
-    assert.ok(html.includes(platform.file.name), `missing file name ${platform.file.name}`)
-    assert.ok(html.includes(platform.file.sha512), `missing checksum for ${platform.file.name}`)
-  }
-  assert.equal(html.includes('0.3.132'), false)
-  assert.equal(html.includes('Wemux-0.3.132'), false)
-  const anchorCount = html.match(/<a [^>]*href="https:\/\/downloads\.wemux\.ai\/desktop\/Wemux-0\.3\.133-[^"]+"/g)?.length ?? 0
-  assert.equal(anchorCount, 3)
+test('frozen Intel Mac OS X user agents default to Apple Silicon unless x86 is proven', async () => {
+  assert.equal(resolveMacArch({ userAgent: frozenIntelMacUA }), 'arm64')
+  assert.equal(resolveMacArch({
+    userAgent: frozenIntelMacUA,
+    webglRenderer: 'Apple M2',
+  }), 'arm64')
+  assert.equal(resolveMacArch({
+    userAgent: frozenIntelMacUA,
+    webglRenderer: 'Apple GPU',
+  }), 'arm64')
+  assert.equal(resolveMacArch({
+    userAgent: frozenIntelMacUA,
+    architectureHint: 'arm',
+  }), 'arm64')
+  assert.equal(resolveMacArch({
+    userAgent: frozenIntelMacUA,
+    architectureHint: 'x86',
+  }), 'x64')
+  assert.equal(resolveMacArch({
+    userAgent: frozenIntelMacUA,
+    webglRenderer: 'Intel Iris OpenGL Engine',
+  }), 'x64')
+
+  assert.equal(await detectArch({
+    userAgent: frozenIntelMacUA,
+    readWebGLRenderer: () => null,
+  }), 'arm64')
+  assert.equal(await detectArch({
+    userAgent: frozenIntelMacUA,
+    getHighEntropyValues: async () => ({ architecture: 'arm' }),
+    readWebGLRenderer: () => 'Apple GPU',
+  }), 'arm64')
+  assert.equal(await detectArch({
+    userAgent: frozenIntelMacUA,
+    getHighEntropyValues: async () => ({ architecture: 'x86' }),
+    readWebGLRenderer: () => null,
+  }), 'x64')
+  assert.equal(await detectArch({
+    userAgent: frozenIntelMacUA,
+    getHighEntropyValues: async () => ({ architecture: 'x86' }),
+    readWebGLRenderer: () => 'Apple M1',
+  }), 'arm64')
+
+  const platforms = parsePlatforms(fallbackManifest, await detectArch({
+    userAgent: frozenIntelMacUA,
+    readWebGLRenderer: () => null,
+  }), 'macos')
+  assert.equal(platforms[0]?.recommended, true)
+  assert.equal(platforms[1]?.recommended, false)
+  assert.equal(resolvePrimaryDownload(platforms, 'macos', 'arm64')?.id, 'macos-arm64')
 })
 
-test('download route JSON-LD reports softwareVersion 0.3.133', () => {
+test('download page renders a single hero CTA, platform cards, and a collapsed checksum drawer', async () => {
+  await changeLanguage('en')
+  const html = renderToStaticMarkup(<DownloadPage manifest={fallbackManifest} />)
+
+  assert.match(html, /Download Wemux/)
+  assert.match(html, /Download for macOS/)
+  assert.match(html, /Open Web App/)
+  assert.match(html, /Download for Apple Silicon \(M1–M4\)/)
+  assert.match(html, /Intel Mac \(x64\)/)
+  assert.match(html, /Download for Windows/)
+  assert.match(html, /Requires macOS 13\+/)
+  assert.match(html, /Windows 10\/11 \(64-bit\)/)
+  assert.match(html, /No install needed — start right in your browser/)
+  assert.match(html, /View all installers &amp; SHA-512 checksums/)
+  assert.equal(html.includes('OPEN SOURCE'), false)
+  assert.equal(html.includes('SHA-512 VERIFIED'), false)
+  assert.equal(html.includes('LIVE R2 MANIFEST'), false)
+  assert.equal(html.includes('macOS · Intel'), false)
+  assert.match(html, /<details(?![^>]*\sopen)/)
+  assert.equal(html.includes('<details open'), false)
+
+  for (const file of fallbackManifest.files) {
+    assert.ok(html.includes(file.name), `missing file name ${file.name}`)
+    assert.ok(html.includes(file.sha512), `missing checksum for ${file.name}`)
+  }
+  for (const platform of parsePlatforms(fallbackManifest, null, 'other')) {
+    assert.ok(html.includes(`href="${platform.url}"`), `missing download link ${platform.url}`)
+  }
+  assert.equal(html.includes('0.3.133'), false)
+  assert.equal(html.includes('Wemux-0.3.133'), false)
+})
+
+test('download page Chinese copy covers the hero CTA, platform cards, and checksum drawer', async () => {
+  await changeLanguage('zh')
+  const html = renderToStaticMarkup(<DownloadPage manifest={fallbackManifest} />)
+  assert.match(html, /下载 Wemux/)
+  assert.match(html, /下载 macOS 版/)
+  assert.match(html, /直接打开网页版/)
+  assert.match(html, /下载 Apple Silicon 版 \(M1–M4\)/)
+  assert.match(html, /Intel Mac 版本（x64）/)
+  assert.match(html, /下载 Windows 安装包/)
+  assert.match(html, /支持 macOS 13\+/)
+  assert.match(html, /网页版/)
+  assert.match(html, /查看所有安装包与 SHA-512 校验信息/)
+  await changeLanguage('en')
+})
+
+test('download route JSON-LD reports softwareVersion 0.3.135', () => {
   const head = (Route.options as unknown as {
     head?: () => { meta?: Array<Record<string, unknown>> }
   }).head?.()
@@ -108,14 +200,14 @@ test('download route JSON-LD reports softwareVersion 0.3.133', () => {
   } | undefined
   const software = structuredData?.['@graph']?.find((node) => node['@type'] === 'SoftwareApplication')
   assert.ok(software, 'SoftwareApplication JSON-LD is missing')
-  assert.equal(software.softwareVersion, '0.3.133')
+  assert.equal(software.softwareVersion, '0.3.135')
   assert.equal(software.url, 'https://wemux.ai/download')
   assert.equal(software.operatingSystem, 'macOS, Windows')
 })
 
-test('live manifest success loads v0.3.133 from R2 with no-store and replaces the fallback', async () => {
+test('live manifest success loads v0.3.135 from R2 with no-store and replaces the fallback', async () => {
   const calls: Array<{ url: string; cache?: string }> = []
-  const live = structuredClone(publishedV0133Manifest)
+  const live = structuredClone(publishedV0135Manifest)
   const result = await loadLiveDownloadsManifest(async (input, init) => {
     calls.push({ url: String(input), cache: init?.cache })
     return jsonResponse(live)
@@ -124,32 +216,32 @@ test('live manifest success loads v0.3.133 from R2 with no-store and replaces th
   assert.deepEqual(result, live)
   const resolved = resolveDownloadsManifest(fallbackManifest, result)
   assert.equal(resolved.live, true)
-  assert.equal(resolved.manifest.version, '0.3.133')
+  assert.equal(resolved.manifest.version, '0.3.135')
   assert.deepEqual(parsePlatforms(resolved.manifest, null, 'other').map((platform) => platform.url), [
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-arm64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-x64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.133-x64-setup.exe',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64-setup.exe',
   ])
 })
 
-test('live manifest failures keep the build-time v0.3.133 fallback', async () => {
+test('live manifest failures keep the build-time v0.3.135 fallback', async () => {
   const failures: Array<() => Promise<Response>> = [
     async () => { throw new TypeError('network down') },
     async () => new Response('service unavailable', { status: 503 }),
     async () => new Response('not json', { status: 200 }),
-    async () => jsonResponse({ version: '0.3.134', generatedAt: '2026-12-29T00:00:00.000Z', files: [] }),
-    async () => jsonResponse({ version: 'v0.3.134', files: publishedV0133Manifest.files }),
+    async () => jsonResponse({ version: '0.3.136', generatedAt: '2026-12-31T00:00:00.000Z', files: [] }),
+    async () => jsonResponse({ version: 'v0.3.136', files: publishedV0135Manifest.files }),
     async () => jsonResponse({
-      version: '0.3.134',
-      files: [{ ...publishedV0133Manifest.files[0], sha512: '' }],
+      version: '0.3.136',
+      files: [{ ...publishedV0135Manifest.files[0], sha512: '' }],
     }),
     async () => jsonResponse({
-      version: '0.3.134',
-      files: [{ ...publishedV0133Manifest.files[0], size: 0 }],
+      version: '0.3.136',
+      files: [{ ...publishedV0135Manifest.files[0], size: 0 }],
     }),
     async () => jsonResponse({
-      version: '0.3.134',
-      files: [{ ...publishedV0133Manifest.files[0], name: '../Wemux-0.3.134-arm64.dmg' }],
+      version: '0.3.136',
+      files: [{ ...publishedV0135Manifest.files[0], name: '../Wemux-0.3.136-arm64.dmg' }],
     }),
     async () => jsonResponse(null),
   ]
@@ -160,27 +252,27 @@ test('live manifest failures keep the build-time v0.3.133 fallback', async () =>
     const resolved = resolveDownloadsManifest(fallbackManifest, live)
     assert.equal(resolved.live, false)
     assert.equal(resolved.manifest, fallbackManifest)
-    assert.equal(resolved.manifest.version, '0.3.133')
+    assert.equal(resolved.manifest.version, '0.3.135')
   }
 
   const html = renderToStaticMarkup(<DownloadPage manifest={fallbackManifest} />)
-  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.133-arm64.dmg"'))
+  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg"'))
 })
 
 test('a newer valid live manifest renders after load', async () => {
   const newer: R2DownloadsManifest = {
-    version: '0.3.134',
-    generatedAt: '2026-12-29T00:00:00.000Z',
-    files: publishedV0133Manifest.files.map((file) => ({
+    version: '0.3.136',
+    generatedAt: '2026-12-31T00:00:00.000Z',
+    files: publishedV0135Manifest.files.map((file) => ({
       ...file,
-      name: file.name.replace('0.3.133', '0.3.134'),
+      name: file.name.replace('0.3.135', '0.3.136'),
     })),
   }
   const live = await loadLiveDownloadsManifest(async () => jsonResponse(newer))
   const resolved = resolveDownloadsManifest(fallbackManifest, live)
   assert.equal(resolved.live, true)
-  assert.equal(resolved.manifest.version, '0.3.134')
+  assert.equal(resolved.manifest.version, '0.3.136')
   const html = renderToStaticMarkup(<DownloadPage manifest={resolved.manifest} />)
-  assert.match(html, /v0\.3\.134 · macOS/)
-  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.134-x64.dmg"'))
+  assert.match(html, /v0\.3\.136/)
+  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64.dmg"'))
 })
