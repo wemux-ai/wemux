@@ -69,6 +69,11 @@ test('macOS DMG layout matches the dark drag-to-Applications installer UI', () =
   assert.deepEqual(DMG_CONTENTS[1], { x: 475, y: 220, type: 'link', path: '/Applications', name: 'Applications' })
   assert.deepEqual(readPngSize('apps/desktop/assets/dmg-background.png'), { width: 660, height: 420 })
   assert.deepEqual(readPngSize('apps/desktop/assets/dmg-background@2x.png'), { width: 1320, height: 840 })
+  const generator = readRepoFile('apps/desktop/scripts/generate-dmg-background.mjs')
+  assert.match(generator, /\.wordmark\s*\{[\s\S]*letter-spacing:\s*-0\.02em/)
+  assert.match(generator, /\.tagline\s*\{[\s\S]*letter-spacing:\s*0\.07em/)
+  assert.doesNotMatch(generator, /letter-spacing:\s*0\.28em/)
+  assert.doesNotMatch(generator, /letter-spacing:\s*0\.16em/)
 })
 
 test('afterPack normalizes a legacy wemux-desktop.app bundle to Wemux.app', () => {

@@ -94,16 +94,15 @@ const buildHtml = () => `<!doctype html>
       box-shadow: 0 0 0 1px rgba(255,255,255,0.08);
     }
     .wordmark {
-      font-size: 20px;
-      font-weight: 560;
-      letter-spacing: 0.28em;
-      text-indent: 0.28em;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
       color: #fafafa;
     }
     .tagline {
       margin-top: -2px;
       font-size: 11px;
-      letter-spacing: 0.16em;
+      letter-spacing: 0.07em;
       text-transform: uppercase;
       color: #71717a;
     }
