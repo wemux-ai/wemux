@@ -1,7 +1,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-// [INPUT]: External request origin and the packaged worker installer manifest.
-// [OUTPUT]: Environment-pinned Unix, Windows, and Docker worker installers plus artifact routes.
-// [POS]: Server installer boundary; package identity must determine worker channel, home, service, and default port.
+// [INPUT]: External request origin, runtime installer channel, and the packaged worker installer manifests.
+// [OUTPUT]: Channel-selected Unix, Windows, and Docker worker installers plus artifact routes.
+// [POS]: Server installer boundary; runtime channel (env or public host) must determine worker package, home, service, and default port.
 
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -18,8 +18,60 @@ type WorkerInstallerManifest = {
   commitSha?: string
 }
 
-const resolveWorkerInstallerDir = () => {
+export type WorkerInstallerChannel = 'production' | 'preview'
+
+const PREVIEW_INSTALLER_HOST_MARKERS = ['wemux.xyz', 'vibemux.xyz']
+
+const normalizeWorkerInstallerChannel = (value?: string | null): WorkerInstallerChannel | undefined => {
+  const normalized = value?.trim().toLowerCase()
+  if (normalized === 'preview' || normalized === 'staging') {
+    return 'preview'
+  }
+  if (normalized === 'production' || normalized === 'prod' || normalized === 'latest') {
+    return 'production'
+  }
+  return undefined
+}
+
+const hostLooksLikePreview = (value?: string | null) => {
+  const normalized = value?.trim().toLowerCase() || ''
+  if (!normalized) {
+    return false
+  }
+  return PREVIEW_INSTALLER_HOST_MARKERS.some((marker) => (
+    normalized === marker
+    || normalized.endsWith(`.${marker}`)
+    || normalized.includes(`://${marker}`)
+    || normalized.includes(`.${marker}`)
+  ))
+}
+
+export const resolveWorkerInstallerChannel = ({
+  env = process.env,
+  host,
+  publicBaseUrl,
+}: {
+  env?: NodeJS.ProcessEnv
+  host?: string | null
+  publicBaseUrl?: string | null
+} = {}): WorkerInstallerChannel => {
+  const explicit = normalizeWorkerInstallerChannel(
+    env.WEMUX_WORKER_INSTALLER_CHANNEL || env.WORKER_INSTALLER_CHANNEL,
+  )
+  if (explicit) {
+    return explicit
+  }
+
+  if (hostLooksLikePreview(host) || hostLooksLikePreview(publicBaseUrl) || hostLooksLikePreview(env.WEMUX_PUBLIC_BASE_URL) || hostLooksLikePreview(env.VIBEMUX_PUBLIC_BASE_URL)) {
+    return 'preview'
+  }
+
+  return 'production'
+}
+
+const resolveWorkerInstallerBaseDir = () => {
   const configured = process.env.VIBEMUX_WORKER_INSTALLER_DIR?.trim()
+    || process.env.WEMUX_WORKER_INSTALLER_DIR?.trim()
   if (configured) {
     return path.resolve(configured)
   }
@@ -27,17 +79,34 @@ const resolveWorkerInstallerDir = () => {
   return path.resolve(process.cwd(), 'dist-server', 'worker-installer')
 }
 
-const resolveWorkerInstallerManifestPath = () => {
-  return path.join(resolveWorkerInstallerDir(), 'manifest.json')
+const channelDirHasArtifacts = (dir: string) => (
+  existsSync(path.join(dir, 'manifest.json')) && existsSync(path.join(dir, 'package.tgz'))
+)
+
+export const resolveWorkerInstallerDir = (channel: WorkerInstallerChannel = 'production') => {
+  const baseDir = resolveWorkerInstallerBaseDir()
+  const channelDir = path.join(baseDir, channel)
+  if (channelDirHasArtifacts(channelDir)) {
+    return channelDir
+  }
+  // Backward compatibility: older images stored a single channel at the root.
+  if (channelDirHasArtifacts(baseDir)) {
+    return baseDir
+  }
+  return channelDir
 }
 
-const resolveWorkerInstallerPackagePath = () => {
-  return path.join(resolveWorkerInstallerDir(), 'package.tgz')
+const resolveWorkerInstallerManifestPath = (channel: WorkerInstallerChannel) => {
+  return path.join(resolveWorkerInstallerDir(channel), 'manifest.json')
 }
 
-const loadWorkerInstallerManifest = async () => {
-  const manifestPath = resolveWorkerInstallerManifestPath()
-  const packagePath = resolveWorkerInstallerPackagePath()
+const resolveWorkerInstallerPackagePath = (channel: WorkerInstallerChannel) => {
+  return path.join(resolveWorkerInstallerDir(channel), 'package.tgz')
+}
+
+const loadWorkerInstallerManifest = async (channel: WorkerInstallerChannel) => {
+  const manifestPath = resolveWorkerInstallerManifestPath(channel)
+  const packagePath = resolveWorkerInstallerPackagePath(channel)
   if (!existsSync(manifestPath) || !existsSync(packagePath)) {
     return null
   }
@@ -426,8 +495,8 @@ try {
   Invoke-WebRequest -UseBasicParsing -Uri $packageUrl -OutFile $packagePath
 
   $manifest = Get-Content -Path $manifestPath -Raw | ConvertFrom-Json
-  $packageName = if ($manifest.packageName) { [string]$manifest.packageName } else { "wemux-worker-preview" }
-  $binName = if ($manifest.binName) { [string]$manifest.binName } elseif ($manifest.packageName) { [string]$manifest.packageName } else { "wemux-worker-preview" }
+  $packageName = if ($manifest.packageName) { [string]$manifest.packageName } else { "wemux-worker" }
+  $binName = if ($manifest.binName) { [string]$manifest.binName } elseif ($manifest.packageName) { [string]$manifest.packageName } else { "wemux-worker" }
   if (-not $ServiceName) {
     $ServiceName = $binName
   }
@@ -1082,8 +1151,8 @@ download_file "$MANIFEST_URL" "$MANIFEST_PATH"
 print_step "Downloading worker package..."
 download_file "$PACKAGE_URL" "$PACKAGE_PATH"
 
-PACKAGE_NAME="$(node -e "const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));process.stdout.write(data.packageName||'wemux-worker-preview')" "$MANIFEST_PATH")"
-BIN_NAME="$(node -e "const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));process.stdout.write(data.binName||data.packageName||'wemux-worker-preview')" "$MANIFEST_PATH")"
+PACKAGE_NAME="$(node -e "const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));process.stdout.write(data.packageName||'wemux-worker')" "$MANIFEST_PATH")"
+BIN_NAME="$(node -e "const fs=require('fs');const data=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));process.stdout.write(data.binName||data.packageName||'wemux-worker')" "$MANIFEST_PATH")"
 
 if [[ "$PACKAGE_NAME" == "vibemux-worker-preview" || "$PACKAGE_NAME" == "wemux-worker-preview" ]]; then
   WORKER_HOME="\${HOME}/.wemux-preview"
@@ -1277,9 +1346,19 @@ echo "  $COMMAND_BIN update --check"
 `
 }
 
+const resolveRequestInstallerChannel = (c: { req: { url: string; raw: { headers: Headers } } }) => {
+  const host = resolveRequestHost(
+    c.req.url,
+    c.req.raw.headers.get('host'),
+    c.req.raw.headers.get('x-forwarded-host'),
+  )
+  return resolveWorkerInstallerChannel({ host })
+}
+
 export const registerWorkerInstallRoutes = (app: Hono) => {
   app.get('/install/worker/manifest.json', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.json({ message: 'worker installer artifact not available' }, 404)
     }
@@ -1287,8 +1366,9 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install/worker/package.tgz', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
-    const packagePath = resolveWorkerInstallerPackagePath()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
+    const packagePath = resolveWorkerInstallerPackagePath(channel)
     if (!manifest || !existsSync(packagePath)) {
       return c.json({ message: 'worker installer artifact not available' }, 404)
     }
@@ -1301,7 +1381,8 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install/worker.sh', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.text('worker installer artifact not available\n', 404)
     }
@@ -1313,7 +1394,8 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install/worker.ps1', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.text('worker installer artifact not available\n', 404)
     }
@@ -1325,7 +1407,8 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.text('worker installer artifact not available\n', 404)
     }
@@ -1337,7 +1420,8 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install.ps1', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.text('worker installer artifact not available\n', 404)
     }
@@ -1349,7 +1433,8 @@ export const registerWorkerInstallRoutes = (app: Hono) => {
   })
 
   app.get('/install/docker', async (c) => {
-    const manifest = await loadWorkerInstallerManifest()
+    const channel = resolveRequestInstallerChannel(c)
+    const manifest = await loadWorkerInstallerManifest(channel)
     if (!manifest) {
       return c.text('worker installer artifact not available\n', 404)
     }

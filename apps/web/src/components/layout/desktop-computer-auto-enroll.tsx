@@ -1,11 +1,13 @@
 // [INPUT]: Auth session (mounted inside authenticated app shell) and desktop Electron host bridge availability.
-// [OUTPUT]: Renders nothing; background desktop-login loop enables hostComputer and enrolls this machine as a Computer once per session.
+// [OUTPUT]: Renders nothing; background desktop-login loop enables hostComputer and enrolls this machine as a Computer once per signed-in user, retrying after the local worker comes online.
 // [POS]: Phase 1.5 "login is a client" glue component in the authenticated app shell.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useEffect, useRef } from 'react'
 import { notifyExperimentalSettingsChanged } from '../../lib/use-experimental-settings'
 import { api } from '../../lib/api'
+import { useAuth } from '../../lib/auth-context'
+import { DESKTOP_LOCAL_NODE_ONLINE_EVENT } from '../../lib/desktop-local-node'
 import { isDesktopNativeClient } from '../../lib/native-client'
 import {
   ensureDesktopLocalWorker,
@@ -15,18 +17,22 @@ import {
 import { useExperimentalSettings } from '../../lib/use-experimental-settings'
 
 const AUTO_ENROLL_SESSION_KEY = 'wemux:desktop-computer-auto-enroll:v1'
+const RETRY_DELAYS_MS = [1500, 4000, 8000]
 
 export function DesktopComputerAutoEnroll() {
+  const { user } = useAuth()
+  const userId = user?.id?.trim() || ''
   const settings = useExperimentalSettings()
   const settingsRef = useRef(settings)
   settingsRef.current = settings
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !isDesktopNativeClient()) {
+    if (typeof window === 'undefined' || !isDesktopNativeClient() || !userId) {
       return
     }
+    const sessionKey = `${AUTO_ENROLL_SESSION_KEY}:${userId}`
     try {
-      if (window.sessionStorage.getItem(AUTO_ENROLL_SESSION_KEY) === '1') {
+      if (window.sessionStorage.getItem(sessionKey) === '1') {
         return
       }
     } catch {
@@ -34,13 +40,45 @@ export function DesktopComputerAutoEnroll() {
     }
 
     let cancelled = false
-    const run = async () => {
+    let retryTimer: number | null = null
+    let attempt = 0
+    let running = false
+
+    const markComplete = () => {
       try {
-        await ensureDesktopLocalWorker()
+        window.sessionStorage.setItem(sessionKey, '1')
+      } catch {
+        // ignore
+      }
+    }
+
+    const scheduleRetry = () => {
+      if (cancelled || attempt >= RETRY_DELAYS_MS.length) {
+        return
+      }
+      const delay = RETRY_DELAYS_MS[attempt]
+      attempt += 1
+      retryTimer = window.setTimeout(() => {
+        void run()
+      }, delay)
+    }
+
+    const run = async () => {
+      if (cancelled || running) {
+        return
+      }
+      running = true
+      try {
+        const worker = await ensureDesktopLocalWorker()
+        if (cancelled) return
+        if (!worker?.running) {
+          scheduleRetry()
+          return
+        }
         let status = await readDesktopComputerHostStatus()
         if (cancelled) return
         if (status?.computerId) {
-          // Already registered (pending approval is kept explicit for the owner).
+          markComplete()
           return
         }
         let currentSettings = settingsRef.current
@@ -50,31 +88,43 @@ export function DesktopComputerAutoEnroll() {
             currentSettings = saved.settings
             notifyExperimentalSettingsChanged()
           } catch {
+            scheduleRetry()
             return
           }
         }
         const registered = await registerThisComputer({ settings: currentSettings })
         if (!registered.ok) {
-          // Worker unavailable or host flag not synced yet: settings panel keeps the explicit retry entry.
+          scheduleRetry()
           return
         }
         status = registered.status ?? (await readDesktopComputerHostStatus())
         if (status?.computerId) {
-          try {
-            window.sessionStorage.setItem(AUTO_ENROLL_SESSION_KEY, '1')
-          } catch {
-            // ignore
-          }
+          markComplete()
+        } else {
+          scheduleRetry()
         }
       } catch {
-        // Never block app startup on desktop enrollment.
+        scheduleRetry()
+      } finally {
+        running = false
       }
     }
+
+    const onLocalNodeOnline = () => {
+      attempt = 0
+      void run()
+    }
+
     void run()
+    window.addEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, onLocalNodeOnline)
     return () => {
       cancelled = true
+      window.removeEventListener(DESKTOP_LOCAL_NODE_ONLINE_EVENT, onLocalNodeOnline)
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer)
+      }
     }
-  }, [])
+  }, [userId])
 
   return null
 }

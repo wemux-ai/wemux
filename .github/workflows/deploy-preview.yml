@@ -116,7 +116,7 @@ jobs:
           file: ./deploy/docker/Dockerfile.control-plane
           build-args: |
             INCLUDE_BUNDLED_POSTGRES=false
-            WORKER_INSTALLER_CHANNEL=preview
+            WORKER_INSTALLER_CHANNEL=both
             WORKER_INSTALLER_PACKAGE_VERSION=${{ steps.prep.outputs.worker_installer_package_version }}
             VITE_GA_MEASUREMENT_ID=${{ env.VITE_GA_MEASUREMENT_ID }}
           push: true

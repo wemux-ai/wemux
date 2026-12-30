@@ -10,6 +10,7 @@ import { NativeSelect } from '../ui/native-select'
 import { Switch } from '../ui/switch'
 import { useTranslation } from '../../lib/i18n/react'
 import { invokeNativeShell, isDesktopNativeClient } from '../../lib/native-client'
+import { ensureDesktopLocalNodeOnline } from '../../lib/desktop-local-node'
 
 type ExitProtectionMode = 'busy' | 'always' | 'never'
 
@@ -85,7 +86,12 @@ export function AppBehaviorPanel({
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+    if (!desktop) return
+    const timer = window.setInterval(() => {
+      void refresh()
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [desktop, refresh])
 
   const updateSettings = async (patch: Partial<AppBehaviorSnapshot['settings']>) => {
     setBusyAction('settings')
@@ -172,6 +178,15 @@ export function AppBehaviorPanel({
     setBusyAction('start')
     setNotice(null)
     try {
+      const currentReason = snapshot?.localNodeReason || snapshot?.localNodeStatus?.reason
+      if (currentReason === 'not_installed') {
+        const installed = await ensureDesktopLocalNodeOnline()
+        if (!installed.ok) {
+          setNotice(startFailureText({ reason: installed.error || 'not_installed', error: installed.error }))
+        }
+        await refresh()
+        return
+      }
       const result = await invokeNativeShell<LocalNodeActionResult>('local_node_start')
       if (!result?.ok) {
         setNotice(startFailureText(result))
@@ -207,30 +222,36 @@ export function AppBehaviorPanel({
   const controlPlaneConnection: ControlPlaneConnection = snapshot?.controlPlaneConnection
     ?? nodeStatus?.controlPlaneConnection
     ?? 'unknown'
-  const runtimeUnknown = runtimeState === 'unknown'
+  const localNodeReason = snapshot?.localNodeReason || nodeStatus?.reason || null
+  const notInstalled = localNodeReason === 'not_installed' && !nodeRunning
+  const runtimeUnknown = runtimeState === 'unknown' && !notInstalled
   const manualStopNotInEffect = snapshot?.localNodeDesiredState === 'stopped' && runtimeState === 'running'
   const disconnectedOnly = runtimeState === 'running' && controlPlaneConnection === 'disconnected'
   const nodeLabel = stoppedByUser
     ? (zh ? '已手动停止（不会自动启动）' : 'Stopped by you (will not auto-start)')
-    : manualStopNotInEffect
-      ? (zh ? '本机进程仍在运行（手动停止未生效）' : 'Local process is still running (manual stop did not take effect)')
-      : disconnectedOnly
-        ? (zh ? '仅已断开控制面（本机进程仍在运行）' : 'Control plane disconnected only (local process still running)')
-        : runtimeState === 'running'
-          ? controlPlaneConnection === 'unpaired'
-            ? (zh ? '运行中（未配对）' : 'Running (unpaired)')
-            : (zh ? '运行中' : 'Running')
-          : runtimeState === 'stopped'
-            ? (zh ? '已停止' : 'Stopped')
-            : (zh ? '无法确认已停止（状态未知）' : 'Cannot confirm stopped (unknown)')
-  const nodeReasonText = !stoppedByUser && runtimeState !== 'running' && runtimeUnknown
-    ? (zh ? '无法确认本机节点是否已停止，因此不会显示为“已停止”。' : 'The local node cannot be confirmed stopped, so it is not shown as stopped.')
-    : runtimeState === 'running' && controlPlaneConnection === 'disconnected'
-      ? (zh ? '控制面已断开，但本机节点进程仍在运行，并未真正停止。' : 'The control plane is disconnected, but the local node process is still running; it is not actually stopped.')
+    : notInstalled
+      ? (zh ? '未安装' : 'Not installed')
       : manualStopNotInEffect
-        ? (zh ? '之前已确认停止的节点再次运行，已恢复为未停止状态。' : 'A previously stopped node is running again, so it is no longer shown as stopped.')
-        : null
-  const stopDisabled = busyAction !== null || runtimeUnknown
+        ? (zh ? '本机进程仍在运行（手动停止未生效）' : 'Local process is still running (manual stop did not take effect)')
+        : disconnectedOnly
+          ? (zh ? '仅已断开控制面（本机进程仍在运行）' : 'Control plane disconnected only (local process still running)')
+          : runtimeState === 'running'
+            ? controlPlaneConnection === 'unpaired'
+              ? (zh ? '运行中（未配对）' : 'Running (unpaired)')
+              : (zh ? '运行中' : 'Running')
+            : runtimeState === 'stopped'
+              ? (zh ? '已停止' : 'Stopped')
+              : (zh ? '无法确认已停止（状态未知）' : 'Cannot confirm stopped (unknown)')
+  const nodeReasonText = notInstalled
+    ? (zh ? '这台电脑还没有安装当前通道的本机节点。点击“启动本机节点”会安装并配对。' : 'This computer does not have the current-channel local node installed yet. Start local node will install and pair it.')
+    : !stoppedByUser && runtimeState !== 'running' && runtimeUnknown
+      ? (zh ? '无法确认本机节点是否已停止，因此不会显示为“已停止”。' : 'The local node cannot be confirmed stopped, so it is not shown as stopped.')
+      : runtimeState === 'running' && controlPlaneConnection === 'disconnected'
+        ? (zh ? '控制面已断开，但本机节点进程仍在运行，并未真正停止。' : 'The control plane is disconnected, but the local node process is still running; it is not actually stopped.')
+        : manualStopNotInEffect
+          ? (zh ? '之前已确认停止的节点再次运行，已恢复为未停止状态。' : 'A previously stopped node is running again, so it is no longer shown as stopped.')
+          : null
+  const stopDisabled = busyAction !== null || runtimeUnknown || notInstalled
   const startDisabled = busyAction !== null
 
   return (
@@ -361,7 +382,7 @@ export function AppBehaviorPanel({
                     </p>
                   ) : null}
                 </div>
-                {stoppedByUser || runtimeState === 'unknown' ? (
+                {stoppedByUser || runtimeState === 'unknown' || notInstalled ? (
                   <Button
                     type="button"
                     size="sm"

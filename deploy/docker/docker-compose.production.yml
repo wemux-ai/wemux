@@ -98,6 +98,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 8989
+      WEMUX_WORKER_INSTALLER_CHANNEL: production
       DATABASE_URL: postgres://${POSTGRES_USER:-wemux}:${POSTGRES_PASSWORD}@postgres:5432/wemux
       # Compose 生产栈使用外部 Postgres / RustFS 侧车；关闭镜像内捆绑进程，避免覆盖上面的连接串。
       WEMUX_BUNDLED_POSTGRES_ENABLED: 'false'

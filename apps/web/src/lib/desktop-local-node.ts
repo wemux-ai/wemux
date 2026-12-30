@@ -163,6 +163,7 @@ export const ensureDesktopLocalNodeOnline = async (options: {
       return { ok: false, error: installed?.error || 'local worker install failed' }
     }
     installedExecutorId = typeof installed.executorId === 'string' ? installed.executorId.trim() : ''
+    refreshLocalNodeCaches()
     ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
     if (!ensured?.running) {
       return { ok: false, error: ensured?.error || ensured?.reason || 'local worker unavailable after install' }

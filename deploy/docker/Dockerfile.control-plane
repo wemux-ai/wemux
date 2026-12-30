@@ -27,7 +27,7 @@ WORKDIR /app
 
 COPY . .
 
-ARG WORKER_INSTALLER_CHANNEL=preview
+ARG WORKER_INSTALLER_CHANNEL=production
 ARG WORKER_INSTALLER_PACKAGE_VERSION=
 ARG VITE_GA_MEASUREMENT_ID=
 
@@ -35,10 +35,13 @@ ARG VITE_GA_MEASUREMENT_ID=
 # 若与 pnpm build 同层会导致构建层缓存永远失效；拆开后同源码 rerun 可命中 build 层。
 RUN pnpm build
 
+# Bundle both production and preview worker installers so the same promoted
+# control-plane image can serve wemux.ai (production) and wemux.xyz (preview)
+# by selecting the channel at runtime.
 RUN if [ -n "$WORKER_INSTALLER_PACKAGE_VERSION" ]; then \
-    pnpm build:worker:installer -- --channel "$WORKER_INSTALLER_CHANNEL" --package-version "$WORKER_INSTALLER_PACKAGE_VERSION"; \
+    pnpm build:worker:installer -- --channel both --package-version "$WORKER_INSTALLER_PACKAGE_VERSION"; \
   else \
-    pnpm build:worker:installer -- --channel "$WORKER_INSTALLER_CHANNEL"; \
+    pnpm build:worker:installer -- --channel both; \
   fi
 
 FROM deps AS worker-dev-deps

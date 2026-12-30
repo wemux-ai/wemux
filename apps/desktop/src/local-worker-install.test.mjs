@@ -75,6 +75,25 @@ const scriptResponse = (body = UNIX_INSTALLER_FIXTURE) => new Response(body, {
   headers: { 'content-type': 'text/x-shellscript; charset=utf-8' },
 })
 
+const PRODUCTION_MANIFEST = {
+  packageName: 'wemux-worker',
+  packageVersion: '0.3.135',
+  binName: 'wemux-worker',
+  fileName: 'wemux-worker-0.3.135.tgz',
+}
+
+const manifestResponse = (manifest = PRODUCTION_MANIFEST) => new Response(JSON.stringify(manifest), {
+  status: 200,
+  headers: { 'content-type': 'application/json' },
+})
+
+const withManifestFetch = (fetchImpl) => async (url, init) => {
+  if (String(url).includes('/install/worker/manifest.json')) {
+    return manifestResponse()
+  }
+  return fetchImpl(url, init)
+}
+
 test('installer script URL selects /install/worker.sh on macOS/Linux and /install.ps1 on Windows', () => {
   assert.equal(resolveWorkerInstallScriptUrl('https://wemux.ai', 'darwin'), 'https://wemux.ai/install/worker.sh')
   assert.equal(resolveWorkerInstallScriptUrl('https://wemux.ai/', 'linux'), 'https://wemux.ai/install/worker.sh')
@@ -97,16 +116,46 @@ test('official installer validation accepts full scripts and rejects the /instal
   assert.equal(isOfficialWorkerInstallScript(null, { platform: 'darwin' }), false)
 })
 
+test('installLocalWorker rejects a preview manifest when the desktop channel is production', async () => {
+  const spawnCalls = []
+  const result = await installLocalWorker({
+    serverUrl: 'https://wemux.ai',
+    pairingCode: 'ABCD1234',
+    platform: 'darwin',
+    expectedChannel: 'production',
+    fetchImpl: async (url) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return manifestResponse({
+          packageName: 'wemux-worker-preview',
+          packageVersion: '0.3.135-preview.test',
+          binName: 'wemux-worker-preview',
+          fileName: 'wemux-worker-preview.tgz',
+        })
+      }
+      return scriptResponse()
+    },
+    spawnImpl: (...args) => {
+      spawnCalls.push(args)
+      return createMockChild()
+    },
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.error, 'installer_channel_mismatch')
+  assert.equal(result.expectedChannel, 'production')
+  assert.equal(result.actualChannel, 'preview')
+  assert.deepEqual(spawnCalls, [])
+})
+
 test('installLocalWorker rejects the bootstrap /install guide script without spawning', async () => {
   const spawnCalls = []
   const result = await installLocalWorker({
     serverUrl: 'https://wemux.ai',
     pairingCode: 'ABCD1234',
     platform: 'darwin',
-    fetchImpl: async (url) => {
+    fetchImpl: withManifestFetch(async (url) => {
       assert.equal(url, 'https://wemux.ai/install/worker.sh')
       return scriptResponse(BOOTSTRAP_GUIDE_SCRIPT)
-    },
+    }),
     spawnImpl: (...args) => {
       spawnCalls.push(args)
       return createMockChild()
@@ -171,11 +220,11 @@ test('installLocalWorker rejects redirects, opaque redirects, final-origin drift
       serverUrl: 'https://wemux.ai',
       pairingCode: 'ABCD1234',
       platform: 'darwin',
-      fetchImpl: async (url, init) => {
+      fetchImpl: withManifestFetch(async (url, init) => {
         assert.equal(url, 'https://wemux.ai/install/worker.sh')
         assert.equal(init.redirect, 'manual', entry.name)
         return entry.response
-      },
+      }),
       spawnImpl: (...args) => {
         spawnCalls.push(args)
         return createMockChild()
@@ -238,7 +287,7 @@ test('installLocalWorker sanitizes installer stderr/stdout, spawn errors, and ti
       name: 'mac',
       platform: 'darwin',
       tmpdir: tempRoot,
-      fetchImpl: async () => scriptResponse(),
+      fetchImpl: withManifestFetch(async () => scriptResponse()),
       spawnImpl: (command, args) => {
         scriptPathSeen = args[0]
         assert.equal(command, '/bin/bash')
@@ -268,7 +317,7 @@ test('installLocalWorker sanitizes installer stderr/stdout, spawn errors, and ti
       pairingCode: 'ABCD1234',
       platform: 'darwin',
       tmpdir: tempRoot,
-      fetchImpl: async () => scriptResponse(),
+      fetchImpl: withManifestFetch(async () => scriptResponse()),
       spawnImpl: () => createMockChild({ error: new Error('spawn /bin/bash ENOENT') }),
     })
     assert.equal(spawnError.ok, false)
@@ -283,7 +332,7 @@ test('installLocalWorker sanitizes installer stderr/stdout, spawn errors, and ti
       platform: 'darwin',
       tmpdir: tempRoot,
       timeoutMs: 15,
-      fetchImpl: async () => scriptResponse(),
+      fetchImpl: withManifestFetch(async () => scriptResponse()),
       spawnImpl: () => {
         hangChild = createMockChild({ hang: true })
         return hangChild

@@ -12,6 +12,7 @@ import {
   buildWorkerInstallPowerShellScript,
   buildWorkerInstallScript,
   registerWorkerInstallRoutes,
+  resolveWorkerInstallerChannel,
 } from './worker-install-routes'
 
 test('buildWorkerInstallScript installs production workers into the production prefix by default', () => {
@@ -210,6 +211,85 @@ test('buildWorkerDockerInstallScript keeps preview channel and port isolated', (
 
   assert.match(script, /WORKER_PORT="48123"/)
   assert.match(script, /-e VIBEMUX_WORKER_RELEASE_CHANNEL=preview/)
+})
+
+test('resolveWorkerInstallerChannel prefers explicit env, then preview hosts, and defaults production', () => {
+  assert.equal(resolveWorkerInstallerChannel({ env: {}, host: 'wemux.ai' }), 'production')
+  assert.equal(resolveWorkerInstallerChannel({ env: {}, host: 'wemux.xyz' }), 'preview')
+  assert.equal(resolveWorkerInstallerChannel({ env: {}, host: 'app.wemux.xyz' }), 'preview')
+  assert.equal(resolveWorkerInstallerChannel({
+    env: { WEMUX_WORKER_INSTALLER_CHANNEL: 'production' },
+    host: 'wemux.xyz',
+  }), 'production')
+  assert.equal(resolveWorkerInstallerChannel({
+    env: { WORKER_INSTALLER_CHANNEL: 'preview' },
+    host: 'wemux.ai',
+  }), 'preview')
+  assert.equal(resolveWorkerInstallerChannel({
+    env: { WEMUX_PUBLIC_BASE_URL: 'https://wemux.xyz' },
+    host: 'localhost:8989',
+  }), 'preview')
+  assert.equal(resolveWorkerInstallerChannel({ env: { NODE_ENV: 'production' }, host: 'localhost:8989' }), 'production')
+})
+
+const writeChannelArtifacts = async (installDir: string, channel: string, packageName: string) => {
+  const channelDir = path.join(installDir, channel)
+  await mkdir(channelDir, { recursive: true })
+  await writeFile(path.join(channelDir, 'manifest.json'), `${JSON.stringify({
+    packageName,
+    packageVersion: channel === 'preview' ? '0.3.135-preview.test' : '0.3.135',
+    binName: packageName,
+    fileName: `${packageName}.tgz`,
+    builtAt: new Date().toISOString(),
+  })}\n`)
+  await writeFile(path.join(channelDir, 'package.tgz'), `${channel}-package`)
+}
+
+test('registerWorkerInstallRoutes serves production and preview artifacts from a dual-channel bundle', async () => {
+  const installDir = await mkdtemp(path.join(os.tmpdir(), 'wemux-worker-install-dual-channel-'))
+  const previousInstallerDir = process.env.VIBEMUX_WORKER_INSTALLER_DIR
+  const previousChannel = process.env.WEMUX_WORKER_INSTALLER_CHANNEL
+  process.env.VIBEMUX_WORKER_INSTALLER_DIR = installDir
+  delete process.env.WEMUX_WORKER_INSTALLER_CHANNEL
+  delete process.env.WORKER_INSTALLER_CHANNEL
+
+  try {
+    await writeChannelArtifacts(installDir, 'production', 'wemux-worker')
+    await writeChannelArtifacts(installDir, 'preview', 'wemux-worker-preview')
+
+    const app = new Hono()
+    registerWorkerInstallRoutes(app)
+
+    const productionManifest = await app.request('https://wemux.ai/install/worker/manifest.json')
+    assert.equal(productionManifest.status, 200)
+    assert.equal((await productionManifest.json() as { packageName: string }).packageName, 'wemux-worker')
+
+    const previewManifest = await app.request('https://wemux.xyz/install/worker/manifest.json')
+    assert.equal(previewManifest.status, 200)
+    assert.equal((await previewManifest.json() as { packageName: string }).packageName, 'wemux-worker-preview')
+
+    const productionUnix = await app.request('https://wemux.ai/install/worker.sh')
+    assert.match(await productionUnix.text(), /wemux worker installer \(wemux-worker@0\.3\.135\)/)
+    const previewUnix = await app.request('https://wemux.xyz/install/worker.sh')
+    assert.match(await previewUnix.text(), /wemux worker installer \(wemux-worker-preview@0\.3\.135-preview\.test\)/)
+
+    const productionWindows = await app.request('https://wemux.ai/install.ps1')
+    assert.match(await productionWindows.text(), /wemux worker installer \(wemux-worker@0\.3\.135\)/)
+    const previewWindows = await app.request('https://wemux.xyz/install.ps1')
+    assert.match(await previewWindows.text(), /wemux worker installer \(wemux-worker-preview@0\.3\.135-preview\.test\)/)
+  } finally {
+    if (previousInstallerDir === undefined) {
+      delete process.env.VIBEMUX_WORKER_INSTALLER_DIR
+    } else {
+      process.env.VIBEMUX_WORKER_INSTALLER_DIR = previousInstallerDir
+    }
+    if (previousChannel === undefined) {
+      delete process.env.WEMUX_WORKER_INSTALLER_CHANNEL
+    } else {
+      process.env.WEMUX_WORKER_INSTALLER_CHANNEL = previousChannel
+    }
+    await rm(installDir, { recursive: true, force: true })
+  }
 })
 
 test('registerWorkerInstallRoutes serves the short install alias', async () => {
