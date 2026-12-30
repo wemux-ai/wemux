@@ -1,11 +1,12 @@
 // [INPUT]: electron-builder pack context, host-darwin per-arch binaries, and optional Apple signing env.
-// [OUTPUT]: Target-arch sidecar copied into Contents/Resources, Mach-O arch checks, and signed-build verification helpers.
-// [POS]: Desktop macOS packaging hooks for the computer-use sidecar; community unsigned packs skip codesign.
+// [OUTPUT]: Normalized Wemux.app bundle, target-arch sidecar copied into Contents/Resources, Mach-O arch checks, and signed-build verification helpers.
+// [POS]: Desktop macOS packaging hooks for bundle naming and the computer-use sidecar; community unsigned packs skip codesign.
 // [PROTOCOL]: Update this header when packaging hooks change, then check apps/desktop/AGENTS.md.
 
-const { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } = require('node:fs')
+const { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
+const { MAC_APP_BUNDLE_NAME, MAC_APP_NAME, WINDOWS_EXECUTABLE_NAME } = require('./dmg-layout.cjs')
 
 const MAC_MINIMUM_SYSTEM_VERSION = '13.0'
 const HOST_NATIVE_BINARY_NAME = 'wemux-host-darwin'
@@ -88,9 +89,97 @@ const assertThinTargetArch = (binaryPath, expectedArch) => {
   }
 }
 
-const resolveMacAppPath = (context) => {
-  const productFilename = context.packager?.appInfo?.productFilename || 'Wemux'
-  return path.join(context.appOutDir, `${productFilename}.app`)
+const LEGACY_MAC_APP_BUNDLE_NAMES = Object.freeze([
+  `${WINDOWS_EXECUTABLE_NAME}.app`,
+  'Wemux Desktop.app',
+])
+
+const listMacAppBundles = (appOutDir, exists = existsSync, readDir = readdirSync) => {
+  if (!appOutDir || !exists(appOutDir)) return []
+  return readDir(appOutDir)
+    .filter((entry) => entry.endsWith('.app'))
+    .map((entry) => path.join(appOutDir, entry))
+}
+
+const resolveMacAppPath = (context, exists = existsSync) => {
+  const appOutDir = context.appOutDir
+  const preferred = path.join(appOutDir, MAC_APP_BUNDLE_NAME)
+  if (exists(preferred)) return preferred
+  const productFilename = context.packager?.appInfo?.productFilename
+  if (productFilename) {
+    const named = path.join(appOutDir, `${productFilename}.app`)
+    if (exists(named)) return named
+  }
+  for (const legacyName of LEGACY_MAC_APP_BUNDLE_NAMES) {
+    const legacyPath = path.join(appOutDir, legacyName)
+    if (exists(legacyPath)) return legacyPath
+  }
+  const discovered = listMacAppBundles(appOutDir, exists)
+  if (discovered.length === 1) return discovered[0]
+  return preferred
+}
+
+const replaceXmlPlistString = (plistXml, key, value) => {
+  const pattern = new RegExp(`(<key>${key}</key>\\s*<string>)[^<]*(</string>)`)
+  if (pattern.test(plistXml)) return plistXml.replace(pattern, `$1${value}$2`)
+  return plistXml.replace('</dict>', `\t<key>${key}</key>\n\t<string>${value}</string>\n</dict>`)
+}
+
+const setMacBundlePlistName = ({
+  appPath,
+  spawn = spawnSync,
+  exists = existsSync,
+  readFile = readFileSync,
+  writeFile = writeFileSync,
+  platform = process.platform,
+} = {}) => {
+  const plistPath = path.join(appPath, 'Contents', 'Info.plist')
+  if (!exists(plistPath)) return plistPath
+  if (platform === 'darwin') {
+    for (const key of ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable']) {
+      const replace = spawn('plutil', ['-replace', key, '-string', MAC_APP_NAME, plistPath], { encoding: 'utf8' })
+      if (replace.status !== 0) {
+        spawn('plutil', ['-insert', key, '-string', MAC_APP_NAME, plistPath], { encoding: 'utf8' })
+      }
+    }
+    return plistPath
+  }
+  const plistXml = readFile(plistPath, 'utf8')
+  if (!plistXml.includes('<plist')) return plistPath
+  let next = replaceXmlPlistString(plistXml, 'CFBundleName', MAC_APP_NAME)
+  next = replaceXmlPlistString(next, 'CFBundleDisplayName', MAC_APP_NAME)
+  next = replaceXmlPlistString(next, 'CFBundleExecutable', MAC_APP_NAME)
+  writeFile(plistPath, next)
+  return plistPath
+}
+
+const normalizePackedMacAppBundle = ({
+  appOutDir,
+  context,
+  exists = existsSync,
+  rename = renameSync,
+  spawn = spawnSync,
+  platform = process.platform,
+} = {}) => {
+  const currentPath = resolveMacAppPath(context || { appOutDir }, exists)
+  const targetPath = path.join(appOutDir, MAC_APP_BUNDLE_NAME)
+  if (exists(currentPath) && currentPath !== targetPath) {
+    if (exists(targetPath)) {
+      throw new Error(`refusing to overwrite existing ${MAC_APP_BUNDLE_NAME} while normalizing ${path.basename(currentPath)}`)
+    }
+    rename(currentPath, targetPath)
+  }
+  if (!exists(targetPath)) {
+    throw new Error(`packed macOS app is missing ${MAC_APP_BUNDLE_NAME} in ${appOutDir}`)
+  }
+  const macOsDir = path.join(targetPath, 'Contents', 'MacOS')
+  const legacyExecutable = path.join(macOsDir, WINDOWS_EXECUTABLE_NAME)
+  const namedExecutable = path.join(macOsDir, MAC_APP_NAME)
+  if (exists(legacyExecutable) && !exists(namedExecutable)) {
+    rename(legacyExecutable, namedExecutable)
+  }
+  setMacBundlePlistName({ appPath: targetPath, spawn, exists, platform })
+  return targetPath
 }
 
 const ensureHostNativeBinaryForArch = ({
@@ -177,7 +266,7 @@ const createMacPackagingHooks = ({
     if (arch !== 'arm64' && arch !== 'x64') {
       throw new Error(`unsupported macOS pack architecture: ${String(context.arch)}`)
     }
-    const appPath = resolveMacAppPath(context)
+    const appPath = normalizePackedMacAppBundle({ appOutDir: context.appOutDir, context })
     installPackagedHostNativeBinary({ repoRoot, appPath, arch })
     const meetingRuntimePath = packagedMeetingRuntimePath(appPath)
     if (existsSync(meetingRuntimePath)) {
@@ -216,6 +305,8 @@ module.exports = {
   installPackagedHostNativeBinary,
   packagedHostNativePath,
   readMachOArchitectures,
+  normalizePackedMacAppBundle,
+  resolveMacAppPath,
   resolvePackArch,
   shouldSignMac,
   verifySignedBinary,
