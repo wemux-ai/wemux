@@ -13,6 +13,8 @@
     "smoke:host-remote": "node src/host-remote/dev-launcher.mjs --ui-smoke",
     "test:host-remote": "node --test src/host-remote/*.test.mjs",
     "test": "node --test src/*.test.mjs",
+    "dmg:background": "node scripts/generate-dmg-background.mjs",
+    "dmg:styled": "node scripts/create-styled-dmg.mjs",
     "start": "electron .",
     "build": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:host-native -- --all-arch && pnpm --dir ../.. build:native:web-static && electron-builder --config electron-builder.config.cjs",
     "pack": "pnpm --dir ../.. build:meeting-runtime && pnpm --dir ../.. build:host-native -- --all-arch && pnpm --dir ../.. build:native:web-static && electron-builder --dir --config electron-builder.config.cjs"

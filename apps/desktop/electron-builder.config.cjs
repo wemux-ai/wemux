@@ -7,6 +7,16 @@ const {
   createMacPackagingHooks,
   shouldSignMac,
 } = require('./mac-packaging.cjs')
+const {
+  DMG_BACKGROUND_FILE,
+  DMG_CONTENTS,
+  DMG_ICON_SIZE,
+  DMG_ICON_TEXT_SIZE,
+  DMG_VOLUME_NAME,
+  DMG_WINDOW,
+  MAC_APP_NAME,
+  WINDOWS_EXECUTABLE_NAME,
+} = require('./dmg-layout.cjs')
 
 const repoRoot = path.resolve(__dirname, '../..')
 const productPackage = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
@@ -35,7 +45,10 @@ module.exports = {
   productName: 'Wemux',
   // 包名是 scoped（@wemux/desktop），electron-builder 会拿它当可执行文件名，
   // '@' 和 '/' 在 AppImage 路径里不合法 —— 显式指定安全名称。
-  executableName: 'wemux-desktop',
+  // Windows/Linux keep `wemux-desktop` so NSIS upgrades from 0.3.134 and
+  // AppImage paths stay compatible. macOS overrides this to `Wemux` so the
+  // bundle is `Wemux.app` with CFBundleExecutable=Wemux.
+  executableName: WINDOWS_EXECUTABLE_NAME,
   extraMetadata: {
     version: productPackage.version,
     description: 'Wemux desktop client',
@@ -88,6 +101,7 @@ module.exports = {
   afterPack: macPackagingHooks.afterPack,
   afterSign: macPackagingHooks.afterSign,
   mac: {
+    executableName: MAC_APP_NAME,
     category: 'public.app-category.productivity',
     icon: 'assets/icons/icon.icns',
     identity: macSigningEnabled ? undefined : null,
@@ -101,6 +115,8 @@ module.exports = {
     ],
     minimumSystemVersion: MAC_MINIMUM_SYSTEM_VERSION,
     extendInfo: {
+      CFBundleName: MAC_APP_NAME,
+      CFBundleDisplayName: MAC_APP_NAME,
       NSMicrophoneUsageDescription: 'Wemux uses the microphone for local meeting transcription.',
       NSScreenCaptureUsageDescription: 'Wemux captures this Mac display only after you enable Computer Use and grant Screen Recording.',
     },
@@ -111,7 +127,14 @@ module.exports = {
     ],
   },
   dmg: {
+    title: DMG_VOLUME_NAME,
     artifactName: '${productName}-${version}-${arch}.${ext}',
+    background: DMG_BACKGROUND_FILE,
+    iconSize: DMG_ICON_SIZE,
+    iconTextSize: DMG_ICON_TEXT_SIZE,
+    window: DMG_WINDOW,
+    contents: DMG_CONTENTS,
+    format: 'UDZO',
   },
   win: {
     icon: 'assets/icons/icon.ico',
