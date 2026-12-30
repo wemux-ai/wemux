@@ -1,7 +1,7 @@
 import { MANAGED_CLOUD_AUTO_EXECUTOR_ID, isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import type { ExecutorRecord } from '@shared/types'
 import type { ManagedCloudRuntimeStatus } from './api'
-import { isManagedCloudDevOnlyEnabled } from './runtime-config'
+import { isManagedCloudClientEnabled } from './runtime-config'
 
 const resolveManagedCloudMachineName = (runtime: ManagedCloudRuntimeStatus | null): string => {
   if (runtime?.isolationMode !== 'container') {
@@ -52,7 +52,7 @@ export const createManagedCloudExecutorOption = (runtime: ManagedCloudRuntimeSta
 }
 
 export const hasManagedCloudExecutor = (executors: ExecutorRecord[]) => {
-  if (!isManagedCloudDevOnlyEnabled()) {
+  if (!isManagedCloudClientEnabled()) {
     return false
   }
 
@@ -126,7 +126,7 @@ export const normalizeManagedCloudExecutorForDisplay = (
   executor: ExecutorRecord,
   runtime: ManagedCloudRuntimeStatus | null,
 ): ExecutorRecord => {
-  if (!isManagedCloudDevOnlyEnabled()) {
+  if (!isManagedCloudClientEnabled()) {
     return executor
   }
 
@@ -157,7 +157,7 @@ export const buildExecutorOptionsWithManagedCloud = (
 ) => {
   const includeOffline = options?.includeOffline ?? false
 
-  if (!isManagedCloudDevOnlyEnabled()) {
+  if (!isManagedCloudClientEnabled()) {
     return executors.filter((executor) => (
       (executor.status === 'online' || executor.status === 'paired' || (includeOffline && executor.status === 'offline'))
       && !isManagedCloudExecutorRecord(executor)

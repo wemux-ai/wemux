@@ -1,5 +1,5 @@
 // [INPUT]: Vite runtime env, browser location/storage, native-client detection, and Node process.env fallback for tests.
-// [OUTPUT]: Canonical app, API, auth, websocket, and desktop server URLs. Bare Better Auth origins normalize to `/api/identity`.
+// [OUTPUT]: Canonical app, API, auth, websocket, and desktop server URLs. Bare Better Auth origins normalize to `/api/identity`. Also exposes managed-cloud client probe enablement for production, preview, and packaged desktop.
 // [POS]: Central URL policy for the web renderer across browser and desktop shells.
 // [PROTOCOL]: Update this header when URL precedence or exported contracts change, then check AGENTS.md.
 import { isNativeClient } from './native-client'
@@ -209,7 +209,51 @@ export const isProductionEnvironment = () => {
   })
 }
 export const isDesktopSandboxDevOnlyEnabled = () => isDevEnvironment() || isPreviewEnvironment()
-export const isManagedCloudDevOnlyEnabled = () => isDevEnvironment() || isPreviewEnvironment()
+
+const isPackagedDesktopLocation = (params: {
+  currentHostname?: string
+  currentProtocol?: string
+}) => {
+  const hostname = params.currentHostname?.trim().toLowerCase() ?? ''
+  const protocol = params.currentProtocol?.trim().toLowerCase() ?? ''
+  return protocol.startsWith('wemux-app:') || hostname === 'local'
+}
+
+/**
+ * Client may probe managed-cloud runtime on hosted production, packaged desktop,
+ * preview, and self-hosted installs. Availability comes from the live backend
+ * response; OSS 404/disabled is handled by the fetch layer.
+ */
+export const resolveManagedCloudClientEnabled = (params: {
+  dev?: boolean
+  currentHostname?: string
+  currentProtocol?: string
+  appBaseUrl?: string
+  nativeClient?: boolean
+}) => {
+  if (Boolean(params.dev)) {
+    return true
+  }
+  if (resolvePreviewEnvironment(params) || resolveProductionEnvironment(params)) {
+    return true
+  }
+  if (Boolean(params.nativeClient) || isPackagedDesktopLocation(params)) {
+    return true
+  }
+  // Self-hosted and unknown hosts still probe; a 404 means managed cloud is off.
+  return true
+}
+
+export const isManagedCloudClientEnabled = () => resolveManagedCloudClientEnabled({
+  dev: isDevEnvironment(),
+  currentHostname: typeof window !== 'undefined' ? window.location.hostname : '',
+  currentProtocol: typeof window !== 'undefined' ? window.location.protocol : '',
+  appBaseUrl: getEnvValue('VITE_APP_BASE_URL'),
+  nativeClient: isNativeClient(),
+})
+
+/** @deprecated Use isManagedCloudClientEnabled. Kept so existing call sites pick up production enablement. */
+export const isManagedCloudDevOnlyEnabled = () => isManagedCloudClientEnabled()
 
 // ---------- 桌面端服务器地址选择（开源客户端连自托管/官方） ----------
 

@@ -2,7 +2,8 @@ import type { ExecutorRecord } from '@shared/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 import { api, type ManagedCloudRuntimeStatus } from './api'
-import { isManagedCloudDevOnlyEnabled } from './runtime-config'
+import { loadManagedCloudRuntimeForClient } from './managed-cloud-runtime'
+import { isManagedCloudClientEnabled } from './runtime-config'
 import { workspaceQueryKeys } from './workspace-query-keys'
 
 const EXECUTORS_CACHE_TTL_MS = 30_000
@@ -14,17 +15,15 @@ const loadExecutors = async () => {
 }
 
 const loadManagedCloudRuntime = async () => {
-  if (!isManagedCloudDevOnlyEnabled()) {
-    return null
-  }
-
-  const response = await api.getManagedCloudRuntime()
-  return response.runtime
+  return loadManagedCloudRuntimeForClient({
+    enabled: isManagedCloudClientEnabled(),
+    fetchRuntime: () => api.getManagedCloudRuntime(),
+  })
 }
 
 export const useExecutorRuntimeData = () => {
   const queryClient = useQueryClient()
-  const managedCloudEnabled = isManagedCloudDevOnlyEnabled()
+  const managedCloudEnabled = isManagedCloudClientEnabled()
   const executorsQueryKey = useMemo(() => workspaceQueryKeys.executors(), [])
   const managedCloudRuntimeQueryKey = useMemo(() => workspaceQueryKeys.managedCloudRuntime(), [])
   const executorsQuery = useQuery<ExecutorRecord[]>({
@@ -81,6 +80,8 @@ export const useExecutorRuntimeData = () => {
     executors: executorsQuery.data ?? [],
     executorsLoading: executorsQuery.isLoading,
     managedCloudRuntime: managedCloudEnabled ? managedCloudRuntimeQuery.data ?? null : null,
+    managedCloudRuntimeLoading: managedCloudEnabled && managedCloudRuntimeQuery.isLoading,
+    managedCloudRuntimeError: managedCloudEnabled && managedCloudRuntimeQuery.isError,
     refreshExecutors,
     refreshManagedCloudRuntime,
     setExecutorsData,
