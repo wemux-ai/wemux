@@ -1,6 +1,6 @@
-// [INPUT]: Login requests, Turnstile widget state, and the current window origin.
+// [INPUT]: Login requests, Turnstile widget state, the current window origin, and desktop system-browser Google handoff callbacks.
 // [OUTPUT]: Login page with Google as the primary action and email as the secondary path.
-// [POS]: Login page. Google OAuth stays available even when Turnstile is loading; the widget is skipped only on wemux-app://local.
+// [POS]: Login page. Google OAuth stays available even when Turnstile is loading; the widget is skipped only on wemux-app://local. Bundled Electron Google login uses the OS browser handoff.
 // [PROTOCOL]: Update this header when login layout or Turnstile gating changes, then check apps/web/AGENTS.md.
 
 import { useEffect, useState } from 'react'
@@ -28,7 +28,19 @@ import {
   TurnstilePanel,
 } from './-login-page-sections'
 import { buildNoIndexHead } from '../lib/marketing-site'
-import { invokeNativeShellOrThrow, isMacNativeClient, isNativeClient, isReactNativeMobileClient } from '../lib/native-client'
+import {
+  completeDesktopSystemGoogleLogin,
+  DESKTOP_AUTH_CALLBACK_EVENT,
+  startDesktopSystemGoogleLogin,
+} from '../lib/desktop-system-auth'
+import {
+  consumePendingDesktopAuthCallbackUrl,
+  invokeNativeShellOrThrow,
+  isElectronDesktopClient,
+  isMacNativeClient,
+  isNativeClient,
+  isReactNativeMobileClient,
+} from '../lib/native-client'
 import { isDesktopServerLocked, resolveAbsoluteApiUrl, resolveCanonicalLoopbackUrl } from '../lib/runtime-config'
 import { cn } from '../lib/utils'
 
@@ -103,6 +115,7 @@ export function LoginPage() {
   const isMacNative = isMacNativeClient()
   const isNativeShell = isNativeClient()
   const isReactNativeMobile = isReactNativeMobileClient()
+  const isElectronDesktop = isElectronDesktopClient()
 
   const redirectAfterLogin = (response: NonNullable<GoogleBridgeResponse['user']>) => {
     window.location.href = response.onboardingCompletedAt || response.onboardingDismissedAt ? '/dashboard' : '/onboarding'
@@ -245,6 +258,44 @@ export function LoginPage() {
     return () => window.removeEventListener('wemux-mobile-auth', onMobileAuth)
   }, [isReactNativeMobile, language])
 
+  useEffect(() => {
+    if (!isElectronDesktop || typeof window === 'undefined') {
+      return
+    }
+
+    const finishDesktopGoogleLogin = (rawUrl: string) => {
+      setLoading(true)
+      void completeDesktopSystemGoogleLogin(rawUrl)
+        .then((response) => {
+          if (!response.user || !response.token) {
+            throw new Error(response.message || tr('登录结果无效。', 'Invalid login result.'))
+          }
+          markAuthBridgeSucceeded()
+          authLogin(response.user, response.token)
+          redirectAfterLogin(response.user)
+        })
+        .catch((error) => {
+          setHasOAuthError(true)
+          setError(getErrorMessage(error, tr('系统浏览器登录未完成，请重试。', 'System browser sign-in did not finish. Please try again.')))
+          setLoading(false)
+        })
+    }
+
+    const onDesktopAuth = (event: Event) => {
+      const rawUrl = (event as CustomEvent<{ url?: string }>).detail?.url
+      consumePendingDesktopAuthCallbackUrl()
+      if (!rawUrl) return
+      finishDesktopGoogleLogin(rawUrl)
+    }
+
+    window.addEventListener(DESKTOP_AUTH_CALLBACK_EVENT, onDesktopAuth)
+    const pendingUrl = consumePendingDesktopAuthCallbackUrl()
+    if (pendingUrl) finishDesktopGoogleLogin(pendingUrl)
+    return () => window.removeEventListener(DESKTOP_AUTH_CALLBACK_EVENT, onDesktopAuth)
+    // The login helpers close over the current language and auth handlers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isElectronDesktop, language])
+
   const handleGoogleLogin = async () => {
     const canonicalUrl = resolveCanonicalLoopbackUrl()
     if (canonicalUrl) {
@@ -264,6 +315,16 @@ export function LoginPage() {
         if (!started?.opened) {
           throw new Error(tr('无法打开系统浏览器登录，请稍后再试。', 'Unable to open system browser sign-in. Please try again later.'))
         }
+      } catch (error) {
+        setError(getErrorMessage(error, tr('无法打开系统浏览器登录，请稍后再试。', 'Unable to open system browser sign-in. Please try again later.')))
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+    if (isElectronDesktop) {
+      try {
+        await startDesktopSystemGoogleLogin()
       } catch (error) {
         setError(getErrorMessage(error, tr('无法打开系统浏览器登录，请稍后再试。', 'Unable to open system browser sign-in. Please try again later.')))
       } finally {

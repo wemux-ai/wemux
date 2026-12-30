@@ -1,5 +1,5 @@
-// [INPUT]: Vite runtime env, browser location/storage, and native-client detection.
-// [OUTPUT]: Canonical app, API, auth, websocket, and desktop server URLs.
+// [INPUT]: Vite runtime env, browser location/storage, native-client detection, and Node process.env fallback for tests.
+// [OUTPUT]: Canonical app, API, auth, websocket, and desktop server URLs. Bare Better Auth origins normalize to `/api/identity`.
 // [POS]: Central URL policy for the web renderer across browser and desktop shells.
 // [PROTOCOL]: Update this header when URL precedence or exported contracts change, then check AGENTS.md.
 import { isNativeClient } from './native-client'
@@ -25,10 +25,31 @@ const isPrivateIpv4Hostname = (hostname: string) => /^10\./.test(hostname)
   || /^192\.168\./.test(hostname)
   || /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)
 
-const getRuntimeEnv = () => ((import.meta.env ?? {}) as RuntimeEnv)
+const getRuntimeEnv = (): RuntimeEnv => {
+  const metaEnv = (import.meta as ImportMeta & { env?: RuntimeEnv }).env
+  if (metaEnv) return metaEnv
+  const processEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+  return (processEnv ?? {}) as RuntimeEnv
+}
 const getEnvValue = (key: keyof RuntimeEnv) => trimTrailingSlash(((getRuntimeEnv()[key] ?? '') as string).trim())
-
 const isAbsoluteHttpUrl = (value: string) => /^https?:\/\//i.test(value)
+const DEFAULT_BETTER_AUTH_BASE_PATH = '/api/identity'
+
+/** Bare HTTP(S) origins become `${origin}/api/identity`; explicit auth paths stay unchanged. */
+export const normalizeBetterAuthBaseUrl = (value: string) => {
+  const trimmed = trimTrailingSlash(value.trim())
+  if (!trimmed || !isAbsoluteHttpUrl(trimmed)) return trimmed
+
+  try {
+    const parsed = new URL(trimmed)
+    if (!parsed.pathname || parsed.pathname === '/') {
+      return `${parsed.origin}${DEFAULT_BETTER_AUTH_BASE_PATH}`
+    }
+    return trimTrailingSlash(`${parsed.origin}${parsed.pathname}`)
+  } catch {
+    return trimmed
+  }
+}
 const isLoopbackHostname = (hostname: string) => LOOPBACK_HOSTNAMES.has(hostname)
 const isLocalPreviewHostname = (hostname: string) => {
   const normalized = hostname.trim().toLowerCase()
@@ -321,7 +342,7 @@ export const getBetterAuthBaseUrl = () => {
   if (shouldUseCurrentWindowOriginForLoopbackConfig(envAuthUrl) || shouldUseCurrentWindowOriginForLocalPreviewConfig(envAuthUrl)) {
     return `${getCurrentWindowOrigin()}/api/identity`
   }
-  if (envAuthUrl) return envAuthUrl
+  if (envAuthUrl) return normalizeBetterAuthBaseUrl(envAuthUrl)
 
   if (typeof window !== 'undefined') {
     const current = window.location.hostname.toLowerCase()

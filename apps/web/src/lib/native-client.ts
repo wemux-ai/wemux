@@ -1,7 +1,7 @@
 // Native 客户端适配层：Electron 桌面端 / React Native 移动端检测 + 深链 + 自动更新桥
 //
 // [INPUT]: Electron preload bridge 或 React Native WebView bridge 派发的原生事件
-// [OUTPUT]: 导航到对应 web 路由 + 更新事件分发（available / downloading / installed / error）
+// [OUTPUT]: 导航到对应 web 路由 + 更新事件分发（available / downloading / installed / error）；桌面 Google 登录回调 `wemux://auth/callback` 不走普通路由
 // [POS]: web 的最小跨壳适配面：渲染层不接触 Node.js 或原生模块
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -11,6 +11,10 @@ import type {
   ComputerHostEnrollLocalResponse,
   WorkerHostStatusResponse,
 } from '@shared/types'
+import {
+  DESKTOP_AUTH_CALLBACK_EVENT,
+  isDesktopAuthCallbackUrl,
+} from './desktop-auth-callback'
 
 export interface NativeComputerHostResult<T = unknown> {
   ok: boolean
@@ -226,6 +230,21 @@ export const resolveDeepLinkRoute = (rawUrl: string): string => {
   }
 }
 
+let pendingDesktopAuthCallbackUrl = ''
+
+export const consumePendingDesktopAuthCallbackUrl = () => {
+  const url = pendingDesktopAuthCallbackUrl
+  pendingDesktopAuthCallbackUrl = ''
+  return url
+}
+
+const deliverDesktopAuthCallback = (rawUrl: string) => {
+  pendingDesktopAuthCallbackUrl = rawUrl
+  window.dispatchEvent(new CustomEvent(DESKTOP_AUTH_CALLBACK_EVENT, {
+    detail: { url: rawUrl },
+  }))
+}
+
 /**
  * 注册 native 深链监听，并导航到对应 web 路由。
  * 返回取消函数。
@@ -240,6 +259,10 @@ export const setupNativeDeepLinkListener = (navigate: (route: string) => void): 
   return nativeBridge.onDeepLink((urls) => {
     const rawUrl = urls[0]
     if (!rawUrl) return
+    if (isDesktopAuthCallbackUrl(rawUrl)) {
+      deliverDesktopAuthCallback(rawUrl)
+      return
+    }
     navigate(resolveDeepLinkRoute(rawUrl))
   })
 }

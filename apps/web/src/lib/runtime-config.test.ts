@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   getApiBaseUrl,
+  normalizeBetterAuthBaseUrl,
   resolveApiUrl,
   resolveAppUrl,
   resolveBetterAuthUrl,
@@ -12,6 +13,23 @@ import {
   resolveReviewCenterEnvironment,
   shouldUseCurrentOriginForLoopbackConfig,
 } from './runtime-config'
+
+const getProcessEnv = () => (
+  (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env
+)
+
+const withBetterAuthUrl = (value: string, run: () => void) => {
+  const env = getProcessEnv()
+  if (!env) throw new Error('process.env is required for auth URL tests')
+  const previous = env.VITE_BETTER_AUTH_URL
+  env.VITE_BETTER_AUTH_URL = value
+  try {
+    run()
+  } finally {
+    if (previous === undefined) delete env.VITE_BETTER_AUTH_URL
+    else env.VITE_BETTER_AUTH_URL = previous
+  }
+}
 
 const installDesktopWindow = (params: {
   origin: string
@@ -147,6 +165,43 @@ test('bundled desktop shell still honors a saved custom server before switching 
   try {
     assert.equal(resolveApiUrl('/api/bootstrap'), 'http://127.0.0.1:8989/api/bootstrap')
     assert.equal(resolveBetterAuthUrl('/sign-in/email'), 'http://127.0.0.1:8989/api/identity/sign-in/email')
+  } finally {
+    browser.restore()
+  }
+})
+
+test('bare VITE_BETTER_AUTH_URL origins resolve social sign-in under /api/identity', () => {
+  withBetterAuthUrl('https://wemux.ai', () => {
+    assert.equal(resolveBetterAuthUrl('/sign-in/social'), 'https://wemux.ai/api/identity/sign-in/social')
+  })
+})
+
+test('trailing-slash VITE_BETTER_AUTH_URL origins resolve social sign-in under /api/identity', () => {
+  withBetterAuthUrl('https://wemux.ai/', () => {
+    assert.equal(resolveBetterAuthUrl('/sign-in/social'), 'https://wemux.ai/api/identity/sign-in/social')
+  })
+})
+
+test('explicit VITE_BETTER_AUTH_URL auth paths are not prefixed twice', () => {
+  withBetterAuthUrl('https://wemux.ai/api/identity', () => {
+    assert.equal(resolveBetterAuthUrl('/sign-in/social'), 'https://wemux.ai/api/identity/sign-in/social')
+  })
+  assert.equal(
+    normalizeBetterAuthBaseUrl('https://auth.example.com/custom-auth'),
+    'https://auth.example.com/custom-auth',
+  )
+})
+
+test('bundled desktop shell normalizes a hosted bare auth origin before social sign-in', () => {
+  const browser = installDesktopWindow({
+    origin: 'wemux-app://local',
+    hostname: 'local',
+    protocol: 'wemux-app:',
+  })
+  try {
+    withBetterAuthUrl('https://wemux.ai', () => {
+      assert.equal(resolveBetterAuthUrl('/sign-in/social'), 'https://wemux.ai/api/identity/sign-in/social')
+    })
   } finally {
     browser.restore()
   }
