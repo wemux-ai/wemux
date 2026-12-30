@@ -82,6 +82,12 @@ test('real server worker.sh is accepted by the Mac installer and spawned with it
       platform: 'darwin',
       tmpdir: tempRoot,
       fetchImpl: async (url, init) => {
+        if (String(url).includes('/install/worker/manifest.json')) {
+          return new Response(JSON.stringify(manifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        }
         fetchedUrl = url
         redirectMode = String(init.redirect)
         return new Response(realScript, {
@@ -125,6 +131,12 @@ test('real server PowerShell installer is accepted for Windows with named parame
     name: 'win-box',
     platform: 'win32',
     fetchImpl: async (url, init) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return new Response(JSON.stringify(manifest), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
       assert.equal(url, 'https://wemux.ai/install.ps1')
       assert.equal(init.redirect, 'manual')
       return new Response(realScript, { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } })
@@ -156,6 +168,12 @@ test('real server /install bootstrap guide is rejected rather than executed as t
     pairingCode: 'ABCD1234',
     platform: 'darwin',
     fetchImpl: async (url) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return new Response(JSON.stringify(manifest), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
       assert.equal(url, 'https://wemux.ai/install/worker.sh')
       return new Response(bootstrap, { status: 200, headers: { 'content-type': 'text/x-shellscript; charset=utf-8' } })
     },

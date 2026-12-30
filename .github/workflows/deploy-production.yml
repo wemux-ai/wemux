@@ -85,7 +85,7 @@ jobs:
           file: ./deploy/docker/Dockerfile.control-plane
           build-args: |
             INCLUDE_BUNDLED_POSTGRES=false
-            WORKER_INSTALLER_CHANNEL=production
+            WORKER_INSTALLER_CHANNEL=both
             VITE_GA_MEASUREMENT_ID=${{ env.VITE_GA_MEASUREMENT_ID }}
           push: true
           tags: |

@@ -1,8 +1,10 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
-// [INPUT]: Packaged runtime metadata, package identity, and source-mode release overrides.
+// [INPUT]: Packaged runtime metadata, package identity, paired control-plane cloudUrl, and source-mode release overrides.
 // [OUTPUT]: The authoritative worker release channel and update target metadata.
 // [POS]: Worker release boundary; packaged preview/production identity must not be changed by ambient shell variables.
 
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { getWorkerPackageJson, getWorkerRuntimeMetadata, getWorkerVersion } from '../core/app-root'
 import { resolveDefaultCloudUrl } from '../core/default-cloud-url'
 import { getEnv } from '@shared/env'
@@ -139,10 +141,48 @@ const loadNpmPackageMetadata = async (packageName: string) => {
   return (await response.json()) as NpmPackageMetadata
 }
 
-const getInstallerServerUrl = () => {
+const trimCloudUrl = (value?: string | null) => value?.trim().replace(/\/$/, '') || ''
+
+const readPairedCloudUrl = () => {
+  const explicitCloudUrl = trimCloudUrl(getEnv('WEMUX_CLOUD_URL'))
+  if (explicitCloudUrl) {
+    return explicitCloudUrl
+  }
+
+  const workerHome = getEnv('WEMUX_WORKER_HOME')?.trim() || getEnv('VIBEMUX_WORKER_HOME')?.trim()
+  if (!workerHome) {
+    return ''
+  }
+
+  for (const configPath of [
+    path.join(workerHome, 'node', 'config.json'),
+    path.join(workerHome, 'config.json'),
+  ]) {
+    if (!existsSync(configPath)) {
+      continue
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as { cloudUrl?: unknown }
+      const cloudUrl = typeof parsed.cloudUrl === 'string' ? trimCloudUrl(parsed.cloudUrl) : ''
+      if (cloudUrl) {
+        return cloudUrl
+      }
+    } catch {
+      // Ignore a malformed pairing file and keep looking for a usable cloud URL.
+    }
+  }
+  return ''
+}
+
+export const getInstallerServerUrl = () => {
   const explicitUrl = getEnv('WEMUX_WORKER_INSTALLER_URL')?.trim() || getEnv('WEMUX_INSTALL_URL')?.trim()
   if (explicitUrl) {
     return explicitUrl.replace(/\/(?:install(?:\/worker\.sh)?|install\/worker(?:\/manifest\.json)?)?$/, '')
+  }
+
+  const pairedCloudUrl = readPairedCloudUrl()
+  if (pairedCloudUrl) {
+    return resolveDefaultCloudUrl(pairedCloudUrl)
   }
 
   const defaultUrl = getReleaseMetadata().defaultCloudUrl?.trim().replace(/\/$/, '') || 'https://wemux.ai'

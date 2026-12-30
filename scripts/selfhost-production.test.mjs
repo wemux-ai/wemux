@@ -48,6 +48,7 @@ test('production server talks to sidecar Postgres and RustFS', () => {
 
   assert.equal(server.environment.OBJECT_STORAGE_ENDPOINT, 'http://object-storage:9000')
   assert.equal(server.environment.WEMUX_BUNDLED_POSTGRES_ENABLED, 'false')
+  assert.equal(server.environment.WEMUX_WORKER_INSTALLER_CHANNEL, 'production')
   assert.equal(server.environment.WEMUX_BUNDLED_OBJECT_STORAGE_ENABLED, 'false')
   assert.equal(server.depends_on['object-storage-init'].condition, 'service_completed_successfully')
   assert.equal(server.build.dockerfile, 'deploy/docker/Dockerfile.control-plane')

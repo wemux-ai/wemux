@@ -48,6 +48,8 @@ import {
   pairLocalWorkerWithCode,
   probeWorker,
   resolveDesktopControlPlaneOrigin,
+  resolveDesktopInspectEnvironment,
+  resolveDesktopInstallerChannel,
   resolveDesktopWorkerEnvironment,
 } from './local-worker.mjs'
 import {
@@ -655,6 +657,12 @@ const resolveWorkerProbeEnvironment = () => resolveDesktopWorkerEnvironment({
   nodeEnv: process.env.NODE_ENV,
 })
 
+const inspectCurrentChannelWorkerInstallation = () => inspectLocalWorkerInstallation({
+  env: process.env,
+  platform: process.platform,
+  environment: resolveDesktopInspectEnvironment({ env: process.env, isPackaged: app.isPackaged }),
+})
+
 const getWorkerProbeCandidates = () => buildEnvironmentWorkerPortCandidates({
   environment: resolveWorkerProbeEnvironment(),
 })
@@ -677,6 +685,13 @@ const readLocalWorkerStatusPayload = async (port, timeoutMs = 1_200) => {
 const probeWorkerStatus = async () => {
   const candidates = getWorkerProbeCandidates()
   const probe = await probeWorker({ candidates })
+  let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
+  try {
+    installation = inspectCurrentChannelWorkerInstallation()
+  } catch (error) {
+    console.warn('[desktop] failed to inspect local worker installation during probe', error)
+  }
+  const installed = Boolean(installation.cliPath || installation.devWorker || installation.serviceInstalls?.length)
   let controlPlaneConnection = 'unknown'
   if (probe.running && probe.port) {
     const statusPayload = await readLocalWorkerStatusPayload(probe.port)
@@ -693,7 +708,9 @@ const probeWorkerStatus = async () => {
     controlPlaneConnection,
     reason: probe.running
       ? undefined
-      : (appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped' ? 'stopped_verified' : undefined),
+      : (appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
+        ? 'stopped_verified'
+        : (!installed ? 'not_installed' : undefined)),
     nowMs: Date.now(),
   })
   const snapshot = appBehaviorController.getSnapshot()
@@ -702,7 +719,9 @@ const probeWorkerStatus = async () => {
   }
   const nextReason = probe.running
     ? (snapshot.controlPlaneConnection === 'disconnected' ? 'control_plane_disconnected' : null)
-    : (snapshot.stoppedByUser ? 'stopped_by_user' : (wasStoppedVerified || workerTrayStatus.running ? 'offline' : previousReason || 'offline'))
+    : (snapshot.stoppedByUser
+      ? 'stopped_by_user'
+      : (!installed ? 'not_installed' : (wasStoppedVerified || workerTrayStatus.running ? 'offline' : previousReason || 'offline')))
   workerTrayStatus = {
     ...workerTrayStatus,
     running: probe.running,
@@ -713,6 +732,9 @@ const probeWorkerStatus = async () => {
     host: probe.host,
     port: probe.port,
     environment: probe.environment,
+    installed,
+    paired: Boolean(installation.paired),
+    executorId: installation.executorId ?? workerTrayStatus.executorId ?? null,
     reason: nextReason,
     candidates: candidates.map((candidate) => candidate.port),
     error: probe.running ? null : workerTrayStatus.error ?? null,
@@ -1114,7 +1136,7 @@ const stopAppManagedLocalNodeOnExit = async () => {
   }
   let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
   try {
-    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+    installation = inspectCurrentChannelWorkerInstallation()
   } catch (error) {
     console.warn('[desktop] failed to inspect local worker installation for exit stop', error)
   }
@@ -1240,7 +1262,7 @@ const stopLocalNodeFromIpc = async () => {
   }
   let installation = { cliPath: null, serviceInstalls: [], devWorker: null, paired: false, executorId: null }
   try {
-    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+    installation = inspectCurrentChannelWorkerInstallation()
   } catch (error) {
     console.warn('[desktop] failed to inspect local worker installation for stop', error)
   }
@@ -1572,6 +1594,8 @@ const installLocalWorkerFromIpc = async (args = {}) => {
     pairingCode: request.pairingCode,
     platform: process.platform,
     name: os.hostname(),
+    environment: resolveWorkerProbeEnvironment(),
+    expectedChannel: resolveDesktopInstallerChannel(resolveWorkerProbeEnvironment()),
   })
   if (!installed.ok) {
     return {
@@ -1592,7 +1616,7 @@ const installLocalWorkerFromIpc = async (args = {}) => {
   }
   let installation = { paired: false, executorId: null }
   try {
-    installation = inspectLocalWorkerInstallation({ env: process.env, platform: process.platform })
+    installation = inspectCurrentChannelWorkerInstallation()
   } catch {
     console.warn('[desktop] failed to inspect local worker after install')
   }
@@ -1919,6 +1943,7 @@ const registerIpc = () => {
       switch (command) {
         case 'app_behavior_get':
         case 'local_node_status':
+          await probeWorkerStatus()
           return appBehaviorSnapshot()
         case 'app_behavior_set': {
           const patch = args && typeof args === 'object' && args.patch && typeof args.patch === 'object' && !Array.isArray(args.patch)

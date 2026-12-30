@@ -215,6 +215,32 @@ test('ensureLocalWorker does not restart an already-running worker', async () =>
   assert.equal(startCalls, 0)
 })
 
+test('ensureLocalWorker treats a preview-only install as not_installed for production', async () => {
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    environment: 'production',
+    probe: async () => offlineProbe,
+    installationLoader: () => inspectLocalWorkerInstallation({
+      platform: 'darwin',
+      env: {},
+      homedir: '/Users/demo',
+      environment: 'production',
+      exists: (filePath) => filePath.includes('preview'),
+      readText: () => '{}',
+      allowDevWorker: false,
+    }),
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'supervisor' }
+    },
+    attempts: 2,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+  assert.equal(status.reason, 'not_installed')
+  assert.equal(startCalls, 0)
+})
+
 test('ensureLocalWorker reports not_installed without calling start', async () => {
   let startCalls = 0
   const status = await ensureLocalWorker({
@@ -523,8 +549,8 @@ test('startLocalWorkerService prioritizes a service install matching the environ
     createWindowsServiceInstall('vibemux-worker'),
     createWindowsServiceInstall('wemux-worker'),
   ])
-  assert.deepEqual(fallback.result, { started: true, method: 'scheduled_task', serviceName: 'vibemux-worker' })
-  assert.deepEqual(fallback.commands[0], ['schtasks.exe', '/query', '/tn', '\\Wemux\\vibemux-worker'])
+  assert.equal(fallback.result.started, false)
+  assert.deepEqual(fallback.commands, [])
 })
 
 test('host native sidecar path resolves in packaged resources and dev builds', () => {
@@ -792,6 +818,31 @@ test('stopLocalWorkerService surfaces a failing stop command instead of claiming
   assert.equal(result.code, 1)
 })
 
+test('inspectLocalWorkerInstallation ignores a preview worker when the desktop channel is production', () => {
+  const homedir = '/Users/demo'
+  const previewPlist = path.join(homedir, 'Library', 'LaunchAgents', 'com.wemux.wemux-worker-preview.plist')
+  const previewCli = path.join(homedir, '.local', 'bin', 'wemux-worker-preview')
+  const previewConfig = path.join(homedir, '.wemux-preview', 'node', 'config.json')
+  const files = new Map([
+    [previewPlist, '<plist><dict><key>WEMUX_WORKER_PORT_PROFILE</key><string>preview</string><key>WEMUX_WORKER_HOME</key><string>/Users/demo/.wemux-preview</string></dict></plist>'],
+    [previewCli, ''],
+    [previewConfig, JSON.stringify({ executorId: 'preview-exec', executorToken: 'preview-token' })],
+  ])
+  const installation = inspectLocalWorkerInstallation({
+    platform: 'darwin',
+    env: {},
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+    allowDevWorker: false,
+  })
+  assert.equal(installation.cliPath, null)
+  assert.equal(installation.serviceInstalls.length, 0)
+  assert.equal(installation.paired, false)
+  assert.equal(installation.executorId, null)
+})
+
 test('inspectLocalWorkerInstallation discovers macOS launchd worker plists as service installs', () => {
   const homedir = '/Users/demo'
   const plistPath = path.join(homedir, 'Library', 'LaunchAgents', 'com.wemux.wemux-worker-preview.plist')
@@ -872,6 +923,12 @@ test('installLocalWorker downloads the official /install/worker.sh script, passe
     platform: 'darwin',
     tmpdir: tempRoot,
     fetchImpl: async (url) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return new Response(JSON.stringify({ packageName: 'wemux-worker', packageVersion: '0.3.135' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
       assert.equal(url, 'https://wemux.ai/install/worker.sh')
       return new Response(UNIX_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/x-shellscript' } })
     },
@@ -907,6 +964,12 @@ test('installLocalWorker on Windows uses the PowerShell script with named argv p
     name: 'win-box',
     platform: 'win32',
     fetchImpl: async (url) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return new Response(JSON.stringify({ packageName: 'wemux-worker', packageVersion: '0.3.135' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
       assert.equal(url, 'https://wemux.ai/install.ps1')
       return new Response(WINDOWS_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/plain' } })
     },
@@ -960,7 +1023,15 @@ test('installLocalWorker refuses invalid input, non-installer responses, and rep
   const failed = await installLocalWorker({
     serverUrl: 'https://wemux.ai',
     pairingCode: 'ABCD1234',
-    fetchImpl: async () => new Response(UNIX_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/x-shellscript' } }),
+    fetchImpl: async (url) => {
+      if (String(url).includes('/install/worker/manifest.json')) {
+        return new Response(JSON.stringify({ packageName: 'wemux-worker', packageVersion: '0.3.135' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return new Response(UNIX_INSTALLER_FIXTURE, { status: 200, headers: { 'content-type': 'text/x-shellscript' } })
+    },
     spawnImpl: () => {
       const child = new EventEmitter()
       child.stdout = new EventEmitter()

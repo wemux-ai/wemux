@@ -1,6 +1,6 @@
 // [INPUT]: Desktop packaging environment, main-owned control-plane config, local worker console ports, installed worker CLI/service state, and pairing config.
-// [OUTPUT]: Port candidates, TCP probe results, ensure decisions, main-bound first-run installer (official `/install/worker.sh` / `/install.ps1`, redirect-refusing, sanitized errors), local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
-// [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details and never lets renderer input choose the installer origin.
+// [OUTPUT]: Channel-filtered port candidates, TCP probe results, ensure decisions, main-bound first-run installer (official `/install/worker.sh` / `/install.ps1`, redirect-refusing, channel-checked, sanitized errors), local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
+// [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details, never lets renderer input choose the installer origin, and never treats a preview worker as the production install.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -82,6 +82,50 @@ const WORKER_CLI_NAMES = [
   'wemux-worker-preview',
   'vibemux-worker-preview',
 ]
+
+const WORKER_CLI_NAMES_BY_ENVIRONMENT = {
+  development: WORKER_CLI_NAMES,
+  preview: ['wemux-worker-preview', 'vibemux-worker-preview'],
+  production: ['wemux-worker', 'vibemux-worker'],
+}
+
+const WINDOWS_SERVICE_NAMES_BY_ENVIRONMENT = {
+  development: WINDOWS_SERVICE_NAMES,
+  preview: ['wemux-worker-preview', 'vibemux-worker-preview'],
+  production: ['vibemux-worker', 'wemux-worker'],
+}
+
+export const resolveWorkerInstallerChannelFromPackageName = (packageName) => {
+  const name = String(packageName || '').trim()
+  if (name === 'wemux-worker-preview' || name === 'vibemux-worker-preview') {
+    return 'preview'
+  }
+  if (name === 'wemux-worker' || name === 'vibemux-worker') {
+    return 'production'
+  }
+  return null
+}
+
+export const resolveDesktopInstallerChannel = (environment) => (
+  environment === 'preview' ? 'preview' : 'production'
+)
+
+const normalizeInspectEnvironment = (environment) => (
+  WORKER_ENVIRONMENTS.includes(environment) ? environment : undefined
+)
+
+const cliNameMatchesEnvironment = (cliPath, environment) => {
+  const target = normalizeInspectEnvironment(environment)
+  if (!target || target === 'development') {
+    return true
+  }
+  const baseName = path.basename(String(cliPath || '')).replace(/\.(cmd|bat|exe)$/i, '').toLowerCase()
+  if (!baseName || baseName === 'wemux') {
+    return false
+  }
+  const isPreview = baseName.includes('preview')
+  return target === 'preview' ? isPreview : !isPreview
+}
 
 const DEFAULT_PROBE_TIMEOUT_MS = 500
 const DEFAULT_START_ATTEMPTS = 60
@@ -306,6 +350,7 @@ export const probeWorker = async ({
 export const buildWorkerHomeCandidates = ({
   explicitHome,
   homedir = os.homedir(),
+  environment,
 } = {}) => {
   const configuredHome = explicitHome?.trim()
   if (configuredHome) {
@@ -313,8 +358,11 @@ export const buildWorkerHomeCandidates = ({
   }
 
   const homes = []
-  for (const environment of WORKER_ENVIRONMENTS) {
-    const suffix = WORKER_PROFILE_SUFFIXES[environment]
+  const environments = normalizeInspectEnvironment(environment)
+    ? [environment]
+    : WORKER_ENVIRONMENTS
+  for (const candidateEnvironment of environments) {
+    const suffix = WORKER_PROFILE_SUFFIXES[candidateEnvironment]
     homes.push(path.join(homedir, `.wemux${suffix}`))
     homes.push(path.join(homedir, `.vibemux${suffix}`))
   }
@@ -324,6 +372,16 @@ export const buildWorkerHomeCandidates = ({
 export const buildWorkerConfigCandidates = (options = {}) => {
   return buildWorkerHomeCandidates(options).map((home) => path.join(home, 'node', 'config.json'))
 }
+
+export const resolveDesktopInspectEnvironment = ({
+  env = process.env,
+  isPackaged = false,
+} = {}) => resolveDesktopWorkerEnvironment({
+  isPackaged,
+  explicitEnvironment: env.WEMUX_DESKTOP_WORKER_ENV || env.WEMUX_WORKER_PORT_PROFILE,
+  releaseChannel: env.WEMUX_DESKTOP_RELEASE_CHANNEL,
+  nodeEnv: env.NODE_ENV,
+})
 
 export const readWorkerPairingState = ({
   configPaths = buildWorkerConfigCandidates(),
@@ -354,6 +412,7 @@ export const buildWorkerCliCandidates = ({
   platform = process.platform,
   env = process.env,
   homedir = os.homedir(),
+  environment,
 } = {}) => {
   const directories = []
   const pathDelimiter = platform === 'win32' ? ';' : ':'
@@ -384,10 +443,25 @@ export const buildWorkerCliCandidates = ({
     )
   }
 
+  const inspectEnvironment = normalizeInspectEnvironment(environment)
+  if (inspectEnvironment === 'preview') {
+    directories.push(path.join(homedir, '.wemux-preview-worker', 'bin'))
+  } else if (inspectEnvironment === 'production') {
+    directories.push(path.join(homedir, '.wemux-worker', 'bin'))
+  } else {
+    directories.push(
+      path.join(homedir, '.wemux-worker', 'bin'),
+      path.join(homedir, '.wemux-preview-worker', 'bin'),
+    )
+  }
+
+  const cliNames = inspectEnvironment
+    ? (WORKER_CLI_NAMES_BY_ENVIRONMENT[inspectEnvironment] || WORKER_CLI_NAMES)
+    : WORKER_CLI_NAMES
   const extensions = platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : ['']
   const candidates = []
   for (const directory of new Set(directories)) {
-    for (const name of WORKER_CLI_NAMES) {
+    for (const name of cliNames) {
       for (const extension of extensions) {
         candidates.push(path.join(directory, `${name}${extension}`))
       }
@@ -400,6 +474,7 @@ export const buildWindowsServiceInstallCandidates = ({
   platform = process.platform,
   env = process.env,
   homedir = os.homedir(),
+  environment,
 } = {}) => {
   if (platform !== 'win32') {
     return []
@@ -408,10 +483,14 @@ export const buildWindowsServiceInstallCandidates = ({
   const localAppData = env.LOCALAPPDATA?.trim() || path.join(homedir, 'AppData', 'Local')
   const localAppDataDirs = [...new Set([localAppData, path.join(homedir, 'AppData', 'Local')])]
   const roots = ['Wemux', 'Vibemux']
+  const inspectEnvironment = normalizeInspectEnvironment(environment)
+  const serviceNames = inspectEnvironment
+    ? (WINDOWS_SERVICE_NAMES_BY_ENVIRONMENT[inspectEnvironment] || WINDOWS_SERVICE_NAMES)
+    : WINDOWS_SERVICE_NAMES
   const candidates = []
   for (const localAppDataDir of localAppDataDirs) {
     for (const root of roots) {
-      for (const serviceName of WINDOWS_SERVICE_NAMES) {
+      for (const serviceName of serviceNames) {
         candidates.push({
           serviceName,
           envPath: path.join(localAppDataDir, root, 'services', serviceName, 'service-env.json'),
@@ -426,11 +505,16 @@ export const buildWindowsServiceInstallCandidates = ({
 export const buildMacosServiceInstallCandidates = ({
   platform = process.platform,
   homedir = os.homedir(),
+  environment,
 } = {}) => {
   if (platform !== 'darwin') {
     return []
   }
-  return WINDOWS_SERVICE_NAMES.map((serviceName) => ({
+  const inspectEnvironment = normalizeInspectEnvironment(environment)
+  const serviceNames = inspectEnvironment
+    ? (WINDOWS_SERVICE_NAMES_BY_ENVIRONMENT[inspectEnvironment] || WINDOWS_SERVICE_NAMES)
+    : WINDOWS_SERVICE_NAMES
+  return serviceNames.map((serviceName) => ({
     serviceName,
     format: 'plist',
     label: `com.wemux.${serviceName}`,
@@ -724,6 +808,32 @@ const runCommandCaptured = ({ command, args, spawnImpl = spawn, env = process.en
   }
 })
 
+const fetchWorkerInstallerManifest = async ({ baseUrl, fetchImpl }) => {
+  const manifestUrl = new URL('/install/worker/manifest.json', baseUrl).toString()
+  const response = await fetchImpl(manifestUrl, {
+    method: 'GET',
+    redirect: 'manual',
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (response.type === 'opaqueredirect' || response.redirected || (response.status >= 300 && response.status < 400)) {
+    return { ok: false, error: 'installer_redirect_rejected', manifestUrl }
+  }
+  if (!response.ok) {
+    return { ok: false, error: 'installer_http_error', statusCode: response.status, manifestUrl }
+  }
+  const responseUrl = typeof response.url === 'string' ? response.url.trim() : ''
+  if (responseUrl && validateWorkerInstallServerUrl(responseUrl) !== baseUrl) {
+    return { ok: false, error: 'installer_redirect_rejected', manifestUrl }
+  }
+  try {
+    const manifest = JSON.parse(await response.text())
+    return { ok: true, manifest, manifestUrl }
+  } catch {
+    return { ok: false, error: 'installer_manifest_invalid', manifestUrl }
+  }
+}
+
 export const installLocalWorker = async ({
   serverUrl,
   pairingCode,
@@ -737,6 +847,8 @@ export const installLocalWorker = async ({
   mkdtempImpl = mkdtempSync,
   writeFileImpl = writeFileSync,
   rmImpl = rmSync,
+  expectedChannel,
+  environment,
 } = {}) => {
   const baseUrl = validateWorkerInstallServerUrl(serverUrl)
   if (!baseUrl) {
@@ -786,6 +898,37 @@ export const installLocalWorker = async ({
     return { ok: false, error: 'installer_script_invalid', scriptUrl }
   }
 
+  const resolvedExpectedChannel = expectedChannel
+    || resolveDesktopInstallerChannel(environment || resolveDesktopWorkerEnvironment({
+      explicitEnvironment: env.WEMUX_DESKTOP_WORKER_ENV || env.WEMUX_WORKER_PORT_PROFILE,
+      releaseChannel: env.WEMUX_DESKTOP_RELEASE_CHANNEL,
+      nodeEnv: env.NODE_ENV,
+    }))
+  let manifestResult
+  try {
+    manifestResult = await fetchWorkerInstallerManifest({ baseUrl, fetchImpl })
+  } catch (error) {
+    const errorName = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
+    return {
+      ok: false,
+      error: errorName === 'TimeoutError' || errorName === 'AbortError' ? 'installer_download_timeout' : 'installer_download_failed',
+      scriptUrl,
+    }
+  }
+  if (!manifestResult.ok) {
+    return { ...manifestResult, scriptUrl }
+  }
+  const manifestChannel = resolveWorkerInstallerChannelFromPackageName(manifestResult.manifest?.packageName)
+  if (!manifestChannel || manifestChannel !== resolvedExpectedChannel) {
+    return {
+      ok: false,
+      error: 'installer_channel_mismatch',
+      expectedChannel: resolvedExpectedChannel,
+      actualChannel: manifestChannel,
+      scriptUrl,
+    }
+  }
+
   let tempDir = null
   try {
     tempDir = mkdtempImpl(path.join(tmpdir, 'wemux-worker-install-'))
@@ -828,29 +971,47 @@ export const inspectLocalWorkerInstallation = ({
   homedir = os.homedir(),
   exists = existsSync,
   readText = (filePath) => readFileSync(filePath, 'utf8'),
-  cliCandidates = buildWorkerCliCandidates({ platform, env, homedir }),
-  serviceCandidates = platform === 'darwin'
-    ? buildMacosServiceInstallCandidates({ platform, homedir })
-    : buildWindowsServiceInstallCandidates({ platform, env, homedir }),
-  configPaths = buildWorkerConfigCandidates({ explicitHome: env.WEMUX_WORKER_HOME, homedir }),
+  environment,
+  cliCandidates,
+  serviceCandidates,
+  configPaths,
   repoRoot = defaultRepoRoot,
   allowDevWorker = true,
 } = {}) => {
-  const cliPath = cliCandidates.find((candidate) => exists(candidate)) || null
+  const inspectEnvironment = normalizeInspectEnvironment(environment)
+  const resolvedCliCandidates = cliCandidates ?? buildWorkerCliCandidates({
+    platform,
+    env,
+    homedir,
+    environment: inspectEnvironment,
+  })
+  const resolvedServiceCandidates = serviceCandidates ?? (platform === 'darwin'
+    ? buildMacosServiceInstallCandidates({ platform, homedir, environment: inspectEnvironment })
+    : buildWindowsServiceInstallCandidates({ platform, env, homedir, environment: inspectEnvironment }))
+  const resolvedConfigPaths = configPaths ?? buildWorkerConfigCandidates({
+    explicitHome: env.WEMUX_WORKER_HOME,
+    homedir,
+    environment: inspectEnvironment,
+  })
+  const cliPath = resolvedCliCandidates.find((candidate) => exists(candidate) && cliNameMatchesEnvironment(candidate, inspectEnvironment)) || null
   const serviceInstalls = []
-  for (const candidate of serviceCandidates) {
+  for (const candidate of resolvedServiceCandidates) {
     if (!exists(candidate.envPath)) {
       continue
     }
     const parsed = candidate.format === 'plist'
       ? { workerPath: '', args: [], env: parseMacosServicePlistEnv(readText(candidate.envPath)) }
       : readServiceEnv(candidate.envPath, readText)
-    serviceInstalls.push({
+    const install = {
       ...candidate,
       ...parsed,
-    })
+    }
+    if (inspectEnvironment && inspectEnvironment !== 'development' && !serviceInstallMatchesEnvironment(install, inspectEnvironment)) {
+      continue
+    }
+    serviceInstalls.push(install)
   }
-  const pairingConfigPaths = [...configPaths]
+  const pairingConfigPaths = [...resolvedConfigPaths]
   for (const install of serviceInstalls) {
     const serviceHome = install.env?.WEMUX_WORKER_HOME || install.env?.VIBEMUX_WORKER_HOME
     if (typeof serviceHome === 'string' && serviceHome.trim()) {
@@ -858,7 +1019,7 @@ export const inspectLocalWorkerInstallation = ({
     }
   }
   const pairing = readWorkerPairingState({ configPaths: [...new Set(pairingConfigPaths)], exists, readText })
-  const devWorker = allowDevWorker
+  const devWorker = allowDevWorker && (!inspectEnvironment || inspectEnvironment === 'development')
     ? resolveDevWorkerLauncher({ repoRoot, env, exists, platform })
     : null
 
@@ -1093,23 +1254,6 @@ const normalizeUserPath = (value, homedir = os.homedir()) => (
   String(value).trim().replace(/^~(?=$|[\\/])/, homedir)
 )
 
-const orderServiceInstallsForEnvironment = (serviceInstalls, environment) => {
-  const targetEnvironment = normalizeWorkerConsolePortEnvironment(environment)
-  if (!targetEnvironment) {
-    return serviceInstalls
-  }
-  const matching = []
-  const fallback = []
-  for (const install of serviceInstalls) {
-    if (serviceInstallMatchesEnvironment(install, targetEnvironment)) {
-      matching.push(install)
-    } else {
-      fallback.push(install)
-    }
-  }
-  return matching.length > 0 ? [...matching, ...fallback] : serviceInstalls
-}
-
 const buildWorkerCliServiceActionArgs = (cliPath, action, serviceName) => {
   const normalizedPath = String(cliPath || '').replace(/\\/g, '/')
   const baseName = normalizedPath
@@ -1231,10 +1375,9 @@ export const startLocalWorkerService = async ({
       errors.push(`dev worker: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  const serviceInstalls = orderServiceInstallsForEnvironment(
-    installation?.serviceInstalls ?? [],
-    environment,
-  )
+  const serviceInstalls = environment
+    ? (installation?.serviceInstalls ?? []).filter((install) => serviceInstallMatchesEnvironment(install, environment))
+    : (installation?.serviceInstalls ?? [])
 
   if (platform === 'win32') {
     for (const install of serviceInstalls) {
@@ -1330,9 +1473,9 @@ const buildWorkerStatus = ({
 export const ensureLocalWorker = async ({
   environment = resolveDesktopWorkerEnvironment(),
   host = WORKER_HOST,
-  candidates = buildWorkerPortProbeCandidates({ environment }),
+  candidates = buildEnvironmentWorkerPortCandidates({ environment }),
   probe,
-  installationLoader = inspectLocalWorkerInstallation,
+  installationLoader = () => inspectLocalWorkerInstallation({ environment }),
   start = startLocalWorkerService,
   attempts = DEFAULT_START_ATTEMPTS,
   intervalMs = DEFAULT_START_INTERVAL_MS,
