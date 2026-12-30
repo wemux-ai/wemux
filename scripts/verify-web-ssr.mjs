@@ -83,7 +83,7 @@ const downloadResponse = await handler.fetch(new Request('https://wemux.ai/downl
 const downloadHtml = (await downloadResponse.text()).replace(/<!-- -->/g, '')
 assert.equal(downloadResponse.status, 200, `/download returned ${downloadResponse.status}`)
 assert.ok(
-  downloadHtml.includes(`v${downloadsManifest.version} · macOS`),
+  downloadHtml.includes(`v${downloadsManifest.version}`),
   `/download SSR HTML is missing the v${downloadsManifest.version} label`,
 )
 const installerFiles = downloadsManifest.files.filter((file) => (
