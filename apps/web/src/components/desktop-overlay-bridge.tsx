@@ -1,6 +1,6 @@
 // [INPUT]: AppState main-chat sessions, Bot catalog, language, and the desktop preload overlay bridge.
 // [OUTPUT]: Headless bridge that publishes sanitized Bot snapshots to the macOS overlays and executes open-chat/stop-bot commands through existing web entries.
-// [POS]: Mounted once inside AppProvider; no UI, no approval actions, no direct network calls beyond the existing stopMainChatSession API method.
+// [POS]: Mounted once inside AppProvider; no UI. Catalog fetch runs only for an authenticated desktop overlay bridge.
 // [PROTOCOL]: Keep overlay snapshot fields limited to id/name/status/updatedAt/canStop/locale plus the opaque stopTargetKey consumed by main; never send messages, prompts, titles, paths, tokens, or raw session ids. Stop execution validates deadline, clicked target key, and current state before calling the API, and never retries a consumed command id.
 
 import { useEffect, useRef, useState } from 'react'
@@ -14,6 +14,7 @@ import {
 import { useTranslation } from '../lib/i18n/react'
 import { getDesktopOverlayBridge } from '../lib/native-client'
 import { loadAvailableAgentsCatalog, type AvailableAgentsCatalog } from '../lib/use-available-agents'
+import { shouldFetchDesktopOverlayAgents } from '../lib/desktop-overlay-agents'
 
 export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: string) => void }) {
   const { state, setState } = useApp()
@@ -32,6 +33,9 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
   useEffect(() => {
     let cancelled = false
     const refresh = () => {
+      if (!shouldFetchDesktopOverlayAgents()) {
+        return
+      }
       void loadAvailableAgentsCatalog()
         .then((next) => {
           if (!cancelled) setCatalog(next)
@@ -40,9 +44,11 @@ export function DesktopOverlayBridge({ openMainChat }: { openMainChat: (botId: s
     }
     refresh()
     window.addEventListener(AGENT_SIDEBAR_REFRESH_EVENT, refresh)
+    window.addEventListener('wemux:auth-changed', refresh)
     return () => {
       cancelled = true
       window.removeEventListener(AGENT_SIDEBAR_REFRESH_EVENT, refresh)
+      window.removeEventListener('wemux:auth-changed', refresh)
     }
   }, [])
 

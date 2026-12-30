@@ -1,5 +1,5 @@
 import { Languages } from 'lucide-react'
-import { changeLanguage, getCurrentLanguage, languages, languageNames, type Language } from '../lib/i18n'
+import { changeLanguage, languages, languageNames, type Language } from '../lib/i18n'
 import { useTranslation } from '../lib/i18n/react'
 import {
   DropdownMenu,
@@ -10,8 +10,8 @@ import {
 import { Button } from './ui/button'
 
 export function LanguageSwitcher() {
-  const { t } = useTranslation()
-  const currentLang = getCurrentLanguage() as Language
+  const { t, language } = useTranslation()
+  const currentLang = language as Language
 
   const handleLanguageChange = (lang: Language) => {
     void changeLanguage(lang)
@@ -19,7 +19,7 @@ export function LanguageSwitcher() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild id="wemux-language-switcher">
         <Button
           variant="ghost"
           size="icon"

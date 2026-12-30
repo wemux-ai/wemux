@@ -3,17 +3,10 @@ import './lib/polyfills'
 import './lib/i18n'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { Download, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { AppDialogProvider } from './components/ui/app-dialog-provider'
-import { DesktopOverlayBridge } from './components/desktop-overlay-bridge'
-import { buildMainChatRouteForBot } from './lib/desktop-overlay-bridge'
 import { getDefaultDocumentTitle } from './lib/document-title'
-import { AppProvider } from './lib/app-provider'
-import { AuthProvider } from './lib/auth-context'
-import { queryClient } from './lib/query-client'
 import { getRouter } from './router'
 import { registerServiceWorker } from './lib/register-service-worker'
 import {
@@ -25,8 +18,17 @@ import {
   setupNativeUpdateListener,
   type NativeUpdateEvent,
 } from './lib/native-client'
-import i18n from './lib/i18n'
+import { markRouterForSsrHydration } from './lib/ssr-hydration'
+import i18n, { applyDetectedLanguage } from './lib/i18n'
 import './index.css'
+
+const scheduleDetectedLanguage = () => {
+  // React 19 may still be hydrating after hydrateRoot returns. Applying the
+  // browser language too early rewrites text nodes and triggers React #418.
+  window.setTimeout(() => {
+    void applyDetectedLanguage()
+  }, 100)
+}
 
 const router = getRouter()
 const APP_UPDATE_TOAST_ID = 'app-update-available'
@@ -300,60 +302,25 @@ setupNativeDeepLinkListener((route) => {
   router.history.push(route)
 })
 
-// 桌面悬浮层：打开 Bot 时复用主聊天页的 ?agentId= 深链入口。
-const openMainChatFromOverlay = (botId: string) => {
-  router.history.push(buildMainChatRouteForBot(botId))
-}
-
-class AppCrashBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
-  state: { error: Error | null } = { error: null }
-
-  static getDerivedStateFromError(error: Error) {
-    return { error }
-  }
-
-  render() {
-    if (!this.state.error) {
-      return this.props.children
-    }
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-        <div className="max-w-sm rounded-lg border border-zinc-800 bg-zinc-950 p-5 text-center text-sm">
-          <p className="font-medium">页面加载失败 / Something went wrong</p>
-          <p className="mt-1 text-xs text-zinc-500">请刷新页面重试；如果问题持续，请检查网络连接。</p>
-          <button
-            type="button"
-            className="mt-4 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
-            onClick={() => window.location.reload()}
-          >
-            刷新重试 / Reload
-          </button>
-        </div>
-      </div>
-    )
-  }
-}
-
 const rootElement = document.getElementById('root')!
 const app = (
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <AppProvider>
-          <DesktopOverlayBridge openMainChat={openMainChatFromOverlay} />
-          <AppDialogProvider>
-            <AppCrashBoundary>
-              <RouterProvider router={router} />
-            </AppCrashBoundary>
-          </AppDialogProvider>
-        </AppProvider>
-      </AuthProvider>
-    </QueryClientProvider>
+    <RouterProvider router={router} />
   </React.StrictMode>
 )
 
 if (rootElement.hasChildNodes()) {
+  // SSR HTML is already in #root. Mark the router as hydrating from SSR so
+  // TanStack Matches does not wrap an extra client-only Suspense boundary.
+  markRouterForSsrHydration(router)
+  await router.load()
+  const started = Date.now()
+  while (router.state.status === 'pending' && Date.now() - started < 1500) {
+    await new Promise((resolve) => setTimeout(resolve, 16))
+  }
   ReactDOM.hydrateRoot(rootElement, app)
+  scheduleDetectedLanguage()
 } else {
   ReactDOM.createRoot(rootElement).render(app)
+  scheduleDetectedLanguage()
 }

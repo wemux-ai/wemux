@@ -71,14 +71,6 @@ const dialogSecondaryButtonClassName = 'h-8 w-full border-zinc-800 bg-zinc-950 p
 const dialogPrimaryButtonClassName = 'h-8 w-full px-3 text-xs sm:w-auto'
 const dialogDangerButtonClassName = 'h-8 w-full bg-rose-600 px-3 text-xs text-white hover:bg-rose-500 sm:w-auto'
 
-function getUsesCompactDialogLayout() {
-  if (typeof window === 'undefined') {
-    return false
-  }
-
-  return window.matchMedia(COMPACT_DIALOG_MEDIA_QUERY).matches
-}
-
 export function AppDialogProvider({ children }: { children: ReactNode }) {
   const existingContext = useContext(AppDialogContext)
 
@@ -93,7 +85,7 @@ function AppDialogProviderInner({ children }: { children: ReactNode }) {
   const queueRef = useRef<DialogRequest[]>([])
   const activeRequestRef = useRef<DialogRequest | null>(null)
   const [activeRequest, setActiveRequest] = useState<DialogRequest | null>(null)
-  const [usesCompactDialogLayout, setUsesCompactDialogLayout] = useState(getUsesCompactDialogLayout)
+  const [usesCompactDialogLayout, setUsesCompactDialogLayout] = useState(false)
 
   useEffect(() => {
     if (typeof window === 'undefined') {

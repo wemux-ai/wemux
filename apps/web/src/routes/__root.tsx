@@ -1,14 +1,15 @@
 // [INPUT]: 根路由输入
 // [OUTPUT]: 根布局
-// [POS]: 根路由
+// [POS]: 根路由；SSR 与客户端共用 QueryClient、桌面 overlay 与 crash boundary，避免 hydration 树漂移。
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 /// <reference types="vite/client" />
 import { isIndexedMarketingPath } from '@shared/site-seo'
 import { isDocsPath } from '@shared/docs-content'
-import { Outlet, createRootRoute, useLocation, useRouterState } from '@tanstack/react-router'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { Outlet, createRootRoute, useLocation, useRouter, useRouterState } from '@tanstack/react-router'
 import { LoaderCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Component, useEffect, useState, type ReactNode } from 'react'
 import { Toaster } from 'sonner'
 import appCss from '../index.css?url'
 import { ClientRedirect } from '../components/client-redirect'
@@ -16,10 +17,13 @@ import { DefaultCatchBoundary } from '../components/default-catch-boundary'
 import { NotFound } from '../components/not-found'
 import { MobileBottomNav } from '../components/mobile-bottom-nav'
 import { AppDialogProvider } from '../components/ui/app-dialog-provider'
+import { DesktopOverlayBridge } from '../components/desktop-overlay-bridge'
 import { DesktopComputerAutoEnroll } from '../components/layout/desktop-computer-auto-enroll'
 import { DesktopLocalNodeAutoEnroll } from '../components/layout/desktop-local-node-auto-enroll'
 import { AppProvider, useApp } from '../lib/app-provider'
 import { AuthProvider, useAuth, type User } from '../lib/auth-context'
+import { buildMainChatRouteForBot } from '../lib/desktop-overlay-bridge'
+import { queryClient } from '../lib/query-client'
 import { trackGoogleAnalyticsPageView } from '../lib/analytics'
 import { useRealtimeNotifier, useAutoPushSubscription } from '../lib/notifications/notifier'
 import { useUserNotificationSettings } from '../lib/use-user-notification-settings'
@@ -64,43 +68,91 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   return (
-    <ThemeProvider>
-      <ThemeAwareRoot />
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ThemeAwareRoot />
+      </ThemeProvider>
+    </QueryClientProvider>
+  )
+}
+
+class AppCrashBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+
+  render() {
+    if (!this.state.error) {
+      return this.props.children
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+        <div className="max-w-sm rounded-lg border border-zinc-800 bg-zinc-950 p-5 text-center text-sm">
+          <p className="font-medium">页面加载失败 / Something went wrong</p>
+          <p className="mt-1 text-xs text-zinc-500">请刷新页面重试；如果问题持续，请检查网络连接。</p>
+          <button
+            type="button"
+            className="mt-4 rounded-md bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200"
+            onClick={() => window.location.reload()}
+          >
+            刷新重试 / Reload
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
+function ClientToaster({ theme }: { theme: 'dark' | 'light' }) {
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  if (!mounted) {
+    return null
+  }
+  return (
+    <Toaster
+      position="top-center"
+      theme={theme}
+      richColors={false}
+      expand={false}
+      visibleToasts={4}
+      offset={{ top: 64, left: 16, right: 16 }}
+      mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 3.75rem)', left: 12, right: 12 }}
+      toastOptions={{
+        duration: 2600,
+        classNames: {
+          toast:
+            'rounded-lg border border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/50',
+          title: 'text-sm font-medium text-zinc-100',
+          description: 'text-xs leading-5 text-zinc-500',
+          closeButton:
+            'border-zinc-800 bg-zinc-950 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-100',
+          actionButton:
+            'h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200',
+          cancelButton:
+            'h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100',
+        },
+      }}
+    />
   )
 }
 
 function ThemeAwareRoot() {
   const { resolvedTheme } = useTheme()
+  const router = useRouter()
   return (
       <AuthProvider>
         <AppProvider>
+          <DesktopOverlayBridge openMainChat={(botId) => { void router.history.push(buildMainChatRouteForBot(botId)) }} />
           <AppDialogProvider>
-            <Toaster
-              position="top-center"
-              theme={resolvedTheme}
-              richColors={false}
-              expand={false}
-              visibleToasts={4}
-              offset={{ top: 64, left: 16, right: 16 }}
-              mobileOffset={{ top: 'calc(env(safe-area-inset-top) + 3.75rem)', left: 12, right: 12 }}
-              toastOptions={{
-                duration: 2600,
-                classNames: {
-                  toast:
-                    'rounded-lg border border-zinc-800 bg-[#09090b] text-zinc-100 shadow-2xl shadow-black/50',
-                  title: 'text-sm font-medium text-zinc-100',
-                  description: 'text-xs leading-5 text-zinc-500',
-                  closeButton:
-                    'border-zinc-800 bg-zinc-950 text-zinc-500 hover:bg-zinc-900 hover:text-zinc-100',
-                  actionButton:
-                    'h-7 rounded-md bg-zinc-100 px-2.5 text-xs font-medium text-zinc-950 hover:bg-zinc-200',
-                  cancelButton:
-                    'h-7 rounded-md border border-zinc-800 bg-zinc-950 px-2 text-xs font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100',
-                },
-              }}
-            />
+            <AppCrashBoundary>
+            <ClientToaster theme={resolvedTheme} />
             <AppShell />
+            </AppCrashBoundary>
           </AppDialogProvider>
         </AppProvider>
       </AuthProvider>

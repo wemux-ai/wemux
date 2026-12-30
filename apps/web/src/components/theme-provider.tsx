@@ -53,11 +53,17 @@ const readStoredGlass = (): UserGlassEffectSettings => {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<UserThemePreference>(readStored)
-  const [glass, setGlassState] = useState<UserGlassEffectSettings>(readStoredGlass)
-  const [systemDark, setSystemDark] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+  const [theme, setThemeState] = useState<UserThemePreference>('dark')
+  const [glass, setGlassState] = useState<UserGlassEffectSettings>(defaultUserAppearanceSettings().glass)
+  const [systemDark, setSystemDark] = useState(false)
   const resolvedTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme
   const glassSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    setThemeState(readStored())
+    setGlassState(readStoredGlass())
+    setSystemDark(Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches))
+  }, [])
 
   useEffect(() => {
     if (typeof document === 'undefined') {
