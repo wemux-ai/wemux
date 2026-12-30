@@ -23,7 +23,7 @@ import { cn, formatDate } from '../../lib/utils'
 import type { Project, Task, Workspace } from '@shared/types'
 import { canDeleteWorkspaceRecord } from '@shared/workspace-lifecycle'
 import { isManagedCloudExecutorRecord } from '../../lib/managed-cloud-executor'
-import { isManagedCloudDevOnlyEnabled } from '../../lib/runtime-config'
+import { isManagedCloudClientEnabled } from '../../lib/runtime-config'
 
 type WorkspaceListItem = {
   workspace: Workspace
@@ -80,7 +80,7 @@ export function WorkspacesDetailPanel({
   }
 
   const statusMeta = workspaceStatusMeta[item.workspace.status]
-  const isManagedCloudWorkspace = isManagedCloudDevOnlyEnabled()
+  const isManagedCloudWorkspace = isManagedCloudClientEnabled()
     && item.workspace.executorNodeId.startsWith('managed-cloud:')
     && isManagedCloudExecutorRecord({
       executorId: item.workspace.executorNodeId,

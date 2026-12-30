@@ -1,6 +1,6 @@
-// [INPUT]: 执行中心请求
+// [INPUT]: 执行中心请求、托管云 runtime/usage 加载状态
 // [OUTPUT]: 执行中心页
-// [POS]: 执行中心页
+// [POS]: 执行中心页；用量请求失败时保留错误态，不把 null 渲染成 0 额度
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute } from '@tanstack/react-router'
@@ -16,6 +16,7 @@ import {
 } from '../lib/collaboration-workspace'
 import { useTranslation } from '../lib/i18n/react'
 import { useTrustedLocalComputerIdentities } from '../lib/local-computer-identity'
+import { isManagedCloudRuntimeDisabledError } from '../lib/managed-cloud-runtime'
 import { useExecutorRuntimeData } from '../lib/use-executor-runtime-data'
 import {
   buildWorkerRunCommand,
@@ -46,12 +47,16 @@ function ExecutionRoute() {
     executors,
     executorsLoading,
     managedCloudRuntime,
+    managedCloudRuntimeLoading,
+    managedCloudRuntimeError,
     refreshExecutors,
     refreshManagedCloudRuntime,
     setExecutorsData,
   } = useExecutorRuntimeData()
   const [workspaces, setWorkspaces] = useState<CollaborationWorkspace[]>([])
   const [managedCloudUsage, setManagedCloudUsage] = useState<ManagedCloudUsageResponse | null>(null)
+  const [managedCloudUsageLoading, setManagedCloudUsageLoading] = useState(true)
+  const [managedCloudUsageError, setManagedCloudUsageError] = useState(false)
   const [defaultWorkspaceId, setDefaultWorkspaceId] = useState('')
   const [pairingCode, setPairingCode] = useState('')
   const [pairingExpiresAt, setPairingExpiresAt] = useState('')
@@ -76,13 +81,31 @@ function ExecutionRoute() {
   // executors/managedCloudRuntime 由 useExecutorRuntimeData 统一轮询，这里只加载
   // workspaces/managedCloudUsage 这两项该 hook 不覆盖的数据。
   const loadWorkspacesAndUsage = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) {
+      setManagedCloudUsageLoading(true)
+    }
+
     try {
-      const [workspaceResponse, managedCloudUsageResponse] = await Promise.all([
+      const [workspaceResponse, managedCloudUsageResult] = await Promise.all([
         api.listCollaborationWorkspaces().catch(() => ({ workspaces: [] })),
-        api.getManagedCloudUsage().catch(() => null),
+        api.getManagedCloudUsage()
+          .then((usage) => ({ usage, error: false, disabled: false }))
+          .catch((error: unknown) => ({
+            usage: null,
+            error: !isManagedCloudRuntimeDisabledError(error),
+            disabled: isManagedCloudRuntimeDisabledError(error),
+          })),
       ])
       setWorkspaces(workspaceResponse.workspaces)
-      setManagedCloudUsage(managedCloudUsageResponse)
+      if (managedCloudUsageResult.usage) {
+        setManagedCloudUsage(managedCloudUsageResult.usage)
+        setManagedCloudUsageError(false)
+      } else if (managedCloudUsageResult.disabled) {
+        setManagedCloudUsage(null)
+        setManagedCloudUsageError(false)
+      } else if (managedCloudUsageResult.error) {
+        setManagedCloudUsageError(true)
+      }
       const resolvedWorkspaceId = resolveCollaborationWorkspaceId(
         workspaceResponse.workspaces,
         searchWorkspaceId || getStoredCollaborationWorkspaceId(),
@@ -91,9 +114,12 @@ function ExecutionRoute() {
       setPairingWorkspaceId((current) => current || resolvedWorkspaceId)
       setPairingWorkspaceIds((current) => (current.length > 0 ? current : (resolvedWorkspaceId ? [resolvedWorkspaceId] : [])))
     } catch (error) {
+      setManagedCloudUsageError(true)
       if (!options?.silent) {
         toast.error(error instanceof Error ? error.message : (language === 'zh' ? '加载节点失败' : 'Failed to load executors'))
       }
+    } finally {
+      setManagedCloudUsageLoading(false)
     }
   }, [language, searchWorkspaceId])
 
@@ -144,7 +170,11 @@ function ExecutionRoute() {
       distributedTasks={state.distributedTasks}
       executors={executors}
       managedCloudRuntime={managedCloudRuntime}
+      managedCloudRuntimeLoading={managedCloudRuntimeLoading}
+      managedCloudRuntimeError={managedCloudRuntimeError}
       managedCloudUsage={managedCloudUsage}
+      managedCloudUsageLoading={managedCloudUsageLoading}
+      managedCloudUsageError={managedCloudUsageError}
       workspaces={workspaces}
       defaultWorkspaceId={defaultWorkspaceId}
       pairingCode={pairingCode}
@@ -275,6 +305,12 @@ function ExecutionRoute() {
       trustedLocalIdentities={trustedLocalIdentities}
       onRefreshExecutors={() => {
         void refreshExecutors(true)
+      }}
+      onRetryManagedCloudRuntime={() => {
+        void refreshManagedCloudRuntime(true)
+      }}
+      onRetryManagedCloudUsage={() => {
+        void loadWorkspacesAndUsage()
       }}
     />
   )

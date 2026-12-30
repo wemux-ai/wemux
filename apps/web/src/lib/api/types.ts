@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Shared contracts plus web-only API response and request shapes.
- * [OUTPUT]: Typed API surface consumed by web request methods and UI components.
+ * [OUTPUT]: Typed API surface consumed by web request methods and UI components. Managed-cloud usage may include an optional freeTrial quota.
  * [POS]: Web API type registry; cross-runtime contracts must be re-exported from packages/shared.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -374,9 +374,23 @@ export type ManagedCloudUsageSummary = {
   message: string
 }
 
+export type ManagedCloudFreeTrialQuota = {
+  applicable?: boolean
+  exhausted?: boolean
+  limitMinutes?: number
+  usedMinutes?: number
+  remainingMinutes?: number
+  usedSeconds?: number
+  limitSeconds?: number
+  remainingSeconds?: number
+  code?: string
+  message?: string
+}
+
 export type ManagedCloudUsageResponse = {
   summary: ManagedCloudUsageSummary
   records: ManagedCloudUsageRecord[]
+  freeTrial?: ManagedCloudFreeTrialQuota
 }
 
 export type WorkspaceDesktopSandboxResponse = {
