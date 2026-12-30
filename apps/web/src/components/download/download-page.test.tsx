@@ -24,34 +24,34 @@ const fallbackManifest = JSON.parse(
   readFileSync(new URL('../../data/desktop-downloads.json', import.meta.url), 'utf8'),
 ) as DesktopDownloadsManifest
 
-const publishedV0135Manifest: DesktopDownloadsManifest = {
-  version: '0.3.135',
-  generatedAt: '2026-12-30T11:28:07.175Z',
+const publishedV0136Manifest: DesktopDownloadsManifest = {
+  version: '0.3.136',
+  generatedAt: '2026-12-30T14:52:57.997Z',
   files: [
     {
-      name: 'Wemux-0.3.135-arm64-mac.zip',
-      size: 169101980,
-      sha512: 'R4hxlpltXRKz4vIupBkq+Z7JVR5zE5D4ujsgtbNS5yhbMAZZ6m+QBchlSuu8GYgwG0zb+U0vloLDdbRdqFkP+g==',
+      name: 'Wemux-0.3.136-arm64-mac.zip',
+      size: 169106117,
+      sha512: 'LLtW6IY6Y5ScOTRR2PN+ObtHW3hVICczXY9F5DnNyrvGs9Ww7/Y5fXT09OluNYK0eXmzjRN1NxND0IfPKdMJAg==',
     },
     {
-      name: 'Wemux-0.3.135-arm64.dmg',
-      size: 172227381,
-      sha512: 'TG6xSUwIBgisA3douP1OAPMgikFhvYAar7KT11/hlDB70Saa51cxk9V41J2RfaJzifXR8yMxIPIt4uxGhEqkjg==',
+      name: 'Wemux-0.3.136-arm64.dmg',
+      size: 172237108,
+      sha512: 'yAV4puwf8uz6HzvVl5Y8yGJLDjUPRzwCcjStj4gNlsZQjd2aBN184+rczgtO75hmg3dBimsmuu8Irfn/15RnTg==',
     },
     {
-      name: 'Wemux-0.3.135-mac.zip',
-      size: 174803139,
-      sha512: 'Bch9mfzrVw6uJDJOqG1z28P42+VwuZkvVwaktXuGxJ2AR9dXNHMCodlX9zxvPYwWzxpF1a9zyocxQYTaFt6OHg==',
+      name: 'Wemux-0.3.136-mac.zip',
+      size: 174807271,
+      sha512: 'WWqWWY12Y8IVJOMxChXSPSRt1CbxjpA8UIznFmGLLonVFdxwtD6H8davpPHrQteeA9+cwl6iOVx+jz1cvq/ZaA==',
     },
     {
-      name: 'Wemux-0.3.135-x64-setup.exe',
-      size: 147745876,
-      sha512: 'bvyuT/gZpfmohYXYL52ezfyRogfi1LJIw9wuVvdz7Y6ho7GbwATFsF5zZMcs+3GYNSgVfA2ajyGUUTKzd3gHNA==',
+      name: 'Wemux-0.3.136-x64-setup.exe',
+      size: 147748435,
+      sha512: 'ls9qGbassLwSpkScoeHrZc6oW7WrC2MlLKGdfBVFgF/W+Yz0DhrEQu7mRCbjeChtIXbfyrAyxazYLzf7FKWChA==',
     },
     {
-      name: 'Wemux-0.3.135-x64.dmg',
-      size: 178236723,
-      sha512: '6Ya+6cL4QBnCuQ3ZUq8LNthGbrZVJQF+xqMuLMkVjnz22QBXA+4raJnj5AgQfn12YvU6ZiEmOXzGmd/umZ/67g==',
+      name: 'Wemux-0.3.136-x64.dmg',
+      size: 178235186,
+      sha512: 'x+9cMJGGDSlXbUd6Do7VUUHKwQf7QKltVholxJpReQCt5HDu1TqjdQXSWw8rola4RaPQUTB4wdxZMmSBupt74A==',
     },
   ],
 }
@@ -65,24 +65,24 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
     ...init,
   })
 
-test('fallback manifest matches the published v0.3.135 release with all five files', () => {
-  assert.deepEqual(fallbackManifest, publishedV0135Manifest)
-  assert.equal(fallbackManifest.version, '0.3.135')
+test('fallback manifest matches the published v0.3.136 release with all five files', () => {
+  assert.deepEqual(fallbackManifest, publishedV0136Manifest)
+  assert.equal(fallbackManifest.version, '0.3.136')
   assert.equal(fallbackManifest.files.length, 5)
   assert.equal(isUsableDownloadsManifest(fallbackManifest), true)
 })
 
-test('three architecture installers resolve to downloads.wemux.ai URLs for v0.3.135', () => {
+test('three architecture installers resolve to downloads.wemux.ai URLs for v0.3.136', () => {
   const platforms = parsePlatforms(fallbackManifest, null, 'other')
   assert.deepEqual(platforms.map((platform) => platform.id), ['macos-arm64', 'macos-x64', 'windows-x64'])
   assert.deepEqual(platforms.map((platform) => platform.url), [
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64-setup.exe',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-arm64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64-setup.exe',
   ])
   for (const platform of platforms) {
     assert.equal(platform.url, buildDownloadUrl(platform.file.name))
-    assert.equal(platform.file.name.includes('0.3.135'), true)
+    assert.equal(platform.file.name.includes('0.3.136'), true)
     assert.equal(platform.recommended, false)
   }
 
@@ -172,8 +172,8 @@ test('download page renders a single hero CTA, platform cards, and a collapsed c
   for (const platform of parsePlatforms(fallbackManifest, null, 'other')) {
     assert.ok(html.includes(`href="${platform.url}"`), `missing download link ${platform.url}`)
   }
-  assert.equal(html.includes('0.3.133'), false)
-  assert.equal(html.includes('Wemux-0.3.133'), false)
+  assert.equal(html.includes('0.3.135'), false)
+  assert.equal(html.includes('Wemux-0.3.135'), false)
 })
 
 test('download page Chinese copy covers the hero CTA, platform cards, and checksum drawer', async () => {
@@ -191,7 +191,7 @@ test('download page Chinese copy covers the hero CTA, platform cards, and checks
   await changeLanguage('en')
 })
 
-test('download route JSON-LD reports softwareVersion 0.3.135', () => {
+test('download route JSON-LD reports softwareVersion 0.3.136', () => {
   const head = (Route.options as unknown as {
     head?: () => { meta?: Array<Record<string, unknown>> }
   }).head?.()
@@ -200,14 +200,14 @@ test('download route JSON-LD reports softwareVersion 0.3.135', () => {
   } | undefined
   const software = structuredData?.['@graph']?.find((node) => node['@type'] === 'SoftwareApplication')
   assert.ok(software, 'SoftwareApplication JSON-LD is missing')
-  assert.equal(software.softwareVersion, '0.3.135')
+  assert.equal(software.softwareVersion, '0.3.136')
   assert.equal(software.url, 'https://wemux.ai/download')
   assert.equal(software.operatingSystem, 'macOS, Windows')
 })
 
-test('live manifest success loads v0.3.135 from R2 with no-store and replaces the fallback', async () => {
+test('live manifest success loads v0.3.136 from R2 with no-store and replaces the fallback', async () => {
   const calls: Array<{ url: string; cache?: string }> = []
-  const live = structuredClone(publishedV0135Manifest)
+  const live = structuredClone(publishedV0136Manifest)
   const result = await loadLiveDownloadsManifest(async (input, init) => {
     calls.push({ url: String(input), cache: init?.cache })
     return jsonResponse(live)
@@ -216,32 +216,32 @@ test('live manifest success loads v0.3.135 from R2 with no-store and replaces th
   assert.deepEqual(result, live)
   const resolved = resolveDownloadsManifest(fallbackManifest, result)
   assert.equal(resolved.live, true)
-  assert.equal(resolved.manifest.version, '0.3.135')
+  assert.equal(resolved.manifest.version, '0.3.136')
   assert.deepEqual(parsePlatforms(resolved.manifest, null, 'other').map((platform) => platform.url), [
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64.dmg',
-    'https://downloads.wemux.ai/desktop/Wemux-0.3.135-x64-setup.exe',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-arm64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64.dmg',
+    'https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64-setup.exe',
   ])
 })
 
-test('live manifest failures keep the build-time v0.3.135 fallback', async () => {
+test('live manifest failures keep the build-time v0.3.136 fallback', async () => {
   const failures: Array<() => Promise<Response>> = [
     async () => { throw new TypeError('network down') },
     async () => new Response('service unavailable', { status: 503 }),
     async () => new Response('not json', { status: 200 }),
-    async () => jsonResponse({ version: '0.3.136', generatedAt: '2026-12-31T00:00:00.000Z', files: [] }),
-    async () => jsonResponse({ version: 'v0.3.136', files: publishedV0135Manifest.files }),
+    async () => jsonResponse({ version: '0.3.137', generatedAt: '2026-12-31T00:00:00.000Z', files: [] }),
+    async () => jsonResponse({ version: 'v0.3.137', files: publishedV0136Manifest.files }),
     async () => jsonResponse({
-      version: '0.3.136',
-      files: [{ ...publishedV0135Manifest.files[0], sha512: '' }],
+      version: '0.3.137',
+      files: [{ ...publishedV0136Manifest.files[0], sha512: '' }],
     }),
     async () => jsonResponse({
-      version: '0.3.136',
-      files: [{ ...publishedV0135Manifest.files[0], size: 0 }],
+      version: '0.3.137',
+      files: [{ ...publishedV0136Manifest.files[0], size: 0 }],
     }),
     async () => jsonResponse({
-      version: '0.3.136',
-      files: [{ ...publishedV0135Manifest.files[0], name: '../Wemux-0.3.136-arm64.dmg' }],
+      version: '0.3.137',
+      files: [{ ...publishedV0136Manifest.files[0], name: '../Wemux-0.3.137-arm64.dmg' }],
     }),
     async () => jsonResponse(null),
   ]
@@ -252,27 +252,27 @@ test('live manifest failures keep the build-time v0.3.135 fallback', async () =>
     const resolved = resolveDownloadsManifest(fallbackManifest, live)
     assert.equal(resolved.live, false)
     assert.equal(resolved.manifest, fallbackManifest)
-    assert.equal(resolved.manifest.version, '0.3.135')
+    assert.equal(resolved.manifest.version, '0.3.136')
   }
 
   const html = renderToStaticMarkup(<DownloadPage manifest={fallbackManifest} />)
-  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.135-arm64.dmg"'))
+  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.136-arm64.dmg"'))
 })
 
 test('a newer valid live manifest renders after load', async () => {
   const newer: R2DownloadsManifest = {
-    version: '0.3.136',
+    version: '0.3.137',
     generatedAt: '2026-12-31T00:00:00.000Z',
-    files: publishedV0135Manifest.files.map((file) => ({
+    files: publishedV0136Manifest.files.map((file) => ({
       ...file,
-      name: file.name.replace('0.3.135', '0.3.136'),
+      name: file.name.replace('0.3.136', '0.3.137'),
     })),
   }
   const live = await loadLiveDownloadsManifest(async () => jsonResponse(newer))
   const resolved = resolveDownloadsManifest(fallbackManifest, live)
   assert.equal(resolved.live, true)
-  assert.equal(resolved.manifest.version, '0.3.136')
+  assert.equal(resolved.manifest.version, '0.3.137')
   const html = renderToStaticMarkup(<DownloadPage manifest={resolved.manifest} />)
-  assert.match(html, /v0\.3\.136/)
-  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.136-x64.dmg"'))
+  assert.match(html, /v0\.3\.137/)
+  assert.ok(html.includes('href="https://downloads.wemux.ai/desktop/Wemux-0.3.137-x64.dmg"'))
 })
