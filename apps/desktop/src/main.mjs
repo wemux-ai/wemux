@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, quit guard that allows exit when logged out or the local worker is not running and always offers Quit Now on protection dialogs, exit intake pause + verified exit node stop, Windows toast app identity, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity/windows-window-chrome modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, quit guard that allows exit when logged out or the local worker is not running and always offers Quit Now on protection dialogs, exit intake pause + verified exit node stop, Windows toast app identity, Windows menu-bar hiding that keeps Edit accelerators, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`, `desktop-server-url.mjs`, and `app-protocol.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -104,6 +104,11 @@ import {
 import { createDesktopOverlays } from './overlays/desktop-overlays.mjs'
 import { createDesktopOverlayHost } from './overlays/desktop-overlay-host.mjs'
 import { applyWindowsAppUserModelId } from './windows-app-identity.mjs'
+import {
+  applyWindowsMenuBarVisibility,
+  resolveWindowsBrowserWindowChromeOptions,
+  shouldSuppressWindowsAltMenu,
+} from './windows-window-chrome.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -2456,6 +2461,7 @@ const openMainWindow = (target, { fallback = null } = {}) => {
       icon: windowIcon,
       backgroundColor: isMac ? '#00000000' : '#09090b',
       titleBarStyle: isMac ? 'hiddenInset' : 'default',
+      ...resolveWindowsBrowserWindowChromeOptions(process.platform),
       // Centre the 12px controls on the 40px titlebar row (y 14..26 -> centre 20) so back/forward/tabs align with them.
       trafficLightPosition: isMac ? { x: 16, y: 12 } : undefined,
       vibrancy: isMac ? 'sidebar' : undefined,
@@ -2476,6 +2482,13 @@ const openMainWindow = (target, { fallback = null } = {}) => {
     mainWindow = window
     windowMode = target.mode
     windowTrustedOrigin = target.origin
+    applyWindowsMenuBarVisibility(window, process.platform)
+    window.on('show', () => {
+      if (!window.isDestroyed()) applyWindowsMenuBarVisibility(window, process.platform)
+    })
+    window.webContents.on('before-input-event', (event, input) => {
+      if (shouldSuppressWindowsAltMenu(input, process.platform)) event.preventDefault()
+    })
     desktopOverlays?.refreshMainWindow()
     applyAppBehaviorScopeForTarget(target)
     remoteFallbackInfo = fallback

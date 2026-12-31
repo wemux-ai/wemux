@@ -14,6 +14,7 @@ const {
   DMG_ICON_TEXT_SIZE,
   DMG_VOLUME_NAME,
   DMG_WINDOW,
+  LINUX_EXECUTABLE_NAME,
   MAC_APP_NAME,
   WINDOWS_EXECUTABLE_NAME,
 } = require('./dmg-layout.cjs')
@@ -45,10 +46,11 @@ module.exports = {
   productName: 'Wemux',
   // 包名是 scoped（@wemux/desktop），electron-builder 会拿它当可执行文件名，
   // '@' 和 '/' 在 AppImage 路径里不合法 —— 显式指定安全名称。
-  // Windows/Linux keep `wemux-desktop` so NSIS upgrades from 0.3.134 and
-  // AppImage paths stay compatible. macOS overrides this to `Wemux` so the
-  // bundle is `Wemux.app` with CFBundleExecutable=Wemux.
-  executableName: WINDOWS_EXECUTABLE_NAME,
+  // Linux keeps `wemux-desktop` so AppImage paths stay compatible. Windows
+  // overrides this to `Wemux` (`Wemux.exe` under Programs\Wemux); NSIS
+  // include migrates 0.3.136 `wemux-desktop` installs. macOS overrides this
+  // to `Wemux` so the bundle is `Wemux.app` with CFBundleExecutable=Wemux.
+  executableName: LINUX_EXECUTABLE_NAME,
   extraMetadata: {
     version: productPackage.version,
     description: 'Wemux desktop client',
@@ -71,6 +73,7 @@ module.exports = {
     'src/computer-host.mjs',
     'src/overlays/**',
     'src/windows-app-identity.mjs',
+    'src/windows-window-chrome.mjs',
     'src/preload.cjs',
     'package.json',
   ],
@@ -137,6 +140,7 @@ module.exports = {
     format: 'UDZO',
   },
   win: {
+    executableName: WINDOWS_EXECUTABLE_NAME,
     icon: 'assets/icons/icon.ico',
     target: [{ target: 'nsis', arch: ['x64'] }],
     artifactName: '${productName}-${version}-${arch}-setup.${ext}',
@@ -144,8 +148,11 @@ module.exports = {
   nsis: {
     oneClick: false,
     allowToChangeInstallationDirectory: true,
+    include: 'nsis/installer.nsh',
+    shortcutName: 'Wemux',
   },
   linux: {
+    executableName: LINUX_EXECUTABLE_NAME,
     icon: 'assets/icons/icon.png',
     category: 'Development',
     target: [{ target: 'AppImage', arch: ['x64'] }],
