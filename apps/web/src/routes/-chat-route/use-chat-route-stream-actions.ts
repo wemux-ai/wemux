@@ -20,6 +20,21 @@ type UseChatRouteStreamActionsParams = {
   routeState: ChatRouteState
 }
 
+const isDisconnectedStreamError = (error: unknown, aborted: boolean) => {
+  if (aborted) {
+    return false
+  }
+  if (error && typeof error === 'object' && 'httpStatus' in error) {
+    const httpStatus = (error as { httpStatus?: unknown }).httpStatus
+    if (typeof httpStatus === 'number') {
+      return false
+    }
+  }
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return error instanceof TypeError
+    || /failed to fetch|networkerror|network error|load failed|fetch failed|socket hang up|连接中断/i.test(message)
+}
+
 export function useChatRouteStreamActions({
   language,
   routeState,
@@ -265,10 +280,21 @@ export function useChatRouteStreamActions({
         return
       }
 
+      if (result.disconnected) {
+        // 网络/SSE 连接中断不是回复失败：释放本地流式态，交给主聊天 WS 续传并最终落库同步。
+        return
+      }
+
       if (!result.ok) {
-        throw new Error(result.output)
+        const error = new Error(result.output) as Error & { httpStatus?: number }
+        error.httpStatus = result.httpStatus
+        throw error
       }
     } catch (error) {
+      if (isDisconnectedStreamError(error, abortController.signal.aborted)) {
+        // 网络态断开：不发错误 toast、不把回复标记失败，让 WS 接管续流。
+        return
+      }
       const message = normalizeChatErrorMessage(
         error instanceof Error ? error.message : text(language, '发送失败', 'Failed to send'),
         language,
@@ -382,12 +408,13 @@ export function useChatRouteStreamActions({
   const handleStopStreaming = () => {
     const activeSessionId = routeState.activeSession?.id
     const abortController = routeState.streamAbortRef.current
-    if (!abortController) {
+    if (!activeSessionId && !abortController) {
       return
     }
 
     routeState.setStreamStatus(text(language, '已停止', 'Stopped'))
     routeState.setIsStreaming(false)
+    routeState.setIsRemoteStreaming(false)
     routeState.setState((current) => ({
       ...current,
       mainChatSessions: current.mainChatSessions.map((session) => (
@@ -414,7 +441,7 @@ export function useChatRouteStreamActions({
         applyStateSelection(response.state, routeState.setState, routeState.setSelectedProjectId, routeState.setSelectedTaskId)
       }).catch(() => undefined)
     }
-    abortController.abort('user_stop')
+    abortController?.abort('user_stop')
   }
 
   const removeQueuedMessage = (id: string) => {

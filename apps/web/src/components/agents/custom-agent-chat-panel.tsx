@@ -118,6 +118,21 @@ export const appendPendingChatBubbleMessages = (
   ]
 }
 
+const isDisconnectedAgentStreamError = (error: unknown, aborted: boolean) => {
+  if (aborted) {
+    return false
+  }
+  if (error && typeof error === 'object' && 'httpStatus' in error) {
+    const httpStatus = (error as { httpStatus?: unknown }).httpStatus
+    if (typeof httpStatus === 'number') {
+      return false
+    }
+  }
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return error instanceof TypeError
+    || /failed to fetch|networkerror|network error|load failed|fetch failed|socket hang up|连接中断/i.test(message)
+}
+
 export function CustomAgentChatPanel({
   agent,
   blockedReason = '',
@@ -147,6 +162,7 @@ export function CustomAgentChatPanel({
   const [executorLoading, setExecutorLoading] = useState(false)
   const [executorSaving, setExecutorSaving] = useState(false)
   const [isStreaming, setIsStreaming] = useState(false)
+  const [isRemoteStreaming, setIsRemoteStreaming] = useState(false)
   const [executorMenuOpen, setExecutorMenuOpen] = useState(false)
   const [streamError, setStreamError] = useState('')
   const [images, setImages] = useState<ChatImage[]>([])
@@ -248,7 +264,12 @@ export function CustomAgentChatPanel({
     () => executors.find((executor) => executor.executorId === activeSession?.executorId) ?? null,
     [activeSession?.executorId, executors],
   )
-  const executorDisabled = executorLoading || executorSaving || isStreaming
+  const sessionRunningStatus = activeSession?.agentRunningStatus
+  const isSessionRunning = sessionRunningStatus === 'thinking'
+    || sessionRunningStatus === 'executing'
+    || sessionRunningStatus === 'waiting'
+  const isBusy = isStreaming || isRemoteStreaming || isSessionRunning
+  const executorDisabled = executorLoading || executorSaving || isBusy
   const chatBlocked = Boolean(blockedReason)
   const agentPreferredModel = useMemo(
     () => (agent ? readCustomAgentConfig(agent.config).preferredModel : ''),
@@ -262,7 +283,7 @@ export function CustomAgentChatPanel({
     language,
   }), [activeSession?.executionModel, agentPreferredModel, defaultModel, language, modelOptions])
   const hasOnlineExecutor = executors.some((executor) => isExecutorEffectivelyOnline(executor))
-  const showExecutorGuidance = !isStreaming && !activeSession?.executorId && !hasOnlineExecutor
+  const showExecutorGuidance = !isBusy && !activeSession?.executorId && !hasOnlineExecutor
   const streamErrorNeedsExecutor = /执行节点|托管云|电脑|Worker/i.test(streamError)
   const assistantLabel = agent?.name?.trim() || 'Bot'
   const assistantAvatarUrl = useMemo(() => {
@@ -325,6 +346,7 @@ export function CustomAgentChatPanel({
   }, [activeSession?.id, reactionsOverrides, thread.messages, user?.id])
   // 会话切换时清掉其它会话的流式增量，避免跨会话泄漏。
   useEffect(() => {
+    setIsRemoteStreaming(false)
     setLiveStreamText('')
     setLiveStreamReasoning([])
     setLiveStreamToolCalls([])
@@ -422,7 +444,7 @@ export function CustomAgentChatPanel({
       toast.error(t('agents.custom.chat.errors.createSession'))
       return
     }
-    if (isStreaming) {
+    if (isBusy) {
       return
     }
 
@@ -482,13 +504,23 @@ export function CustomAgentChatPanel({
         }
       }, abortController.signal, attachments, clientMessageId, replyTo)
 
+      if (result.disconnected) {
+        // 网络/SSE 连接中断不是回复失败：释放本地流式态，让主聊天 WS 续传并在 message_saved 时同步。
+        return
+      }
+
       if (!result.ok && !result.aborted) {
-        throw new Error(result.output)
+        const error = new Error(result.output) as Error & { httpStatus?: number }
+        error.httpStatus = result.httpStatus
+        throw error
       }
       if (result.ok) {
         setFailedTurn(null)
       }
     } catch (error) {
+      if (isDisconnectedAgentStreamError(error, abortController.signal.aborted)) {
+        return
+      }
       thread.settleOptimistic(clientMessageId)
       if (abortController.signal.aborted) {
         setStreamError(t('agents.custom.chat.stop'))
@@ -533,7 +565,7 @@ export function CustomAgentChatPanel({
     const value = input.trim() || (attachments.length > 0
       ? t(attachments.length > 1 ? 'agents.custom.chat.imagePrompt.multiple' : 'agents.custom.chat.imagePrompt.single')
       : '')
-    if ((!value && attachments.length === 0) || isStreaming) {
+    if ((!value && attachments.length === 0) || isBusy) {
       return
     }
 
@@ -564,7 +596,7 @@ export function CustomAgentChatPanel({
   }
 
   const handleRegenerateMessage = (assistantMessageId: string) => {
-    if (isStreaming || chatBlocked) {
+    if (isBusy || chatBlocked) {
       return
     }
     const prompt = findPrecedingUserPromptForAssistantMessage(thread.messages, assistantMessageId)
@@ -652,7 +684,7 @@ export function CustomAgentChatPanel({
           <button
             type="button"
             onClick={() => handleRegenerateMessage(messageId)}
-            disabled={isStreaming || chatBlocked}
+            disabled={isBusy || chatBlocked}
             title={regenerateLabel}
             aria-label={regenerateLabel}
             className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:pointer-events-none disabled:opacity-40"
@@ -771,7 +803,7 @@ export function CustomAgentChatPanel({
 
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const loadOlderMessages = async () => {
-    if (loadingOlderMessages || isStreaming || !activeSession?.id || !thread.hasMoreBefore) {
+    if (loadingOlderMessages || isBusy || !activeSession?.id || !thread.hasMoreBefore) {
       return
     }
     const sessionId = activeSession.id
@@ -821,11 +853,11 @@ export function CustomAgentChatPanel({
         return
       }
 
-      if (isStreamingRef.current) {
-        return
-      }
-
       if (event.type === 'message_saved') {
+        setIsRemoteStreaming(false)
+        if (isStreamingRef.current) {
+          return
+        }
         const sessionId = activeSession?.id
         if (sessionId) {
           setLiveStreamText('')
@@ -837,12 +869,23 @@ export function CustomAgentChatPanel({
         return
       }
 
+      if (isStreamingRef.current) {
+        return
+      }
+
+      if (event.type === 'status') {
+        setIsRemoteStreaming(true)
+        return
+      }
+
       if (event.type === 'delta') {
+        setIsRemoteStreaming(true)
         setLiveStreamText((current) => current + String(event.payload.content ?? ''))
         return
       }
 
       if (event.type === 'reasoning') {
+        setIsRemoteStreaming(true)
         const content = String(event.payload.content ?? '').trim()
         if (content) {
           setLiveStreamReasoning((current) => [...current, content])
@@ -851,6 +894,7 @@ export function CustomAgentChatPanel({
       }
 
       if (event.type === 'tool' && event.payload.toolCall) {
+        setIsRemoteStreaming(true)
         const toolCall = event.payload.toolCall as ToolCall
         setLiveStreamToolCalls((current) => {
           const existingIndex = current.findIndex((item) => item.id === toolCall.id)
@@ -864,6 +908,7 @@ export function CustomAgentChatPanel({
     // 重连后服务端重放缓冲区已过期（resumed: false）：断线期间的增量事件已经丢失，
     // 主动做一次 HTTP 冷加载兜底，避免 UI 静默漏掉这段时间的更新。
     onNeedsRefresh: () => {
+      setIsRemoteStreaming(false)
       if (isStreamingRef.current) {
         return
       }
@@ -953,7 +998,7 @@ export function CustomAgentChatPanel({
   }, [activeSession?.id, autoScrollToBottom, resumeAutoScroll])
 
   const handleCreateSession = async () => {
-    if (!agent || isStreaming || createSessionInFlightRef.current) {
+    if (!agent || isBusy || createSessionInFlightRef.current) {
       return
     }
 
@@ -991,7 +1036,7 @@ export function CustomAgentChatPanel({
   }
 
   const handleImageUpload = async (files: File[]) => {
-    if (files.length === 0 || isStreaming || isUploading) {
+    if (files.length === 0 || isBusy || isUploading) {
       return
     }
 
@@ -1030,6 +1075,30 @@ export function CustomAgentChatPanel({
     setImages((current) => current.filter((image) => image.id !== imageId))
   }
 
+  const handleStopStreaming = () => {
+    const sessionId = activeSession?.id
+    if (!sessionId) {
+      return
+    }
+    setStreamError('')
+    setIsRemoteStreaming(false)
+    setLiveStreamText('')
+    setLiveStreamReasoning([])
+    setLiveStreamToolCalls([])
+    setLiveInteraction(null)
+    streamAbortRef.current?.abort('user_stop')
+    setState((current) => ({
+      ...current,
+      mainChatSessions: current.mainChatSessions.map((session) => (
+        session.id === sessionId
+          ? { ...session, agentRunningStatus: 'idle', currentStep: '' }
+          : session
+      )),
+    }))
+    void api.stopMainChatSession(sessionId).then((response) => {
+      applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
+    }).catch(() => undefined)
+  }
 
   if (!agent) {
     return <EmptyChatState text={t('agents.custom.chat.empty.selectAgent')} />
@@ -1079,7 +1148,7 @@ export function CustomAgentChatPanel({
             ) : (
               <ChatTranscript
                 turns={transcriptTurns}
-                isBusy={isStreaming}
+                isBusy={isBusy}
                 assistantLabel={assistantLabel}
                 assistantAvatarUrl={assistantAvatarUrl}
                 assistantAvatarFallback={getAgentInitials(assistantLabel)}
@@ -1107,7 +1176,7 @@ export function CustomAgentChatPanel({
                     attachments: failedTurn.attachments,
                     ...(failedTurn.replyToMessageId ? { replyToMessageId: failedTurn.replyToMessageId } : {}),
                   })}
-                  disabled={chatBlocked || isStreaming}
+                  disabled={chatBlocked || isBusy}
                   className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/15 px-2 text-xs font-medium text-rose-100 transition-colors hover:bg-rose-500/25 disabled:pointer-events-none disabled:opacity-50"
                 >
                   <RefreshCw className="size-3.5" />
@@ -1138,7 +1207,7 @@ export function CustomAgentChatPanel({
                 }
               }}
               placeholder={chatBlocked ? blockedReason : activeSession?.executorId ? t('agents.custom.chat.inputPlaceholder') : (language === 'zh' ? '输入消息（未绑定节点时尝试官方云节点）...' : 'Type a message (tries Hosted Cloud when no executor is bound)...')}
-              disabled={chatBlocked || isStreaming}
+              disabled={chatBlocked || isBusy}
               rows={3}
               minHeight={72}
               className="min-h-[72px]"
@@ -1225,7 +1294,7 @@ export function CustomAgentChatPanel({
                     <PopoverTrigger asChild>
                       <button
                         type="button"
-                        disabled={chatBlocked || isStreaming}
+                        disabled={chatBlocked || isBusy}
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-all hover:bg-zinc-800/80 hover:text-zinc-300 disabled:pointer-events-none disabled:opacity-40"
                         aria-label="插入 emoji"
                         title="插入 emoji"
@@ -1246,7 +1315,7 @@ export function CustomAgentChatPanel({
                   </Popover>
                   <label className={cn(
                   'flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition-all hover:bg-zinc-800/80 hover:text-zinc-300',
-                  (chatBlocked || isStreaming || isUploading) && 'pointer-events-none opacity-40',
+                  (chatBlocked || isBusy || isUploading) && 'pointer-events-none opacity-40',
                 )}>
                   <input
                     type="file"
@@ -1260,7 +1329,7 @@ export function CustomAgentChatPanel({
                       }
                       event.target.value = ''
                     }}
-                    disabled={chatBlocked || isStreaming || isUploading}
+                    disabled={chatBlocked || isBusy || isUploading}
                   />
                   {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
                 </label>
@@ -1271,7 +1340,7 @@ export function CustomAgentChatPanel({
                   <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <SkillMentionPicker
-                        disabled={chatBlocked || isStreaming || isUploading}
+                        disabled={chatBlocked || isBusy || isUploading}
                         loading={mentionSkillsLoading}
                         skills={mentionSkills}
                         value={input}
@@ -1329,7 +1398,7 @@ export function CustomAgentChatPanel({
                         <PopoverTrigger asChild>
                           <button
                             type="button"
-                            disabled={chatBlocked || isStreaming || modelUpdating || !activeSession}
+                            disabled={chatBlocked || isBusy || modelUpdating || !activeSession}
                             title={language === 'zh' ? '切换模型' : 'Switch model'}
                             aria-label={language === 'zh' ? '切换模型' : 'Switch model'}
                             className="flex h-8 min-w-0 max-w-[220px] items-center gap-1.5 rounded-md px-2 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 disabled:pointer-events-none disabled:opacity-40"
@@ -1402,8 +1471,8 @@ export function CustomAgentChatPanel({
                       <span className="hidden rounded-md border border-zinc-800/40 bg-zinc-900/30 px-1.5 py-0.5 text-[10px] text-zinc-600 sm:inline-flex">
                         {t('agents.custom.chat.sendHint')}
                       </span>
-                    {isStreaming ? (
-                      <Button type="button" variant="outline" onClick={() => streamAbortRef.current?.abort()} className="h-8 border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-900">
+                    {isBusy ? (
+                      <Button type="button" variant="outline" onClick={handleStopStreaming} className="h-8 border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-900">
                         <Square className="mr-1 h-3.5 w-3.5" />
                         {t('agents.custom.chat.stop')}
                       </Button>
