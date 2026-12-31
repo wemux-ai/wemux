@@ -1,5 +1,5 @@
 // [INPUT]: TanStack Router history actions/location plus optional presentational props for static rendering.
-// [OUTPUT]: In-app Back/Forward titlebar buttons with truthful disabled states; navigation never leaves the app's own history entries.
+// [OUTPUT]: In-app Back/Forward titlebar buttons with truthful disabled states and explicit no-drag hit targets; navigation never leaves the app's own history entries.
 // [POS]: Native Mac titlebar controls in the window-fixed titlebar chrome.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -24,7 +24,7 @@ type AppHistoryNavButtonsProps = {
 }
 
 const historyButtonClassName =
-  'h-7 w-7 rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 disabled:text-zinc-600 disabled:opacity-45'
+  'h-7 w-7 rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 disabled:text-zinc-600 disabled:opacity-45 [-webkit-app-region:no-drag] [app-region:no-drag]'
 
 export function AppHistoryNavButtons({
   canGoBack,
@@ -40,7 +40,7 @@ export function AppHistoryNavButtons({
       role="group"
       aria-label={t('history.label')}
       data-testid="app-history-nav"
-      className={cn('flex shrink-0 items-center gap-0.5', className)}
+      className={cn('flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag] [app-region:no-drag]', className)}
     >
       <Button
         type="button"

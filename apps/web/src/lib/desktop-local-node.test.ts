@@ -534,3 +534,99 @@ test('mobile WebView shells never run ensure_local_worker during desktop auto-en
     }
   }
 })
+
+test('ensureDesktopLocalNodeOnline repairs a start_failed install through the official installer', async () => {
+  const invoked: Array<{ command: string; args?: Record<string, unknown> }> = []
+  let ensureCalls = 0
+  let createdCode = 0
+  const primary = agent('exec-repaired')
+  await withMockDesktop({
+    nativeInvoke: async (command, args) => {
+      invoked.push({ command, args })
+      if (command === 'ensure_local_worker') {
+        ensureCalls += 1
+        if (ensureCalls === 1) {
+          return { running: false, paired: false, reason: 'start_failed', installed: true, port: 48100, error: 'worker did not become reachable after start' }
+        }
+        return { running: true, paired: true, executorId: 'exec-repaired', port: 48100, reason: 'started' }
+      }
+      if (command === 'install_local_worker') {
+        return { ok: true, exitCode: 0, executorId: 'exec-repaired' }
+      }
+      return null
+    },
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+        createdCode += 1
+        return jsonResponse({ pairingCode: { pairingCode: 'REPAIR99', visibility: 'private' } })
+      }
+      if (url.endsWith('/api/control-plane/executors')) {
+        return jsonResponse({ executors: [executor({ executorId: 'exec-repaired', status: 'online' })] })
+      }
+      if (url.endsWith('/api/agents')) {
+        return jsonResponse({ agents: [primary], primaryAgentId: primary.id })
+      }
+      return jsonResponse({ message: 'unexpected' }, 500)
+    },
+  }, async (events) => {
+    const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 2, waitDelayMs: 0 })
+    assert.deepEqual(result, { ok: true, executorId: 'exec-repaired', online: true, boundBotId: undefined })
+    assert.deepEqual(invoked.map((call) => call.command), ['ensure_local_worker', 'install_local_worker', 'ensure_local_worker'])
+    assert.deepEqual(invoked[1]?.args, { pairingCode: 'REPAIR99' })
+    assert.equal(createdCode, 1)
+    assert.equal(events.includes('wemux:desktop-local-node-online'), true)
+  })
+})
+
+test('ensureDesktopLocalNodeOnline forceInstall repairs a broken install but never revives a manual stop', async () => {
+  const invoked: string[] = []
+  const primary = agent('exec-forced')
+  await withMockDesktop({
+    nativeInvoke: async (command) => {
+      invoked.push(command)
+      if (command === 'ensure_local_worker' && invoked.filter((c) => c === 'ensure_local_worker').length === 1) {
+        return { running: false, paired: true, reason: 'worker_not_running', installed: true, port: 48100 }
+      }
+      if (command === 'ensure_local_worker') {
+        return { running: true, paired: true, executorId: 'exec-forced', port: 48100, reason: 'started' }
+      }
+      if (command === 'install_local_worker') return { ok: true, executorId: 'exec-forced' }
+      return null
+    },
+    fetchImpl: async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+        return jsonResponse({ pairingCode: { pairingCode: 'FORCE777', visibility: 'private' } })
+      }
+      if (url.endsWith('/api/control-plane/executors')) {
+        return jsonResponse({ executors: [executor({ executorId: 'exec-forced', status: 'online' })] })
+      }
+      if (url.endsWith('/api/agents')) {
+        return jsonResponse({ agents: [primary], primaryAgentId: primary.id })
+      }
+      return jsonResponse({ message: 'unexpected' }, 500)
+    },
+  }, async () => {
+    const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0, forceInstall: true })
+    assert.deepEqual(result, { ok: true, executorId: 'exec-forced', online: true, boundBotId: undefined })
+    assert.deepEqual(invoked, ['ensure_local_worker', 'install_local_worker', 'ensure_local_worker'])
+  })
+
+  const stoppedInvoked: string[] = []
+  await withMockDesktop({
+    nativeInvoke: async (command) => {
+      stoppedInvoked.push(command)
+      if (command === 'ensure_local_worker') {
+        return { running: false, paired: true, stoppedByUser: true, reason: 'stopped_by_user', port: null }
+      }
+      return null
+    },
+    fetchImpl: async () => jsonResponse({ message: 'must not call api' }, 500),
+  }, async (events) => {
+    const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0, forceInstall: true })
+    assert.deepEqual(result, { ok: false, error: 'stopped_by_user' })
+    assert.deepEqual(stoppedInvoked, ['ensure_local_worker'])
+    assert.deepEqual(events, [])
+  })
+})

@@ -698,19 +698,23 @@ const probeWorkerStatus = async () => {
     controlPlaneConnection = deriveControlPlaneConnectionFromStatus(statusPayload)
   }
   const previousReason = workerTrayStatus.reason
-  const wasStoppedVerified = appBehaviorController.getSnapshot().stoppedByUser
+  const previousError = workerTrayStatus.error ?? null
   const wasPersistedStopped = appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
-  if (!probe.running && appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped') {
+  if (!probe.running && wasPersistedStopped) {
     controlPlaneConnection = 'disconnected'
   }
+  const observedOfflineReason = probe.running
+    ? undefined
+    : (wasPersistedStopped
+      ? 'stopped_verified'
+      : (!installed
+        ? 'not_installed'
+        : (previousReason === 'start_failed' || previousError ? 'start_failed' : 'worker_not_running')))
   const observation = appBehaviorController.observeLocalNode({
     workerRunning: probe.running,
     controlPlaneConnection,
-    reason: probe.running
-      ? undefined
-      : (appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
-        ? 'stopped_verified'
-        : (!installed ? 'not_installed' : undefined)),
+    reason: observedOfflineReason,
+    installed,
     nowMs: Date.now(),
   })
   const snapshot = appBehaviorController.getSnapshot()
@@ -721,7 +725,10 @@ const probeWorkerStatus = async () => {
     ? (snapshot.controlPlaneConnection === 'disconnected' ? 'control_plane_disconnected' : null)
     : (snapshot.stoppedByUser
       ? 'stopped_by_user'
-      : (!installed ? 'not_installed' : (wasStoppedVerified || workerTrayStatus.running ? 'offline' : previousReason || 'offline')))
+      : (snapshot.localNodeReason || observedOfflineReason || 'offline'))
+  const nextError = probe.running || observedOfflineReason === 'not_installed' || observedOfflineReason === 'stopped_verified'
+    ? null
+    : previousError
   workerTrayStatus = {
     ...workerTrayStatus,
     running: probe.running,
@@ -737,7 +744,7 @@ const probeWorkerStatus = async () => {
     executorId: installation.executorId ?? workerTrayStatus.executorId ?? null,
     reason: nextReason,
     candidates: candidates.map((candidate) => candidate.port),
-    error: probe.running ? null : workerTrayStatus.error ?? null,
+    error: nextError,
     startedBy: probe.running ? workerTrayStatus.startedBy ?? null : null,
     checkedAtMs: Date.now(),
   }
@@ -772,7 +779,8 @@ const LOCAL_NODE_REASON_LABELS = {
   probe_failed: '无法确认已停止（本机端口探测失败）',
   stop_not_verified: '无法确认已停止',
   stale_session: '会话已切换，未确认停止',
-  worker_not_running: '启动失败（未运行）',
+  worker_not_running: '未运行',
+  not_running: '未运行',
   connect_failed: '本机进程已运行，但控制面连接失败',
   status_unverified: '启动未确认',
   control_plane_disconnected: '仅已断开控制面（本机进程仍在运行）',
@@ -803,7 +811,7 @@ const describeWorkerTrayStatus = () => {
     const prefix = lastOutcome.controlPlaneDisconnected ? '仅已断开控制面；' : ''
     return `本地 Worker: ${prefix}${LOCAL_NODE_REASON_LABELS[lastOutcome.reason] || '未确认已停止'}`
   }
-  const reasonLabel = LOCAL_NODE_REASON_LABELS[workerTrayStatus.reason] || '未确认已停止'
+  const reasonLabel = LOCAL_NODE_REASON_LABELS[workerTrayStatus.reason] || '离线'
   return `本地 Worker: 离线（${reasonLabel}）`
 }
 
@@ -1501,8 +1509,33 @@ const ensureLocalWorkerInBackground = () => {
         localNodeRuntimeState: snapshot.localNodeRuntimeState,
         controlPlaneConnection: snapshot.controlPlaneConnection,
       }
+      // Refresh the controller's local-node observation right away so the
+      // settings panel sees not_installed / start_failed / running without
+      // waiting for the next periodic probe.
+      if (status && (status.running === true || ['not_installed', 'start_failed'].includes(status.reason))) {
+        try {
+          appBehaviorController.observeLocalNode({
+            workerRunning: status.running === true,
+            controlPlaneConnection: status.running === true ? snapshot.controlPlaneConnection : 'unknown',
+            reason: status.running === true
+              ? undefined
+              : (status.reason === 'not_installed' ? 'not_installed' : 'start_failed'),
+            installed: status.installed !== false,
+            nowMs: Date.now(),
+          })
+        } catch {
+          // Observation is best-effort; the next probe retries it.
+        }
+        const observed = appBehaviorController.getSnapshot()
+        workerTrayStatus = {
+          ...workerTrayStatus,
+          stoppedByUser: observed.stoppedByUser,
+          localNodeRuntimeState: observed.localNodeRuntimeState,
+          controlPlaneConnection: observed.controlPlaneConnection,
+        }
+      }
       updateTrayWorkerStatus()
-      return status
+      return workerTrayStatus
     })
     .catch((error) => {
       console.error('[desktop] failed to ensure local worker', error)

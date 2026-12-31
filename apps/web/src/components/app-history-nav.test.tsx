@@ -38,3 +38,18 @@ test('history nav enables only the directions with available in-app history', ()
   assert.doesNotMatch(extractButton(both, 'app-history-back'), /disabled=""/)
   assert.doesNotMatch(extractButton(both, 'app-history-forward'), /disabled=""/)
 })
+
+test('history nav buttons and their group are explicit no-drag hit targets for the titlebar', () => {
+  const html = renderToStaticMarkup(
+    <AppHistoryNavButtons canGoBack canGoForward onBack={() => {}} onForward={() => {}} />,
+  )
+  for (const testId of ['app-history-back', 'app-history-forward']) {
+    const button = extractButton(html, testId)
+    assert.match(button, /\[-webkit-app-region:no-drag\]/)
+    assert.match(button, /\[app-region:no-drag\]/)
+  }
+  const groupTag = html.match(/<div[^>]*data-testid="app-history-nav"[^>]*>/)
+  assert.ok(groupTag, 'missing history nav group')
+  assert.match(groupTag[0], /\[-webkit-app-region:no-drag\]/)
+  assert.match(groupTag[0], /\[app-region:no-drag\]/)
+})

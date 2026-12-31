@@ -87,11 +87,13 @@ export function SiteHeader() {
 
   return (
     <header
-      data-native-drag-region={isMacNative ? 'deep' : undefined}
       className="wemux-shell-header sticky top-0 z-20 border-b border-transparent bg-transparent"
     >
+      {/* The draggable surface lives only on PageTabsBar, whose box starts after
+          the fixed titlebar chrome padding. Putting drag on the header or this
+          row would overlap (and on macOS swallow) the titlebar buttons. */}
       <div
-        data-native-drag-region={isMacNative ? 'deep' : undefined}
+        data-testid="site-header-row"
         className={isMobile
           ? "flex h-12 items-center gap-2 px-3 sm:px-4"
           : cn(
