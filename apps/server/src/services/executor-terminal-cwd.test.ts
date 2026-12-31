@@ -57,7 +57,7 @@ test('local executor leaves cwd unset by default and remaps managed workspace pa
     workspaceRoot: '/home/user/.wemux',
     executorSource: 'customer-worker' as const,
     managedBy: 'user' as const,
-    runtimeClass: 'local-worker' as const,
+    runtimeClass: 'user-worker' as const,
   }
 
   assert.equal(resolveExecutorTerminalCwd(localExecutor), undefined)
