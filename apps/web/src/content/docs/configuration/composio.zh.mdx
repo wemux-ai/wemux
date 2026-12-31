@@ -1,0 +1,75 @@
+---
+title: Composio Connect
+description: 通过远程 MCP 服务器的 OAuth 2.1、动态客户端注册与 PKCE 连接 Composio 应用，平台侧无需配置 Composio API key。
+---
+
+# Composio Connect
+
+Composio Connect 是 Composio 的远程 MCP 服务器（`https://connect.composio.dev/mcp`），通过少量 meta-tool 让 Bot 使用 1,500+ 应用。Wemux 使用 OAuth 2.1、动态客户端注册（DCR）和 PKCE 接入：每个用户使用自己的 Composio 账号在浏览器授权，平台侧不需要 Composio API key。
+
+## 前置条件
+
+- 已配置 Postgres 与 `SECRET_ENCRYPTION_KEY` 的 Wemux 服务端（token 加密存储）。
+- 一个自己的 Composio 账号用于浏览器授权；平台不需要配置 Composio API key。
+- 不依赖任何 `WEMUX_OFFICIAL_CONNECTOR_*` 环境变量。
+
+可选服务端覆盖项：
+
+| 变量 | 默认值 | 用途 |
+|------|--------|------|
+| `WEMUX_COMPOSIO_MCP_URL` | `https://connect.composio.dev/mcp` | 远程 MCP 端点（元数据发现与代理） |
+| `WEMUX_COMPOSIO_CLIENT_NAME` | `Wemux` | 动态客户端注册时显示的名称 |
+| `WEMUX_PUBLIC_BASE_URL` | 请求来源 | 生成 OAuth 回调地址的公开 base URL |
+
+## 连接 Composio 账号
+
+1. 打开 Wemux 控制台的 **集成** 页面。
+2. 找到 **Composio Connect** 卡片，点击 **一键连接**。
+3. 浏览器跳转到 Composio 登录/授权页，用自己的 Composio 账号登录并同意授权。
+4. 回调后页面返回 **集成** 页并显示已连接。
+5. 可以点击 **刷新令牌** 轮换 OAuth token，或点击 **断开连接** 删除本地连接。
+
+连接按用户隔离存储，某个用户的 Composio 连接不会被其他用户的 Bot 使用。
+
+## 架构说明
+
+1. **元数据发现** — Wemux 从 MCP 端点读取受保护资源元数据（`WWW-Authenticate` / `/.well-known/oauth-protected-resource`），再读取授权服务器元数据（`/.well-known/oauth-authorization-server`）。
+2. **动态注册 + PKCE** — 跳过手动配置 client，直接按回调地址动态注册公共客户端，使用授权码 + PKCE（`S256`）。OAuth `state` 加密后携带用户 id、返回路径与 PKCE verifier，并设置短有效期。
+3. **加密存储** — 回调使用授权码换取 access/refresh token，通过 `secret-crypto` 加密后存入 `composio_connections`（每个用户一条记录）。
+4. **服务端 MCP 代理** — worker 收到受管 MCP 服务器 `composio`，目标为 `${WEMUX_PUBLIC_BASE_URL}/api/composio/mcp`，只携带运行时已有的 executor/user 身份凭据。Wemux 服务端识别 acting user，在上游请求附上该用户的 Composio Bearer token，并在到期时自动刷新。Composio token 不会下发到 worker、聊天记录、日志、API 响应或模型上下文。
+5. **只暴露 meta-tool** — 代理只向 Bot 暴露 Composio meta-tool（`COMPOSIO_SEARCH_TOOLS`、`COMPOSIO_GET_TOOL_SCHEMAS`、`COMPOSIO_MULTI_EXECUTE_TOOL`、`COMPOSIO_MANAGE_CONNECTIONS`、`COMPOSIO_WAIT_FOR_CONNECTIONS`、`COMPOSIO_REMOTE_WORKBENCH`、`COMPOSIO_REMOTE_BASH_TOOL`），并对工具数量做上限保护。需要某个应用时由 Bot 调用 `COMPOSIO_SEARCH_TOOLS` 按需查找，而不是把上千个应用工具一次性塞给模型。
+6. **按需应用授权** — 第一次使用尚未授权的应用时，Composio 会在工具结果中返回授权链接。代理原样透传工具结果，完整链接在聊天中保持可见、可点击；用户在浏览器授权后，应用连接长期有效，Bot 重试即可成功。
+
+## 运行时用法
+
+Bot 会通过 MCP `initialize.instructions` 与工具描述得到明确说明：
+
+- 先调用 `COMPOSIO_SEARCH_TOOLS` 查找合适的工具与执行计划。
+- 通过 `COMPOSIO_GET_TOOL_SCHEMAS` / `COMPOSIO_MULTI_EXECUTE_TOOL` 获取 schema 并执行工具。
+- 遇到未授权应用时，把完整的应用授权链接展示给用户，授权完成后重试。
+
+`composio` MCP 服务器由服务端自动注入，不需要为单个 Agent 手动配置。
+
+## 本地验证（模拟服务）
+
+自动化测试会在测试进程内启动本地模拟 Composio MCP + OAuth 2.1 服务器，覆盖：元数据发现 → 动态注册 → PKCE 授权 → 回调换 token → 加密存储 → 代理 tools/list（仅 meta-tool）→ tools/call 搜索 → 未授权应用返回授权链接 → 授权后再次调用成功 → token 刷新 → 断开；同时覆盖跨用户隔离与 token 不泄漏：
+
+```bash
+pnpm exec tsx --test apps/server/src/services/composio/composio-connect.test.ts
+```
+
+## 真实账号验收还差哪一步
+
+自动化测试只使用本地模拟服务，未使用真实 Composio 账号。使用本地开发环境完成真实账号验收时还需要：
+
+1. 配置 `SECRET_ENCRYPTION_KEY` 并应用 `composio_connections` 迁移（服务启动时由 Drizzle 自动执行）。
+2. 打开 **集成** 页面，点击 Composio Connect 卡片的 **一键连接**，用真实 Composio 账号在浏览器完成登录授权。
+3. 确认卡片变为 **已连接**，新建会话或开启新的 Bot 对话，让 Bot 搜索并调用一个应用（例如查看最近邮件或发送一条测试消息）。
+4. 验证首次调用未授权应用时聊天中出现可点击的 Composio 授权链接；在浏览器授权应用后再次调用成功。
+5. 验证 **刷新令牌** 成功、**断开连接** 后访问失效，并重新连接一次确认流程可重复。
+
+## 下一步
+
+- [MCP 服务器](/docs/configuration/mcp) — 为 Agent 配置其它 MCP 服务器
+- [OpenCode 配置](/docs/configuration/opencode) — 配置 AI Agent 运行时
+- [模型选择](/docs/configuration/models) — 选择合适的模型

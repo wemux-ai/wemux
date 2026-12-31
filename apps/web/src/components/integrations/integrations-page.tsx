@@ -16,6 +16,7 @@ import { useApp } from '../../lib/app-provider'
 import { useExperimentalSettings } from '../../lib/use-experimental-settings'
 import { ConnectorConnectionsDialog } from './connector-connections-dialog'
 import { ConnectorProviderMarket } from './connector-provider-market'
+import { ComposioIntegrationCard } from './composio-integration-card'
 import { RailwayIntegrationCard } from './railway-integration-card'
 
 type GithubInstallationSummary = {
@@ -151,6 +152,8 @@ export function IntegrationsPage() {
               实验性 flag 门控：未开启时显示锁定态，开启后才渲染连接器市场/管理入口 */}
 
           <RailwayIntegrationCard />
+
+          <ComposioIntegrationCard />
 
           {!connectorEnabled ? (
             <div className="flex items-center justify-between gap-4 rounded-md border border-zinc-900 bg-zinc-950/60 p-3 opacity-70">

@@ -42,9 +42,11 @@ const resolveBridgeConfig = () => {
   const workspaceId = (getEnv('WEMUX_MCP_WORKSPACE') || getEnv('VIBEMUX_MCP_WORKSPACE'))?.trim()
   const workspaceSessionId = getEnv('WEMUX_MCP_WORKSPACE_SESSION')?.trim()
   const promptRequestId = getEnv('WEMUX_MCP_PROMPT_REQUEST')?.trim()
+  const rawEndpointPath = getEnv('WEMUX_MCP_ENDPOINT_PATH')?.trim() || '/mcp/executor'
+  const endpointPath = rawEndpointPath.startsWith('/') ? rawEndpointPath : `/${rawEndpointPath}`
 
   return {
-    url: `${trimTrailingSlash(cloudUrl)}/mcp/executor`,
+    url: `${trimTrailingSlash(cloudUrl)}${endpointPath}`,
     executorToken,
     actingUserId,
     runtimeAgentId,

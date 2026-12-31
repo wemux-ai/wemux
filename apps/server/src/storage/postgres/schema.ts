@@ -1217,5 +1217,25 @@ export const deviceTokens = pgTable('device_tokens', {
   unique('device_tokens_user_token_idx').on(table.userId, table.token),
 ])
 
+// Composio Connect OAuth connection：每用户一条，token 加密存储，服务端代理按用户隔离附上。
+export const composioConnections = pgTable('composio_connections', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  clientId: text('client_id').notNull(),
+  clientSecretEncrypted: text('client_secret_encrypted'),
+  redirectUri: text('redirect_uri').notNull(),
+  tokenEndpoint: text('token_endpoint').notNull(),
+  mcpUrl: text('mcp_url').notNull(),
+  accessTokenEncrypted: text('access_token_encrypted').notNull(),
+  refreshTokenEncrypted: text('refresh_token_encrypted'),
+  tokenExpiresAt: text('token_expires_at'),
+  scopes: text('scopes'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('composio_connections_user_id_key').on(table.userId),
+  index('composio_connections_updated_idx').on(table.updatedAt),
+])
+
 // Core / high-risk tables used by auth, conversation, distributed-task, app-state, session history.
 export * from './schema-core'

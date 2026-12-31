@@ -3450,6 +3450,26 @@
       "syncFailed": "同步失败",
       "connectFailed": "连接失败",
       "disconnectFailed": "断开失败"
+    },
+    "composio": {
+      "name": "Composio Connect",
+      "desc": "用 Composio 账号一键 OAuth 连接 1500+ 应用；Bot 只看到 meta-tool，按需授权应用。",
+      "connected": "已连接",
+      "notConnected": "未连接",
+      "needsReauth": "需要重新连接",
+      "connect": "一键连接",
+      "connecting": "正在跳转授权…",
+      "disconnect": "断开连接",
+      "refresh": "刷新令牌",
+      "refreshing": "刷新中…",
+      "connectedSince": "连接于 {{time}}",
+      "tokenExpires": "令牌过期时间 {{time}}",
+      "connectedNotice": "Composio 已连接，Bot 现在可以使用你授权的应用。",
+      "errorNotice": "Composio 授权失败，请重试。",
+      "invalidStateNotice": "Composio 授权已过期或状态无效，请重新发起连接。",
+      "connectFailed": "连接失败",
+      "disconnectFailed": "断开失败",
+      "refreshFailed": "刷新失败"
     }
   },
   "admin": {

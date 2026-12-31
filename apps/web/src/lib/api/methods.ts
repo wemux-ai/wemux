@@ -6,6 +6,7 @@
  */
 import { bootstrapMethods } from './methods/bootstrap'
 import { connectorMethods } from './methods/connector'
+import { composioMethods } from './methods/composio'
 import { collaborationMethods } from './methods/collaboration'
 import { projectsMethods } from './methods/projects'
 import { automationsMethods } from './methods/automations'
@@ -78,6 +79,7 @@ export const api = {
   ...adminMethods,
   ...railwayMethods,
   ...connectorMethods,
+  ...composioMethods,
   ...miscMethods,
   ...getCommercialApiMethods(),
 }
