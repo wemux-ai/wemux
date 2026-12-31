@@ -808,7 +808,7 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
                   <select
                     aria-label={t('computers.console.display.label')}
                     className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-50"
-                    disabled={!phaseConnected}
+                    disabled={!phaseConnected || !holdingControl}
                     value={activeDisplayId ?? activeDisplay?.id ?? hostDisplays[0]?.id ?? ''}
                     onChange={(event) => {
                       if (event.target.value) {
@@ -836,7 +836,9 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
                 <p className="text-xs text-amber-500">
                   {displayError === 'invalid_display'
                     ? t('computers.console.display.invalid')
-                    : t('computers.console.display.hostUnavailable')}
+                    : displayError === 'not_controller'
+                      ? t('computers.console.display.notController')
+                      : t('computers.console.display.hostUnavailable')}
                 </p>
               ) : null}
             </div>

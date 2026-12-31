@@ -1218,6 +1218,24 @@ export const createComputerControlLeaseService = (
       return buildLeaseStateDto(active ? memoryToRecord(active) : null, surface)
     },
 
+    async isViewerHoldingControl(input: {
+      computerId: string
+      viewerId: string
+      surface?: DesktopSurface
+      at?: string
+    }): Promise<boolean> {
+      const surface = normalizeSurface(input.surface)
+      if (!surface) {
+        return false
+      }
+      const active = await syncActiveLease(input.computerId, surface, input.at ?? now())
+      return Boolean(
+        active
+        && active.holderKind === 'human'
+        && active.holderConnectionId === input.viewerId,
+      )
+    },
+
     async validateAndTranslateInput(input: ValidateDesktopInputParams): Promise<ValidateDesktopInputResult> {
       const surface = normalizeSurface(input.surface)
       const reject = async (

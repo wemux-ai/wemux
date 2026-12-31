@@ -1036,6 +1036,19 @@ export const createComputerDesktopRelayService = (
       return
     }
     const displayId = frame.displayId.trim()
+    const holdsControl = await leaseService.isViewerHoldingControl({
+      computerId: connection.computerId,
+      viewerId: connection.viewerId,
+      at: now(),
+    })
+    if (!holdsControl) {
+      sendJson(connection.socket, {
+        type: 'desktop.display.rejected',
+        displayId,
+        reason: 'not_controller',
+      } satisfies ViewerServerMessage)
+      return
+    }
     const hostConnection = activeHostConnectionBySession.get(connection.sessionId)
     if (!hostConnection || !hostConnection.helloReceived || !isSocketOpen(hostConnection.socket)) {
       sendJson(connection.socket, {

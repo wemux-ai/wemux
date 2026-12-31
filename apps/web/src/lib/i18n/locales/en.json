@@ -244,7 +244,8 @@
         "option": "Display {{index}} ({{width}}×{{height}})",
         "primary": "Primary",
         "invalid": "That display is not available.",
-        "hostUnavailable": "Host is not connected; cannot switch display."
+        "hostUnavailable": "Host is not connected; cannot switch display.",
+        "notController": "Only the current controller can switch displays."
       }
     },
     "host": {

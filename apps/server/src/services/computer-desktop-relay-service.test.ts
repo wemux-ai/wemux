@@ -854,9 +854,10 @@ test('session close and computer revocation close active viewer/host sockets wit
   assert.equal(revokeHost.socket.closed?.code, COMPUTER_DESKTOP_CLOSE_UNAUTHORIZED)
 })
 
-test('viewer display selection forwards to host, broadcasts active display, and rejects unknown displays', async () => {
+test('viewer display selection requires the active controller and broadcasts active display', async () => {
   const harness = await setupRelay()
   const join = await joinViewer(harness)
+  const secondJoin = await joinViewer(harness)
   const multiDisplayCapabilities = sampleHostCapabilities({
     screen: {
       ...baseHostCapabilities().screen,
@@ -868,8 +869,28 @@ test('viewer display selection forwards to host, broadcasts active display, and 
   })
   const host = await connectHost(harness, join.session.id, { capabilities: multiDisplayCapabilities })
   const viewer = await connectViewer(harness, join)
+  const secondViewer = await connectViewer(harness, secondJoin)
   host.socket.clear()
   viewer.socket.clear()
+  secondViewer.socket.clear()
+
+  await sendViewer(harness, viewer, join.session.id, join.viewerId, {
+    type: 'desktop.display.select',
+    displayId: 'display-2',
+  })
+  const notControllerBefore = viewer.socket.messagesOfType('desktop.display.rejected').at(-1)
+  assert.equal(notControllerBefore?.displayId, 'display-2')
+  assert.equal(notControllerBefore?.reason, 'not_controller')
+  assert.equal(host.socket.messagesOfType('desktop.host.display.select').length, 0)
+
+  await sendViewer(harness, viewer, join.session.id, join.viewerId, {
+    type: 'desktop.lease.acquire',
+    surface: 'pointer',
+  })
+  assert.equal(viewer.socket.messagesOfType('desktop.control.granted').length, 1)
+  host.socket.clear()
+  viewer.socket.clear()
+  secondViewer.socket.clear()
 
   await sendViewer(harness, viewer, join.session.id, join.viewerId, {
     type: 'desktop.display.select',
@@ -888,8 +909,18 @@ test('viewer display selection forwards to host, broadcasts active display, and 
   const state = viewer.socket.messagesOfType('desktop.session.state').at(-1)
   assert.equal(state?.activeDisplayId, 'display-2')
 
-  viewer.socket.clear()
+  secondViewer.socket.clear()
   const hostMessageCount = host.socket.messagesOfType('desktop.host.display.select').length
+  await sendViewer(harness, secondViewer, secondJoin.session.id, secondJoin.viewerId, {
+    type: 'desktop.display.select',
+    displayId: 'display-1',
+  })
+  const secondRejected = secondViewer.socket.messagesOfType('desktop.display.rejected').at(-1)
+  assert.equal(secondRejected?.displayId, 'display-1')
+  assert.equal(secondRejected?.reason, 'not_controller')
+  assert.equal(host.socket.messagesOfType('desktop.host.display.select').length, hostMessageCount)
+
+  viewer.socket.clear()
   await sendViewer(harness, viewer, join.session.id, join.viewerId, {
     type: 'desktop.display.select',
     displayId: 'missing-display',

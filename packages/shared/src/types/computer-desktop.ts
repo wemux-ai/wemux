@@ -220,7 +220,7 @@ export type ViewerServerMessage =
   | {
       type: 'desktop.display.rejected'
       displayId: string
-      reason: 'invalid_display' | 'host_unavailable'
+      reason: 'invalid_display' | 'host_unavailable' | 'not_controller'
     }
   | { type: 'desktop.pong'; pingId: string }
   | {

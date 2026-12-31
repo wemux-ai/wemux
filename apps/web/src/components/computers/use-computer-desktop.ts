@@ -93,7 +93,7 @@ export interface ComputerDesktopClientState {
   stats: ComputerDesktopStats
   pendingControlAction: 'acquire' | 'takeover' | 'release' | null
   activeDisplayId: string | null
-  displayError: 'invalid_display' | 'host_unavailable' | null
+  displayError: 'invalid_display' | 'host_unavailable' | 'not_controller' | null
 }
 
 const EMPTY_LEASE: LeaseStateDto = { status: 'free', surface: 'pointer' }
@@ -385,7 +385,7 @@ export const useComputerDesktop = ({
   const takeoverControl = useCallback(() => requestLeaseAction('takeover'), [requestLeaseAction])
   const releaseControl = useCallback(() => requestLeaseAction('release'), [requestLeaseAction])
   const selectDisplay = useCallback((displayId: string): boolean => {
-    if (!connectedRef.current) {
+    if (!connectedRef.current || !holdingRef.current) {
       return false
     }
     const message = buildDisplaySelectMessage(displayId)

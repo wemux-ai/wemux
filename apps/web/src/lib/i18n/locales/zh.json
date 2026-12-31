@@ -244,7 +244,8 @@
         "option": "显示器 {{index}}（{{width}}×{{height}}）",
         "primary": "主屏",
         "invalid": "该显示器不可用。",
-        "hostUnavailable": "主机未连接，无法切换显示器。"
+        "hostUnavailable": "主机未连接，无法切换显示器。",
+        "notController": "只有当前持有控制权的用户才能切换显示器。"
       }
     },
     "host": {

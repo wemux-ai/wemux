@@ -118,6 +118,8 @@ test('acquire grants a controlled lease, is idempotent per holder, and writes au
   assert.equal(acquiredAudit?.metadata?.holderKind, 'human')
   assert.equal(audits.filter((event) => event.eventType === 'lease.acquired').length, 1)
   assert.equal(JSON.stringify(audits).includes('MacBook'), true)
+  assert.equal(await service.isViewerHoldingControl({ computerId: 'computer-1', viewerId: 'viewer-a' }), true)
+  assert.equal(await service.isViewerHoldingControl({ computerId: 'computer-1', viewerId: 'viewer-b' }), false)
 })
 
 test('concurrent acquire allows only one controller and returns control_busy for the loser', async () => {
