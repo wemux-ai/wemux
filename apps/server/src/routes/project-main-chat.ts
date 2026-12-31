@@ -94,6 +94,7 @@ import {
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
 import { ensureManagedCloudExecutor } from '../services/managed-cloud-lifecycle'
 import { resolveLocalExecutorRuntimeOverrides } from '../services/local-executor-runtime-policy'
+import { executeMainChatWithRetryAndFallback } from '../services/main-chat-model-retry'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -1106,49 +1107,75 @@ export const requestMainChatExecutorReply = async (params: {
       }
     : undefined
   const selectedExecutionModel = targetSession.executionModel || customAgent?.profile.preferredModel || undefined
-  const modelRuntime = await resolveModelProfileRuntime({
-    userId: params.userId,
-    agentType: effectiveAgentType,
-    executionModel: selectedExecutionModel,
-    fallbackExecutionModel: getServerAgentDefaultModel(normalizedState.config, effectiveAgentType),
-    workspaceId: targetSession.workspaceId?.trim() || undefined,
-  })
-  const executionModel = modelRuntime.executionModel ?? selectedExecutionModel
-  const mergedAgentSettings = modelRuntime.runtimeSettings
-    ? mergeAgentRuntimeSettings(
-        effectiveAgentType,
-        getServerAgentSettings(normalizedState.config, effectiveAgentType),
-        modelRuntime.runtimeSettings,
-      )
-    : undefined
-  const capabilitySnapshot = resolveTaskRuntimeCapabilitySnapshot({
-    userId: params.userId,
-    runtimeEnv: modelRuntime.runtimeEnv,
-    runtimeSkillPackages,
-    mcpServers: customAgent
-      ? [
-          ...getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined),
-          ...customAgent.profile.mcpServers.filter((server) => server.enabled),
-        ]
-      : getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined),
-    opencodeConfig,
-  })
-  const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
-    executor: executorResult.executor,
-    isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
-    agentType: effectiveAgentType,
-    settings: mergedAgentSettings,
-    runtimeEnv: capabilitySnapshot.runtimeEnv,
-  })
-  const agentSettings = localRuntimeOverrides.settings
+  const runtimeDefaultModel = getServerAgentDefaultModel(normalizedState.config, effectiveAgentType)
+  const taskMcpServers = customAgent
+    ? [
+        ...getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined),
+        ...customAgent.profile.mcpServers.filter((server) => server.enabled),
+      ]
+    : getPrimaryAgentMcpServers(normalizedState.config, params.userId, targetSession.workspaceId?.trim() || undefined)
+  const resolveAttemptRuntime = async (requestedModel?: string) => {
+    const normalizedModel = requestedModel?.trim() || undefined
+    const modelRuntime = await resolveModelProfileRuntime({
+      userId: params.userId,
+      agentType: effectiveAgentType,
+      executionModel: normalizedModel,
+      fallbackExecutionModel: runtimeDefaultModel,
+      workspaceId: targetSession.workspaceId?.trim() || undefined,
+    })
+    const executionModel = modelRuntime.executionModel ?? normalizedModel
+    const mergedAgentSettings = modelRuntime.runtimeSettings
+      ? mergeAgentRuntimeSettings(
+          effectiveAgentType,
+          getServerAgentSettings(normalizedState.config, effectiveAgentType),
+          modelRuntime.runtimeSettings,
+        )
+      : undefined
+    const capabilitySnapshot = resolveTaskRuntimeCapabilitySnapshot({
+      userId: params.userId,
+      runtimeEnv: modelRuntime.runtimeEnv,
+      runtimeSkillPackages,
+      mcpServers: taskMcpServers,
+      opencodeConfig,
+    })
+    const localRuntimeOverrides = resolveLocalExecutorRuntimeOverrides({
+      executor: executorResult.executor,
+      isManagedExecutor: (executor) => getManagedCloudGate().isManagedExecutor(executor),
+      agentType: effectiveAgentType,
+      settings: mergedAgentSettings,
+      runtimeEnv: capabilitySnapshot.runtimeEnv,
+    })
+    return {
+      executionModel,
+      agentSettings: localRuntimeOverrides.settings,
+      effectiveRuntimeEnv: localRuntimeOverrides.runtimeEnv,
+      capabilitySnapshot,
+    }
+  }
+  const initialRuntime = await resolveAttemptRuntime(selectedExecutionModel)
+  const primaryModel = initialRuntime.executionModel?.trim() || runtimeDefaultModel
   const continuationScope: MainChatContinuationScope = {
     runtimeId: effectiveAgentType,
     executorId: targetSession.executorId,
     customAgentId: targetSession.customAgentId,
-    executionModel,
+    executionModel: initialRuntime.executionModel,
     cwd,
   }
-  const effectiveRuntimeEnv = localRuntimeOverrides.runtimeEnv
+  let activeContinuationScope = continuationScope
+  const fallbackRuntimeCache = new Map<string, Awaited<ReturnType<typeof resolveAttemptRuntime>>>()
+  const resolveAttemptRuntimeForModel = async (model: string, isFallback: boolean) => {
+    if (!isFallback) {
+      return initialRuntime
+    }
+    const cacheKey = model.trim()
+    const cached = fallbackRuntimeCache.get(cacheKey)
+    if (cached) {
+      return cached
+    }
+    const runtime = await resolveAttemptRuntime(cacheKey)
+    fallbackRuntimeCache.set(cacheKey, runtime)
+    return runtime
+  }
   const basePrompt = customAgent
     ? await (async () => {
         const mind = await readAgentMindSnapshot({
@@ -1220,214 +1247,276 @@ export const requestMainChatExecutorReply = async (params: {
     if (customAgent) {
       touchAgentWorkdirSession(customAgent.agent.id, targetSession.id)
     }
-    const result = await executorWsService.requestAgentPrompt(executorResult.executor.executorId, {
-      agentType: effectiveAgentType as Task['agentType'],
-      actingUserId: params.userId,
-      runtimeAgentId: customAgent?.agent.id,
-      resumeSessionId: getMainChatRuntimeSessionId(targetSession, continuationScope),
-      cwd,
-      agentWorkdir: customAgent ? { agentId: customAgent.agent.id, sessionId: targetSession.id, workspaceId: targetSession.workspaceId } : undefined,
-      computer: executorResult.computerContext,
-      title: customAgent ? `wemux Bot Chat · ${customAgent.agent.name}` : 'wemux Main Bot Chat',
-      prompt,
-      executionModel,
-      agentSettings,
-      opencodeConfig: capabilitySnapshot.opencodeConfig,
-      mcpServers: capabilitySnapshot.mcpServers,
-      runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
-      runtimeEnv: effectiveRuntimeEnv,
-      runtimeEnvironment: targetSession.workspaceId
-        ? await resolveWorkspaceRuntimeEnvironment(targetSession.workspaceId).then((value) => value?.payload).catch(() => undefined)
-        : undefined,
-      attachments: params.attachments,
-      mainChatRecovery: {
-        userId: params.userId,
-        sessionId: targetSession.id,
-        userMessage: params.message,
+    const requestAttempt = async (model: string, isFallback: boolean) => {
+      const attemptRuntime = await resolveAttemptRuntimeForModel(model, isFallback)
+      const attemptContinuationScope: MainChatContinuationScope = {
+        ...continuationScope,
+        executionModel: attemptRuntime.executionModel,
+      }
+      activeContinuationScope = attemptContinuationScope
+      return executorWsService.requestAgentPrompt(executorResult.executor.executorId, {
+        agentType: effectiveAgentType as Task['agentType'],
+        actingUserId: params.userId,
+        runtimeAgentId: customAgent?.agent.id,
+        resumeSessionId: getMainChatRuntimeSessionId(targetSession, attemptContinuationScope),
+        cwd,
+        agentWorkdir: customAgent ? { agentId: customAgent.agent.id, sessionId: targetSession.id, workspaceId: targetSession.workspaceId } : undefined,
+        computer: executorResult.computerContext,
+        title: customAgent ? `wemux Bot Chat · ${customAgent.agent.name}` : 'wemux Main Bot Chat',
+        prompt,
+        executionModel: attemptRuntime.executionModel,
+        agentSettings: attemptRuntime.agentSettings,
+        opencodeConfig: attemptRuntime.capabilitySnapshot.opencodeConfig,
+        mcpServers: attemptRuntime.capabilitySnapshot.mcpServers,
+        runtimeSkillPackages: attemptRuntime.capabilitySnapshot.runtimeSkillPackages,
+        runtimeEnv: attemptRuntime.effectiveRuntimeEnv,
+        runtimeEnvironment: targetSession.workspaceId
+          ? await resolveWorkspaceRuntimeEnvironment(targetSession.workspaceId).then((value) => value?.payload).catch(() => undefined)
+          : undefined,
         attachments: params.attachments,
-        continuationScope,
-      },
-      signal: params.signal,
-      onRequestStarted: (requestId) => {
-        promptRequestId = requestId
-        beginMainChatInteractionRequest({
+        mainChatRecovery: {
+          userId: params.userId,
           sessionId: targetSession.id,
-          executorId: executorResult.executor.executorId,
-          requestId,
+          userMessage: params.message,
+          attachments: params.attachments,
+          continuationScope: attemptContinuationScope,
+        },
+        signal: params.signal,
+        onRequestStarted: (requestId) => {
+          promptRequestId = requestId
+          beginMainChatInteractionRequest({
+            sessionId: targetSession.id,
+            executorId: executorResult.executor.executorId,
+            requestId,
+          })
+        },
+        onEvent: (event) => {
+          if (event.type === 'interaction.pending') {
+            const interaction = readMainChatPendingInteraction(event.properties, crypto.randomUUID())
+            if (!interaction) {
+              return
+            }
+
+            registerMainChatPendingInteraction({
+              sessionId: targetSession.id,
+              interaction,
+            })
+            params.onEvent?.({ type: 'interaction', interaction })
+            params.onEvent?.({
+              type: 'status',
+              status: 'waiting',
+              currentStep: interaction.type === 'question' ? '等待用户回答' : `等待确认：${interaction.title}`,
+            })
+            return
+          }
+
+          if (event.type === 'permission.updated') {
+            const permission = event.properties as { title?: string }
+            params.onEvent?.({
+              type: 'status',
+              status: 'waiting',
+              currentStep: permission.title?.trim() ? `等待权限：${permission.title.trim()}` : '等待权限确认',
+            })
+            return
+          }
+
+          if (event.type === 'session.status') {
+            const statusPayload = event.properties.status as { type?: string; message?: string } | undefined
+            if (statusPayload?.type === 'busy') {
+              params.onEvent?.({
+                type: 'status',
+                status: 'executing',
+                currentStep: statusPayload.message?.trim() || 'Bot 系统正在调用工具与整理回复',
+              })
+              return
+            }
+
+            if (statusPayload?.type === 'retry') {
+              params.onEvent?.({
+                type: 'status',
+                status: 'thinking',
+                currentStep: statusPayload.message?.trim() || 'Bot 系统正在重试',
+              })
+            }
+            return
+          }
+
+          if (event.type === 'message.updated') {
+            const info = event.properties.info as { id?: string; role?: string } | undefined
+            if (info?.role === 'assistant' && info.id) {
+              if (assistantMessageId && assistantMessageId !== info.id) {
+                textState.clear()
+              }
+              assistantMessageId = info.id
+            }
+            return
+          }
+
+          if (event.type === 'message.part.delta') {
+            const properties = event.properties as {
+              messageID?: string
+              partID?: string
+              field?: string
+              delta?: string
+            }
+            if (properties.field !== 'text' || !properties.partID || !properties.delta) {
+              return
+            }
+            if (assistantMessageId && properties.messageID && properties.messageID !== assistantMessageId) {
+              return
+            }
+
+            textState.set(properties.partID, `${textState.get(properties.partID) ?? ''}${properties.delta}`)
+            const nextAssistantText = sanitizeMainChatReply(
+              [...textState.values()].join(''),
+              params.message,
+            )
+            if (!nextAssistantText) {
+              streamedAssistantText = ''
+              return
+            }
+
+            const nextDelta = nextAssistantText.startsWith(streamedAssistantText)
+              ? nextAssistantText.slice(streamedAssistantText.length)
+              : nextAssistantText
+            streamedAssistantText = nextAssistantText
+            if (nextDelta) {
+              params.onEvent?.({ type: 'delta', content: nextDelta })
+            }
+            return
+          }
+
+          if (event.type !== 'message.part.updated') {
+            return
+          }
+
+          const part = event.properties.part as {
+            id: string
+            messageID?: string
+            type: string
+            text?: string
+            tool?: string
+            state?: {
+              status: 'pending' | 'running' | 'completed' | 'error'
+              input?: Record<string, unknown>
+              output?: string
+              error?: string
+              raw?: string
+              time?: {
+                start?: number
+                end?: number
+              }
+            }
+          }
+          if (assistantMessageId && part.messageID && part.messageID !== assistantMessageId) {
+            return
+          }
+
+          if (part.type === 'text') {
+            textState.set(part.id, part.text ?? '')
+
+            const nextAssistantText = sanitizeMainChatReply(
+              [...textState.values()].join(''),
+              params.message,
+            )
+            if (!nextAssistantText) {
+              streamedAssistantText = ''
+              return
+            }
+
+            const nextDelta = nextAssistantText.startsWith(streamedAssistantText)
+              ? nextAssistantText.slice(streamedAssistantText.length)
+              : nextAssistantText
+            streamedAssistantText = nextAssistantText
+            if (nextDelta) {
+              params.onEvent?.({ type: 'delta', content: nextDelta })
+            }
+            return
+          }
+
+          if (part.type === 'reasoning') {
+            reasoningState.set(part.id, part.text ?? '')
+            if (part.text?.trim()) {
+              params.onEvent?.({
+                type: 'reasoning',
+                partId: part.id,
+                content: part.text ?? '',
+              })
+            }
+            return
+          }
+
+          if (part.type === 'tool' && part.tool && part.state) {
+            const toolCall = buildToolCall({
+              id: part.id,
+              tool: part.tool,
+              state: part.state,
+            }, toolCallMap.get(part.id))
+            toolCallMap.set(part.id, toolCall)
+            params.onEvent?.({ type: 'tool', status: part.state.status, toolCall })
+            params.onEvent?.({
+              type: 'status',
+              status: part.state.status === 'pending' || part.state.status === 'running' ? 'executing' : 'thinking',
+              currentStep: `Bot 系统正在调用工具：${part.tool}`,
+            })
+          }
+        },
+      })
+    }
+    const runResult = await executeMainChatWithRetryAndFallback({
+      primaryModel,
+      customAgentFallbackModel: customAgent?.profile.fallbackModel ?? '',
+      runtimeDefaultModel,
+      signal: params.signal,
+      language: 'zh',
+      onStatus: (status) => {
+        params.onEvent?.({
+          type: 'status',
+          status: 'thinking',
+          currentStep: status.currentStep,
         })
       },
-      onEvent: (event) => {
-        if (event.type === 'interaction.pending') {
-          const interaction = readMainChatPendingInteraction(event.properties, crypto.randomUUID())
-          if (!interaction) {
-            return
-          }
-
-          registerMainChatPendingInteraction({
-            sessionId: targetSession.id,
-            interaction,
-          })
-          params.onEvent?.({ type: 'interaction', interaction })
-          params.onEvent?.({
-            type: 'status',
-            status: 'waiting',
-            currentStep: interaction.type === 'question' ? '等待用户回答' : `等待确认：${interaction.title}`,
-          })
-          return
-        }
-
-        if (event.type === 'permission.updated') {
-          const permission = event.properties as { title?: string }
-          params.onEvent?.({
-            type: 'status',
-            status: 'waiting',
-            currentStep: permission.title?.trim() ? `等待权限：${permission.title.trim()}` : '等待权限确认',
-          })
-          return
-        }
-
-        if (event.type === 'session.status') {
-          const statusPayload = event.properties.status as { type?: string; message?: string } | undefined
-          if (statusPayload?.type === 'busy') {
-            params.onEvent?.({
-              type: 'status',
-              status: 'executing',
-              currentStep: statusPayload.message?.trim() || 'Bot 系统正在调用工具与整理回复',
-            })
-            return
-          }
-
-          if (statusPayload?.type === 'retry') {
-            params.onEvent?.({
-              type: 'status',
-              status: 'thinking',
-              currentStep: statusPayload.message?.trim() || 'Bot 系统正在重试',
-            })
-          }
-          return
-        }
-
-        if (event.type === 'message.updated') {
-          const info = event.properties.info as { id?: string; role?: string } | undefined
-          if (info?.role === 'assistant' && info.id) {
-            if (assistantMessageId && assistantMessageId !== info.id) {
-              textState.clear()
-            }
-            assistantMessageId = info.id
-          }
-          return
-        }
-
-        if (event.type === 'message.part.delta') {
-          const properties = event.properties as {
-            messageID?: string
-            partID?: string
-            field?: string
-            delta?: string
-          }
-          if (properties.field !== 'text' || !properties.partID || !properties.delta) {
-            return
-          }
-          if (assistantMessageId && properties.messageID && properties.messageID !== assistantMessageId) {
-            return
-          }
-
-          textState.set(properties.partID, `${textState.get(properties.partID) ?? ''}${properties.delta}`)
-          const nextAssistantText = sanitizeMainChatReply(
-            [...textState.values()].join(''),
-            params.message,
-          )
-          if (!nextAssistantText) {
-            streamedAssistantText = ''
-            return
-          }
-
-          const nextDelta = nextAssistantText.startsWith(streamedAssistantText)
-            ? nextAssistantText.slice(streamedAssistantText.length)
-            : nextAssistantText
-          streamedAssistantText = nextAssistantText
-          if (nextDelta) {
-            params.onEvent?.({ type: 'delta', content: nextDelta })
-          }
-          return
-        }
-
-        if (event.type !== 'message.part.updated') {
-          return
-        }
-
-        const part = event.properties.part as {
-          id: string
-          messageID?: string
-          type: string
-          text?: string
-          tool?: string
-          state?: {
-            status: 'pending' | 'running' | 'completed' | 'error'
-            input?: Record<string, unknown>
-            output?: string
-            error?: string
-            raw?: string
-            time?: {
-              start?: number
-              end?: number
-            }
-          }
-        }
-        if (assistantMessageId && part.messageID && part.messageID !== assistantMessageId) {
-          return
-        }
-
-        if (part.type === 'text') {
-          textState.set(part.id, part.text ?? '')
-
-          const nextAssistantText = sanitizeMainChatReply(
-            [...textState.values()].join(''),
-            params.message,
-          )
-          if (!nextAssistantText) {
-            streamedAssistantText = ''
-            return
-          }
-
-          const nextDelta = nextAssistantText.startsWith(streamedAssistantText)
-            ? nextAssistantText.slice(streamedAssistantText.length)
-            : nextAssistantText
-          streamedAssistantText = nextAssistantText
-          if (nextDelta) {
-            params.onEvent?.({ type: 'delta', content: nextDelta })
-          }
-          return
-        }
-
-        if (part.type === 'reasoning') {
-          reasoningState.set(part.id, part.text ?? '')
-          if (part.text?.trim()) {
-            params.onEvent?.({
-              type: 'reasoning',
-              partId: part.id,
-              content: part.text ?? '',
-            })
-          }
-          return
-        }
-
-        if (part.type === 'tool' && part.tool && part.state) {
-          const toolCall = buildToolCall({
-            id: part.id,
-            tool: part.tool,
-            state: part.state,
-          }, toolCallMap.get(part.id))
-          toolCallMap.set(part.id, toolCall)
-          params.onEvent?.({ type: 'tool', status: part.state.status, toolCall })
-          params.onEvent?.({
-            type: 'status',
-            status: part.state.status === 'pending' || part.state.status === 'running' ? 'executing' : 'thinking',
-            currentStep: `Bot 系统正在调用工具：${part.tool}`,
-          })
-        }
+      hasEmittedPartialOutput: () => streamedAssistantText.trim().length > 0,
+      resetAttemptState: () => {
+        textState.clear()
+        reasoningState.clear()
+        toolCallMap.clear()
+        streamedAssistantText = ''
+        assistantMessageId = ''
       },
+      runAttempt: ({ model, isFallback }) => requestAttempt(model, isFallback),
     })
+    if (!runResult.ok) {
+      if (runResult.aborted) {
+        const abortError = runResult.error
+        const abortReason = (abortError as Error & { abortReason?: ExecutorAgentPromptAbortReason })?.abortReason ?? 'unknown'
+        const abortMessage = abortError instanceof Error ? abortError.message?.trim() : ''
+        return {
+          ok: false as const,
+          aborted: true as const,
+          abortReason,
+          output: normalizeMainChatErrorMessage(abortMessage || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')),
+          partialOutput: streamedAssistantText,
+          sessionId: undefined,
+          agentType: effectiveAgentType,
+          continuationScope: activeContinuationScope,
+          reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
+          toolCalls: [...toolCallMap.values()],
+        }
+      }
+
+      return {
+        ok: false as const,
+        status: 503 as const,
+        output: runResult.message,
+        sessionId: undefined,
+        agentType: effectiveAgentType,
+        continuationScope: activeContinuationScope,
+        reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
+        toolCalls: [...toolCallMap.values()],
+      }
+    }
+    const result = runResult.result
 
     return {
       ok: result.ok,
@@ -1435,7 +1524,7 @@ export const requestMainChatExecutorReply = async (params: {
       output: normalizeMainChatPersistedReply(result.output, params.message, true),
       sessionId: result.sessionId,
       agentType: effectiveAgentType,
-      continuationScope,
+      continuationScope: activeContinuationScope,
       placementSnapshot: executorResult.placementSnapshot,
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
@@ -1456,7 +1545,7 @@ export const requestMainChatExecutorReply = async (params: {
         partialOutput: streamedAssistantText,
         sessionId: undefined,
         agentType: effectiveAgentType,
-        continuationScope,
+        continuationScope: activeContinuationScope,
         reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
         toolCalls: [...toolCallMap.values()],
       }
@@ -1468,7 +1557,7 @@ export const requestMainChatExecutorReply = async (params: {
       output: normalizeMainChatErrorMessage(error instanceof Error ? error.message : 'Bot 系统对话失败。'),
       sessionId: undefined,
       agentType: effectiveAgentType,
-      continuationScope,
+      continuationScope: activeContinuationScope,
       reasoning: [...reasoningState.values()].map((item) => item.trim()).filter(Boolean),
       toolCalls: [...toolCallMap.values()],
     }

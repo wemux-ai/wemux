@@ -178,6 +178,7 @@ export interface CustomAgentConfig {
   instructions: string
   preferredRuntime: RuntimeId
   preferredModel: string
+  fallbackModel: string
   defaultExecutorId: string
   allowedModes: WorkspaceSessionAgentInvocationMode[]
   workspaceIds: string[]
@@ -374,6 +375,7 @@ const customAgentConfigSchema = z.object({
   instructions: z.string().trim().max(12000).default(''),
   preferredRuntime: z.enum(CUSTOM_AGENT_PREFERRED_RUNTIMES).default('Pi'),
   preferredModel: z.string().trim().max(120).default(''),
+  fallbackModel: z.string().trim().max(120).default(''),
   defaultExecutorId: z.string().trim().default(''),
   allowedModes: z.array(z.enum(['mention', 'delegate'])).default(['mention', 'delegate']).transform((value): WorkspaceSessionAgentInvocationMode[] => {
     const next = Array.from(new Set(value)) as WorkspaceSessionAgentInvocationMode[]
@@ -568,6 +570,7 @@ export const normalizeCustomAgentConfig = (value: unknown): CustomAgentConfig =>
     instructions: toTrimmedString(record.instructions, 12000),
     preferredRuntime: normalizePreferredRuntime(record.preferredRuntime),
     preferredModel: toTrimmedString(record.preferredModel, 120),
+    fallbackModel: toTrimmedString(record.fallbackModel, 120),
     defaultExecutorId: toTrimmedString(record.defaultExecutorId, 128),
     allowedModes: Array.isArray(record.allowedModes) ? record.allowedModes : undefined,
     workspaceIds: Array.isArray(record.workspaceIds) ? record.workspaceIds : undefined,
