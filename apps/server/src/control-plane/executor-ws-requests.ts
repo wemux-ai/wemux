@@ -62,6 +62,7 @@ import {
   resolveExecutorRequestTarget,
 } from './executor-node-routing'
 import { type ServerAgentType } from '../services/server-agent'
+import { enrichMcpExecutionConfigForUser } from '../services/remote-mcp-oauth-enrichment'
 import {
   buildWorktreeEnsureDedupeKey,
   inflightWorktreeEnsures,
@@ -1324,6 +1325,12 @@ export const executorWsRequests = {
       })
     }
     payload.onRequestStarted?.(requestId)
+    const outboundMcp = await enrichMcpExecutionConfigForUser({
+      userId: payload.actingUserId,
+      workspaceId: payload.agentWorkdir?.workspaceId ?? payload.recovery?.workspaceId,
+      mcpServers: payload.mcpServers,
+      opencodeConfig: payload.opencodeConfig,
+    })
     console.log('[executor-agent] request', JSON.stringify({
       executorId,
       requestId,
@@ -1436,8 +1443,8 @@ export const executorWsRequests = {
         attachments: payload.attachments,
         executionModel: payload.executionModel,
         agentSettings: payload.agentSettings,
-        opencodeConfig: payload.opencodeConfig,
-        mcpServers: payload.mcpServers,
+        opencodeConfig: outboundMcp.opencodeConfig,
+        mcpServers: outboundMcp.mcpServers,
         runtimeSkillPackages: payload.runtimeSkillPackages,
         runtimeEnv: payload.runtimeEnv,
         runtimeEnvironment: payload.runtimeEnvironment,

@@ -79,13 +79,28 @@ npx -y @modelcontextprotocol/server-git
 
 Then configure Wemux to connect to these local servers.
 
+## Remote MCP OAuth 2.1
+
+Remote `http(s)` MCP servers can be connected with standard OAuth 2.1 instead of manually pasting long-lived tokens:
+
+1. Add the remote MCP URL in **Settings → MCP** (or the MCP page).
+2. Select the server and click **Connect**.
+3. Wemux discovers Protected Resource Metadata / Authorization Server Metadata from the MCP endpoint.
+4. If the authorization server exposes a Dynamic Client Registration (RFC 7591) endpoint, Wemux registers a client automatically and opens the browser with Authorization Code + PKCE (S256).
+5. If DCR is unsupported, Wemux shows a fallback form for **Client ID** / **Client Secret** (secret optional for public clients) and then continues the same PKCE flow.
+
+After authorization, the callback exchanges the code and stores tokens encrypted on the server (`encryptSecret`, AES-256-GCM). Access tokens are refreshed when needed and injected as `Authorization: Bearer ...` headers only into server-built execution config for the acting user. Tokens and client secrets are never returned in API list responses, connection status DTOs, chat history, or logs.
+
+Sensitive remote tools (for example names containing `send`, `email`, `delete`, `pay`, `payment`, `purchase`, `transfer`, `invoice`, `refund`, or `wire`) are marked in tool metadata. Calls mediated through Wemux (`/api/remote-mcp/tools/call`) return `confirmation_required` with a `confirmationId` and only execute after a user approves it via `/api/remote-mcp/tools/confirm`. Direct OpenCode MCP calls use the injected Authorization header; use the Wemux-mediated call path when confirmation is required.
+
 ## Security Considerations
 
 | Concern | Mitigation |
 |---------|-----------|
 | Filesystem access | Limit to project directories only |
 | Git operations | Use dedicated token with minimal scope |
-| External APIs | Store tokens in environment variables |
+| External APIs | Prefer remote MCP OAuth 2.1; tokens are stored encrypted server-side |
+| Remote MCP tools | Sensitive tools require user confirmation on the Wemux-mediated call path |
 
 ## Troubleshooting MCP
 

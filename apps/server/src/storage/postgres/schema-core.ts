@@ -77,6 +77,11 @@ import type {
   SheetAuditAction,
   SheetConfirmationAction,
 } from '@shared/types'
+import type {
+  RemoteMcpAuthMode,
+  RemoteMcpConnectionStatus,
+  RemoteMcpOAuthCachedMetadata,
+} from '@shared/remote-mcp-oauth'
 
 export const userStatus = ['active', 'suspended', 'banned'] as const
 export type UserStatus = (typeof userStatus)[number]
@@ -1326,6 +1331,39 @@ export const connectorConnections = pgTable('connector_connections', {
   uniqueIndex('idx_connector_connections_service_name').on(table.service, table.connectionName),
   index('idx_connector_connections_owner').on(table.ownerUserId),
   index('idx_connector_connections_workspace').on(table.workspaceId),
+])
+
+export const remoteMcpOAuthConnections = pgTable('remote_mcp_oauth_connections', {
+  id: text('id').primaryKey(),
+  ownerUserId: text('owner_user_id').notNull(),
+  /** 所属协作组织（collab_workspaces.id）；null = 个人连接 */
+  workspaceId: text('workspace_id'),
+  /** 系统 MCP registry 条目 id（可空，仅按 URL 绑定也允许） */
+  mcpServerId: text('mcp_server_id'),
+  name: text('name'),
+  serverUrl: text('server_url').notNull(),
+  resource: text('resource'),
+  authMode: text('auth_mode').$type<RemoteMcpAuthMode>().notNull(),
+  clientId: text('client_id'),
+  clientSecretEncrypted: text('client_secret_encrypted'),
+  accessTokenEncrypted: text('access_token_encrypted'),
+  refreshTokenEncrypted: text('refresh_token_encrypted'),
+  tokenType: text('token_type'),
+  scope: text('scope'),
+  expiresAt: text('expires_at'),
+  authorizationServer: text('authorization_server'),
+  registrationEndpoint: text('registration_endpoint'),
+  metadataJson: jsonb('metadata_json').$type<RemoteMcpOAuthCachedMetadata>(),
+  status: text('status').$type<RemoteMcpConnectionStatus>().notNull(),
+  message: text('message'),
+  accountLabel: text('account_label'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('remote_mcp_oauth_connections_owner_server_uq').on(table.ownerUserId, table.serverUrl),
+  index('idx_remote_mcp_oauth_connections_owner').on(table.ownerUserId),
+  index('idx_remote_mcp_oauth_connections_workspace').on(table.workspaceId),
+  index('idx_remote_mcp_oauth_connections_server').on(table.mcpServerId),
 ])
 
 export const workspaceSessionHistoryProjection = pgTable('workspace_session_history_projection', {

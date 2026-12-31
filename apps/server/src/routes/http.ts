@@ -28,6 +28,7 @@ import { registerConversationRoutes } from './conversation-routes'
 import { registerMeetingIntelligenceRoutes } from './meeting-intelligence-routes'
 import { registerDeviceTokenRoutes } from './device-tokens-routes'
 import { registerConnectorRoutes } from './connector-routes'
+import { registerRemoteMcpOAuthRoutes } from './remote-mcp-oauth-routes'
 import { registerConversationShareRoutes } from './conversation-share-routes'
 import { registerCollaborationWorkspaceRoutes } from './collaboration-workspace-routes'
 import { registerConnectionRoutes } from './connection-routes'
@@ -316,6 +317,7 @@ export const createHttpApp = () => {
   registerGitHubWebhookRoutes(app)
   registerCommunityUsageRoutes(app)
   registerConnectorRoutes(app, requireAuth)
+  registerRemoteMcpOAuthRoutes(app, requireAuth)
   registerPreviewRoutes(app, requireAuth)
   registerReviewRoutes(app, requireAuth)
   registerRailwayRoutes(app, requireAuth)

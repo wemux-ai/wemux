@@ -11,6 +11,7 @@ import {
   withoutRuntimeCapabilitySnapshotEnv,
 } from '../services/custom-agent-runtime'
 import { getPrimaryAgentMcpServers } from '../services/primary-agent-mcp'
+import { enrichMcpExecutionConfigForUser } from '../services/remote-mcp-oauth-enrichment'
 import { resolveUserFeatureFlags } from '../services/user-experimental-settings-service'
 import { resolveProjectRuntimeEnvironment, resolveWorkspaceRuntimeEnvironment } from '../services/runtime-environment-service'
 import { getServerAgentSettings } from '../services/server-agent'
@@ -110,6 +111,12 @@ export const dispatchTaskToExecutor = async (task: DistributedTask) => {
   const runtimeEnvironment = preparedTask.workspaceId
     ? await resolveWorkspaceRuntimeEnvironment(preparedTask.workspaceId).then((result) => result?.payload).catch(() => undefined)
     : await resolveProjectRuntimeEnvironment(preparedTask.projectId).then((result) => result?.payload).catch(() => undefined)
+  const outboundMcp = await enrichMcpExecutionConfigForUser({
+    userId: preparedTask.requestedByUserId,
+    workspaceId: preparedTask.workspaceId,
+    mcpServers: capabilitySnapshot.mcpServers,
+    opencodeConfig: capabilitySnapshot.opencodeConfig,
+  })
 
   return dispatchExecutorTaskMessage(executorId, {
     type: 'task.assign',
@@ -117,7 +124,8 @@ export const dispatchTaskToExecutor = async (task: DistributedTask) => {
       ...preparedTask,
       agentSettings: preparedTask.agentSettings ?? getServerAgentSettings(state.config, preparedTask.agentType),
       gitIdentity,
-      mcpServers: capabilitySnapshot.mcpServers,
+      opencodeConfig: outboundMcp.opencodeConfig,
+      mcpServers: outboundMcp.mcpServers,
       runtimeEnv: withoutRuntimeCapabilitySnapshotEnv(preparedTask.runtimeEnv),
       runtimeSkillPackages: capabilitySnapshot.runtimeSkillPackages,
     },
