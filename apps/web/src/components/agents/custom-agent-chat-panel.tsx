@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ChevronUp, CornerDownLeft, Download, FileText, FolderOpen, ImagePlus, Loader2, MessageSquareText, RefreshCw, Send, Smile, Square, X } from 'lucide-react'
+import { Check, ChevronUp, Copy, CornerDownLeft, Download, FileText, FolderOpen, ImagePlus, Loader2, MessageSquareText, RefreshCw, Send, Smile, Sparkles, Square, X } from 'lucide-react'
 import { toggleMessageReaction } from '@shared/message-reactions'
 import { sortMainChatSessions, isMainChatSessionVisibleInWorkspace, pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
 import { readCustomAgentConfig } from '@shared/custom-agent'
+import type { TaskChatAttachment } from '@shared/task-chat-attachment'
 import { isExecutorEffectivelyOnline } from '../../lib/managed-cloud-executor'
 import { toast } from 'sonner'
 import type { ChatTimelineInteraction } from '@shared/timeline'
-import type { ChatMessage, MainChatSession, ToolCall } from '@shared/types'
+import type { ChatMessage, ExecutionModelOption, MainChatSession, ToolCall } from '@shared/types'
+import {
+  findPrecedingUserPromptForAssistantMessage,
+  formatChatFailureMessage,
+  groupExecutionModelOptions,
+  resolveActiveChatModelDisplay,
+} from './custom-agent-chat-helpers'
 import type { AgentRecord, AgentWorkdirFileEntry, AgentWorkdirSummary } from '../../lib/api'
 import { api, resolveMediaUrl } from '../../lib/api'
 import { normalizeBuiltInAgentAvatarUrl } from '../../lib/agent-avatar'
@@ -30,7 +37,7 @@ import { buildMessageChrome as sharedBuildMessageChrome, type MessageChromeInput
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { buildMainChatTranscriptTurns, chatMessagesToChatBubbleMessages } from '../chat/main-chat-transcript-turns'
 import { useRealtimeMainChat } from '../../lib/realtime/useRealtime'
-import { applyStateSelection, normalizeChatErrorMessage } from '../../routes/-chat-route/chat-route-helpers'
+import { applyStateSelection } from '../../routes/-chat-route/chat-route-helpers'
 import type { ChatBubbleMessage } from '../../routes/-chat-route/chat-route-types'
 import { SkillMentionPicker } from '../chat/skill-mention-picker'
 import { getAgentInitials } from './custom-agent-detail-panel-shared'
@@ -39,6 +46,35 @@ import { ExecutorSelect } from '../ui/executor-select'
 
 type ChatMessageItem = ChatMessage
 type ChatImage = NonNullable<ChatMessage['attachments']>[number]
+
+const copyTextToClipboard = async (value: string): Promise<boolean> => {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value)
+      return true
+    } catch {
+      // Fall through to the textarea fallback when clipboard permissions are unavailable.
+    }
+  }
+  if (typeof document === 'undefined') {
+    return false
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = value
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.top = '-9999px'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  try {
+    textarea.select()
+    return typeof document.execCommand === 'function' ? document.execCommand('copy') : false
+  } catch {
+    return false
+  } finally {
+    textarea.remove()
+  }
+}
 
 /**
  * 把 useThread 的乐观队列（发送中的 user 消息，id 为 `pending:<clientMessageId>`）
@@ -133,6 +169,19 @@ export function CustomAgentChatPanel({
   const [isUploading, setIsUploading] = useState(false)
   const [historyLoadingSessionId, setHistoryLoadingSessionId] = useState('')
   const [filesDrawerOpen, setFilesDrawerOpen] = useState(false)
+  const [modelOptions, setModelOptions] = useState<ExecutionModelOption[]>([])
+  const [defaultModel, setDefaultModel] = useState('')
+  const [modelLoading, setModelLoading] = useState(false)
+  const [modelUpdating, setModelUpdating] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [failedTurn, setFailedTurn] = useState<{
+    message: string
+    attachments: TaskChatAttachment[]
+    replyToMessageId?: string
+    errorMessage: string
+  } | null>(null)
+  const [copiedMessageId, setCopiedMessageId] = useState('')
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // 悬浮输入区高度 → 消息区底部内边距（飞书式：输入框浮在会话上方）
   const [composerAreaHeight, setComposerAreaHeight] = useState(0)
@@ -222,6 +271,17 @@ export function CustomAgentChatPanel({
   const isBusy = isStreaming || isRemoteStreaming || isSessionRunning
   const executorDisabled = executorLoading || executorSaving || isBusy
   const chatBlocked = Boolean(blockedReason)
+  const agentPreferredModel = useMemo(
+    () => (agent ? readCustomAgentConfig(agent.config).preferredModel : ''),
+    [agent],
+  )
+  const activeModelDisplay = useMemo(() => resolveActiveChatModelDisplay({
+    sessionExecutionModel: activeSession?.executionModel,
+    agentPreferredModel,
+    defaultModel,
+    models: modelOptions,
+    language,
+  }), [activeSession?.executionModel, agentPreferredModel, defaultModel, language, modelOptions])
   const hasOnlineExecutor = executors.some((executor) => isExecutorEffectivelyOnline(executor))
   const showExecutorGuidance = !isBusy && !activeSession?.executorId && !hasOnlineExecutor
   const streamErrorNeedsExecutor = /执行节点|托管云|电脑|Worker/i.test(streamError)
@@ -292,6 +352,265 @@ export function CustomAgentChatPanel({
     setLiveStreamToolCalls([])
     setLiveInteraction(null)
   }, [activeSession?.id])
+
+  // Bot / 会话切换时清掉失败重试态与模型菜单，避免跨会话残留。
+  useEffect(() => {
+    setFailedTurn(null)
+    setModelMenuOpen(false)
+    setCopiedMessageId('')
+  }, [agent?.id, activeSession?.id])
+
+  useEffect(() => () => {
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current)
+      copiedTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const agentId = agent?.id
+    const sessionId = activeSession?.id
+    if (!agentId || !sessionId) {
+      setModelOptions([])
+      setDefaultModel('')
+      setModelLoading(false)
+      return
+    }
+
+    setModelLoading(true)
+    void api.listCustomAgentChatSessionModels(agentId, sessionId)
+      .then((response) => {
+        if (cancelled) {
+          return
+        }
+        setModelOptions(response.models ?? [])
+        setDefaultModel(response.defaultModel ?? '')
+      })
+      .catch(() => {
+        if (cancelled) {
+          return
+        }
+        setModelOptions([])
+        setDefaultModel('')
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setModelLoading(false)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [agent?.id, activeSession?.id, activeSession?.executorId])
+
+  const handleModelChange = async (nextModel: string) => {
+    if (!agent || !activeSession || modelUpdating) {
+      return
+    }
+
+    const agentId = agent.id
+    const sessionId = activeSession.id
+    setModelUpdating(true)
+    try {
+      const response = await api.updateCustomAgentChatSessionModel(agentId, sessionId, nextModel)
+      applyStateSelection(response.state, setState, setSelectedProjectId, setSelectedTaskId)
+      setModelMenuOpen(false)
+    } catch (error) {
+      toast.error(formatChatFailureMessage(error, language))
+    } finally {
+      setModelUpdating(false)
+    }
+  }
+
+  const submitChatTurn = async ({
+    message: rawMessage,
+    attachments,
+    replyToMessageId: rawReplyToMessageId,
+  }: {
+    message: string
+    attachments: TaskChatAttachment[]
+    replyToMessageId?: string
+  }) => {
+    if (sendInFlightRef.current) {
+      return
+    }
+    if (chatBlocked) {
+      toast.error(blockedReason)
+      return
+    }
+    if (!agent || !activeSession) {
+      toast.error(t('agents.custom.chat.errors.createSession'))
+      return
+    }
+    if (isBusy) {
+      return
+    }
+
+    const message = rawMessage.trim() || (attachments.length > 0
+      ? t(attachments.length > 1 ? 'agents.custom.chat.imagePrompt.multiple' : 'agents.custom.chat.imagePrompt.single')
+      : '')
+    if (!message && attachments.length === 0) {
+      return
+    }
+
+    const sessionId = activeSession.id
+    const clientMessageId = crypto.randomUUID()
+    const replyTo = rawReplyToMessageId?.trim() || undefined
+    sendInFlightRef.current = true
+    setFailedTurn(null)
+    setStreamError('')
+    setIsStreaming(true)
+    // 乐观 user 气泡进 useThread 队列，id 用 clientMessageId 派生；工作气泡由
+    // appendPendingChatBubbleMessages 在 streaming 时补上。
+    thread.applyOptimistic({
+      id: `pending:${clientMessageId}`,
+      role: 'user',
+      content: message,
+      createdAt: new Date().toISOString(),
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(replyTo ? { replyToMessageId: replyTo } : {}),
+    }, clientMessageId)
+    const abortController = new AbortController()
+    streamAbortRef.current = abortController
+
+    try {
+      const result = await api.customAgentChatStream(agent.id, sessionId, message, (event) => {
+        if (event.type === 'done' && event.state) {
+          // 服务端已落库回显：把新消息合进已确认列表并销账，乐观气泡让位给真实消息。
+          // 流式中可能已切走会话——旧会话的完成结果只更新 AppState，不写进新会话的 hook。
+          if (activeSessionIdRef.current === sessionId) {
+            thread.applyIncoming(
+              event.state.mainChatSessions.find((session) => session.id === sessionId)?.messages ?? [],
+            )
+            thread.settleOptimistic(clientMessageId)
+          }
+          applyStateSelection(event.state, setState, setSelectedProjectId, setSelectedTaskId)
+          setFailedTurn(null)
+          return
+        }
+
+        if (event.type === 'interaction' && event.interaction) {
+          setLiveInteraction(event.interaction)
+          return
+        }
+
+        if (event.type === 'error') {
+          thread.settleOptimistic(clientMessageId)
+          if (!abortController.signal.aborted) {
+            setStreamError(formatChatFailureMessage(event.content || '', language))
+          }
+        }
+      }, abortController.signal, attachments, clientMessageId, replyTo)
+
+      if (result.disconnected) {
+        // 网络/SSE 连接中断不是回复失败：释放本地流式态，让主聊天 WS 续传并在 message_saved 时同步。
+        return
+      }
+
+      if (!result.ok && !result.aborted) {
+        const error = new Error(result.output) as Error & { httpStatus?: number }
+        error.httpStatus = result.httpStatus
+        throw error
+      }
+      if (result.ok) {
+        setFailedTurn(null)
+      }
+    } catch (error) {
+      if (isDisconnectedAgentStreamError(error, abortController.signal.aborted)) {
+        return
+      }
+      thread.settleOptimistic(clientMessageId)
+      if (abortController.signal.aborted) {
+        setStreamError(t('agents.custom.chat.stop'))
+      } else {
+        const errorMessage = formatChatFailureMessage(error, language)
+        setStreamError(errorMessage)
+        setFailedTurn({
+          message,
+          attachments,
+          ...(replyTo ? { replyToMessageId: replyTo } : {}),
+          errorMessage,
+        })
+        toast.error(errorMessage)
+      }
+    } finally {
+      streamAbortRef.current = null
+      sendInFlightRef.current = false
+      thread.settleOptimistic(clientMessageId)
+      setIsStreaming(false)
+    }
+  }
+
+  const handleSend = async () => {
+    if (sendInFlightRef.current) {
+      return
+    }
+    if (chatBlocked) {
+      toast.error(blockedReason)
+      return
+    }
+    if (!agent || !activeSession) {
+      toast.error(t('agents.custom.chat.errors.createSession'))
+      return
+    }
+
+    const attachments: TaskChatAttachment[] = images.map((image) => ({
+      id: image.id,
+      url: image.url,
+      filename: image.filename,
+      ...(image.contentType ? { contentType: image.contentType } : {}),
+    }))
+    const value = input.trim() || (attachments.length > 0
+      ? t(attachments.length > 1 ? 'agents.custom.chat.imagePrompt.multiple' : 'agents.custom.chat.imagePrompt.single')
+      : '')
+    if ((!value && attachments.length === 0) || isBusy) {
+      return
+    }
+
+    const replyTo = replyToMessageId.trim() || undefined
+    setInput('')
+    setImages([])
+    setReplyToMessageId('')
+    await submitChatTurn({
+      message: value,
+      attachments,
+      ...(replyTo ? { replyToMessageId: replyTo } : {}),
+    })
+  }
+
+  const handleCopyMessage = async (messageId: string, content: string) => {
+    const copied = await copyTextToClipboard(content)
+    if (!copied) {
+      return
+    }
+    setCopiedMessageId(messageId)
+    if (copiedTimerRef.current) {
+      clearTimeout(copiedTimerRef.current)
+    }
+    copiedTimerRef.current = setTimeout(() => {
+      setCopiedMessageId((current) => (current === messageId ? '' : current))
+      copiedTimerRef.current = null
+    }, 1500)
+  }
+
+  const handleRegenerateMessage = (assistantMessageId: string) => {
+    if (isBusy || chatBlocked) {
+      return
+    }
+    const prompt = findPrecedingUserPromptForAssistantMessage(thread.messages, assistantMessageId)
+    if (!prompt) {
+      toast.error(language === 'zh' ? '找不到上一条用户消息' : 'No preceding user message found')
+      return
+    }
+    void submitChatTurn({
+      message: prompt.content,
+      attachments: prompt.attachments ?? [],
+      ...(prompt.replyToMessageId ? { replyToMessageId: prompt.replyToMessageId } : {}),
+    })
+  }
+
   const transcriptTurns = useMemo(() => {
     const confirmedBubbles = chatMessagesToChatBubbleMessages(thread.messages)
     const withLiveStream = liveStreamText
@@ -343,6 +662,38 @@ export function CustomAgentChatPanel({
       isOwn: message.isOwn ?? false,
     })
     const turnUserRef: { current: string | undefined } = { current: undefined }
+    const confirmedMessageById = new Map(thread.messages.map((message) => [message.id, message]))
+    const copyLabel = language === 'zh' ? '复制' : 'Copy'
+    const copiedLabel = language === 'zh' ? '已复制' : 'Copied'
+    const regenerateLabel = language === 'zh' ? '重新生成' : 'Regenerate'
+    const renderAssistantActions = (messageId: string, content: string, baseActions: ReactNode) => {
+      const isCopied = copiedMessageId === messageId
+      return (
+        <div className="flex items-center gap-0.5">
+          {baseActions}
+          <button
+            type="button"
+            onClick={() => void handleCopyMessage(messageId, content)}
+            title={isCopied ? copiedLabel : copyLabel}
+            aria-label={isCopied ? copiedLabel : copyLabel}
+            className="flex h-6 items-center gap-1 rounded-md px-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            {isCopied ? <Check size={13} /> : <Copy size={13} />}
+            {isCopied ? <span className="text-[11px]">{copiedLabel}</span> : null}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRegenerateMessage(messageId)}
+            disabled={isBusy || chatBlocked}
+            title={regenerateLabel}
+            aria-label={regenerateLabel}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200 disabled:pointer-events-none disabled:opacity-40"
+          >
+            <RefreshCw size={13} />
+          </button>
+        </div>
+      )
+    }
 
     return turns.map((turn) => {
       turnUserRef.current = turn.user?.id
@@ -366,18 +717,23 @@ export function CustomAgentChatPanel({
             reactions: chromeById.get(entry.message.id)?.reactions,
             replyToMessageId: chromeById.get(entry.message.id)?.replyToMessageId,
           })
+          const assistantContent = confirmedMessageById.get(entry.message.id)?.content ?? entry.message.text ?? ''
+          const hasAssistantContent = assistantContent.trim().length > 0
+          const actions = hasAssistantContent && chrome.actions
+            ? renderAssistantActions(entry.message.id, assistantContent, chrome.actions)
+            : chrome.actions
           return {
             ...entry,
             message: {
               ...entry.message,
-              ...(chrome.actions ? { actions: chrome.actions } : {}),
+              ...(actions ? { actions } : {}),
               afterContent: chrome.afterContent,
             },
           }
         }),
       }
     })
-  }, [appendPendingChatBubbleMessages, isStreaming, liveInteraction, liveStreamReasoning, liveStreamText, liveStreamToolCalls, reactionsOverrides, thread.messages, thread.optimisticMessages, toggleReaction, user?.id])
+  }, [activeSession?.id, agent?.id, appendPendingChatBubbleMessages, blockedReason, chatBlocked, copiedMessageId, isStreaming, language, liveInteraction, liveStreamReasoning, liveStreamText, liveStreamToolCalls, reactionsOverrides, thread.messages, thread.optimisticMessages, toggleReaction, user?.id])
 
   const respondToInteraction = async (interactionId: string, decision: 'approve' | 'reject') => {
     const sessionId = activeSession?.id
@@ -744,108 +1100,6 @@ export function CustomAgentChatPanel({
     }).catch(() => undefined)
   }
 
-  const handleSend = async () => {
-    if (sendInFlightRef.current) {
-      return
-    }
-    if (chatBlocked) {
-      toast.error(blockedReason)
-      return
-    }
-    if (!agent || !activeSession) {
-      toast.error(t('agents.custom.chat.errors.createSession'))
-      return
-    }
-
-    const attachments = images.map((image) => ({
-      id: image.id,
-      url: image.url,
-      filename: image.filename,
-      contentType: image.contentType,
-    }))
-    const value = input.trim() || (attachments.length > 0 ? t(attachments.length > 1 ? 'agents.custom.chat.imagePrompt.multiple' : 'agents.custom.chat.imagePrompt.single') : '')
-    if ((!value && attachments.length === 0) || isBusy) {
-      return
-    }
-
-    const sessionId = activeSession.id
-    const clientMessageId = crypto.randomUUID()
-    const replyTo = replyToMessageId.trim() || undefined
-    sendInFlightRef.current = true
-    setInput('')
-    setImages([])
-    setReplyToMessageId('')
-    setStreamError('')
-    setIsStreaming(true)
-    // 乐观 user 气泡进 useThread 队列，id 用 clientMessageId 派生；工作气泡由
-    // appendPendingChatBubbleMessages 在 streaming 时补上。
-    thread.applyOptimistic({
-      id: `pending:${clientMessageId}`,
-      role: 'user',
-      content: value,
-      createdAt: new Date().toISOString(),
-      ...(attachments.length > 0 ? { attachments } : {}),
-      ...(replyTo ? { replyToMessageId: replyTo } : {}),
-    }, clientMessageId)
-    const abortController = new AbortController()
-    streamAbortRef.current = abortController
-
-    try {
-      const result = await api.customAgentChatStream(agent.id, sessionId, value, (event) => {
-        if (event.type === 'done' && event.state) {
-          // 服务端已落库回显：把新消息合进已确认列表并销账，乐观气泡让位给真实消息。
-          // 流式中可能已切走会话——旧会话的完成结果只更新 AppState，不写进新会话的 hook。
-          if (activeSessionIdRef.current === sessionId) {
-            thread.applyIncoming(
-              event.state.mainChatSessions.find((session) => session.id === sessionId)?.messages ?? [],
-            )
-            thread.settleOptimistic(clientMessageId)
-          }
-          applyStateSelection(event.state, setState, setSelectedProjectId, setSelectedTaskId)
-          return
-        }
-
-        if (event.type === 'interaction' && event.interaction) {
-          setLiveInteraction(event.interaction)
-          return
-        }
-
-        if (event.type === 'error') {
-          thread.settleOptimistic(clientMessageId)
-          setStreamError(normalizeChatErrorMessage(event.content || '', language))
-        }
-      }, abortController.signal, attachments, clientMessageId, replyTo)
-
-      if (result.disconnected) {
-        // 网络/SSE 连接中断不是回复失败：释放本地流式态，让主聊天 WS 续传并在 message_saved 时同步。
-        return
-      }
-
-      if (!result.ok && !result.aborted) {
-        const error = new Error(result.output) as Error & { httpStatus?: number }
-        error.httpStatus = result.httpStatus
-        throw error
-      }
-    } catch (error) {
-      if (isDisconnectedAgentStreamError(error, abortController.signal.aborted)) {
-        return
-      }
-      const message = normalizeChatErrorMessage(
-        error instanceof Error ? error.message : t('agents.custom.chat.errors.sendFailed'),
-        language,
-      )
-      thread.settleOptimistic(clientMessageId)
-      setStreamError(message)
-      toast.error(message)
-    } finally {
-      streamAbortRef.current = null
-      sendInFlightRef.current = false
-      thread.settleOptimistic(clientMessageId)
-      setIsStreaming(false)
-    }
-  }
-
-
   if (!agent) {
     return <EmptyChatState text={t('agents.custom.chat.empty.selectAgent')} />
   }
@@ -907,6 +1161,38 @@ export function CustomAgentChatPanel({
           </div>
 
           <ChatComposerOverlay className="max-w-none px-3 pb-6 sm:pb-3" onHeightChange={setComposerAreaHeight}>
+            {failedTurn ? (
+              <div className="pointer-events-auto mb-2 flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-rose-200 shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-rose-300/80">
+                    {language === 'zh' ? '发送失败' : 'Send failed'}
+                  </p>
+                  <p className="mt-0.5 text-sm leading-5 text-rose-100">{failedTurn.errorMessage}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void submitChatTurn({
+                    message: failedTurn.message,
+                    attachments: failedTurn.attachments,
+                    ...(failedTurn.replyToMessageId ? { replyToMessageId: failedTurn.replyToMessageId } : {}),
+                  })}
+                  disabled={chatBlocked || isBusy}
+                  className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-rose-400/30 bg-rose-500/15 px-2 text-xs font-medium text-rose-100 transition-colors hover:bg-rose-500/25 disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <RefreshCw className="size-3.5" />
+                  {language === 'zh' ? '重试' : 'Retry'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFailedTurn(null)}
+                  title={language === 'zh' ? '关闭' : 'Dismiss'}
+                  aria-label={language === 'zh' ? '关闭' : 'Dismiss'}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-rose-300/70 transition-colors hover:bg-rose-500/20 hover:text-rose-100"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ) : null}
             <ChatComposer
               value={input}
               onChange={(event) => setInput(event.target.value)}
@@ -950,7 +1236,7 @@ export function CustomAgentChatPanel({
                       </button>
                     </div>
                   ) : null}
-                  {streamError ? (
+                  {streamError && !failedTurn ? (
                     <div className="mb-3 rounded-lg border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-sm text-rose-300">
                       <p>{streamError}</p>
                       {streamErrorNeedsExecutor ? (
@@ -1108,7 +1394,77 @@ export function CustomAgentChatPanel({
                         onChange={(value) => void handleExecutorChange(value)}
                       />
 
-                      {/* Model selector removed — agent uses its own configured model */}
+                      <Popover open={modelMenuOpen} onOpenChange={setModelMenuOpen}>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            disabled={chatBlocked || isBusy || modelUpdating || !activeSession}
+                            title={language === 'zh' ? '切换模型' : 'Switch model'}
+                            aria-label={language === 'zh' ? '切换模型' : 'Switch model'}
+                            className="flex h-8 min-w-0 max-w-[220px] items-center gap-1.5 rounded-md px-2 text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-200 disabled:pointer-events-none disabled:opacity-40"
+                          >
+                            {modelUpdating || modelLoading
+                              ? <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                              : <Sparkles className="size-3.5 shrink-0" />}
+                            <span className="truncate text-xs">{activeModelDisplay.label}</span>
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-72 p-1.5" align="start" side="top">
+                          <div className="max-h-80 overflow-y-auto">
+                            <button
+                              type="button"
+                              disabled={modelUpdating}
+                              onClick={() => void handleModelChange('')}
+                              className={cn(
+                                'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-zinc-800 disabled:opacity-50',
+                                !activeModelDisplay.isSessionOverride ? 'bg-zinc-800/70 text-zinc-100' : 'text-zinc-300',
+                              )}
+                            >
+                              <span className="min-w-0 flex-1 truncate">
+                                {language === 'zh' ? '跟随 Bot 默认' : 'Follow Bot default'}
+                              </span>
+                              {!activeModelDisplay.isSessionOverride ? <Check className="size-3.5 shrink-0 text-emerald-400" /> : null}
+                            </button>
+                            {modelLoading ? (
+                              <div className="flex items-center gap-2 px-2 py-3 text-xs text-zinc-500">
+                                <Loader2 className="size-3.5 animate-spin" />
+                                {language === 'zh' ? '正在加载模型…' : 'Loading models…'}
+                              </div>
+                            ) : modelOptions.length === 0 ? (
+                              <div className="px-2 py-3 text-xs text-zinc-500">
+                                {language === 'zh' ? '暂无可用模型' : 'No models available'}
+                              </div>
+                            ) : groupExecutionModelOptions(modelOptions).map((group) => (
+                              <div key={group.providerId} className="mt-1 border-t border-zinc-800/70 pt-1 first:border-t-0">
+                                <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-zinc-600">
+                                  {group.providerId}
+                                </div>
+                                {group.models.map((option) => {
+                                  const selected = activeModelDisplay.isSessionOverride
+                                    && (option.id === activeModelDisplay.activeModelId || option.modelId === activeModelDisplay.activeModelId)
+                                  return (
+                                    <button
+                                      key={option.id}
+                                      type="button"
+                                      disabled={modelUpdating}
+                                      onClick={() => void handleModelChange(option.id)}
+                                      className={cn(
+                                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-zinc-800 disabled:opacity-50',
+                                        selected ? 'bg-zinc-800/70 text-zinc-100' : 'text-zinc-300',
+                                      )}
+                                    >
+                                      <span className="min-w-0 flex-1 truncate">
+                                        {option.label || option.modelId || option.id}
+                                      </span>
+                                      {selected ? <Check className="size-3.5 shrink-0 text-emerald-400" /> : null}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            ))}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
                     </div>
 
                     <div className="flex items-center justify-end gap-2">

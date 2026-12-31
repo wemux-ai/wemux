@@ -254,3 +254,21 @@ test('resolving the Main Bot on a workspace-filtered subset can disagree with th
   assert.equal(resolvePrimaryAgentId(ownerWide), 'saved-primary')
   assert.equal(resolvePrimaryAgentId(visibleInWorkspaceB), 'visible-older')
 })
+
+test('normalizeCustomAgentConfig defaults and trims fallbackModel while preserving legacy configs', () => {
+  const legacy = normalizeCustomAgentConfig({ preferredModel: 'openai/gpt-5' })
+  assert.equal(legacy.fallbackModel, '')
+
+  const config = normalizeCustomAgentConfig({
+    preferredModel: 'openai/gpt-5',
+    fallbackModel: '  anthropic/claude-sonnet-4  ',
+  })
+  assert.equal(config.preferredModel, 'openai/gpt-5')
+  assert.equal(config.fallbackModel, 'anthropic/claude-sonnet-4')
+
+  const written = writeCustomAgentConfig({ customAgent: { preferredModel: 'legacy' } }, {
+    preferredModel: 'openai/gpt-5',
+    fallbackModel: ' anthropic/claude-sonnet-4 ',
+  })
+  assert.equal(readCustomAgentConfig(written).fallbackModel, 'anthropic/claude-sonnet-4')
+})
