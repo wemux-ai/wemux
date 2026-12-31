@@ -164,6 +164,12 @@ test('download page renders a single hero CTA, platform cards, and a collapsed c
   assert.equal(html.includes('macOS · Intel'), false)
   assert.match(html, /<details(?![^>]*\sopen)/)
   assert.equal(html.includes('<details open'), false)
+  assert.equal(html.includes('<img'), false)
+  assert.match(html, /<svg[^>]*viewBox="0 0 512 512"/)
+  assert.match(html, /id="wemux-language-switcher"/)
+  assert.equal(html.includes('radix-'), false)
+  assert.match(html, /Download for macOS/)
+  assert.equal(html.includes('Your device'), false)
 
   for (const file of fallbackManifest.files) {
     assert.ok(html.includes(file.name), `missing file name ${file.name}`)

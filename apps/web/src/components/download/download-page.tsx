@@ -1,5 +1,5 @@
 // [INPUT]: R2 桌面端 downloads.json 与构建时 fallback manifest
-// [OUTPUT]: 消费级桌面端下载页：单一主 CTA、平台卡片与折叠校验信息
+// [OUTPUT]: 消费级桌面端下载页：单一主 CTA、平台卡片、折叠校验信息与内联品牌标识
 // [POS]: 商业桌面端分发入口；R2 是唯一当前发布源
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { useTranslation } from '../../lib/i18n/react'
 import type { Language } from '../../lib/i18n'
+import { BrandLogo } from '../brand-logo'
 import { LanguageSwitcher } from '../language-switcher'
 import { SupportEmailText } from '../marketing/marketing-page-layout'
 import {
@@ -340,7 +341,7 @@ export function DownloadPage({ manifest: fallbackManifest }: { manifest: Desktop
       <footer className="border-t border-white/[0.07] bg-[#060607] px-4 py-12 sm:px-6 sm:py-16">
         <div className="mx-auto flex max-w-[1368px] flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <img alt="" className="h-8 w-8 shrink-0" src="/logo.svg" />
+            <BrandLogo className="h-8 w-8 shrink-0" />
             <span className="text-lg font-semibold tracking-[-0.04em] text-white">Wemux</span>
           </div>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-zinc-500">
