@@ -515,6 +515,7 @@ export interface WorkerHostControlState {
   status: 'free' | 'controlled' | 'yielded'
   holderActorType?: 'human' | 'bot'
   holderActorId?: string
+  holderName?: string
 }
 
 export interface WorkerHostStatusResponse {

@@ -146,6 +146,11 @@ const computerHostBridge = Object.freeze({
   openPermissionSettings: (target) => invokeComputerHost('computer_host_open_permission_settings', {
     target: typeof target === 'string' ? target : '',
   }),
+  refreshPermissions: () => invokeComputerHost('computer_host_refresh_permissions'),
+  promptPermission: (target) => invokeComputerHost('computer_host_prompt_permission', {
+    target: typeof target === 'string' ? target : '',
+  }),
+  getEmergencyShortcut: () => invokeComputerHost('computer_host_emergency_shortcut'),
   stop: () => invokeComputerHost('computer_host_stop'),
   emergencyStop: () => invokeComputerHost('computer_host_emergency_stop'),
   enroll: (payload) => invokeComputerHost('computer_host_enroll', {

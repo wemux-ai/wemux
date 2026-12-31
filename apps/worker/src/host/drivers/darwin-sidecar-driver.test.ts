@@ -66,6 +66,11 @@ reader.on('line', (line) => {
     write({ id: command.id, ok: true, screenRecording: 'granted', accessibility: 'granted' })
     return
   }
+  if (command.type === 'promptScreenRecording' || command.type === 'promptAccessibility') {
+    logCommand(command)
+    write({ id: command.id, ok: true, screenRecording: 'granted', accessibility: 'granted' })
+    return
+  }
   if (command.type === 'windows') {
     logCommand(command)
     write({
@@ -247,6 +252,14 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       screenRecording: 'granted',
       accessibility: 'granted',
     })
+    assert.deepEqual(await driver.promptPermission('screenRecording'), {
+      screenRecording: 'granted',
+      accessibility: 'granted',
+    })
+    assert.deepEqual(await driver.promptPermission('accessibility'), {
+      screenRecording: 'granted',
+      accessibility: 'granted',
+    })
 
     const windows = await driver.listWindows({ includeOffscreen: true })
     assert.deepEqual(windows, [
@@ -282,7 +295,7 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       maxBitrateKbps: 1_500,
       maxWidth: 640,
       maxHeight: 360,
-    })
+    }, { displayId: '1' })
     const frame = await waitFor(() => frames[0], 'captured frame')
     assert.equal(frame.codec, 'jpeg')
     assert.equal(frame.keyframe, true)
@@ -292,7 +305,22 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
     assert.deepEqual(Array.from(frame.payload), [1, 2, 3])
 
     assert.deepEqual(await driver.injectInput({ kind: 'pointer.move', x: 0.25, y: 0.75 }), { ok: true })
-    assert.deepEqual(await driver.injectInput({ kind: 'pointer.wheel', x: 0.5, y: 0.5, deltaX: 10, deltaY: -20 }), { ok: true })
+    assert.deepEqual(await driver.injectInput({
+      kind: 'pointer.button',
+      x: 0.5,
+      y: 0.5,
+      button: 'left',
+      action: 'down',
+      displayId: '1',
+    }), { ok: true })
+    assert.deepEqual(await driver.injectInput({
+      kind: 'pointer.wheel',
+      x: 0.5,
+      y: 0.5,
+      deltaX: 10,
+      deltaY: -20,
+      displayId: '1',
+    }), { ok: true })
     assert.deepEqual(await driver.injectInput({
       kind: 'key.down',
       code: 'KeyA',
@@ -311,7 +339,7 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       maxBitrateKbps: 2_500,
       maxWidth: 1_280,
       maxHeight: 720,
-    })
+    }, { displayId: '1' })
     await driver.releaseAllInput()
     await driver.stopCapture()
     await driver.dispose()
@@ -320,7 +348,10 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as Record<string, unknown>)
+    assert.equal(logged.some((entry) => entry.type === 'promptScreenRecording'), true)
+    assert.equal(logged.some((entry) => entry.type === 'promptAccessibility'), true)
     const startCapture = logged.find((entry) => entry.type === 'startCapture')
+    assert.equal(startCapture?.displayId, '1')
     assert.deepEqual(startCapture?.config, {
       codec: 'jpeg',
       maxFps: 10,
@@ -334,16 +365,26 @@ test('darwin sidecar driver speaks token-authenticated local IPC, frames, and ma
     const inputs = logged.filter((entry) => entry.type === 'input').map((entry) => entry.input as Record<string, unknown>)
     assert.deepEqual(inputs[0], { kind: 'pointer.move', x: 0.25, y: 0.75 })
     assert.deepEqual(inputs[1], {
+      kind: 'pointer.button',
+      x: 0.5,
+      y: 0.5,
+      button: 'left',
+      action: 'down',
+      displayId: '1',
+    })
+    assert.deepEqual(inputs[2], {
       kind: 'pointer.wheel',
       x: 0.5,
       y: 0.5,
       deltaX: 10,
       deltaY: -20,
+      displayId: '1',
     })
-    assert.deepEqual(inputs[2], { kind: 'key', action: 'down', keyCode: 0, flags: ['cmd', 'shift'] })
-    assert.deepEqual(inputs[3], { kind: 'text', text: '中文abc' })
+    assert.deepEqual(inputs[3], { kind: 'key', action: 'down', keyCode: 0, flags: ['cmd', 'shift'] })
+    assert.deepEqual(inputs[4], { kind: 'text', text: '中文abc' })
     assert.equal(logged.some((entry) => entry.type === 'releaseAllInput'), true)
-    assert.equal(logged.some((entry) => entry.type === 'configure' && (entry.config as { codec?: string }).codec === 'h264'), true)
+    const configureCommand = logged.find((entry) => entry.type === 'configure' && (entry.config as { codec?: string }).codec === 'h264')
+    assert.equal(configureCommand?.displayId, '1')
     assert.equal(statusEvents.length, 0)
   } finally {
     await driver.dispose()

@@ -853,3 +853,57 @@ test('session close and computer revocation close active viewer/host sockets wit
   assert.equal(revokeViewer.socket.closed?.code, COMPUTER_DESKTOP_CLOSE_UNAUTHORIZED)
   assert.equal(revokeHost.socket.closed?.code, COMPUTER_DESKTOP_CLOSE_UNAUTHORIZED)
 })
+
+test('viewer display selection forwards to host, broadcasts active display, and rejects unknown displays', async () => {
+  const harness = await setupRelay()
+  const join = await joinViewer(harness)
+  const multiDisplayCapabilities = sampleHostCapabilities({
+    screen: {
+      ...baseHostCapabilities().screen,
+      displays: [
+        { id: 'display-1', width: 2560, height: 1440, scale: 1, primary: true },
+        { id: 'display-2', width: 1920, height: 1080, scale: 1, primary: false },
+      ],
+    },
+  })
+  const host = await connectHost(harness, join.session.id, { capabilities: multiDisplayCapabilities })
+  const viewer = await connectViewer(harness, join)
+  host.socket.clear()
+  viewer.socket.clear()
+
+  await sendViewer(harness, viewer, join.session.id, join.viewerId, {
+    type: 'desktop.display.select',
+    displayId: 'display-2',
+  })
+  const selectMessage = host.socket.messagesOfType('desktop.host.display.select').at(-1)
+  assert.equal(selectMessage?.displayId, 'display-2')
+  assert.equal(selectMessage?.sessionId, join.session.id)
+
+  await sendHost(harness, host, join.session.id, {
+    type: 'desktop.host.status',
+    sessionId: join.session.id,
+    status: 'capturing',
+    activeDisplayId: 'display-2',
+  })
+  const state = viewer.socket.messagesOfType('desktop.session.state').at(-1)
+  assert.equal(state?.activeDisplayId, 'display-2')
+
+  viewer.socket.clear()
+  const hostMessageCount = host.socket.messagesOfType('desktop.host.display.select').length
+  await sendViewer(harness, viewer, join.session.id, join.viewerId, {
+    type: 'desktop.display.select',
+    displayId: 'missing-display',
+  })
+  const rejected = viewer.socket.messagesOfType('desktop.display.rejected').at(-1)
+  assert.equal(rejected?.displayId, 'missing-display')
+  assert.equal(rejected?.reason, 'invalid_display')
+  assert.equal(host.socket.messagesOfType('desktop.host.display.select').length, hostMessageCount)
+
+  await sendHost(harness, host, join.session.id, {
+    type: 'desktop.host.status',
+    sessionId: join.session.id,
+    status: 'capturing',
+    activeDisplayId: '',
+  })
+  assert.equal(host.socket.closed?.code, COMPUTER_DESKTOP_CLOSE_PROTOCOL_ERROR)
+})

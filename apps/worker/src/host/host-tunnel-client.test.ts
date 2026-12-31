@@ -186,6 +186,20 @@ test('host tunnel handshake, config, frames, lease-gated input, control_lost, an
     await waitFor(() => driver.configureCalls.length === 1, 'driver configure')
     assert.equal(driver.configureCalls[0]?.codec, 'jpeg')
 
+    sendToHost(socket, {
+      type: 'desktop.host.display.select',
+      sessionId: SESSION_ID,
+      displayId: 'display-2',
+    })
+    await waitFor(() => driver.configureCalls.length === 2, 'display switch configure')
+    assert.equal(driver.configureDisplayIds[1], 'display-2')
+    await waitFor(
+      () => events.some((event) => event.kind === 'text'
+        && event.message.type === 'desktop.host.status'
+        && event.message.activeDisplayId === 'display-2'),
+      'active display status',
+    )
+
     assert.equal(driver.emitFrame({
       codec: 'jpeg',
       keyframe: true,
@@ -219,10 +233,15 @@ test('host tunnel handshake, config, frames, lease-gated input, control_lost, an
       leaseId: 'lease-1',
       epoch: 1,
       seq: 1,
-      event: { kind: 'pointer.move', x: 0.25, y: 0.5 },
+      event: { kind: 'pointer.move', x: 0.25, y: 0.5, displayId: 'display-2' },
     })
     await waitFor(() => driver.injectedEvents.length === 1, 'input injection')
-    assert.deepEqual(driver.injectedEvents[0], { kind: 'pointer.move', x: 0.25, y: 0.5 })
+    assert.deepEqual(driver.injectedEvents[0], {
+      kind: 'pointer.move',
+      x: 0.25,
+      y: 0.5,
+      displayId: 'display-2',
+    })
 
     sendToHost(socket, {
       type: 'desktop.host.input',

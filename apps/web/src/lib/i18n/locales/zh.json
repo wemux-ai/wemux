@@ -210,7 +210,7 @@
       "mobile": {
         "controls": "移动端控制",
         "trackpad": "触控板",
-        "trackpadReady": "拖动移动指针，轻点左键",
+        "trackpadReady": "单指移动，轻点左键；双指滑动滚动",
         "trackpadDisabled": "请求控制后可操作",
         "leftClick": "左键",
         "rightClick": "右键",
@@ -220,7 +220,14 @@
         "enter": "回车",
         "textLabel": "发送文本到远端",
         "textPlaceholder": "输入文本",
-        "sendText": "发送"
+        "sendText": "发送",
+        "dragMode": "拖动",
+        "trackpadDragMode": "拖动模式：按住移动进行拖拽，松手释放",
+        "arrows": "方向键",
+        "arrowUp": "上方向键",
+        "arrowDown": "下方向键",
+        "arrowLeft": "左方向键",
+        "arrowRight": "右方向键"
       },
       "bindingsTitle": "BOT ↔ 电脑",
       "overlay": {
@@ -231,6 +238,13 @@
         "watching": "你正在观看 · 可随时接管",
         "approve": "同意",
         "reject": "拒绝"
+      },
+      "display": {
+        "label": "显示器",
+        "option": "显示器 {{index}}（{{width}}×{{height}}）",
+        "primary": "主屏",
+        "invalid": "该显示器不可用。",
+        "hostUnavailable": "主机未连接，无法切换显示器。"
       }
     },
     "host": {
@@ -282,7 +296,8 @@
         "stopping": "停止中…",
         "unpair": "解绑本机",
         "unpairing": "解绑中…",
-        "openSystemSettings": "打开系统设置"
+        "openSystemSettings": "打开系统设置",
+        "resumeSharing": "重新开启本机共享"
       },
       "errors": {
         "enrollFailed": "注册本机失败。",
@@ -291,7 +306,9 @@
         "approvalCodeMissing": "没有可用的批准码或电脑信息。",
         "emergencyStopFailed": "紧急停止失败。",
         "unpairFailed": "解绑本机失败。",
-        "openSettingsFailed": "无法打开系统设置。"
+        "openSettingsFailed": "无法打开系统设置。",
+        "refreshPermissionsFailed": "刷新授权状态失败。",
+        "promptPermissionFailed": "无法触发系统授权请求。"
       },
       "notices": {
         "enrolled": "本机已注册，请在下方输入批准码完成批准。",
@@ -299,10 +316,26 @@
         "rotated": "已刷新本机批准码。",
         "approved": "已批准本机。",
         "emergencyStopped": "已紧急停止本机共享。",
-        "unpaired": "已解绑本机。"
+        "unpaired": "已解绑本机。",
+        "permissionsRefreshed": "已重新检测授权状态。"
       },
       "unpairConfirmTitle": "解绑这台电脑？",
-      "unpairConfirmDescription": "解绑会清除本机配对凭证并撤销控制面登记，本机将停止共享，重新使用需要再次注册。"
+      "unpairConfirmDescription": "解绑会清除本机配对凭证并撤销控制面登记，本机将停止共享，重新使用需要再次注册。",
+      "emergencyStoppedRecovery": "如需恢复远程控制，请在此处或托盘菜单重新开启本机共享。",
+      "emergencyShortcut": "紧急停止快捷键：{{shortcut}}（Wemux 运行期间生效）。",
+      "emergencyShortcutUnavailable": "也可以在托盘菜单中紧急停止本机共享。",
+      "permissionGuide": {
+        "title": "macOS 权限引导",
+        "description": "需要为原生组件授予以下两项权限，其他设备才能查看和操作这台 Mac。",
+        "refresh": "重新检测授权",
+        "stepDone": "已就绪。如果仍无法远程控制，请完全退出并重新打开 Wemux。",
+        "screenStep": "允许「屏幕录制」，让控制端可以看到这台 Mac 的画面。",
+        "accessibilityStep": "允许「辅助功能」，让控制端的鼠标和键盘输入生效。",
+        "request": "请求授权",
+        "requesting": "请求中…",
+        "restartHint": "完成授权后如果状态没有更新，请完全退出并重新打开 Wemux（或重启本机 Worker）。macOS 可能需要重启后采集和输入才会生效。",
+        "reauthorizationNotice": "升级或重新安装 Wemux 后，macOS 可能要求重新授予「屏幕录制」和「辅助功能」权限。"
+      }
     },
     "bindings": {
       "title": "已绑定 BOT",

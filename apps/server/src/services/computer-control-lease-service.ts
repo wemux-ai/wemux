@@ -400,12 +400,16 @@ export const translateDesktopInputEvent = (raw: unknown): DesktopInputEvent | nu
     ) {
       return null
     }
+    if (raw.displayId !== undefined && !isNonEmptyTrimmedString(raw.displayId, 128)) {
+      return null
+    }
     return {
       kind: 'pointer.button',
       x: raw.x,
       y: raw.y,
       button: raw.button,
       action: raw.action,
+      ...(typeof raw.displayId === 'string' ? { displayId: raw.displayId.trim() } : {}),
     }
   }
 
@@ -418,12 +422,16 @@ export const translateDesktopInputEvent = (raw: unknown): DesktopInputEvent | nu
     ) {
       return null
     }
+    if (raw.displayId !== undefined && !isNonEmptyTrimmedString(raw.displayId, 128)) {
+      return null
+    }
     return {
       kind: 'pointer.wheel',
       x: raw.x,
       y: raw.y,
       deltaX: raw.deltaX,
       deltaY: raw.deltaY,
+      ...(typeof raw.displayId === 'string' ? { displayId: raw.displayId.trim() } : {}),
     }
   }
 

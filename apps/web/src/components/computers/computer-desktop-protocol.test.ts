@@ -4,6 +4,7 @@ import type { LeaseStateDto } from '@shared/types'
 import {
   applyControlLostToLease,
   buildDesktopInputClientMessage,
+  buildDisplaySelectMessage,
   buildLeaseHeartbeatMessage,
   buildLeaseRequestMessage,
   buildViewerCapabilities,
@@ -24,6 +25,7 @@ import {
   resolveViewerClientKind,
   sanitizeDesktopTextEvent,
   selectPreferredCodec,
+  withActiveDisplayId,
 } from './computer-desktop-protocol'
 
 const viewerId = 'viewer-1'
@@ -218,4 +220,29 @@ test('terminal viewer error codes stop reconnect loops', () => {
   assert.equal(isTerminalViewerErrorCode('rate_limited'), true)
   assert.equal(isTerminalViewerErrorCode('host_unavailable'), false)
   assert.equal(isTerminalViewerErrorCode(undefined), false)
+})
+
+test('builds display selection messages and attaches active display to pointer events', () => {
+  assert.deepEqual(buildDisplaySelectMessage(' display-2 '), {
+    type: 'desktop.display.select',
+    displayId: 'display-2',
+  })
+  assert.equal(buildDisplaySelectMessage('   '), null)
+  assert.equal(buildDisplaySelectMessage('x'.repeat(129)), null)
+  assert.deepEqual(
+    withActiveDisplayId({ kind: 'pointer.move', x: 0.25, y: 0.5 }, 'display-2'),
+    { kind: 'pointer.move', x: 0.25, y: 0.5, displayId: 'display-2' },
+  )
+  assert.deepEqual(
+    withActiveDisplayId({ kind: 'pointer.button', x: 0.25, y: 0.5, button: 'left', action: 'down' }, 'display-2'),
+    { kind: 'pointer.button', x: 0.25, y: 0.5, button: 'left', action: 'down', displayId: 'display-2' },
+  )
+  assert.deepEqual(
+    withActiveDisplayId({ kind: 'pointer.wheel', x: 0.25, y: 0.5, deltaX: 1, deltaY: 2, displayId: 'display-1' }, 'display-2'),
+    { kind: 'pointer.wheel', x: 0.25, y: 0.5, deltaX: 1, deltaY: 2, displayId: 'display-1' },
+  )
+  assert.deepEqual(
+    withActiveDisplayId({ kind: 'key.down', code: 'KeyA' }, 'display-2'),
+    { kind: 'key.down', code: 'KeyA' },
+  )
 })

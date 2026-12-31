@@ -34,6 +34,11 @@ export interface NativeComputerHostApprovalCode {
 
 export type NativeComputerHostPermissionTarget = 'screenRecording' | 'accessibility'
 
+export interface NativeComputerHostEmergencyShortcut {
+  shortcut: string
+  label: string
+}
+
 type NativeComputerHostBridge = {
   status?: () => Promise<unknown>
   enable?: () => Promise<unknown>
@@ -41,6 +46,9 @@ type NativeComputerHostBridge = {
   rotateApprovalCode?: () => Promise<unknown>
   unpair?: () => Promise<unknown>
   openPermissionSettings?: (target: string) => Promise<unknown>
+  refreshPermissions?: () => Promise<unknown>
+  promptPermission?: (target: string) => Promise<unknown>
+  getEmergencyShortcut?: () => Promise<unknown>
   stop?: () => Promise<unknown>
   emergencyStop?: () => Promise<unknown>
   enroll?: (payload: ComputerHostEnrollLocalRequest) => Promise<unknown>
@@ -425,6 +433,25 @@ export const openComputerHostPermissionSettingsNative = (target: NativeComputerH
     { target },
     (host) => host.openPermissionSettings?.(target),
   )
+
+export const refreshComputerHostPermissionsNative = () => invokeNativeComputerHost<WorkerHostStatusResponse>(
+  'computer_host_refresh_permissions',
+  undefined,
+  (host) => host.refreshPermissions?.(),
+)
+
+export const promptComputerHostPermissionNative = (target: NativeComputerHostPermissionTarget) =>
+  invokeNativeComputerHost<WorkerHostStatusResponse>(
+    'computer_host_prompt_permission',
+    { target },
+    (host) => host.promptPermission?.(target),
+  )
+
+export const getComputerHostEmergencyShortcutNative = () => invokeNativeComputerHost<NativeComputerHostEmergencyShortcut>(
+  'computer_host_emergency_shortcut',
+  undefined,
+  (host) => host.getEmergencyShortcut?.(),
+)
 
 export const stopComputerHostNative = () => invokeNativeComputerHost<{
   ok?: boolean

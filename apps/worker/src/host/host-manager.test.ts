@@ -140,6 +140,13 @@ test('approval updates, rotation, emergency stop, and local opt-in state mirror 
     assert.ok(config.hostComputer?.emergencyStoppedAt)
     assert.equal(isHostReportingActive(config), false)
 
+    enableHostLocally()
+    updateWorkerRuntimeState({ config: loadWorkerConfig() })
+    config = loadWorkerConfig()
+    assert.equal(config.hostComputer?.enabled, true)
+    assert.equal(config.hostComputer?.emergencyStoppedAt, undefined)
+    assert.equal(isHostReportingActive(config), true)
+
     applyHostApprovalUpdated('revoked')
     updateWorkerRuntimeState({ config: loadWorkerConfig() })
     config = loadWorkerConfig()

@@ -33,7 +33,10 @@ import {
   clearHostStateLocally,
   emergencyStopHostLocally,
   enableHostLocally,
+  getActiveHostRemoteControlHolder,
+  promptHostPermissionFromRuntime,
   refreshHostCapabilitiesFromRuntime,
+  refreshHostPermissionsFromRuntime,
   stopHostRuntime,
 } from '../host/host-manager'
 import {
@@ -48,15 +51,27 @@ export { isLoopbackLocalRequest } from './write-auth'
 const attachHostControlState = (status: WorkerHostStatusResponse): WorkerHostStatusResponse => {
   const controller = getActiveHostComputerController(loadWorkerConfig())
   const lease = controller?.leaseGuard.getState()
-  if (!lease) {
+  if (lease) {
+    return {
+      ...status,
+      control: {
+        status: lease.status,
+        ...(lease.holderActorType ? { holderActorType: lease.holderActorType } : {}),
+        ...(lease.holderActorId ? { holderActorId: lease.holderActorId } : {}),
+      },
+    }
+  }
+  const remoteHolder = getActiveHostRemoteControlHolder()
+  if (!status.remoteControlActive || !remoteHolder) {
     return status
   }
   return {
     ...status,
     control: {
-      status: lease.status,
-      ...(lease.holderActorType ? { holderActorType: lease.holderActorType } : {}),
-      ...(lease.holderActorId ? { holderActorId: lease.holderActorId } : {}),
+      status: 'controlled',
+      holderActorType: remoteHolder.kind === 'agent' ? 'bot' : 'human',
+      holderActorId: remoteHolder.id,
+      ...(remoteHolder.name ? { holderName: remoteHolder.name } : {}),
     },
   }
 }
@@ -250,6 +265,34 @@ export const handleHostLocalApiRequest = async (params: {
     } catch {
       // Local opt-in still succeeds; the host status reports fail-closed capabilities.
     }
+    const latest = loadWorkerConfig()
+    updateWorkerRuntimeState({ config: latest })
+    sendJson(response, 200, attachHostControlState(buildHostStatus(latest)))
+    return true
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/host/permissions/refresh') {
+    await refreshHostPermissionsFromRuntime().catch(() => undefined)
+    const latest = loadWorkerConfig()
+    updateWorkerRuntimeState({ config: latest })
+    sendJson(response, 200, attachHostControlState(buildHostStatus(latest)))
+    return true
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/host/permissions/prompt') {
+    let payload: { target?: unknown }
+    try {
+      payload = await readJsonBody<{ target?: unknown }>(request)
+    } catch {
+      sendJson(response, 400, { message: 'invalid json body' })
+      return true
+    }
+    const target = payload.target
+    if (target !== 'screenRecording' && target !== 'accessibility') {
+      sendJson(response, 400, { message: 'permission target must be screenRecording or accessibility' })
+      return true
+    }
+    await promptHostPermissionFromRuntime(target).catch(() => undefined)
     const latest = loadWorkerConfig()
     updateWorkerRuntimeState({ config: latest })
     sendJson(response, 200, attachHostControlState(buildHostStatus(latest)))

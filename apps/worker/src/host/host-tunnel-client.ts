@@ -133,6 +133,7 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
   let socket: HostTunnelSocket | null = null
   let helloAccepted = false
   let capturing = false
+  let selectedDisplayId: string | undefined
   let captureStarting = false
   let closedManually = false
   let terminalFailure = false
@@ -222,6 +223,7 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
       status: input.status,
       ...(permissions ? { permissions } : {}),
       ...(displays && displays.length > 0 ? { displays } : {}),
+      ...(selectedDisplayId ? { activeDisplayId: selectedDisplayId } : {}),
       ...(input.error ? { error: input.error } : {}),
     })
   }
@@ -229,6 +231,9 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
   const handleDriverStatus = (event: HostDriverStatusEvent) => {
     if (event.status === 'capturing') {
       capturing = true
+      if (event.activeDisplayId) {
+        selectedDisplayId = event.activeDisplayId
+      }
       void emitHostStatus({ status: 'capturing' })
       return
     }
@@ -291,7 +296,7 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
       await options.driver.startCapture({
         onFrame: sendMediaFrame,
         onStatus: handleDriverStatus,
-      }, { ...config })
+      }, { ...config }, selectedDisplayId ? { displayId: selectedDisplayId } : undefined)
       capturing = true
       await emitHostStatus({ status: 'capturing' })
     } catch (error) {
@@ -390,7 +395,7 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
           return
         }
         try {
-          await options.driver.configure({ ...config })
+          await options.driver.configure({ ...config }, selectedDisplayId ? { displayId: selectedDisplayId } : undefined)
           await emitHostStatus({ status: 'capturing' })
         } catch (error) {
           const code = errorMessageCode(error)
@@ -440,7 +445,37 @@ export const createHostTunnelClient = (options: HostTunnelClientOptions) => {
           status: capturing ? 'capturing' : 'stopped',
           ...(permissions ? { permissions } : {}),
           ...(latestCapabilities.screen.displays.length > 0 ? { displays: latestCapabilities.screen.displays } : {}),
+          ...(selectedDisplayId ? { activeDisplayId: selectedDisplayId } : {}),
         })
+        return
+      }
+      case 'desktop.host.display.select': {
+        if (message.sessionId !== options.sessionId) {
+          return
+        }
+        const displayId = typeof message.displayId === 'string' ? message.displayId.trim() : ''
+        if (!displayId) {
+          return
+        }
+        selectedDisplayId = displayId
+        if (!helloAccepted) {
+          return
+        }
+        if (!capturing) {
+          await ensureCaptureStarted()
+          return
+        }
+        try {
+          await options.driver.configure({ ...config }, { displayId })
+          await emitHostStatus({ status: 'capturing' })
+        } catch (error) {
+          const code = errorMessageCode(error)
+          await emitHostStatus({
+            status: 'error',
+            error: { code: 'capture_display_switch_failed', message: code },
+          })
+          setStatus('error', code)
+        }
         return
       }
       case 'desktop.host.ping': {

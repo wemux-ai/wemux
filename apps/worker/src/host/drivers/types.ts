@@ -49,6 +49,8 @@ export interface HostWindowAXActResponse {
   after: { elements: ComputerWindowAXElement[] }
 }
 
+export type HostPermissionName = 'screenRecording' | 'accessibility'
+
 export interface HostPermissionSnapshot {
   screenRecording: ComputerPermissionState
   accessibility: ComputerPermissionState
@@ -68,6 +70,7 @@ export interface HostDriverStatusEvent {
   status: 'capturing' | 'stopped' | 'error'
   permissions?: HostPermissionSnapshot
   displays?: ComputerDisplayInfo[]
+  activeDisplayId?: string
   error?: { code: string; message: string }
 }
 
@@ -92,10 +95,16 @@ export interface HostDriver {
   getDetail?(): string | undefined
   getCapabilities(params: { hostVersion: string }): Promise<ComputerHostCapabilities>
   probePermissions(): Promise<HostPermissionSnapshot>
+  /** Optional OS authorization prompt (for example macOS screen recording / accessibility). Never grants silently. */
+  promptPermission?(permission: HostPermissionName): Promise<HostPermissionSnapshot>
   listWindows(options?: { includeOffscreen?: boolean }): Promise<ComputerWindowInfo[]>
   getActiveWindow(): Promise<ComputerWindowInfo | null>
-  startCapture(params: HostDriverCaptureCallbacks, config: DesktopSessionConfig): Promise<void>
-  configure(config: DesktopSessionConfig): Promise<void>
+  startCapture(
+    params: HostDriverCaptureCallbacks,
+    config: DesktopSessionConfig,
+    options?: { displayId?: string },
+  ): Promise<void>
+  configure(config: DesktopSessionConfig, options?: { displayId?: string }): Promise<void>
   stopCapture(): Promise<void>
   injectInput(event: DesktopInputEvent): Promise<HostDriverInjectResult>
   releaseAllInput(): Promise<void>

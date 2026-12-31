@@ -27,6 +27,7 @@ import type {
   HostDriver,
   HostDriverCaptureCallbacks,
   HostDriverInjectResult,
+  HostPermissionName,
   HostPermissionSnapshot,
   HostWindowAXActRequest,
   HostWindowAXActResponse,
@@ -297,6 +298,7 @@ export class DarwinSidecarDriver implements HostDriver {
     screenRecording: 'unknown',
     accessibility: 'unknown',
   }
+  private selectedDisplayId: string | undefined
   private capturing = false
 
   constructor(options: DarwinSidecarDriverOptions = {}) {
@@ -429,6 +431,7 @@ export class DarwinSidecarDriver implements HostDriver {
         ? normalizeHostPermissionSnapshot(event.permissions as Partial<HostPermissionSnapshot>)
         : undefined
       const displays = event.displays ? normalizeDisplays(event.displays) : undefined
+      const activeDisplayId = normalizeOptionalText(event.displayId)
       const error = event.error && typeof event.error === 'object'
         ? event.error as { code?: unknown; message?: unknown }
         : undefined
@@ -438,6 +441,9 @@ export class DarwinSidecarDriver implements HostDriver {
       if (displays) {
         this.cachedDisplays = displays
       }
+      if (activeDisplayId) {
+        this.selectedDisplayId = activeDisplayId
+      }
       if (status !== 'capturing') {
         this.capturing = false
       }
@@ -445,6 +451,7 @@ export class DarwinSidecarDriver implements HostDriver {
         status,
         ...(permissions ? { permissions } : {}),
         ...(displays ? { displays } : {}),
+        ...(activeDisplayId ? { activeDisplayId } : {}),
         ...(status === 'error'
           ? {
               error: {
@@ -650,6 +657,27 @@ export class DarwinSidecarDriver implements HostDriver {
     }
   }
 
+  async promptPermission(permission: HostPermissionName): Promise<HostPermissionSnapshot> {
+    if (!this.isAvailable()) {
+      return { screenRecording: 'unknown', accessibility: 'unknown' }
+    }
+    const commandType = permission === 'screenRecording' ? 'promptScreenRecording' : 'promptAccessibility'
+    try {
+      const response = await this.request<SidecarResponse & Record<string, unknown>>(
+        { type: commandType },
+        Math.max(10_000, this.timeoutMs()),
+      )
+      this.cachedPermissions = normalizeHostPermissionSnapshot(response as Partial<HostPermissionSnapshot>)
+      return { ...this.cachedPermissions }
+    } catch (error) {
+      this.log('sidecar permission prompt failed', {
+        permission,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return this.probePermissions()
+    }
+  }
+
   async listWindows(options: { includeOffscreen?: boolean } = {}): Promise<ComputerWindowInfo[]> {
     if (!this.isAvailable()) {
       return []
@@ -759,22 +787,40 @@ export class DarwinSidecarDriver implements HostDriver {
     }
   }
 
-  async startCapture(callbacks: HostDriverCaptureCallbacks, config: DesktopSessionConfig) {
+  async startCapture(
+    callbacks: HostDriverCaptureCallbacks,
+    config: DesktopSessionConfig,
+    options?: { displayId?: string },
+  ) {
     if (!this.isAvailable()) {
       throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     this.callbacks = callbacks
     this.currentConfig = { ...config }
-    await this.request({ type: 'startCapture', config: this.serializeConfig(config) }, 8_000)
+    if (options?.displayId) {
+      this.selectedDisplayId = options.displayId
+    }
+    await this.request({
+      type: 'startCapture',
+      config: this.serializeConfig(config),
+      ...(this.selectedDisplayId ? { displayId: this.selectedDisplayId } : {}),
+    }, 8_000)
     this.capturing = true
   }
 
-  async configure(config: DesktopSessionConfig) {
+  async configure(config: DesktopSessionConfig, options?: { displayId?: string }) {
     if (!this.isAvailable()) {
       throw sidecarError('sidecar_unavailable', this.getDetail() ?? HOST_DARWIN_SIDECAR_MISSING_DETAIL)
     }
     this.currentConfig = { ...config }
-    await this.request({ type: 'configure', config: this.serializeConfig(config) })
+    if (options?.displayId) {
+      this.selectedDisplayId = options.displayId
+    }
+    await this.request({
+      type: 'configure',
+      config: this.serializeConfig(config),
+      ...(this.selectedDisplayId ? { displayId: this.selectedDisplayId } : {}),
+    })
   }
 
   async stopCapture() {
@@ -814,6 +860,7 @@ export class DarwinSidecarDriver implements HostDriver {
           y: event.y,
           button: event.button,
           action: event.action,
+          ...(event.displayId ? { displayId: event.displayId } : {}),
         },
       }
     }
@@ -826,6 +873,7 @@ export class DarwinSidecarDriver implements HostDriver {
           y: event.y,
           deltaX: event.deltaX,
           deltaY: event.deltaY,
+          ...(event.displayId ? { displayId: event.displayId } : {}),
         },
       }
     }

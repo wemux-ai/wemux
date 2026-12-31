@@ -86,6 +86,7 @@ type HostConnection = {
     status: 'capturing' | 'stopped' | 'error'
     permissions?: unknown
     displays?: unknown
+    activeDisplayId?: string
     error?: { code: string; message: string }
   }
   lastPongAt?: string
@@ -417,6 +418,7 @@ export const createComputerDesktopRelayService = (
       viewer.status === 'connecting' || viewer.status === 'connected'
     ))
     const hostCapabilities = hostConnection?.capabilities ?? computer?.hostCapabilities
+    const activeDisplayId = hostConnection?.lastStatus?.activeDisplayId
     return {
       type: 'desktop.session.state',
       sessionId: session.id,
@@ -434,6 +436,7 @@ export const createComputerDesktopRelayService = (
       })),
       lease,
       ...(hostCapabilities ? { hostCapabilities } : {}),
+      ...(activeDisplayId ? { activeDisplayId } : {}),
       ...(session.closeReason ? { closeReason: session.closeReason } : {}),
       ...(options.error ? { error: options.error } : {}),
     }
@@ -1024,6 +1027,40 @@ export const createComputerDesktopRelayService = (
     } satisfies ControlPlaneToHostMessage)
   }
 
+  const handleViewerDisplaySelect = async (
+    connection: ViewerConnection,
+    frame: Record<string, unknown>,
+  ) => {
+    if (!isNonEmptyString(frame.displayId, 128)) {
+      closeSocket(connection.socket, COMPUTER_DESKTOP_CLOSE_PROTOCOL_ERROR, 'invalid display selection')
+      return
+    }
+    const displayId = frame.displayId.trim()
+    const hostConnection = activeHostConnectionBySession.get(connection.sessionId)
+    if (!hostConnection || !hostConnection.helloReceived || !isSocketOpen(hostConnection.socket)) {
+      sendJson(connection.socket, {
+        type: 'desktop.display.rejected',
+        displayId,
+        reason: 'host_unavailable',
+      } satisfies ViewerServerMessage)
+      return
+    }
+    const displays = hostConnection.capabilities?.screen.displays ?? []
+    if (displays.length > 0 && !displays.some((display) => display.id === displayId)) {
+      sendJson(connection.socket, {
+        type: 'desktop.display.rejected',
+        displayId,
+        reason: 'invalid_display',
+      } satisfies ViewerServerMessage)
+      return
+    }
+    sendJson(hostConnection.socket, {
+      type: 'desktop.host.display.select',
+      sessionId: connection.sessionId,
+      displayId,
+    } satisfies ControlPlaneToHostMessage)
+  }
+
   const handleHostHello = async (connection: HostConnection, frame: Record<string, unknown>) => {
     type HostHelloAckReason = NonNullable<
       Extract<ControlPlaneToHostMessage, { type: 'desktop.host.hello.ack' }>['reason']
@@ -1221,6 +1258,7 @@ export const createComputerDesktopRelayService = (
       if (
         frame.sessionId !== connection.sessionId
         || (frame.status !== 'capturing' && frame.status !== 'stopped' && frame.status !== 'error')
+        || (frame.activeDisplayId !== undefined && !isNonEmptyString(frame.activeDisplayId, 128))
       ) {
         closeSocket(connection.socket, COMPUTER_DESKTOP_CLOSE_PROTOCOL_ERROR, 'invalid host status')
         return
@@ -1235,6 +1273,7 @@ export const createComputerDesktopRelayService = (
         status: frame.status,
         permissions: frame.permissions,
         displays: frame.displays,
+        ...(typeof frame.activeDisplayId === 'string' ? { activeDisplayId: frame.activeDisplayId.trim() } : {}),
         error,
       }
       await broadcastSessionState(
@@ -1413,6 +1452,10 @@ export const createComputerDesktopRelayService = (
       }
       if (frame.type === 'desktop.input.event') {
         await handleViewerInput(connection, frame)
+        return
+      }
+      if (frame.type === 'desktop.display.select') {
+        await handleViewerDisplaySelect(connection, frame)
         return
       }
       closeSocket(connection.socket, COMPUTER_DESKTOP_CLOSE_PROTOCOL_ERROR, 'unknown viewer message')

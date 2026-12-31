@@ -135,6 +135,27 @@ test('host IPC handler extracts approval code, enrolls, unpairs, and opens permi
 
   const badPermission = await handler('computer_host_open_permission_settings', { target: 'camera' })
   assert.equal(badPermission.ok, false)
+
+  const shortcut = await handler('computer_host_emergency_shortcut')
+  assert.deepEqual(shortcut, {
+    ok: true,
+    data: { shortcut: 'CommandOrControl+Alt+Shift+Escape', label: '⌘⌥⇧Esc' },
+  })
+
+  const invalidPrompt = await handler('computer_host_prompt_permission', { target: 'camera' })
+  assert.equal(invalidPrompt.ok, false)
+
+  const prompt = await handler('computer_host_prompt_permission', { target: 'accessibility' })
+  assert.equal(prompt.ok, true)
+  assert.equal(calls.at(-1)?.url, 'http://127.0.0.1:48121/api/host/permissions/prompt')
+  assert.equal(calls.at(-1)?.method, 'POST')
+  assert.deepEqual(calls.at(-1)?.body, { target: 'accessibility' })
+
+  const refresh = await handler('computer_host_refresh_permissions')
+  assert.equal(refresh.ok, true)
+  assert.equal(calls.at(-1)?.url, 'http://127.0.0.1:48121/api/host/permissions/refresh')
+  assert.equal(calls.at(-1)?.method, 'POST')
+  assert.deepEqual(calls.at(-1)?.body, {})
 })
 
 test('worker host API requests validate paths, surface HTTP errors, and map network failures', async () => {
@@ -175,6 +196,19 @@ test('remote-control state parser accepts optional planned fields and tolerates 
     active: true,
     controlActive: true,
     holderActorType: 'bot',
+  })
+  assert.deepEqual(parseHostRemoteControlState({
+    control: {
+      status: 'controlled',
+      holderActorType: 'human',
+      holderActorId: 'user-a',
+      holderName: ' MacBook Pro ',
+    },
+  }), {
+    active: true,
+    controlActive: true,
+    holderActorType: 'human',
+    holderName: 'MacBook Pro',
   })
   assert.deepEqual(parseHostRemoteControlState({ control: { status: 'yielded' } }), { active: false })
 })
