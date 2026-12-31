@@ -137,6 +137,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const [timelineEntries, setTimelineEntries] = useState<ChatTimelineEntry[]>([])
   const hydratedMainChatSessionIdRef = useRef<string | null>(null)
   const [isStreaming, setIsStreaming] = useState(false)
+  const [isRemoteStreaming, setIsRemoteStreaming] = useState(false)
   const [streamStatus, setStreamStatus] = useState(text(language, '等待输入', 'Waiting for input'))
   const [executorUnavailableNotice, setExecutorUnavailableNotice] = useState('')
   const [executors, setExecutors] = useState<ExecutorRecord[]>([])
@@ -761,29 +762,38 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
         return
       }
 
-      // 本地流式中：SSE 已驱动增量，WS 增量跳过避免重复。
-      if (isStreamingRef.current) {
-        return
-      }
-
       if (event.type === 'message_saved') {
+        setIsRemoteStreaming(false)
+        if (isStreamingRef.current) {
+          return
+        }
         const sessionId = activeSession?.id
         if (sessionId) {
+          markSessionActivity(sessionId, 'completed')
           void loadMainChatSessionHistory(sessionId, { silent: true })
         }
         return
       }
 
+      // 本地流式中：SSE 已驱动增量，WS 增量跳过避免重复。
+      if (isStreamingRef.current) {
+        return
+      }
+
       // 其它标签 / 刷新后重放的流式增量：驱动本地 timeline（跨标签增量渲染）。
       if (event.type === 'status') {
+        const nextStep = String(event.payload.currentStep ?? event.payload.content ?? '')
+        setIsRemoteStreaming(true)
+        setStreamStatus(nextStep)
         appendStatusEntry(
           event.payload.status as AgentRunningStatus | undefined ?? 'thinking',
-          String(event.payload.currentStep ?? event.payload.content ?? ''),
+          nextStep,
         )
         return
       }
 
       if (event.type === 'reasoning') {
+        setIsRemoteStreaming(true)
         upsertThinkingEntry(
           String(event.payload.partId ?? ''),
           String(event.payload.content ?? ''),
@@ -792,11 +802,13 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       }
 
       if (event.type === 'tool' && event.payload.toolCall) {
+        setIsRemoteStreaming(true)
         upsertToolEntry(event.payload.toolCall as ToolCall)
         return
       }
 
       if (event.type === 'delta') {
+        setIsRemoteStreaming(true)
         if (!streamingAssistantIdRef.current) {
           streamingAssistantIdRef.current = crypto.randomUUID()
           streamingAssistantSegmentIndexRef.current = 0
@@ -822,6 +834,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     // 重连后服务端重放缓冲区已过期（resumed: false）：断线期间的增量事件已经丢失，
     // 主动做一次 HTTP 冷加载兜底，避免 UI 静默漏掉这段时间的更新。
     onNeedsRefresh: useCallback(() => {
+      setIsRemoteStreaming(false)
       if (isStreamingRef.current) {
         return
       }
@@ -870,6 +883,10 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     timelineEntries,
     visibleTranscriptTurns.length,
   ])
+
+  useEffect(() => {
+    setIsRemoteStreaming(false)
+  }, [activeSession?.id])
 
   useLayoutEffect(() => {
     if (!activeSession?.id) {
@@ -937,8 +954,9 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
   const visibleSelectedModel = resolveMatchingAgentExecutionModelOptionId(activeSessionAgentType, modelOptions, selectedModel)
   const visibleDefaultModel = resolveMatchingAgentExecutionModelOptionId(activeSessionAgentType, modelOptions, defaultModel) || defaultModel
   const hasUnavailableSelectedModel = Boolean(selectedModel) && !visibleSelectedModel
-  const modelDisabled = busy || isStreaming || modelLoading || modelSaving || !activeSession || !effectiveExecutorId
-  const agentDisabled = busy || isStreaming || configLoading || !activeSession
+  const isBusyStreaming = isStreaming || isRemoteStreaming
+  const modelDisabled = busy || isBusyStreaming || modelLoading || modelSaving || !activeSession || !effectiveExecutorId
+  const agentDisabled = busy || isBusyStreaming || configLoading || !activeSession
   const agentSummary = activeCustomAgent?.name || selectedChatAgent?.name || primaryAgentSummary?.name || text(language, 'Bot', 'Bot')
   const agentMeta = configLoading
     ? text(language, '保存中', 'Saving')
@@ -964,10 +982,10 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
       : text(language, '正在准备与这个 Bot 的对话…', 'Preparing this bot conversation...'))
     : ''
   const hasPendingImages = images.length > 0
-  const sendDisabled = isStreaming ? false : busy || isUploading || (!chatInput.trim() && !hasPendingImages)
+  const sendDisabled = isBusyStreaming ? false : busy || isUploading || (!chatInput.trim() && !hasPendingImages)
   const showQuickPrompts = Boolean(
     activeSession
-    && !isStreaming
+    && !isBusyStreaming
     && messages.length === 1
     && timelineEntries.length === 0
     && messages[0]?.role === 'assistant',
@@ -1123,7 +1141,8 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     hydratedMessages,
     images,
     insertSkillMention,
-    isStreaming,
+    isStreaming: isBusyStreaming,
+    isRemoteStreaming,
     isUploading,
     isResolvingSessionSelection,
     isDesktopClient,
@@ -1174,6 +1193,7 @@ export function useChatRouteState({ language }: UseChatRouteStateParams) {
     setDefaultModel,
     setExecutors,
     setImages,
+    setIsRemoteStreaming,
     setIsStreaming,
     setIsUploading,
     setMessageQueue,

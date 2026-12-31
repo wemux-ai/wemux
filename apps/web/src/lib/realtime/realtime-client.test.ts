@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RealtimeClient, type ConversationWsEvent } from './realtime-client'
+import { RealtimeClient, extractActiveRunSnapshotEvents, type ConversationWsEvent, type MainChatWsEvent } from './realtime-client'
 
 type WsMessageEvent = { data: string }
 
@@ -222,6 +222,82 @@ test('subscribeInbox ignores empty auth and still refcounts', () => {
     unsubscribe()
     connectedEvents = []
     assert.equal(connectedEvents.length, 0)
+  } finally {
+    restoreGlobals()
+  }
+})
+
+const buildMainChatEvent = (seq: number, type: MainChatWsEvent['type'], payload: Record<string, unknown> = {}): MainChatWsEvent => ({
+  id: `main-${seq}`,
+  threadId: 'session-1',
+  seq,
+  type,
+  payload,
+  createdAt: '2026-08-13T00:00:00.000Z',
+})
+
+test('extractActiveRunSnapshotEvents replays events strictly after the last message_saved', () => {
+  const events = [
+    buildMainChatEvent(1, 'delta', { content: 'old' }),
+    buildMainChatEvent(2, 'message_saved', { status: 'complete' }),
+    buildMainChatEvent(3, 'status', { status: 'thinking' }),
+    buildMainChatEvent(4, 'delta', { content: 'new' }),
+  ]
+
+  const activeEvents = extractActiveRunSnapshotEvents(events)
+  assert.deepEqual(activeEvents.map((event) => event.seq), [3, 4])
+})
+
+test('extractActiveRunSnapshotEvents returns empty when the last event is message_saved', () => {
+  const events = [
+    buildMainChatEvent(1, 'delta', { content: 'old' }),
+    buildMainChatEvent(2, 'message_saved', { status: 'complete' }),
+  ]
+
+  assert.deepEqual(extractActiveRunSnapshotEvents(events), [])
+})
+
+test('extractActiveRunSnapshotEvents replays all buffered events when no message_saved exists', () => {
+  const events = [
+    buildMainChatEvent(1, 'status', { status: 'thinking' }),
+    buildMainChatEvent(2, 'delta', { content: 'hello' }),
+  ]
+
+  assert.deepEqual(extractActiveRunSnapshotEvents(events).map((event) => event.seq), [1, 2])
+})
+
+test('main chat snapshot updates cursor and replays only the active run events', () => {
+  installTestGlobals()
+  try {
+    const client = new RealtimeClient()
+    const received: number[] = []
+    client.subscribeMainChat('session-1', {
+      onEvent: (event) => { received.push(event.seq) },
+    })
+
+    const firstSocket = FakeWebSocket.instances[0]
+    firstSocket.onopen?.()
+    firstSocket.onmessage?.({
+      data: JSON.stringify({
+        type: 'main_chat.snapshot',
+        threadId: 'session-1',
+        events: [
+          buildMainChatEvent(1, 'delta', { content: 'persisted' }),
+          buildMainChatEvent(2, 'message_saved', { status: 'complete' }),
+          buildMainChatEvent(3, 'delta', { content: 'active' }),
+          buildMainChatEvent(4, 'status', { status: 'thinking' }),
+        ],
+        hasMoreBefore: false,
+        totalCount: 4,
+      }),
+    })
+
+    assert.deepEqual(received, [3, 4])
+
+    firstSocket.onclose?.()
+    flushTimers()
+    assert.equal(FakeWebSocket.instances.length, 2)
+    assert.match(FakeWebSocket.instances[1].url, /lastSeq=4/)
   } finally {
     restoreGlobals()
   }

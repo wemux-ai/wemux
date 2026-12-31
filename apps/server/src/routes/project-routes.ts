@@ -47,6 +47,7 @@ import { deleteProject, getWorkspaceSessionById, loadState, saveProject, savePro
 import { deactivateProjectBinding, getWorkspace, listProjectBindings, listWorkspaces, upsertProjectBinding } from '../storage/distributed-task-store'
 import { aiChatSchema, buildProjectBinding, ensureWorkspaceMember, getAuthorizedProject, getScopedState, getUserIdFromHeader, jsonError, pathSchema, publishState, taskModelSchema, withClusterState, withState } from './shared'
 import { appendMainChatDriveAttachment, appendMainChatTextMessage, clearTaskProposalFromChat, createMainChatSession, ensureMainChatState, loadMainChatModelOptions, runMainChatResponse, streamMainChatResponse, switchMainChatSession, validateMainChatModel } from './project-main-chat'
+import { createDetachedMainChatSseResponse } from './main-chat-sse'
 import { buildDriveReferenceAttachment } from './drive-routes'
 import { clearMainChatLegacyRuntimeSessionIds, resolveNewMainChatSessionDefaults } from './project-main-chat-session'
 import { cloneWithExecutorSchema, createProjectRecord, mergeProjectEnvironmentTemplateUpdate, normalizeProjectEnvironmentTemplate, normalizeRecentBaseBranches, prepareClonedProject, projectBranchesQuerySchema, projectWithExecutorSchema } from './project-route-shared'
@@ -1521,11 +1522,9 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
 
     const billingEventId = crypto.randomUUID()
 
-    const stream = new ReadableStream({
-      async start(controller) {
-        const sendEvent = (data: Record<string, unknown>) => {
-          controller.enqueue(`data: ${JSON.stringify(data)}\n\n`)
-        }
+    return createDetachedMainChatSseResponse({
+      requestSignal: c.req.raw.signal,
+      run: async (sendEvent) => {
         let completed = false
 
         sendEvent({ type: 'user', content: payload.message, clientMessageId: payload.clientMessageId })
@@ -1541,7 +1540,6 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
             preferredLocalExecutorId: payload.preferredLocalExecutorId,
-            signal: c.req.raw.signal,
             sendEvent,
           })
           completed = result.completed
@@ -1554,16 +1552,6 @@ export const registerProjectRoutes = (app: Hono, requireAuth: MiddlewareHandler)
             eventId: billingEventId,
           })
         }
-
-        controller.close()
-      },
-    })
-
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
       },
     })
   })
