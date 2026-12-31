@@ -55,7 +55,7 @@ test('managed-cloud executor with workspaceRoot uses it as terminal cwd', () => 
 test('local executor leaves cwd unset by default and remaps managed workspace paths safely', () => {
   const localExecutor = {
     workspaceRoot: '/home/user/.wemux',
-    executorSource: 'local' as const,
+    executorSource: 'customer-worker' as const,
     managedBy: 'user' as const,
     runtimeClass: 'local-worker' as const,
   }

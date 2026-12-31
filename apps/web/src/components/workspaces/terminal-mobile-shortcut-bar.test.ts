@@ -108,11 +108,12 @@ test('submitTerminalMobileShortcut paste handles empty clipboard and clipboard e
   assert.deepEqual(sent, [])
 
   const failure = new Error('permission denied')
+  const errorSent: string[] = []
   let capturedError: unknown
   const errorResult = await submitTerminalMobileShortcut({
     action: 'paste',
     sendInput: (input) => {
-      sent.push(input)
+      errorSent.push(input)
     },
     readClipboardText: async () => {
       throw failure
@@ -129,5 +130,5 @@ test('submitTerminalMobileShortcut paste handles empty clipboard and clipboard e
   assert.equal(emptyCalls, 1)
   assert.equal(errorCalls, 1)
   assert.equal(capturedError, failure)
-  assert.deepEqual(sent, [])
+  assert.deepEqual(errorSent, [])
 })

@@ -55,7 +55,7 @@ const makeWorkspace = (overrides: Partial<CollaborationWorkspace> = {}): Collabo
 })
 
 test('unified executor filtering keeps user computers and official cloud nodes', () => {
-  const userExecutor = makeExecutor({ executorId: 'user-executor', executorSource: 'local' })
+  const userExecutor = makeExecutor({ executorId: 'user-executor', executorSource: 'customer-worker' })
   const cloudExecutor = makeExecutor({
     executorId: 'managed-cloud:auto',
     executorSource: 'managed-cloud',
@@ -74,7 +74,7 @@ test('unified executor filtering keeps user computers and official cloud nodes',
 
   const cloudByLegacyManagedBy = makeExecutor({
     executorId: 'cloud-legacy',
-    executorSource: 'local',
+    executorSource: 'customer-worker',
     managedBy: 'vibemux',
   })
   assert.ok(
@@ -130,7 +130,7 @@ test('quick actions enable terminals for online user and cloud nodes and wake fo
     executor: makeExecutor({
       executorId: 'user-executor',
       status: 'online',
-      executorSource: 'local',
+      executorSource: 'customer-worker',
     }),
   })
   assert.equal(onlineUser.isManagedCloud, false)
