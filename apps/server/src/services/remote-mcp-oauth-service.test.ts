@@ -75,7 +75,6 @@ const connectViaDcr = async (params: {
   }
   const { code, state } = await fetchAuthorizationCodeFromAuthorizeUrl(start.authorizeUrl)
   const callback = await params.service.handleAuthorizationCallback({ state, code })
-  assert.equal(callback.ok, true)
   if (!callback.ok) {
     throw new Error(callback.error)
   }
@@ -264,8 +263,9 @@ test('manual client fallback starts authorization with encrypted client secret',
 
     const { code, state } = await fetchAuthorizationCodeFromAuthorizeUrl(manual.authorizeUrl)
     const callback = await service.handleAuthorizationCallback({ state, code })
-    assert.equal(callback.ok, true)
-    if (!callback.ok) return
+    if (!callback.ok) {
+      throw new Error(callback.error)
+    }
     assert.equal(callback.connection.authMode, 'oauth_manual')
     assert.equal(callback.connection.status, 'connected')
     assert.equal(mock.state.tokenRequests.at(-1)?.hasSecret, true)
