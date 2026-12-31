@@ -1,5 +1,6 @@
 import { ArrowLeft, Loader2, TerminalSquare } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { isManagedCloudExecutor } from '@shared/managed-cloud'
 import type { ExecutorRecord } from '@shared/types'
 import { setMobileBottomNavHidden, setMobileSiteHeaderHidden } from '../../lib/mobile-bottom-nav'
 import { useTranslation } from '../../lib/i18n/react'
@@ -73,6 +74,7 @@ export function ExecutionExecutorTerminalPage({
             cwd={executor.workspaceRoot}
             executorId={executor.executorId}
             executorName={executor.name}
+            isManagedCloud={isManagedCloudExecutor(executor)}
             isMobile
             maximized={terminalMaximized}
             panelKey={`execution-mobile:${executor.executorId}`}

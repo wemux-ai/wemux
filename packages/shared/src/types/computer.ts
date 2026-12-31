@@ -405,6 +405,7 @@ export type ComputerEventWsServerMessage =
 
 export interface ComputerDto {
   id: string
+  executorId?: string
   ownerUserId: string
   name: string
   platform: string

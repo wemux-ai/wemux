@@ -38,6 +38,7 @@ import { buildExecutorLocalAccessPlan } from '../services/executor-local-access-
 import { resolveTerminalAccessRoute } from '../services/executor-mesh-route-service'
 import { resolveWorkspaceRuntimeEnvironment } from '../services/runtime-environment-service'
 import { remapManagedWorkspaceProjectPath } from '../services/workspace-repo-path'
+import { resolveExecutorTerminalCwd } from '../services/executor-terminal-cwd'
 import { probeExecutorPreviewIngress } from '../services/preview-public-proxy'
 import { getWorkspace } from '../storage/distributed-task-store'
 import { getCommercialGate } from '../services/gate/commercial-gate'
@@ -1132,7 +1133,7 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
     }
 
     const payload = executorTerminalSchema.parse(await c.req.json())
-    const cwd = remapManagedWorkspaceProjectPath(executor.workspaceRoot, payload.cwd?.trim())
+    const cwd = resolveExecutorTerminalCwd(executor, payload.cwd?.trim())
 
     try {
       const result = await executorWsService.requestTerminalCommand(executorId, payload.command, cwd, {
@@ -1210,7 +1211,7 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
         scope: payload.scope,
         workspaceId: payload.workspaceId,
         title: payload.title,
-        cwd: remapManagedWorkspaceProjectPath(executor.workspaceRoot, payload.cwd),
+        cwd: resolveExecutorTerminalCwd(executor, payload.cwd),
         ownerUserId: userId,
         runtimeEnvironment,
       })
@@ -1279,7 +1280,7 @@ export const registerExecutorControlPlaneRoutes = (app: Hono, requireAuth: Middl
         terminalId: payload.terminalId,
         scope: payload.scope,
         workspaceId: payload.workspaceId,
-        cwd: remapManagedWorkspaceProjectPath(executor.workspaceRoot, payload.cwd),
+        cwd: resolveExecutorTerminalCwd(executor, payload.cwd),
       })
       if (
         result.ok

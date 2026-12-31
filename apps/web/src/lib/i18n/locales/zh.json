@@ -92,6 +92,7 @@
       "reject": "拒绝",
       "revoke": "撤销并解绑",
       "openConsole": "打开控制台",
+      "openTerminal": "远程终端",
       "approving": "批准中…",
       "working": "处理中…",
       "enableAgentControl": "允许 BOT 操作"

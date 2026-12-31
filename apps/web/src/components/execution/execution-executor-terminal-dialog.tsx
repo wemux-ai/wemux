@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isManagedCloudExecutor } from '@shared/managed-cloud'
 import type { ExecutorRecord } from '@shared/types'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn } from '../../lib/utils'
@@ -54,6 +55,7 @@ export function ExecutionExecutorTerminalDialog({
                 cwd={executor.workspaceRoot}
                 executorId={executor.executorId}
                 executorName={executor.name}
+                isManagedCloud={isManagedCloudExecutor(executor)}
                 maximized={terminalMaximized}
                 panelKey={`execution:${executor.executorId}`}
                 onCollapsedChange={setTerminalCollapsed}

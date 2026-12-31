@@ -7,6 +7,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ExecutionPage } from '../components/execution/execution-page'
+import {
+  clearStoredExecutionTerminalExecutorId,
+  readStoredExecutionTerminalExecutorId,
+  writeStoredExecutionTerminalExecutorId,
+} from '../components/execution/execution-terminal-route-state'
 import { api, type CollaborationWorkspace, type ManagedCloudUsageResponse } from '../lib/api'
 import { useApp } from '../lib/app-provider'
 import {
@@ -68,6 +73,8 @@ function ExecutionRoute() {
   const [pairingLabel, setPairingLabel] = useState(() => (language === 'zh' ? '我的 Worker' : 'My Worker'))
   const [pairingBusy, setPairingBusy] = useState(false)
   const searchWorkspaceId = search.workspaceId || search.teamId || ''
+  const [storedTerminalExecutorId, setStoredTerminalExecutorId] = useState('')
+  const autoOpenTerminalExecutorId = search.terminalExecutorId || storedTerminalExecutorId
   const connectCommand = pairingCode
     ? buildWorkerRunCommand(pairingCode, pairingRunMode, { displayName: pairingLabel, installTarget: pairingInstallTarget })
     : ''
@@ -132,6 +139,16 @@ function ExecutionRoute() {
   }, [searchWorkspaceId])
 
   useEffect(() => {
+    if (search.terminalExecutorId) {
+      writeStoredExecutionTerminalExecutorId(search.terminalExecutorId)
+      setStoredTerminalExecutorId(search.terminalExecutorId)
+      return
+    }
+
+    setStoredTerminalExecutorId(readStoredExecutionTerminalExecutorId())
+  }, [search.terminalExecutorId])
+
+  useEffect(() => {
     let cancelled = false
     void loadWorkspacesAndUsage()
     const timer = window.setInterval(() => {
@@ -190,7 +207,7 @@ function ExecutionRoute() {
       pairingBusy={pairingBusy}
       autoOpenCreateDialog={search.createExecutor === '1'}
       autoOpenEditExecutorId={search.editExecutorId}
-      autoOpenTerminalExecutorId={search.terminalExecutorId}
+      autoOpenTerminalExecutorId={autoOpenTerminalExecutorId}
       executorLoading={executorsLoading}
       busy={busy}
       onPairingVisibilityChange={setPairingVisibility}
@@ -246,6 +263,7 @@ function ExecutionRoute() {
         })
       }}
       onOpenTerminal={(executorId) => {
+        writeStoredExecutionTerminalExecutorId(executorId)
         navigate({
           search: (current) => ({
             ...current,
@@ -254,6 +272,8 @@ function ExecutionRoute() {
         })
       }}
       onCloseTerminal={() => {
+        clearStoredExecutionTerminalExecutorId()
+        setStoredTerminalExecutorId('')
         navigate({
           search: (current) => ({
             ...current,

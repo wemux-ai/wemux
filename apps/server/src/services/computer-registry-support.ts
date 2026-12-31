@@ -167,6 +167,7 @@ export const buildComputerDto = (
   const online = executor?.status === 'online'
   return {
     id: record.id,
+    executorId: executor?.executorId ?? record.id,
     ownerUserId: record.ownerUserId,
     name: record.name,
     platform,
