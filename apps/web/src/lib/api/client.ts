@@ -241,16 +241,35 @@ export const streamChatRequest = async (
   body: Record<string, unknown>,
   onMessage: (data: MainChatStreamEvent) => void,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; output: string; state?: AppState; aborted?: boolean }> => {
+): Promise<{
+  ok: boolean
+  output: string
+  state?: AppState
+  aborted?: boolean
+  httpStatus?: number
+  disconnected?: boolean
+}> => {
   if (signal?.aborted) {
     return { ok: false, output: '已停止', aborted: true }
   }
 
-  const response = await authFetch(resolveApiUrl(path), {
-    method: 'POST',
-    body: JSON.stringify(body),
-    signal,
-  })
+  let response: Response
+  try {
+    response = await authFetch(resolveApiUrl(path), {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal,
+    })
+  } catch (error) {
+    if ((error instanceof DOMException && error.name === 'AbortError') || signal?.aborted) {
+      return { ok: false, output: '已停止', aborted: true }
+    }
+    return {
+      ok: false,
+      output: error instanceof Error ? error.message : '连接中断',
+      disconnected: true,
+    }
+  }
 
   if (!response.ok) {
     const text = await response.text()
@@ -258,6 +277,7 @@ export const streamChatRequest = async (
     return {
       ok: false,
       output: message || `Request failed: ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`,
+      httpStatus: response.status,
     }
   }
 
@@ -265,6 +285,7 @@ export const streamChatRequest = async (
     return {
       ok: false,
       output: `Request failed: ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`,
+      httpStatus: response.status,
     }
   }
 
@@ -341,10 +362,11 @@ export const streamChatRequest = async (
     return {
       ok: false,
       output: error instanceof Error ? error.message : '连接中断',
+      disconnected: true,
     }
   } finally {
     signal?.removeEventListener('abort', handleAbort)
   }
 
-  return { ok: false, output: '连接中断' }
+  return { ok: false, output: '连接中断', disconnected: true }
 }

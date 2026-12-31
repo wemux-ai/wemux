@@ -7,6 +7,7 @@
 
 import type { ChatMessage } from '@shared/types'
 import { publishRealtimeEvent } from '../storage/postgres/realtime-event-store'
+import { isMainChatExecutionActive } from './main-chat-runtime-state'
 
 export type MainChatWsSocket = {
   OPEN: number
@@ -29,7 +30,7 @@ export interface MainChatWsEvent {
 export type MainChatWsServerMessage =
   | { type: 'main_chat.snapshot'; threadId: string; events: MainChatWsEvent[]; hasMoreBefore: boolean; totalCount: number }
   | { type: 'main_chat.event'; threadId: string; event: MainChatWsEvent }
-  | { type: 'main_chat.subscribed'; threadId: string; resumed: boolean }
+  | { type: 'main_chat.subscribed'; threadId: string; resumed: boolean; running?: boolean }
   | { type: 'main_chat.error'; message: string }
 
 type Subscriber = {
@@ -46,7 +47,7 @@ type ThreadState = {
 const subscribers = new Map<string, Map<string, Subscriber>>()
 const threadStates = new Map<string, ThreadState>()
 const REPLAY_LIMIT = 400
-const THREAD_STATE_RETENTION_MS = 30_000
+const THREAD_STATE_RETENTION_MS = 5 * 60_000
 let globalSeq = 0
 
 const isSocketOpen = (socket: MainChatWsSocket | null | undefined) => {
@@ -83,6 +84,11 @@ const scheduleThreadStateCleanup = (threadId: string, state: ThreadState) => {
     const scopedSubscribers = subscribers.get(threadId)
     if (scopedSubscribers && scopedSubscribers.size > 0) {
       state.cleanupTimer = null
+      return
+    }
+    if (isMainChatExecutionActive(threadId)) {
+      state.cleanupTimer = null
+      scheduleThreadStateCleanup(threadId, state)
       return
     }
     threadStates.delete(threadId)
@@ -182,6 +188,7 @@ export const registerMainChatWsConnection = (params: {
       type: 'main_chat.subscribed',
       threadId: params.threadId,
       resumed: replay.resumed,
+      running: isMainChatExecutionActive(params.threadId),
     })
   }
 

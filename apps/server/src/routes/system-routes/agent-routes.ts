@@ -34,6 +34,7 @@ import {
 } from '../project-main-chat'
 import { coalesceEnsureDefaultChatSession, ensureDefaultCustomAgentChatSession, resolveNewCustomAgentChatSessionDefaults } from '../project-main-chat-session'
 import { pickDefaultMainChatSessionForAgent } from '@shared/main-chat-session'
+import { createDetachedMainChatSseResponse } from '../main-chat-sse'
 import {
   findConflictingAgentName,
   normalizeAgentMutationPayload,
@@ -1125,11 +1126,9 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
 
     const billingEventId = crypto.randomUUID()
 
-    const stream = new ReadableStream({
-      async start(controller) {
-        const sendEvent = (data: Record<string, unknown>) => {
-          controller.enqueue(`data: ${JSON.stringify(data)}\n\n`)
-        }
+    return createDetachedMainChatSseResponse({
+      requestSignal: c.req.raw.signal,
+      run: async (sendEvent) => {
         let completed = false
 
         sendEvent({ type: 'user', content: payload.message, clientMessageId: payload.clientMessageId })
@@ -1145,7 +1144,6 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
             clientMessageId: payload.clientMessageId,
             replyToMessageId: payload.replyToMessageId,
             preferredLocalExecutorId: payload.preferredLocalExecutorId,
-            signal: c.req.raw.signal,
             sendEvent,
           })
           completed = result.completed
@@ -1158,16 +1156,6 @@ export const registerAgentSystemRoutes = (app: Hono, requireAuth: MiddlewareHand
             eventId: billingEventId,
           })
         }
-
-        controller.close()
-      },
-    })
-
-    return new Response(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        Connection: 'keep-alive',
       },
     })
   })

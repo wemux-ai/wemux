@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   clearMainChatWsStateForTests,
+  publishMainChatEvent,
   registerMainChatWsConnection,
+  unregisterMainChatWsConnection,
   type MainChatWsEvent,
   type MainChatWsServerMessage,
   type MainChatWsSocket,
 } from './main-chat-ws-service'
+import { bindMainChatExecutionAbortSignal } from './main-chat-runtime-state'
 
 const THREAD = 'test-thread-replay'
 
@@ -93,4 +96,69 @@ test('reconnect with a caught-up cursor falls back to the snapshot', () => {
 
   assert.equal(caughtUp.sent[0]?.type, 'main_chat.snapshot')
   assert.equal(subscribedResumed(caughtUp.sent), false)
+})
+
+test('active run keeps replay buffer across disconnect and reconnects mid-run through message_saved', async () => {
+  clearMainChatWsStateForTests()
+  const activeThread = 'test-thread-active-run'
+  const binding = bindMainChatExecutionAbortSignal({
+    userId: 'user-active',
+    sessionId: activeThread,
+  })
+  try {
+    const first = fakeSocket()
+    const subscriberId = registerMainChatWsConnection({
+      threadId: activeThread,
+      socket: first.socket,
+    })
+    const firstSubscribed = first.sent.find((message) => message.type === 'main_chat.subscribed')
+    assert.equal(
+      firstSubscribed?.type === 'main_chat.subscribed' ? firstSubscribed.running : undefined,
+      true,
+    )
+
+    publishMainChatEvent(activeThread, 'status', { status: 'thinking', content: 'analyzing' })
+    publishMainChatEvent(activeThread, 'delta', { content: 'hello ' })
+    unregisterMainChatWsConnection(activeThread, subscriberId)
+
+    // Disconnected client misses this delta, but the active run keeps the buffer alive.
+    publishMainChatEvent(activeThread, 'delta', { content: 'world' })
+
+    const resumed = fakeSocket()
+    registerMainChatWsConnection({
+      threadId: activeThread,
+      socket: resumed.socket,
+      lastSeq: 2,
+    })
+    assert.deepEqual(eventSeqs(resumed.sent), [3])
+    const resumedSubscribed = resumed.sent.find((message) => message.type === 'main_chat.subscribed')
+    assert.equal(
+      resumedSubscribed?.type === 'main_chat.subscribed' ? resumedSubscribed.running : undefined,
+      true,
+    )
+
+    publishMainChatEvent(activeThread, 'delta', { content: '!' })
+    publishMainChatEvent(activeThread, 'message_saved', { content: 'hello world!', status: 'complete' })
+    const liveEvents = resumed.sent.filter((message) => message.type === 'main_chat.event')
+    assert.deepEqual(liveEvents.map((message) => message.type === 'main_chat.event' ? message.event.type : ''), [
+      'delta',
+      'delta',
+      'message_saved',
+    ])
+  } finally {
+    binding.cleanup()
+  }
+
+  // After completion + reconnecting, the subscription reports the run is no longer active.
+  const afterCompletion = fakeSocket()
+  registerMainChatWsConnection({
+    threadId: activeThread,
+    socket: afterCompletion.socket,
+    lastSeq: 5,
+  })
+  const afterSubscribed = afterCompletion.sent.find((message) => message.type === 'main_chat.subscribed')
+  assert.equal(
+    afterSubscribed?.type === 'main_chat.subscribed' ? afterSubscribed.running : undefined,
+    false,
+  )
 })

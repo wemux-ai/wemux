@@ -30,6 +30,25 @@ export interface MainChatWsEvent {
   createdAt: string
 }
 
+/**
+ * Snapshot replay only needs the active in-progress run: events strictly after the
+ * last persisted `message_saved` marker. If no marker exists, every buffered event
+ * belongs to the current run; if the last event is `message_saved`, nothing replays.
+ */
+export const extractActiveRunSnapshotEvents = (events: MainChatWsEvent[]): MainChatWsEvent[] => {
+  if (events.length === 0) {
+    return []
+  }
+  let lastSavedIndex = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index]?.type === 'message_saved') {
+      lastSavedIndex = index
+      break
+    }
+  }
+  return events.slice(lastSavedIndex + 1)
+}
+
 /** 统一事件流。通知矩阵（notifier）订阅其中 inbox/conversation 事件；UI 消费方走 subscribe* 回调。 */
 export type RealtimeEvent =
   | { type: 'inbox.connected'; connected: boolean }
@@ -87,7 +106,7 @@ type ConversationServerMessage =
 type MainChatServerMessage =
   | { type: 'main_chat.snapshot'; threadId: string; events: MainChatWsEvent[]; hasMoreBefore: boolean; totalCount: number }
   | { type: 'main_chat.event'; threadId: string; event: MainChatWsEvent }
-  | { type: 'main_chat.subscribed'; threadId: string; resumed: boolean }
+  | { type: 'main_chat.subscribed'; threadId: string; resumed: boolean; running?: boolean }
   | { type: 'main_chat.error'; message: string }
 
 type ConversationChannel = {
@@ -107,6 +126,7 @@ type MainChatChannel = {
   ws: WebSocket | null
   reconnectTimer: ReturnType<typeof setTimeout> | null
   connectCleanup?: () => void
+  reconnectNow?: () => void
   hasConnectedBefore: boolean
   reconnectAttempt: number
   lastSeq: number
@@ -132,7 +152,49 @@ export class RealtimeClient {
   }
   private readonly conversationChannels = new Map<string, ConversationChannel>()
   private readonly mainChatChannels = new Map<string, MainChatChannel>()
+  private mainChatReconnectListenersInstalled = false
   private activeView: RealtimeActiveView = {}
+
+  private readonly handleMainChatReconnectSignal = () => {
+    this.reconnectInactiveMainChatChannels()
+  }
+
+  private readonly handleMainChatVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') {
+      return
+    }
+    this.reconnectInactiveMainChatChannels()
+  }
+
+  private installMainChatReconnectListeners() {
+    if (this.mainChatReconnectListenersInstalled) {
+      return
+    }
+    this.mainChatReconnectListenersInstalled = true
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', this.handleMainChatReconnectSignal)
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.handleMainChatVisibilityChange)
+    }
+  }
+
+  private reconnectInactiveMainChatChannels() {
+    for (const channel of this.mainChatChannels.values()) {
+      if (channel.refCount <= 0) {
+        continue
+      }
+      if (channel.ws && channel.ws.readyState === 1) {
+        continue
+      }
+      if (channel.reconnectTimer !== null) {
+        clearTimeout(channel.reconnectTimer)
+        channel.reconnectTimer = null
+      }
+      channel.reconnectAttempt = 0
+      channel.reconnectNow?.()
+    }
+  }
 
   on(listener: RealtimeListener): () => void {
     this.listeners.add(listener)
@@ -431,6 +493,7 @@ export class RealtimeClient {
     }
     channel.handlers.add(handlers)
     channel.refCount += 1
+    this.installMainChatReconnectListeners()
     if (channel.refCount === 1) {
       this.connectMainChat(sessionId, channel)
     }
@@ -450,6 +513,24 @@ export class RealtimeClient {
     const connect = () => {
       if (cancelled || channel.refCount <= 0) {
         return
+      }
+
+      if (channel.reconnectTimer !== null) {
+        clearTimeout(channel.reconnectTimer)
+        channel.reconnectTimer = null
+      }
+
+      const previousSocket = channel.ws
+      if (previousSocket) {
+        previousSocket.onopen = null
+        previousSocket.onmessage = null
+        previousSocket.onclose = null
+        try {
+          previousSocket.close()
+        } catch {
+          // ignore close failures on the stale socket
+        }
+        channel.ws = null
       }
 
       const token = readAuthToken()
@@ -486,7 +567,21 @@ export class RealtimeClient {
 
         try {
           const message = JSON.parse(raw) as MainChatServerMessage
-          if (message.type === 'main_chat.event') {
+          if (message.type === 'main_chat.snapshot') {
+            const snapshotEvents = Array.isArray(message.events) ? message.events : []
+            for (const snapshotEvent of snapshotEvents) {
+              if (typeof snapshotEvent.seq === 'number' && snapshotEvent.seq > channel.lastSeq) {
+                channel.lastSeq = snapshotEvent.seq
+              }
+            }
+            const activeRunEvents = extractActiveRunSnapshotEvents(snapshotEvents)
+            for (const snapshotEvent of activeRunEvents) {
+              this.emit({ type: 'main_chat.event', sessionId, event: snapshotEvent })
+              for (const handler of channel.handlers) {
+                handler.onEvent?.(snapshotEvent)
+              }
+            }
+          } else if (message.type === 'main_chat.event') {
             const seq = message.event.seq
             if (typeof seq === 'number' && seq > channel.lastSeq) {
               channel.lastSeq = seq
@@ -512,7 +607,9 @@ export class RealtimeClient {
         if (cancelled) {
           return
         }
-        channel.ws = null
+        if (channel.ws === socket) {
+          channel.ws = null
+        }
 
         if (isLoggedOut()) {
           return
@@ -524,10 +621,26 @@ export class RealtimeClient {
       }
     }
 
+    channel.reconnectNow = () => {
+      if (cancelled || channel.refCount <= 0) {
+        return
+      }
+      if (channel.ws && channel.ws.readyState === 1) {
+        return
+      }
+      if (channel.reconnectTimer !== null) {
+        clearTimeout(channel.reconnectTimer)
+        channel.reconnectTimer = null
+      }
+      channel.reconnectAttempt = 0
+      connect()
+    }
+
     connect()
 
     channel.connectCleanup = () => {
       cancelled = true
+      channel.reconnectNow = undefined
       if (channel.reconnectTimer) {
         clearTimeout(channel.reconnectTimer)
         channel.reconnectTimer = null

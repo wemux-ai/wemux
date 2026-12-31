@@ -1491,7 +1491,7 @@ export const streamMainChatResponse = async (params: {
   clientMessageId?: string
   replyToMessageId?: string
   preferredLocalExecutorId?: string
-  signal: AbortSignal
+  signal?: AbortSignal
   sendEvent: (data: Record<string, unknown>) => void
 }) => {
   const resolvedSessionId = params.sessionId?.trim() || params.state.selectedMainChatSessionId
@@ -1533,6 +1533,11 @@ export const streamMainChatResponse = async (params: {
       'Bot 系统正在分析上下文...',
     )
     await publishState(stateWithRunningSession)
+    publishMainChatEvent(resolvedSessionId, 'status', {
+      content: 'Bot 系统正在分析上下文...',
+      status: 'thinking',
+      currentStep: 'Bot 系统正在分析上下文...',
+    })
 
     // @文档 记录持久化（旁路）：reference_doc 引用（主聊天会话 id 即 mention 的 conversationId）
     const mentionConversationId = resolvedSessionId || stateWithUserMsg.selectedMainChatSessionId
@@ -1683,12 +1688,10 @@ export const streamMainChatResponse = async (params: {
         : stateWithRunningSession
 
       await publishState(withMainChatStatePlacement(updateMainChatSessionRuntimeState(stateAfterUserStop, params.sessionId, 'idle', ''), params.sessionId ?? resolvedSessionId, streamResult.placementSnapshot))
-      if (partialOutput) {
-        publishMainChatEvent(resolvedSessionId, 'message_saved', {
-          content: partialOutput,
-          status: 'aborted',
-        })
-      }
+      publishMainChatEvent(resolvedSessionId, 'message_saved', {
+        content: partialOutput,
+        status: 'aborted',
+      })
       return { completed: false as const }
     }
 
@@ -1715,6 +1718,10 @@ export const streamMainChatResponse = async (params: {
           status: 'error',
           currentStep: errorMessage,
           ephemeral: true,
+        })
+        publishMainChatEvent(resolvedSessionId, 'message_saved', {
+          content: errorMessage,
+          status: 'error',
         })
         return { completed: false as const }
       }
