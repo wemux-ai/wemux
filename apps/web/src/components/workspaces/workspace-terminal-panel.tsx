@@ -49,8 +49,17 @@ import { useWorkbenchResource } from './workbench-resource-registry'
 import { Button } from '../ui/button'
 import { Card, CardContent, CardHeader } from '../ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
+import { TerminalMobileShortcutBar } from './terminal-mobile-shortcut-bar'
+import {
+  buildActiveTerminalStorageKey,
+  clearStoredActiveTerminalId,
+  readStoredActiveTerminalId,
+  resolveRestoredActiveTerminalId,
+  resolveTerminalReconnectDelayMs,
+  writeStoredActiveTerminalId,
+} from './terminal-reconnect'
 
-type TerminalConnectionStatus = 'connecting' | 'ready' | 'closed' | 'error'
+type TerminalConnectionStatus = 'connecting' | 'reconnecting' | 'ready' | 'closed' | 'error'
 
 type TerminalPaneRecord = {
   id: string
@@ -78,6 +87,7 @@ type WorkspaceTerminalPanelProps = {
   logsCommand?: string
   maximized?: boolean
   isMobile?: boolean
+  isManagedCloud?: boolean
   panelKey: string
   resourceActive?: boolean
   shouldLoadSessions?: boolean
@@ -111,6 +121,7 @@ type WorkspaceTerminalInstanceProps = {
   terminalId: string
   terminalScope: 'workspace' | 'executor'
   terminalTitle: string
+  isManagedCloud?: boolean
   transport: TerminalTransport
   transportPreference: TerminalTransportPreference
   localWorkerEndpoint?: LocalWorkerEndpoint
@@ -418,6 +429,7 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
   terminalId,
   terminalScope,
   terminalTitle,
+  isManagedCloud = false,
   transport,
   transportPreference,
   localWorkerEndpoint,
@@ -449,6 +461,8 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
   const remoteRenderStartedRef = useRef(false)
   const snapshotRenderedRef = useRef(false)
   const reconnectTimerRef = useRef(0)
+  const reconnectAttemptRef = useRef(0)
+  const hasConnectedOnceRef = useRef(false)
   const shouldReconnectRef = useRef(true)
   const closeStatusRef = useRef<TerminalConnectionStatus>('closed')
   const terminalTransportRef = useRef<TerminalTransport>('server')
@@ -600,6 +614,10 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       window.clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = 0
       window.cancelAnimationFrame(rafId)
+      window.removeEventListener('online', handleBrowserOnline)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
       resizeObserver?.disconnect()
       resizeObserver = null
       disposeInput?.dispose()
@@ -607,6 +625,8 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       readyRef.current = false
       modeRef.current = 'pty'
       initializedRef.current = false
+      reconnectAttemptRef.current = 0
+      hasConnectedOnceRef.current = false
 
       try {
         if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
@@ -649,6 +669,10 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       }
 
       if (transport === 'server') {
+        return { url: serverUrl, serverUrl, transport: 'server' }
+      }
+
+      if (isManagedCloud && transport === 'local-direct') {
         return { url: serverUrl, serverUrl, transport: 'server' }
       }
 
@@ -731,7 +755,7 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       socketRef.current = socket
       shouldReconnectRef.current = true
       closeStatusRef.current = 'closed'
-      statusChangeRef.current('connecting')
+      statusChangeRef.current(hasConnectedOnceRef.current ? 'reconnecting' : 'connecting')
 
       // A `server` socket built against the executor's realtime base URL (the
       // connected node's registered `url`) is a permanent dead end when that URL is
@@ -864,6 +888,8 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
               window.clearTimeout(currentConnectTimer)
               window.clearTimeout(currentReadyTimer)
               readyRef.current = true
+              hasConnectedOnceRef.current = true
+              reconnectAttemptRef.current = 0
               modeRef.current = message.mode ?? 'pty'
               statusChangeRef.current('ready')
               if (!snapshotRenderedRef.current) {
@@ -924,15 +950,20 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
           return
         }
         readyRef.current = false
-        statusChangeRef.current(closeStatusRef.current)
         if (!closed && shouldReconnectRef.current) {
           remoteRenderStartedRef.current = false
           snapshotRenderedRef.current = false
+          statusChangeRef.current('reconnecting')
+          const reconnectDelayMs = resolveTerminalReconnectDelayMs(reconnectAttemptRef.current)
+          reconnectAttemptRef.current += 1
           reconnectTimerRef.current = window.setTimeout(() => {
+            reconnectTimerRef.current = 0
             if (!disposed && connectVersionRef.current === connectVersion) {
               connectSocket()
             }
-          }, 1500)
+          }, reconnectDelayMs)
+        } else {
+          statusChangeRef.current(closeStatusRef.current)
         }
       })
 
@@ -994,6 +1025,35 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       })
     }
 
+    const reconnectImmediatelyIfWaiting = () => {
+      if (disposed || closed || !shouldReconnectRef.current || readyRef.current) {
+        return
+      }
+      if (!reconnectTimerRef.current) {
+        return
+      }
+
+      window.clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = 0
+      reconnectAttemptRef.current = 0
+      connectSocket()
+    }
+
+    const handleBrowserOnline = () => {
+      reconnectImmediatelyIfWaiting()
+    }
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reconnectImmediatelyIfWaiting()
+      }
+    }
+
+    window.addEventListener('online', handleBrowserOnline)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+
     const handleResize = () => {
       const currentTerminal = xtermRef.current
       const currentFitAddon = fitAddonRef.current
@@ -1044,7 +1104,7 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       recordCommandInput(input)
       socket.send(JSON.stringify({ type: 'input', input }))
     })
-  }, [closed, cwd, executorId, executorName, executorRealtimeBaseUrl, language, localWorkerEndpoint, localWorkerExecutorId, paused, projectId, recordCommandInput, remoteTransportKind, remoteTransportLabel, t, terminalId, terminalScope, terminalTitle, transport, transportPreference, workspaceId])
+  }, [closed, cwd, executorId, executorName, executorRealtimeBaseUrl, isManagedCloud, language, localWorkerEndpoint, localWorkerExecutorId, paused, projectId, recordCommandInput, remoteTransportKind, remoteTransportLabel, t, terminalId, terminalScope, terminalTitle, transport, transportPreference, workspaceId])
 
   useEffect(() => () => {
     cleanupRef.current()
@@ -1065,6 +1125,7 @@ function WorkspaceTerminalPanelContent({
   maximized = false,
   installCommand = '',
   isMobile = false,
+  isManagedCloud = false,
   panelKey,
   resourceActive = true,
   shouldLoadSessions = true,
@@ -1085,6 +1146,9 @@ function WorkspaceTerminalPanelContent({
   const terminalSessionsQueryKey = useMemo(() => (
     executorId ? workspaceQueryKeys.terminalSessions(executorId, workspaceId, terminalScope) : null
   ), [executorId, terminalScope, workspaceId])
+  const activeTerminalStorageKey = useMemo(() => (
+    panelKey ? buildActiveTerminalStorageKey({ panelKey, executorId }) : ''
+  ), [executorId, panelKey])
   const [panes, setPanes] = useState<TerminalPaneRecord[]>([])
   const [activePaneId, setActivePaneId] = useState('')
   const [paneStatuses, setPaneStatuses] = useState<Record<string, TerminalConnectionStatus>>({})
@@ -1171,12 +1235,12 @@ function WorkspaceTerminalPanelContent({
     setPaneTransportVersions((current) => Object.fromEntries(
       Object.entries(current).filter(([terminalId]) => sortedSessions.some((session) => session.terminalId === terminalId)),
     ))
-    setActivePaneId((current) => (
-      current && sortedSessions.some((session) => session.terminalId === current)
-        ? current
-        : sortedSessions[0]?.terminalId || ''
-    ))
-  }, [language])
+    setActivePaneId((current) => resolveRestoredActiveTerminalId({
+      storedTerminalId: readStoredActiveTerminalId(activeTerminalStorageKey),
+      currentTerminalId: current,
+      availableTerminalIds: sortedSessions.map((session) => session.terminalId),
+    }))
+  }, [activeTerminalStorageKey, language])
 
   const writeTerminalSessionsCache = useCallback((sessions: WorkspaceTerminalSessionDescriptor[]) => {
     if (!terminalSessionsQueryKey) {
@@ -1438,6 +1502,16 @@ function WorkspaceTerminalPanelContent({
   }, [activePaneId, panes])
 
   useEffect(() => {
+    if (!activeTerminalStorageKey) {
+      return
+    }
+
+    if (activePaneId && panes.some((pane) => pane.id === activePaneId)) {
+      writeStoredActiveTerminalId(activeTerminalStorageKey, activePaneId)
+    }
+  }, [activePaneId, activeTerminalStorageKey, panes])
+
+  useEffect(() => {
     if (!collapsed) {
       return
     }
@@ -1465,7 +1539,7 @@ function WorkspaceTerminalPanelContent({
 
   const activePane = panes.find((pane) => pane.id === activePaneId)
   const activeRuntimeStatus = paneStatuses[activePaneId] ?? 'closed'
-  const activeStatus = terminalClosed
+  const activeStatus: TerminalConnectionStatus = terminalClosed
     ? 'closed'
     : loadingPanes
       ? 'connecting'
@@ -1474,11 +1548,13 @@ function WorkspaceTerminalPanelContent({
         : 'closed'
   const terminalStatusLabel = activeStatus === 'connecting'
     ? t('workspace.terminal.status.connecting', { defaultValue: '连接中' })
-    : activeStatus === 'ready'
-      ? t('workspace.terminal.status.ready', { defaultValue: '已连接' })
-      : activeStatus === 'closed'
-        ? t('workspace.terminal.status.closed', { defaultValue: '已关闭' })
-        : t('workspace.terminal.status.error', { defaultValue: '终端异常' })
+    : activeStatus === 'reconnecting'
+      ? tr(language, '重连中...', 'Reconnecting...')
+      : activeStatus === 'ready'
+        ? t('workspace.terminal.status.ready', { defaultValue: '已连接' })
+        : activeStatus === 'closed'
+          ? t('workspace.terminal.status.closed', { defaultValue: '已关闭' })
+          : t('workspace.terminal.status.error', { defaultValue: '终端异常' })
   const canControlTerminal = !collapsed && !terminalClosed && activeRuntimeStatus === 'ready'
   const canRunWorkspaceCommand = canControlTerminal && Boolean(cwd)
   const canRunLogsWorkspaceCommand = canRunWorkspaceCommand && Boolean(logsCommand.trim())
@@ -1495,10 +1571,13 @@ function WorkspaceTerminalPanelContent({
   }) : ''
   const activeTransportPreference = activePane ? paneTransportPreferences[activePane.id] ?? 'auto' : 'auto'
   const activeTransportProbes = activePane ? paneTransportProbes[activePane.id] : undefined
-  const activeCanUseLocalDirect = canUseLocalDirectTerminal({
-    workspaceExecutorId: executorId,
-    localWorkerExecutorId,
-  }) || Boolean(executorId && localWorkerExecutorId && workspaceId && executorId !== localWorkerExecutorId)
+  const activeCanUseLocalDirect = !isManagedCloud && (
+    canUseLocalDirectTerminal({
+      workspaceExecutorId: executorId,
+      localWorkerExecutorId,
+      isManagedCloud,
+    }) || Boolean(executorId && localWorkerExecutorId && workspaceId && executorId !== localWorkerExecutorId)
+  )
   const activeCanUsePublicGateway = activeTransportProbes?.['public-gateway']?.status === 'ok'
   const activeRemoteTransportKind = resolveTerminalRemoteTransportKind({
     executorRealtimeBaseUrl,
@@ -1517,12 +1596,19 @@ function WorkspaceTerminalPanelContent({
   const activeTransportLatencyMs = activeTransportProbes?.[activeTransport]?.roundTripMs
   const inactiveRemoteTransportKind = activeRemoteTransportKind === 'gateway' ? 'tunnel' : 'gateway'
   const inactiveRemoteTransportLabel = resolveTerminalRemoteTransportName(inactiveRemoteTransportKind)
-  const localDirectUnavailableDetail = executorId && localWorkerExecutorId && executorId !== localWorkerExecutorId
-    ? '本机 Worker 会尝试通过 EasyTier Mesh 连接远端执行节点'
-    : resolveLocalDirectTerminalUnavailableDetail({
+  const localDirectUnavailableDetail = isManagedCloud
+    ? resolveLocalDirectTerminalUnavailableDetail({
         workspaceExecutorId: executorId,
         localWorkerExecutorId,
+        isManagedCloud,
       })
+    : executorId && localWorkerExecutorId && executorId !== localWorkerExecutorId
+      ? '本机 Worker 会尝试通过 EasyTier Mesh 连接远端执行节点'
+      : resolveLocalDirectTerminalUnavailableDetail({
+          workspaceExecutorId: executorId,
+          localWorkerExecutorId,
+          isManagedCloud,
+        })
   const activeTransportOptions = resolveTerminalTransportOptions({
     remoteTransport: activeRemoteTransportKind,
     localDirectDetail: localWorkerEndpoint?.terminalDirectWsUrl,
@@ -1680,8 +1766,8 @@ function WorkspaceTerminalPanelContent({
   const renderPaneStatusDot = (pane: TerminalPaneRecord) => {
     const status = terminalClosed ? 'closed' : resolvePaneDisplayStatus(pane)
 
-    if (status === 'connecting') {
-      return <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
+    if (status === 'connecting' || status === 'reconnecting') {
+      return <Loader2 className={cn('h-3 w-3 animate-spin', status === 'reconnecting' ? 'text-amber-300' : 'text-sky-300')} />
     }
 
     return (
@@ -1912,6 +1998,7 @@ function WorkspaceTerminalPanelContent({
 
     if (nextPanes.length === 0) {
       panelGenerationRef.current += 1
+      clearStoredActiveTerminalId(activeTerminalStorageKey)
       dismissActiveCommandRequest()
       onMaximizedChangeRef.current?.(false)
       onOpenStateChangeRef.current?.(false)
@@ -1919,7 +2006,7 @@ function WorkspaceTerminalPanelContent({
     }
 
     return nextPanes
-  }, [dismissActiveCommandRequest, dropPaneBindings])
+  }, [activeTerminalStorageKey, dismissActiveCommandRequest, dropPaneBindings])
 
   const handlePaneCommandSubmit = useCallback((paneId: string, command: string) => {
     setPanes((current) => current.map((pane) => (
@@ -2210,10 +2297,11 @@ function WorkspaceTerminalPanelContent({
     const transport = resolveActiveTerminalTransport({
       preference: transportPreference,
       serverAvailable: Boolean(serverWsUrl),
-      localDirectAvailable: (
+      localDirectAvailable: !isManagedCloud && (
         canUseLocalDirectTerminal({
           workspaceExecutorId: executorId,
           localWorkerExecutorId,
+          isManagedCloud,
         })
         || Boolean(executorId && localWorkerExecutorId && workspaceId && executorId !== localWorkerExecutorId)
       ) && transportProbes?.['local-direct']?.status === 'ok',
@@ -2229,6 +2317,15 @@ function WorkspaceTerminalPanelContent({
           isActivePane ? 'block' : 'hidden',
         )}
       >
+        {paneStatuses[pane.id] === 'reconnecting' ? (
+          <div
+            data-testid={`terminal-reconnecting-banner-${pane.id}`}
+            className="pointer-events-none absolute left-1/2 top-2 z-20 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-950/90 px-3 py-1 text-[11px] text-amber-200 shadow-lg"
+          >
+            <Loader2 className="h-3 w-3 animate-spin" />
+            {tr(language, '重连中...', 'Reconnecting...')}
+          </div>
+        ) : null}
         <WorkspaceTerminalInstance
           ref={(handle) => {
             paneHandleMapRef.current.set(pane.id, handle)
@@ -2242,6 +2339,7 @@ function WorkspaceTerminalPanelContent({
           executorId={executorId}
           executorName={executorName}
           executorRealtimeBaseUrl={executorRealtimeBaseUrl}
+          isManagedCloud={isManagedCloud}
           projectId={projectId}
           terminalId={pane.terminalId}
           terminalScope={terminalScope}
@@ -2284,7 +2382,7 @@ function WorkspaceTerminalPanelContent({
         />
       </div>
     )
-  }), [activePaneId, collapsed, cwd, executorId, executorName, executorRealtimeBaseUrl, handlePaneCommandSubmit, localWorkerEndpoint, localWorkerExecutorId, paneTransportPreferences, paneTransportProbes, paneTransportVersions, panes, projectId, resourceStatus, terminalClosed, terminalScope, workspaceId])
+  }), [activePaneId, collapsed, cwd, executorId, executorName, executorRealtimeBaseUrl, handlePaneCommandSubmit, isManagedCloud, language, localWorkerEndpoint, localWorkerExecutorId, paneStatuses, paneTransportPreferences, paneTransportProbes, paneTransportVersions, panes, projectId, resourceStatus, terminalClosed, terminalScope, workspaceId])
 
   return (
     <Card
@@ -2464,8 +2562,20 @@ function WorkspaceTerminalPanelContent({
         </div>
       </CardHeader>
       <CardContent className={collapsed ? 'hidden' : 'min-h-0 w-full flex-1 overflow-hidden p-0'}>
-        <div className="relative h-full w-full bg-[#050506] p-0">
-          {collapsed ? null : paneContent}
+        <div className="flex h-full min-h-0 w-full flex-col bg-[#050506]">
+          <div className="relative min-h-0 w-full flex-1 overflow-hidden bg-[#050506] p-0">
+            {collapsed ? null : paneContent}
+          </div>
+          {collapsed ? null : (
+            <TerminalMobileShortcutBar
+              isMobile={isMobile}
+              onSendInput={(input) => sendTerminalInput(input)}
+              onFocusTerminal={() => {
+                const targetPaneId = activePaneIdRef.current || activePaneId
+                paneHandleMapRef.current.get(targetPaneId)?.focus()
+              }}
+            />
+          )}
         </div>
       </CardContent>
     </Card>
@@ -2474,7 +2584,7 @@ function WorkspaceTerminalPanelContent({
 
 type WorkspaceTerminalPanelCacheEntry = Pick<
   WorkspaceTerminalPanelProps,
-  'cwd' | 'executorId' | 'executorName' | 'executorRealtimeBaseUrl' | 'installCommand' | 'isMobile' | 'logsCommand' | 'panelKey' | 'projectId' | 'shouldLoadSessions' | 'startCommand' | 'workspaceId' | 'workspaceName'
+  'cwd' | 'executorId' | 'executorName' | 'executorRealtimeBaseUrl' | 'installCommand' | 'isMobile' | 'isManagedCloud' | 'logsCommand' | 'panelKey' | 'projectId' | 'shouldLoadSessions' | 'startCommand' | 'workspaceId' | 'workspaceName'
 >
 
 const MAX_CACHED_WORKSPACE_TERMINAL_PANELS = 16
@@ -2493,6 +2603,7 @@ const buildWorkspaceTerminalPanelCacheEntry = (
   executorRealtimeBaseUrl: props.executorRealtimeBaseUrl,
   installCommand: props.installCommand,
   isMobile: props.isMobile,
+  isManagedCloud: props.isManagedCloud,
   logsCommand: props.logsCommand,
   panelKey: props.panelKey,
   projectId: props.projectId,
@@ -2540,6 +2651,7 @@ export function WorkspaceTerminalPanel(props: WorkspaceTerminalPanelProps) {
     props.executorRealtimeBaseUrl,
     props.installCommand,
     props.isMobile,
+    props.isManagedCloud,
     props.logsCommand,
     props.panelKey,
     props.projectId,

@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { Checkbox } from '../ui/checkbox'
 import {
   isCurrentComputerExecutorId,
+  type ComputerDto,
   type DistributedTask,
   type ExecutorLatencySnapshot,
   type ExecutorRecord,
@@ -38,6 +39,13 @@ import {
   type ExecutorNetworkType,
 } from './executor-network-type'
 import { ExecutionExecutorTerminalDialog } from './execution-executor-terminal-dialog'
+import { ExecutorNodeQuickActions } from './executor-node-quick-actions'
+import {
+  filterExecutorNodeList,
+  findLinkedComputer,
+  isManagedCloudExecutorRecord,
+  resolveManagedCloudLifecycleState,
+} from './executor-node-actions'
 import { ExecutorDetailDialog } from './execution-executor-detail-dialog'
 import { ExecutorTransferPopover } from './executor-transfer-popover'
 import { ConnectionPill } from './execution-shared'
@@ -55,9 +63,21 @@ const latencyToneClassName = {
   unknown: 'border-zinc-700 bg-zinc-900/70 text-zinc-500',
 }
 
-const isManagedCloudExecutorRecord = (executor: Pick<ExecutorRecord, 'executorSource' | 'managedBy'>) => (
-  executor.executorSource === 'managed-cloud' || executor.managedBy === 'vibemux'
-)
+const getManagedCloudLifecycleLabel = (
+  state: 'active' | 'stopped' | 'auto-stopped' | undefined,
+  language: string,
+) => {
+  if (state === 'active') {
+    return tr(language, '运行中', 'Active')
+  }
+  if (state === 'auto-stopped') {
+    return tr(language, '自动停止', 'Auto-stopped')
+  }
+  if (state === 'stopped') {
+    return tr(language, '已停止', 'Stopped')
+  }
+  return ''
+}
 
 const isDockerWorkerRoot = (workspaceRoot?: string) => (
   workspaceRoot?.trim().replace(/\/+$/, '') === '/data/wemux-worker'
@@ -684,6 +704,8 @@ export function ExecutorsTab({
   onRefreshExecutor,
   onDeleteExecutor,
   onShutdownExecutor,
+  onStartManagedCloudExecutor,
+  computers = [],
   trustedLocalIdentities = [],
 }: {
   executors: ExecutorRecord[]
@@ -691,6 +713,7 @@ export function ExecutorsTab({
   projectBindings: ProjectBinding[]
   managedCloudUsage: ManagedCloudUsageResponse | null
   workspaces: CollaborationWorkspace[]
+  computers?: ComputerDto[]
   defaultWorkspaceId?: string
   pairingCode: string
   connectCommand: string
@@ -732,6 +755,7 @@ export function ExecutorsTab({
   onRefreshExecutor: (executorId: string) => Promise<void>
   onDeleteExecutor: (executorId: string) => Promise<void>
   onShutdownExecutor: (executorId: string) => Promise<void>
+  onStartManagedCloudExecutor?: () => Promise<void>
   trustedLocalIdentities?: TrustedLocalExecutorIdentity[]
 }) {
   const { language } = useTranslation()
@@ -752,16 +776,14 @@ export function ExecutorsTab({
   const [shuttingDownExecutorId, setShuttingDownExecutorId] = useState('')
   const [selectedExecutorId, setSelectedExecutorId] = useState('')
   const [refreshingExecutorId, setRefreshingExecutorId] = useState('')
+  const [wakingManagedCloudExecutorId, setWakingManagedCloudExecutorId] = useState('')
   const [filterWorkspaceId, setFilterWorkspaceId] = useState('')
   const resolveWorkspaceName = (workspaceId?: string) => workspaces.find((workspace) => workspace.id === workspaceId)?.name || workspaceId || '-'
   const getExecutorWorkspaceIds = (executor: Pick<ExecutorRecord, 'workspaceIds' | 'teamId'>) => {
     const workspaceIds = executor.workspaceIds?.filter((value) => typeof value === 'string' && value.trim().length > 0) ?? []
     return workspaceIds.length > 0 ? workspaceIds : (executor.teamId ? [executor.teamId] : [])
   }
-  const userManagedExecutors = useMemo(
-    () => executors.filter((executor) => !isManagedCloudExecutorRecord(executor)),
-    [executors],
-  )
+  const unifiedExecutors = executors
   const workspacesByExecutorId = useMemo(() => {
     const map = new Map<string, CollaborationWorkspace[]>()
     for (const workspace of workspaces) {
@@ -773,12 +795,11 @@ export function ExecutorsTab({
     }
     return map
   }, [workspaces])
-  const filteredExecutors = useMemo(() => {
-    if (!filterWorkspaceId) return userManagedExecutors
-    const targetWorkspace = workspaces.find((w) => w.id === filterWorkspaceId)
-    if (!targetWorkspace?.activeExecutorNodeId) return []
-    return userManagedExecutors.filter((e) => e.executorId === targetWorkspace.activeExecutorNodeId)
-  }, [userManagedExecutors, filterWorkspaceId, workspaces])
+  const filteredExecutors = useMemo(() => filterExecutorNodeList({
+    executors: unifiedExecutors,
+    filterWorkspaceId,
+    workspaces,
+  }), [unifiedExecutors, filterWorkspaceId, workspaces])
   const pairingRunModeOptions = [
     { value: 'local' as const, label: tr(language, '本机运行', 'Local'), detail: tr(language, '安装为系统服务。', 'Install as a system service.') },
     { value: 'docker' as const, label: tr(language, 'Docker 容器', 'Docker'), detail: tr(language, 'Node Linux 容器。', 'Node Linux container.') },
@@ -957,7 +978,7 @@ export function ExecutorsTab({
       <Card className={panelClassName}>
         <CardContent className="p-5">
           <ExecutorMeshPanel
-            executors={userManagedExecutors}
+            executors={unifiedExecutors}
             selectedExecutorId={selectedExecutorId}
             language={language}
             trustedLocalIdentities={trustedLocalIdentities}
@@ -969,8 +990,8 @@ export function ExecutorsTab({
               <h3 className="text-lg font-medium text-zinc-50">{tr(language, '节点列表', 'Executors')}</h3>
               <p className="mt-1 text-sm text-zinc-400">
                 {filterWorkspaceId
-                  ? tr(language, `${filteredExecutors.length} / ${userManagedExecutors.length} 个节点`, `${filteredExecutors.length} / ${userManagedExecutors.length} executors`)
-                  : tr(language, `${userManagedExecutors.length} 个已配对节点`, `${userManagedExecutors.length} paired executors`)}
+                  ? tr(language, `${filteredExecutors.length} / ${unifiedExecutors.length} 个节点`, `${filteredExecutors.length} / ${unifiedExecutors.length} executors`)
+                  : tr(language, `${unifiedExecutors.length} 个已配对节点`, `${unifiedExecutors.length} paired executors`)}
               </p>
             </div>
             <div className="flex items-center gap-2 sm:shrink-0">

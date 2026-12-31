@@ -16,7 +16,7 @@ import { executorWsService } from '../control-plane/executor-ws-service'
 import { parseTokenUserId } from '../repositories/auth'
 import { ensureClusterToken, getScopedState } from './shared'
 import { resolveProjectRuntimeEnvironment, resolveWorkspaceRuntimeEnvironment } from '../services/runtime-environment-service'
-import { remapManagedWorkspaceProjectPath } from '../services/workspace-repo-path'
+import { resolveExecutorTerminalCwd } from '../services/executor-terminal-cwd'
 import { loadState } from '../storage/app-state-store'
 import { getWorkspace } from '../storage/distributed-task-store'
 
@@ -258,7 +258,7 @@ export const registerExecutorWsRoute = (app: Hono, upgradeWebSocket: any) => {
         : undefined
 
       ;(c as any).set('executorId', executorId)
-      ;(c as any).set('cwd', remapManagedWorkspaceProjectPath(executor.workspaceRoot, c.req.query('cwd') || undefined))
+      ;(c as any).set('cwd', resolveExecutorTerminalCwd(executor, c.req.query('cwd') || undefined))
       ;(c as any).set('projectId', terminalContext.projectId)
       ;(c as any).set('workspaceId', terminalContext.workspaceId)
       ;(c as any).set('terminalId', terminalContext.terminalId)

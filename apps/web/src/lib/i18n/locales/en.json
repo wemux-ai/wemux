@@ -92,6 +92,7 @@
       "reject": "Reject",
       "revoke": "Revoke & unpair",
       "openConsole": "Open console",
+      "openTerminal": "Remote Terminal",
       "approving": "Approving…",
       "working": "Working…",
       "enableAgentControl": "Allow BOT control"

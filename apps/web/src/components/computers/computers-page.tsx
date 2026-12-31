@@ -429,6 +429,18 @@ export function ComputersPage({
             </Button>
           ) : null}
 
+          {computer.online && computer.executorId ? (
+            <Button asChild size="sm" variant="outline">
+              <Link
+                to={'/execution' as never}
+                search={{ terminalExecutorId: computer.executorId } as never}
+                data-testid={`computer-open-terminal-${computer.id}`}
+              >
+                {t('computers.actions.openTerminal')}
+              </Link>
+            </Button>
+          ) : null}
+
           {computer.approvalStatus === 'approved' ? (
             actions.canOpenConsole ? (
               <Button asChild size="sm" variant="outline">

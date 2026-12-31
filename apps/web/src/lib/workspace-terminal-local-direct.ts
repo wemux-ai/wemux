@@ -74,7 +74,12 @@ export const shouldUseExecutorRealtimeBaseUrlForTerminal = (params: {
 export const canUseLocalDirectTerminal = (params: {
   workspaceExecutorId?: string
   localWorkerExecutorId?: string
+  isManagedCloud?: boolean
 }) => {
+  if (params.isManagedCloud) {
+    return false
+  }
+
   const workspaceExecutorId = params.workspaceExecutorId?.trim() || ''
   const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
   return Boolean(workspaceExecutorId && localWorkerExecutorId && workspaceExecutorId === localWorkerExecutorId)
@@ -83,7 +88,12 @@ export const canUseLocalDirectTerminal = (params: {
 export const resolveLocalDirectTerminalUnavailableDetail = (params: {
   workspaceExecutorId?: string
   localWorkerExecutorId?: string
+  isManagedCloud?: boolean
 }) => {
+  if (params.isManagedCloud) {
+    return '官方云节点通过云端连接，不经过本机直连'
+  }
+
   const workspaceExecutorId = params.workspaceExecutorId?.trim() || ''
   const localWorkerExecutorId = params.localWorkerExecutorId?.trim() || ''
 

@@ -4,15 +4,13 @@
  * [POS]: Worker protocol boundary for persistent terminal session management.
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import { mkdirSync } from 'node:fs'
-import { buildWorkspaceTerminalSessionKey, type ControlPlaneToExecutorMessage, type WorkspaceTerminalSessionDescriptor } from '@shared/types'
+import type { ControlPlaneToExecutorMessage, WorkspaceTerminalSessionDescriptor } from '@shared/types'
 import { loadWorkerConfig, getWorkerHome } from '../../core/config'
 import { getWorkerRuntimeState } from '../../core/runtime-state'
 import { logTerminalMessage } from './shared'
 import type { ControlPlaneMessageHandlerParams } from './types'
-import { normalizeFilesystemPath } from '../local-git-repository'
 import { createLocalTerminalAttachTicket, hasLocalTerminalDirectSession } from '../local-terminal-direct'
-import { isManagedProjectPath, remapManagedProjectPath } from '../managed-workspace-path'
+import { resolveTerminalSessionCwd } from '../terminal-session-cwd'
 import { removeZellijTerminalMetadata, upsertZellijTerminalMetadata } from '../zellij-terminal-metadata'
 
 const resolveTerminalTitle = (message: Extract<ControlPlaneToExecutorMessage, { type: 'executor.terminal.session.create' }>) => {
@@ -46,13 +44,9 @@ const listSessions = (
   })
 }
 
-const ensureTerminalCwd = (workspaceRoot: string, cwd?: string) => {
-  const resolvedCwd = remapManagedProjectPath(workspaceRoot, cwd || workspaceRoot) || normalizeFilesystemPath(workspaceRoot)
-  if (isManagedProjectPath(workspaceRoot, resolvedCwd)) {
-    mkdirSync(resolvedCwd, { recursive: true })
-  }
-  return resolvedCwd
-}
+const ensureTerminalCwd = (workspaceRoot: string, cwd?: string) => (
+  resolveTerminalSessionCwd(workspaceRoot, cwd)
+)
 
 const removePersistedZellijTerminalMetadata = (
   workspaceRoot: string,
