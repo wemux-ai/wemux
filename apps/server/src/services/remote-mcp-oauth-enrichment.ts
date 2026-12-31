@@ -110,3 +110,18 @@ export const enrichMcpExecutionConfigForUser = (
     opencodeConfig?: OpenCodeExecutionConfig
   },
 ) => defaultRemoteMcpOAuthEnricher.enrichExecutionConfig(params)
+
+
+export const shouldEnrichRemoteMcpOAuthForUser = (
+  params: RemoteMcpEnrichmentParams & {
+    mcpServers?: McpServerPolicy[]
+    opencodeConfig?: OpenCodeExecutionConfig
+  },
+) => Boolean(
+  params.userId?.trim()
+  && (
+    (Array.isArray(params.mcpServers) && params.mcpServers.some((server) => isEligibleRemoteMcpServer(server)))
+    || (Array.isArray(params.opencodeConfig?.mcpServers)
+      && params.opencodeConfig.mcpServers.some((server) => isEligibleRemoteMcpServer(server)))
+  ),
+)

@@ -11,7 +11,7 @@ import {
   withoutRuntimeCapabilitySnapshotEnv,
 } from '../services/custom-agent-runtime'
 import { getPrimaryAgentMcpServers } from '../services/primary-agent-mcp'
-import { enrichMcpExecutionConfigForUser } from '../services/remote-mcp-oauth-enrichment'
+import { enrichMcpExecutionConfigForUser, shouldEnrichRemoteMcpOAuthForUser } from '../services/remote-mcp-oauth-enrichment'
 import { resolveUserFeatureFlags } from '../services/user-experimental-settings-service'
 import { resolveProjectRuntimeEnvironment, resolveWorkspaceRuntimeEnvironment } from '../services/runtime-environment-service'
 import { getServerAgentSettings } from '../services/server-agent'
@@ -111,12 +111,21 @@ export const dispatchTaskToExecutor = async (task: DistributedTask) => {
   const runtimeEnvironment = preparedTask.workspaceId
     ? await resolveWorkspaceRuntimeEnvironment(preparedTask.workspaceId).then((result) => result?.payload).catch(() => undefined)
     : await resolveProjectRuntimeEnvironment(preparedTask.projectId).then((result) => result?.payload).catch(() => undefined)
-  const outboundMcp = await enrichMcpExecutionConfigForUser({
+  const outboundMcpInput = {
     userId: preparedTask.requestedByUserId,
     workspaceId: preparedTask.workspaceId,
     mcpServers: capabilitySnapshot.mcpServers,
     opencodeConfig: capabilitySnapshot.opencodeConfig,
-  })
+  }
+    const outboundMcp = shouldEnrichRemoteMcpOAuthForUser(outboundMcpInput)
+      ? await enrichMcpExecutionConfigForUser(outboundMcpInput).catch(() => ({
+        mcpServers: outboundMcpInput.mcpServers,
+        opencodeConfig: outboundMcpInput.opencodeConfig,
+      }))
+      : {
+        mcpServers: outboundMcpInput.mcpServers,
+        opencodeConfig: outboundMcpInput.opencodeConfig,
+      }
 
   return dispatchExecutorTaskMessage(executorId, {
     type: 'task.assign',
