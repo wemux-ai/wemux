@@ -1,7 +1,7 @@
 // [INPUT]: Login requests, Turnstile widget state, the current window origin, and desktop system-browser Google handoff callbacks.
 // [OUTPUT]: Login page with Google as the primary action and email as the secondary path.
 // [POS]: Login page. Google OAuth stays available even when Turnstile is loading; the widget is skipped only on wemux-app://local. Bundled Electron Google login uses the OS browser handoff.
-// [PROTOCOL]: Update this header when login layout or Turnstile gating changes, then check apps/web/AGENTS.md.
+// [PROTOCOL]: Update this header when login layout or Turnstile gating changes, then check apps/web/AGENTS.md. Desktop non-mac login uses a compact card so the default Electron window does not look sparse.
 
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
@@ -36,6 +36,7 @@ import {
 import {
   consumePendingDesktopAuthCallbackUrl,
   invokeNativeShellOrThrow,
+  isCompactDesktopLoginClient,
   isElectronDesktopClient,
   isMacNativeClient,
   isNativeClient,
@@ -116,6 +117,7 @@ export function LoginPage() {
   const isNativeShell = isNativeClient()
   const isReactNativeMobile = isReactNativeMobileClient()
   const isElectronDesktop = isElectronDesktopClient()
+  const isCompactDesktopLogin = isCompactDesktopLoginClient()
 
   const redirectAfterLogin = (response: NonNullable<GoogleBridgeResponse['user']>) => {
     window.location.href = response.onboardingCompletedAt || response.onboardingDismissedAt ? '/dashboard' : '/onboarding'
@@ -386,7 +388,9 @@ export function LoginPage() {
       'min-h-[100dvh] text-zinc-100',
       isMacNative
         ? 'relative bg-transparent md:grid md:grid-cols-[minmax(0,1fr)_minmax(400px,0.72fr)]'
-        : 'flex items-center justify-center overflow-y-auto bg-zinc-950 px-4 py-8',
+        : isCompactDesktopLogin
+          ? 'flex items-center justify-center overflow-y-auto bg-zinc-950 px-3 py-4'
+          : 'flex items-center justify-center overflow-y-auto bg-zinc-950 px-4 py-8',
     )}>
       {isMacNative ? <div data-native-drag-region="deep" className="fixed inset-x-0 top-0 z-50 h-11" /> : null}
 
@@ -426,8 +430,16 @@ export function LoginPage() {
         'flex items-center justify-center',
         isMacNative ? 'min-h-screen overflow-y-auto bg-[#09090b] px-8 py-16 md:px-10' : 'w-full',
       )}>
-      <div className={cn('w-full space-y-5', isMacNative || isNativeShell ? 'max-w-sm' : 'max-w-xs')}>
-        <header className="space-y-1.5 text-center">
+      <div
+        data-testid={isCompactDesktopLogin ? 'desktop-login-card' : undefined}
+        className={cn(
+          'w-full',
+          isCompactDesktopLogin
+            ? 'max-w-[20.5rem] space-y-3 rounded-lg border border-zinc-800/80 bg-zinc-950/80 px-4 py-4'
+            : cn('space-y-5', isMacNative || isNativeShell ? 'max-w-sm' : 'max-w-xs'),
+        )}
+      >
+        <header className={cn('text-center', isCompactDesktopLogin ? 'space-y-1' : 'space-y-1.5')}>
           <p className="text-xs font-medium text-emerald-300">
             {communityLogin
               ? tr('Wemux 社区版 · 开源自托管', 'Wemux Community · Open-source self-hosted')
@@ -442,7 +454,7 @@ export function LoginPage() {
 
         {checkingSession ? <LoadingNotice /> : null}
         {!checkingSession ? (
-          <div className="space-y-4">
+          <div className={isCompactDesktopLogin ? 'space-y-3' : 'space-y-4'}>
             <ErrorMessage message={error} />
             {isMacNative && (devAccountsLoading || devAccounts.length > 0) ? (
               <DevAccountsPanel

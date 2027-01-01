@@ -1,7 +1,7 @@
 // Native 客户端适配层：Electron 桌面端 / React Native 移动端检测 + 深链 + 自动更新桥
 //
 // [INPUT]: Electron preload bridge 或 React Native WebView bridge 派发的原生事件
-// [OUTPUT]: 导航到对应 web 路由 + 更新事件分发（available / downloading / installed / error）；桌面 Google 登录回调 `wemux://auth/callback` 不走普通路由
+// [OUTPUT]: 导航到对应 web 路由 + 更新事件分发（available / downloading / installed / error）；桌面 Google 登录回调 `wemux://auth/callback` 不走普通路由；`isCompactDesktopLoginClient` 标记非 macOS Electron 登录页使用紧凑卡片
 // [POS]: web 的最小跨壳适配面：渲染层不接触 Node.js 或原生模块
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -118,6 +118,8 @@ export const isMacNativeClient = () => {
   if (nativePlatform) return nativePlatform === 'darwin'
   return false
 }
+
+export const isCompactDesktopLoginClient = () => isDesktopNativeClient() && !isMacNativeClient()
 
 if (typeof document !== 'undefined' && isNativeClient()) {
   if (isMacNativeClient()) document.documentElement.classList.add('wemux-native-window')

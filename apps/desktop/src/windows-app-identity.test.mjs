@@ -23,7 +23,7 @@ test('resolveWindowsAppUserModelId uses the builder appId when packaged and exec
   assert.equal(resolveWindowsAppUserModelId({
     platform: 'win32',
     isPackaged: true,
-    execPath: 'C:\\Program Files\\Wemux\\wemux-desktop.exe',
+    execPath: 'C:\\Program Files\\Wemux\\Wemux.exe',
   }), WEMUX_WINDOWS_APP_USER_MODEL_ID)
   assert.equal(resolveWindowsAppUserModelId({
     platform: 'win32',

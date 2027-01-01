@@ -12,6 +12,7 @@ const {
   DMG_CONTENTS,
   DMG_ICON_SIZE,
   DMG_WINDOW,
+  LINUX_EXECUTABLE_NAME,
   MAC_APP_BUNDLE_NAME,
   MAC_APP_NAME,
   WINDOWS_EXECUTABLE_NAME,
@@ -33,7 +34,7 @@ const readPngSize = (relativePath) => {
   }
 }
 
-test('packaged desktop identity is Wemux.app on macOS and keeps the Windows 0.3.134 upgrade path', () => {
+test('packaged desktop identity is Wemux.app on macOS and Wemux.exe on Windows', () => {
   const builderConfig = readRepoFile('apps/desktop/electron-builder.config.cjs')
   const desktopPackage = JSON.parse(readRepoFile('apps/desktop/package.json'))
   const mainSource = readRepoFile('apps/desktop/src/main.mjs')
@@ -41,7 +42,8 @@ test('packaged desktop identity is Wemux.app on macOS and keeps the Windows 0.3.
   assert.equal(desktopPackage.name, '@wemux/desktop')
   assert.match(builderConfig, /appId:\s*'com\.wemux\.app'/)
   assert.match(builderConfig, /productName:\s*'Wemux'/)
-  assert.match(builderConfig, /executableName:\s*WINDOWS_EXECUTABLE_NAME/)
+  assert.match(builderConfig, /executableName:\s*LINUX_EXECUTABLE_NAME/)
+  assert.match(builderConfig, /win:\s*\{[\s\S]*executableName:\s*WINDOWS_EXECUTABLE_NAME/)
   assert.match(builderConfig, /mac:\s*\{[\s\S]*executableName:\s*MAC_APP_NAME/)
   assert.match(builderConfig, /CFBundleName:\s*MAC_APP_NAME/)
   assert.match(builderConfig, /CFBundleDisplayName:\s*MAC_APP_NAME/)
@@ -53,7 +55,8 @@ test('packaged desktop identity is Wemux.app on macOS and keeps the Windows 0.3.
   assert.match(mainSource, /app\.setPath\('userData', preservedUserDataPath\)/)
   assert.equal(MAC_APP_NAME, 'Wemux')
   assert.equal(MAC_APP_BUNDLE_NAME, 'Wemux.app')
-  assert.equal(WINDOWS_EXECUTABLE_NAME, 'wemux-desktop')
+  assert.equal(WINDOWS_EXECUTABLE_NAME, 'Wemux')
+  assert.equal(LINUX_EXECUTABLE_NAME, 'wemux-desktop')
 })
 
 test('macOS DMG layout matches the dark drag-to-Applications installer UI', () => {

@@ -6,7 +6,7 @@
 const { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
 const { spawnSync } = require('node:child_process')
 const path = require('node:path')
-const { MAC_APP_BUNDLE_NAME, MAC_APP_NAME, WINDOWS_EXECUTABLE_NAME } = require('./dmg-layout.cjs')
+const { LEGACY_DESKTOP_EXECUTABLE_NAME, MAC_APP_BUNDLE_NAME, MAC_APP_NAME } = require('./dmg-layout.cjs')
 
 const MAC_MINIMUM_SYSTEM_VERSION = '13.0'
 const HOST_NATIVE_BINARY_NAME = 'wemux-host-darwin'
@@ -90,7 +90,7 @@ const assertThinTargetArch = (binaryPath, expectedArch) => {
 }
 
 const LEGACY_MAC_APP_BUNDLE_NAMES = Object.freeze([
-  `${WINDOWS_EXECUTABLE_NAME}.app`,
+  `${LEGACY_DESKTOP_EXECUTABLE_NAME}.app`,
   'Wemux Desktop.app',
 ])
 
@@ -173,7 +173,7 @@ const normalizePackedMacAppBundle = ({
     throw new Error(`packed macOS app is missing ${MAC_APP_BUNDLE_NAME} in ${appOutDir}`)
   }
   const macOsDir = path.join(targetPath, 'Contents', 'MacOS')
-  const legacyExecutable = path.join(macOsDir, WINDOWS_EXECUTABLE_NAME)
+  const legacyExecutable = path.join(macOsDir, LEGACY_DESKTOP_EXECUTABLE_NAME)
   const namedExecutable = path.join(macOsDir, MAC_APP_NAME)
   if (exists(legacyExecutable) && !exists(namedExecutable)) {
     rename(legacyExecutable, namedExecutable)

@@ -33,3 +33,12 @@ test('repeated Google and email helper copy is removed from the login page', () 
   assert.doesNotMatch(loginSource, /Google 登录后直接进入系统/)
   assert.match(loginSource, /使用 Google 或邮箱继续。/)
 })
+
+test('desktop non-mac login tightens card padding without changing the web login shell', () => {
+  assert.match(loginSource, /isCompactDesktopLoginClient\(\)/)
+  assert.match(loginSource, /data-testid=\{isCompactDesktopLogin \? 'desktop-login-card' : undefined\}/)
+  assert.match(loginSource, /max-w-\[20\.5rem\] space-y-3 rounded-lg border border-zinc-800\/80 bg-zinc-950\/80 px-4 py-4/)
+  assert.match(loginSource, /px-3 py-4/)
+  assert.match(loginSource, /px-4 py-8/)
+  assert.match(loginSource, /max-w-xs/)
+})
