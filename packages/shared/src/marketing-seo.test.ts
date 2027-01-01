@@ -50,6 +50,12 @@ const newPaths = [
   '/topics/ai-native-organization-os',
 ]
 
+const localNodeEntryPaths = [
+  '/use-cases/local-node',
+  '/use-cases/self-hosted-ai-native-organization-os',
+  '/blog/connect-local-node-verify-first-bot-task',
+] as const
+
 test('indexed marketing pages expose the required exact titles and descriptions', () => {
   assert.equal(
     getSeoIndexedMarketingPage('/')?.title,
@@ -108,7 +114,7 @@ test('sitemap reflects changed marketing page dates and keeps unchanged pages on
   const expectedLastModified: Record<string, string> = {
     '/use-cases/ai-native-organization-os': '2026-12-18',
     '/blog/what-is-an-ai-native-organization-os': '2026-12-23',
-    '/topics/ai-native-organization-os': '2026-12-23',
+    '/topics/ai-native-organization-os': '2026-12-29',
   }
 
   for (const path of newPaths) {
@@ -116,6 +122,24 @@ test('sitemap reflects changed marketing page dates and keeps unchanged pages on
     assert.ok(page, `missing indexed page ${path}`)
     assert.equal(page.lastModified, expectedLastModified[path])
     assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>${expectedLastModified[path]}</lastmod>`))
+  }
+})
+
+test('sitemap and SEO index include the local node and self-hosted entries', () => {
+  const sitemapXml = buildIndexedMarketingSitemapXml()
+
+  for (const path of localNodeEntryPaths) {
+    const entry = getMarketingContentEntryByPath(path)
+    assert.ok(entry, `missing marketing content entry ${path}`)
+    assert.equal(entry.status, 'published')
+    assert.equal(entry.updatedAt, '2026-12-29')
+
+    const page = getSeoIndexedMarketingPage(path)
+    assert.ok(page, `missing indexed page ${path}`)
+    assert.equal(page.lastModified, '2026-12-29')
+    assert.equal(page.title, entry.title)
+    assert.equal(page.description, entry.description)
+    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>2026-12-29</lastmod>`))
   }
 })
 

@@ -6,7 +6,9 @@ export const marketingContentManifestRelative = 'apps/web/src/lib/marketing-cont
 export const docsContentDirRelative = 'apps/web/src/content/docs'
 export const docsContentManifestRelative = 'apps/web/src/lib/docs/docs-content.generated.json'
 
-const readText = (filePath) => readFileSync(filePath, 'utf8')
+const normalizeNewlines = (text) => text.replace(/\r\n/g, '\n')
+
+const readText = (filePath) => normalizeNewlines(readFileSync(filePath, 'utf8'))
 
 const toPosixPath = (filePath) => filePath.split(path.sep).join('/')
 
@@ -15,7 +17,7 @@ const sortRecord = (record) => Object.fromEntries(
 )
 
 const writeIfChanged = (filePath, content) => {
-  if (existsSync(filePath) && readFileSync(filePath, 'utf8') === content) {
+  if (existsSync(filePath) && normalizeNewlines(readFileSync(filePath, 'utf8')) === content) {
     return false
   }
 

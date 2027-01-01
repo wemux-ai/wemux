@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import marketingDocsContent from './marketing-docs-content.json'
+import { getMarketingContentEntryByPath } from './marketing-content'
 import { marketingFaqItems } from './marketing-faq'
 import {
   buildMarketingLlmsFullTxt,
@@ -95,5 +96,24 @@ test('buildMarketingLlmsFullTxt merges core product content, FAQ, and all public
   for (const page of marketingDocsContent.pages) {
     assert.ok(llmsFullTxt.includes(page.title), `missing docs page title: ${page.title}`)
     assert.ok(llmsFullTxt.includes(buildPageUrl(page.url)), `missing docs source URL: ${page.url}`)
+  }
+})
+
+test('llms.txt and llms-full.txt include the local node and self-hosted entries', () => {
+  const llmsTxt = buildMarketingLlmsTxt()
+  const llmsFullTxt = buildMarketingLlmsFullTxt()
+  const paths = [
+    '/use-cases/local-node',
+    '/use-cases/self-hosted-ai-native-organization-os',
+    '/blog/connect-local-node-verify-first-bot-task',
+  ]
+
+  for (const path of paths) {
+    const entry = getMarketingContentEntryByPath(path)
+    assert.ok(entry, `missing marketing content entry ${path}`)
+    const expectedLine = `- [${entry.title}](${buildPageUrl(entry.path)}): ${entry.description}`
+
+    assert.ok(llmsTxt.includes(expectedLine), `llms.txt missing entry ${path}`)
+    assert.ok(llmsFullTxt.includes(expectedLine), `llms-full.txt missing entry ${path}`)
   }
 })

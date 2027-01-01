@@ -4,3 +4,8 @@
 *.tsx text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+*.md text eol=lf
+apps/web/src/content/** text eol=lf
+apps/web/src/lib/marketing-content.generated.json text eol=lf
+apps/web/src/lib/docs/docs-content.generated.json text eol=lf
+packages/shared/src/marketing-content.json text eol=lf

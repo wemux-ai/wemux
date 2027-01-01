@@ -53,7 +53,7 @@ test('docs content manifest automatically includes newly added mdx and meta file
 
 test('committed docs content manifest is up to date with content/docs', () => {
   const expected = serializeDocsContentManifest(buildDocsContentManifest(docsDir))
-  const actual = readFileSync(committedManifestPath, 'utf8')
+  const actual = readFileSync(committedManifestPath, 'utf8').replace(/\r\n/g, '\n')
 
   assert.equal(
     actual,
