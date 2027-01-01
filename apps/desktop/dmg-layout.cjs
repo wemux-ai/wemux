@@ -5,7 +5,9 @@
 
 const MAC_APP_NAME = 'Wemux'
 const MAC_APP_BUNDLE_NAME = 'Wemux.app'
-const WINDOWS_EXECUTABLE_NAME = 'wemux-desktop'
+const WINDOWS_EXECUTABLE_NAME = 'Wemux'
+const LINUX_EXECUTABLE_NAME = 'wemux-desktop'
+const LEGACY_DESKTOP_EXECUTABLE_NAME = 'wemux-desktop'
 const DMG_VOLUME_NAME = 'Wemux'
 const DMG_BACKGROUND_FILE = 'assets/dmg-background.png'
 const DMG_BACKGROUND_RETINA_FILE = 'assets/dmg-background@2x.png'
@@ -39,6 +41,8 @@ module.exports = {
   DMG_ICON_TEXT_SIZE,
   DMG_VOLUME_NAME,
   DMG_WINDOW,
+  LEGACY_DESKTOP_EXECUTABLE_NAME,
+  LINUX_EXECUTABLE_NAME,
   MAC_APP_BUNDLE_NAME,
   MAC_APP_NAME,
   WINDOWS_EXECUTABLE_NAME,

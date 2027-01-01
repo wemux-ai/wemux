@@ -29,6 +29,7 @@ import { registerMeetingIntelligenceRoutes } from './meeting-intelligence-routes
 import { registerDeviceTokenRoutes } from './device-tokens-routes'
 import { registerConnectorRoutes } from './connector-routes'
 import { registerComposioRoutes } from './composio-routes'
+import { registerRemoteMcpOAuthRoutes } from './remote-mcp-oauth-routes'
 import { registerConversationShareRoutes } from './conversation-share-routes'
 import { registerCollaborationWorkspaceRoutes } from './collaboration-workspace-routes'
 import { registerConnectionRoutes } from './connection-routes'
@@ -318,6 +319,7 @@ export const createHttpApp = () => {
   registerCommunityUsageRoutes(app)
   registerConnectorRoutes(app, requireAuth)
   registerComposioRoutes(app, requireAuth)
+  registerRemoteMcpOAuthRoutes(app, requireAuth)
   registerPreviewRoutes(app, requireAuth)
   registerReviewRoutes(app, requireAuth)
   registerRailwayRoutes(app, requireAuth)

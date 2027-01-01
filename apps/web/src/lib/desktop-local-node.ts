@@ -1,5 +1,5 @@
 // [INPUT]: Desktop Electron bridge, authenticated control-plane executor/agent APIs, and local worker status payloads.
-// [OUTPUT]: Desktop local node auto-online helper (first-run installer request with pairing code only; origin stays main-bound), pairing decision helpers, primary Bot executor binding, and cache refresh.
+// [OUTPUT]: Desktop local node auto-online helper (first-run install + repair when ensure reports not_installed/start_failed; pairing code only, origin stays main-bound; never revives a manual stop), pairing decision helpers, primary Bot executor binding, and cache refresh.
 // [POS]: Web-side authenticated bootstrap that turns the Mac running the desktop client into an online local executor node.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -19,6 +19,7 @@ export type DesktopLocalWorkerStatus = {
   running?: boolean
   online?: boolean
   paired?: boolean
+  stoppedByUser?: boolean
   port?: number | null
   environment?: string | null
   reason?: string | null
@@ -135,9 +136,15 @@ export type EnsureDesktopLocalNodeResult = {
   bindError?: string
 }
 
+/** Offline reasons that the official first-run installer can repair (never a manual stop). */
+const INSTALL_REPAIRABLE_REASONS = new Set(['not_installed', 'start_failed'])
+const INSTALL_BLOCKED_REASONS = new Set(['stopped_by_user', 'draining_exit_protection', 'stale_session', 'scope_mismatch'])
+
 export const ensureDesktopLocalNodeOnline = async (options: {
   waitAttempts?: number
   waitDelayMs?: number
+  /** Force the installer path even when a (broken) install still exists, e.g. the "reinstall local node" repair action. */
+  forceInstall?: boolean
 } = {}): Promise<EnsureDesktopLocalNodeResult> => {
   if (!isDesktopNativeClient()) {
     return { ok: false, skipped: true }
@@ -149,12 +156,17 @@ export const ensureDesktopLocalNodeOnline = async (options: {
 
   let installedExecutorId = ''
   if (!ensured.running) {
-    if (ensured.reason !== 'not_installed') {
+    const reasonRepairable = typeof ensured.reason === 'string' && INSTALL_REPAIRABLE_REASONS.has(ensured.reason)
+    const blocked = ensured.stoppedByUser === true
+      || INSTALL_BLOCKED_REASONS.has(String(ensured.reason || ''))
+    const shouldInstall = !blocked && (reasonRepairable || options.forceInstall === true)
+    if (!shouldInstall) {
       return { ok: false, error: ensured.error || ensured.reason || 'local worker unavailable' }
     }
-    // First run on a new computer: install the official worker with a
-    // one-time private code. The main process binds the installer origin to
-    // its own configured control plane; the renderer never supplies a URL.
+    // Not installed, or a registered install that failed to start on its own:
+    // install/repair the official worker with a one-time private code. The
+    // main process binds the installer origin to its own configured control
+    // plane; the renderer never supplies a URL.
     const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
     const installed = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('install_local_worker', {
       pairingCode: pairing.pairingCode.pairingCode,

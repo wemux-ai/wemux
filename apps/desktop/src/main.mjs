@@ -1,5 +1,5 @@
-// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity modules, and worker loopback APIs.
-// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, quit guard that allows exit when logged out or the local worker is not running and always offers Quit Now on protection dialogs, exit intake pause + verified exit node stop, Windows toast app identity, and updater gating.
+// [INPUT]: Electron lifecycle, `WEMUX_DESKTOP_WEB_URL`/dev URL/main-owned control-plane config, persisted desktop server selection, preload bridge, local-node-control/local-worker/computer-host/agent-cursor/overlays/updater/windows-app-identity/windows-window-chrome modules, and worker loopback APIs.
+// [OUTPUT]: Desktop main-process shell: local bundled vs opt-in remote frontend window, isolated sessions, exact-origin navigation/permission/IPC policy (narrow verification subframe allowlist + about:blank restore), progress-aware remote load timeout with true-offline fallback, tray (mode switch, onboarding entry when the local node is missing, independent top-island/left-dock toggles, and window-mode-independent exit-wait cancel/retry), deep links, main-bound first-run installer, quit guard that allows exit when logged out or the local worker is not running and always offers Quit Now on protection dialogs, exit intake pause + verified exit node stop, Windows toast app identity, Windows menu-bar hiding that keeps Edit accelerators, and updater gating.
 // [POS]: Electron main entry (`apps/desktop/src/main.mjs`); policy primitives live in `desktop-web-target.mjs`, `desktop-server-url.mjs`, and `app-protocol.mjs`; renderer bridge stays sandboxed in `preload.cjs`.
 // [PROTOCOL]: Update this header when main-process shell responsibilities or security boundaries change, then check apps/desktop/AGENTS.md.
 
@@ -104,6 +104,11 @@ import {
 import { createDesktopOverlays } from './overlays/desktop-overlays.mjs'
 import { createDesktopOverlayHost } from './overlays/desktop-overlay-host.mjs'
 import { applyWindowsAppUserModelId } from './windows-app-identity.mjs'
+import {
+  applyWindowsMenuBarVisibility,
+  resolveWindowsBrowserWindowChromeOptions,
+  shouldSuppressWindowsAltMenu,
+} from './windows-window-chrome.mjs'
 
 const { autoUpdater } = updater
 const DEEP_LINK_SCHEME = 'wemux'
@@ -698,19 +703,23 @@ const probeWorkerStatus = async () => {
     controlPlaneConnection = deriveControlPlaneConnectionFromStatus(statusPayload)
   }
   const previousReason = workerTrayStatus.reason
-  const wasStoppedVerified = appBehaviorController.getSnapshot().stoppedByUser
+  const previousError = workerTrayStatus.error ?? null
   const wasPersistedStopped = appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
-  if (!probe.running && appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped') {
+  if (!probe.running && wasPersistedStopped) {
     controlPlaneConnection = 'disconnected'
   }
+  const observedOfflineReason = probe.running
+    ? undefined
+    : (wasPersistedStopped
+      ? 'stopped_verified'
+      : (!installed
+        ? 'not_installed'
+        : (previousReason === 'start_failed' || previousError ? 'start_failed' : 'worker_not_running')))
   const observation = appBehaviorController.observeLocalNode({
     workerRunning: probe.running,
     controlPlaneConnection,
-    reason: probe.running
-      ? undefined
-      : (appBehaviorController.getSnapshot().localNodeDesiredState === 'stopped'
-        ? 'stopped_verified'
-        : (!installed ? 'not_installed' : undefined)),
+    reason: observedOfflineReason,
+    installed,
     nowMs: Date.now(),
   })
   const snapshot = appBehaviorController.getSnapshot()
@@ -721,7 +730,10 @@ const probeWorkerStatus = async () => {
     ? (snapshot.controlPlaneConnection === 'disconnected' ? 'control_plane_disconnected' : null)
     : (snapshot.stoppedByUser
       ? 'stopped_by_user'
-      : (!installed ? 'not_installed' : (wasStoppedVerified || workerTrayStatus.running ? 'offline' : previousReason || 'offline')))
+      : (snapshot.localNodeReason || observedOfflineReason || 'offline'))
+  const nextError = probe.running || observedOfflineReason === 'not_installed' || observedOfflineReason === 'stopped_verified'
+    ? null
+    : previousError
   workerTrayStatus = {
     ...workerTrayStatus,
     running: probe.running,
@@ -737,7 +749,7 @@ const probeWorkerStatus = async () => {
     executorId: installation.executorId ?? workerTrayStatus.executorId ?? null,
     reason: nextReason,
     candidates: candidates.map((candidate) => candidate.port),
-    error: probe.running ? null : workerTrayStatus.error ?? null,
+    error: nextError,
     startedBy: probe.running ? workerTrayStatus.startedBy ?? null : null,
     checkedAtMs: Date.now(),
   }
@@ -772,7 +784,8 @@ const LOCAL_NODE_REASON_LABELS = {
   probe_failed: '无法确认已停止（本机端口探测失败）',
   stop_not_verified: '无法确认已停止',
   stale_session: '会话已切换，未确认停止',
-  worker_not_running: '启动失败（未运行）',
+  worker_not_running: '未运行',
+  not_running: '未运行',
   connect_failed: '本机进程已运行，但控制面连接失败',
   status_unverified: '启动未确认',
   control_plane_disconnected: '仅已断开控制面（本机进程仍在运行）',
@@ -803,7 +816,7 @@ const describeWorkerTrayStatus = () => {
     const prefix = lastOutcome.controlPlaneDisconnected ? '仅已断开控制面；' : ''
     return `本地 Worker: ${prefix}${LOCAL_NODE_REASON_LABELS[lastOutcome.reason] || '未确认已停止'}`
   }
-  const reasonLabel = LOCAL_NODE_REASON_LABELS[workerTrayStatus.reason] || '未确认已停止'
+  const reasonLabel = LOCAL_NODE_REASON_LABELS[workerTrayStatus.reason] || '离线'
   return `本地 Worker: 离线（${reasonLabel}）`
 }
 
@@ -1501,8 +1514,33 @@ const ensureLocalWorkerInBackground = () => {
         localNodeRuntimeState: snapshot.localNodeRuntimeState,
         controlPlaneConnection: snapshot.controlPlaneConnection,
       }
+      // Refresh the controller's local-node observation right away so the
+      // settings panel sees not_installed / start_failed / running without
+      // waiting for the next periodic probe.
+      if (status && (status.running === true || ['not_installed', 'start_failed'].includes(status.reason))) {
+        try {
+          appBehaviorController.observeLocalNode({
+            workerRunning: status.running === true,
+            controlPlaneConnection: status.running === true ? snapshot.controlPlaneConnection : 'unknown',
+            reason: status.running === true
+              ? undefined
+              : (status.reason === 'not_installed' ? 'not_installed' : 'start_failed'),
+            installed: status.installed !== false,
+            nowMs: Date.now(),
+          })
+        } catch {
+          // Observation is best-effort; the next probe retries it.
+        }
+        const observed = appBehaviorController.getSnapshot()
+        workerTrayStatus = {
+          ...workerTrayStatus,
+          stoppedByUser: observed.stoppedByUser,
+          localNodeRuntimeState: observed.localNodeRuntimeState,
+          controlPlaneConnection: observed.controlPlaneConnection,
+        }
+      }
       updateTrayWorkerStatus()
-      return status
+      return workerTrayStatus
     })
     .catch((error) => {
       console.error('[desktop] failed to ensure local worker', error)
@@ -2456,6 +2494,7 @@ const openMainWindow = (target, { fallback = null } = {}) => {
       icon: windowIcon,
       backgroundColor: isMac ? '#00000000' : '#09090b',
       titleBarStyle: isMac ? 'hiddenInset' : 'default',
+      ...resolveWindowsBrowserWindowChromeOptions(process.platform),
       // Centre the 12px controls on the 40px titlebar row (y 14..26 -> centre 20) so back/forward/tabs align with them.
       trafficLightPosition: isMac ? { x: 16, y: 12 } : undefined,
       vibrancy: isMac ? 'sidebar' : undefined,
@@ -2476,6 +2515,13 @@ const openMainWindow = (target, { fallback = null } = {}) => {
     mainWindow = window
     windowMode = target.mode
     windowTrustedOrigin = target.origin
+    applyWindowsMenuBarVisibility(window, process.platform)
+    window.on('show', () => {
+      if (!window.isDestroyed()) applyWindowsMenuBarVisibility(window, process.platform)
+    })
+    window.webContents.on('before-input-event', (event, input) => {
+      if (shouldSuppressWindowsAltMenu(input, process.platform)) event.preventDefault()
+    })
     desktopOverlays?.refreshMainWindow()
     applyAppBehaviorScopeForTarget(target)
     remoteFallbackInfo = fallback

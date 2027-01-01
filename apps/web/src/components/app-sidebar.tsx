@@ -41,7 +41,7 @@ import { useApp } from "../lib/app-provider"
 import { useInbox } from "../lib/inbox-provider"
 import { AppSidebarRail, SidebarHelpMenu } from "./app-sidebar-rail"
 import { getSidebarRailLayout } from "./app-sidebar-rail-layout"
-import { getExpandedSidebarHeaderPaddingLeftPx } from "./app-titlebar-layout"
+import { getExpandedSidebarHeaderPaddingLeftPx, getTitlebarChromeRightPx } from "./app-titlebar-layout"
 import {
   mergeProjectSectionOrder,
   reorderProjectIds,
@@ -1314,7 +1314,6 @@ export function AppSidebar() {
             aria-hidden={!isMobile && collapsed ? true : undefined}
           >
             <div
-              data-native-drag-region={isMacNative ? 'deep' : undefined}
               className={cn(
                 "flex items-center",
                 isMacNative
@@ -1323,10 +1322,24 @@ export function AppSidebar() {
                     ? "h-10 bg-transparent px-3"
                     : "h-10 bg-transparent pr-2",
               )}
-              style={!isMobile ? { paddingLeft: getExpandedSidebarHeaderPaddingLeftPx(isMacNative) } : undefined}
+              style={!isMobile && !isMacNative ? { paddingLeft: getExpandedSidebarHeaderPaddingLeftPx(false) } : undefined}
             >
               {isMacNative ? (
-                <div className="h-10 w-full" aria-hidden="true" />
+                <>
+                  {/* Keep the drag hotzone right of the fixed titlebar chrome
+                      (toggle + history buttons) so it never swallows their clicks. */}
+                  <div
+                    className="h-10 shrink-0"
+                    style={{ width: getTitlebarChromeRightPx(true) }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    data-native-drag-region={collapsed ? undefined : 'deep'}
+                    data-testid="sidebar-header-drag-zone"
+                    className="h-10 min-w-0 flex-1"
+                    aria-hidden="true"
+                  />
+                </>
               ) : (
                 <div className="flex w-full items-center gap-1.5">
                   <div className="min-w-0 flex-1">
