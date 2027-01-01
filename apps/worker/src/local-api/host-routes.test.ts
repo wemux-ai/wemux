@@ -233,3 +233,39 @@ test('host status exposes active control holder and local stop clears it fail-cl
     }
   })
 })
+
+test('permission prompt and refresh endpoints validate targets and require local write auth', async () => {
+  await withTempWorkerHome(async () => {
+    const crossOrigin = await invokeHostRoute('POST', '/api/host/permissions/prompt', {
+      body: { target: 'screenRecording' },
+      headers: {
+        origin: 'https://evil.example',
+        'content-type': 'application/json',
+      },
+    })
+    assert.equal(crossOrigin.statusCode, 403)
+
+    const sameOriginHeaders = {
+      origin: 'http://127.0.0.1:48121',
+      'content-type': 'application/json',
+    }
+    const invalidTarget = await invokeHostRoute('POST', '/api/host/permissions/prompt', {
+      body: { target: 'camera' },
+      headers: sameOriginHeaders,
+    })
+    assert.equal(invalidTarget.statusCode, 400)
+
+    const prompt = await invokeHostRoute('POST', '/api/host/permissions/prompt', {
+      body: { target: 'accessibility' },
+      headers: sameOriginHeaders,
+    })
+    assert.equal(prompt.statusCode, 200)
+    assert.equal((prompt.payload as { hostEnabled?: boolean }).hostEnabled, false)
+
+    const refresh = await invokeHostRoute('POST', '/api/host/permissions/refresh', {
+      body: {},
+      headers: sameOriginHeaders,
+    })
+    assert.equal(refresh.statusCode, 200)
+  })
+})

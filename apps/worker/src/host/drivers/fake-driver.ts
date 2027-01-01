@@ -53,12 +53,15 @@ export class FakeHostDriver implements HostDriver {
   private readonly now: () => number
   private callbacks: HostDriverCaptureCallbacks | null = null
   private config: DesktopSessionConfig | null = null
+  private selectedDisplayId: string | undefined
   private capturing = false
   private frameSeq = 0
   private disposed = false
 
   readonly startConfigs: DesktopSessionConfig[] = []
+  readonly startDisplayIds: Array<string | undefined> = []
   readonly configureCalls: DesktopSessionConfig[] = []
+  readonly configureDisplayIds: Array<string | undefined> = []
   readonly injectedEvents: DesktopInputEvent[] = []
   readonly statusEvents: HostDriverStatusEvent[] = []
   releaseAllInputCalls = 0
@@ -159,6 +162,10 @@ export class FakeHostDriver implements HostDriver {
     return { ...this.permissions }
   }
 
+  async promptPermission(_permission: 'screenRecording' | 'accessibility'): Promise<HostPermissionSnapshot> {
+    return { ...this.permissions }
+  }
+
   async listWindows(options: { includeOffscreen?: boolean } = {}): Promise<ComputerWindowInfo[]> {
     const includeOffscreen = options.includeOffscreen === true
     return this.windows
@@ -176,7 +183,17 @@ export class FakeHostDriver implements HostDriver {
     return active ? { ...active, bounds: { ...active.bounds } } : null
   }
 
-  async startCapture(callbacks: HostDriverCaptureCallbacks, config: DesktopSessionConfig) {
+  private resolveActiveDisplayId() {
+    return this.selectedDisplayId
+      ?? this.displays.find((display) => display.primary)?.id
+      ?? this.displays[0]?.id
+  }
+
+  async startCapture(
+    callbacks: HostDriverCaptureCallbacks,
+    config: DesktopSessionConfig,
+    options?: { displayId?: string },
+  ) {
     this.assertNotDisposed()
     if (!this.available) {
       throw new Error('fake host driver is unavailable')
@@ -186,21 +203,31 @@ export class FakeHostDriver implements HostDriver {
     }
     this.callbacks = callbacks
     this.config = { ...config }
+    this.selectedDisplayId = options?.displayId ?? this.selectedDisplayId
     this.capturing = true
     this.startConfigs.push({ ...config })
-    this.emitStatus({ status: 'capturing' })
+    this.startDisplayIds.push(options?.displayId)
+    this.emitStatus({ status: 'capturing', ...(this.resolveActiveDisplayId() ? { activeDisplayId: this.resolveActiveDisplayId() } : {}) })
   }
 
-  async configure(config: DesktopSessionConfig) {
+  async configure(config: DesktopSessionConfig, options?: { displayId?: string }) {
     this.assertNotDisposed()
     this.config = { ...config }
+    if (options?.displayId) {
+      this.selectedDisplayId = options.displayId
+    }
     this.configureCalls.push({ ...config })
+    this.configureDisplayIds.push(options?.displayId)
     if (!this.capturing && this.available) {
       if (!this.callbacks) {
         throw new Error('fake host driver capture callbacks are not configured')
       }
       this.capturing = true
-      this.emitStatus({ status: 'capturing' })
+      this.emitStatus({ status: 'capturing', ...(this.resolveActiveDisplayId() ? { activeDisplayId: this.resolveActiveDisplayId() } : {}) })
+      return
+    }
+    if (this.capturing && options?.displayId) {
+      this.emitStatus({ status: 'capturing', activeDisplayId: options.displayId })
     }
   }
 
@@ -249,13 +276,14 @@ export class FakeHostDriver implements HostDriver {
       : keyframe
         ? H264_KEYFRAME_PAYLOAD
         : H264_DELTA_PAYLOAD)
+    const displayId = overrides.displayId ?? this.selectedDisplayId
     const frame: HostDriverFrame = {
       codec,
       keyframe,
       tsMs: overrides.tsMs ?? this.now(),
       width,
       height,
-      ...(overrides.displayId ? { displayId: overrides.displayId } : {}),
+      ...(displayId ? { displayId } : {}),
       payload,
     }
     this.frameSeq += 1

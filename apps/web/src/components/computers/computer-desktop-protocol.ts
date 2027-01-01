@@ -32,6 +32,7 @@ const VIEWER_SERVER_MESSAGE_TYPES = new Set<ViewerServerMessage['type']>([
   'desktop.control.lost',
   'desktop.lease.rejected',
   'desktop.input.rejected',
+  'desktop.display.rejected',
   'desktop.pong',
   'desktop.error',
 ])
@@ -284,6 +285,30 @@ export const buildDesktopInputClientMessage = (params: {
     seq: params.seq,
     event: params.event,
   }
+}
+
+export const buildDisplaySelectMessage = (displayId: string): ViewerClientMessage | null => {
+  const trimmed = displayId.trim()
+  if (!trimmed || trimmed.length > 128) {
+    return null
+  }
+  return { type: 'desktop.display.select', displayId: trimmed }
+}
+
+export const withActiveDisplayId = (
+  event: DesktopInputEvent,
+  displayId: string | null | undefined,
+): DesktopInputEvent => {
+  if (!displayId) {
+    return event
+  }
+  if (event.kind !== 'pointer.move' && event.kind !== 'pointer.button' && event.kind !== 'pointer.wheel') {
+    return event
+  }
+  if (event.displayId) {
+    return event
+  }
+  return { ...event, displayId }
 }
 
 export const resolveReconnectDelay = (attempt: number): number => {

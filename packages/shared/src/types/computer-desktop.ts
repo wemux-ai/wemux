@@ -53,6 +53,7 @@ export interface DesktopInputPointerButtonEvent {
   y: number
   button: 'left' | 'right' | 'middle'
   action: 'down' | 'up'
+  displayId?: string
 }
 
 export interface DesktopInputPointerWheelEvent {
@@ -61,6 +62,7 @@ export interface DesktopInputPointerWheelEvent {
   y: number
   deltaX: number
   deltaY: number
+  displayId?: string
 }
 
 export interface DesktopInputKeyEvent {
@@ -178,6 +180,7 @@ export type ViewerClientMessage =
       seq: number
       event: DesktopInputEvent
     }
+  | { type: 'desktop.display.select'; displayId: string }
   | { type: 'desktop.ping'; pingId: string }
 
 // Control Plane -> Viewer
@@ -191,6 +194,7 @@ export type ViewerServerMessage =
       viewers: Array<{ viewerId: string; clientKind: string; label?: string }>
       lease: LeaseStateDto
       hostCapabilities?: ComputerHostCapabilities
+      activeDisplayId?: string
       closeReason?: string
       error?: { code: string; message: string }
     }
@@ -212,6 +216,11 @@ export type ViewerServerMessage =
       type: 'desktop.input.rejected'
       seq: number
       reason: 'not_controller' | 'control_lost' | 'lease_expired'
+    }
+  | {
+      type: 'desktop.display.rejected'
+      displayId: string
+      reason: 'invalid_display' | 'host_unavailable' | 'not_controller'
     }
   | { type: 'desktop.pong'; pingId: string }
   | {
@@ -243,6 +252,7 @@ export type HostToControlPlaneMessage =
       status: 'capturing' | 'stopped' | 'error'
       permissions?: { screenRecording: ComputerPermissionState; accessibility: ComputerPermissionState }
       displays?: ComputerDisplayInfo[]
+      activeDisplayId?: string
       error?: { code: string; message: string }
     }
   | {
@@ -301,6 +311,11 @@ export type ControlPlaneToHostMessage =
       type: 'desktop.host.displays.request'
       sessionId: string
       requestId: string
+    }
+  | {
+      type: 'desktop.host.display.select'
+      sessionId: string
+      displayId: string
     }
   | { type: 'desktop.host.ping'; pingId: string }
 

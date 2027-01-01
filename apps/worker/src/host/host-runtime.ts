@@ -14,7 +14,7 @@ import { getWorkerVersion } from '../core/app-root'
 import { loadWorkerConfig } from '../core/config'
 import { createDarwinSidecarDriver, buildFailClosedDarwinCapabilities } from './drivers/darwin-sidecar-driver'
 import { FakeHostDriver } from './drivers/fake-driver'
-import type { HostDriver, HostPermissionSnapshot } from './drivers/types'
+import type { HostDriver, HostPermissionName, HostPermissionSnapshot } from './drivers/types'
 import { createHostInputGate } from './host-input-gate'
 import {
   createHostTunnelClient,
@@ -230,6 +230,52 @@ export class HostRuntime {
       this.options.onCapabilities?.(capabilities)
     }
     return capabilities
+  }
+
+  async refreshPermissions(): Promise<HostPermissionSnapshot | undefined> {
+    const driver = this.getOrCreateDriver()
+    if (!driver) {
+      return this.lastPermissions
+    }
+    try {
+      const permissions = await driver.probePermissions()
+      this.lastPermissions = permissions
+    } catch (error) {
+      this.log('host permission refresh failed', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    await this.probeCapabilities({ persist: true })
+    return this.lastPermissions
+  }
+
+  async promptPermission(permission: HostPermissionName): Promise<HostPermissionSnapshot | undefined> {
+    const driver = this.getOrCreateDriver()
+    if (!driver) {
+      return this.lastPermissions
+    }
+    if (!driver.promptPermission) {
+      return this.refreshPermissions()
+    }
+    try {
+      const permissions = await driver.promptPermission(permission)
+      this.lastPermissions = permissions
+    } catch (error) {
+      this.log('host permission prompt failed', {
+        permission,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+    await this.probeCapabilities({ persist: true })
+    return this.lastPermissions
+  }
+
+  getActiveControlHolder() {
+    const lease = this.active?.tunnel.getInputGate().getState().lease
+    if (!lease || lease.status !== 'controlled' || !lease.holder) {
+      return undefined
+    }
+    return { ...lease.holder }
   }
 
   private notifySessionStatus(session: ActiveSession, status: 'connecting' | 'open' | 'closed' | 'error', message?: string) {

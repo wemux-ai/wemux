@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createInMemoryComputerStore } from '../storage/postgres/computer-store-memory.test-helper'
 import {
   createComputerControlLeaseService,
+  translateDesktopInputEvent,
   type ComputerControlLeaseEvent,
   type ComputerControlLeaseServiceDependencies,
 } from './computer-control-lease-service'
@@ -117,6 +118,8 @@ test('acquire grants a controlled lease, is idempotent per holder, and writes au
   assert.equal(acquiredAudit?.metadata?.holderKind, 'human')
   assert.equal(audits.filter((event) => event.eventType === 'lease.acquired').length, 1)
   assert.equal(JSON.stringify(audits).includes('MacBook'), true)
+  assert.equal(await service.isViewerHoldingControl({ computerId: 'computer-1', viewerId: 'viewer-a' }), true)
+  assert.equal(await service.isViewerHoldingControl({ computerId: 'computer-1', viewerId: 'viewer-b' }), false)
 })
 
 test('concurrent acquire allows only one controller and returns control_busy for the loser', async () => {
@@ -591,4 +594,45 @@ test('input validation enforces holder/epoch/expiry/monotonic seq/bounds and tra
     assert.equal(expiredInput.protocolReason, 'lease_expired')
   }
   assert.equal((await service.getLeaseState({ computerId: 'computer-1' })).status, 'free')
+})
+
+test('translateDesktopInputEvent preserves optional displayId on button and wheel events', () => {
+  assert.deepEqual(translateDesktopInputEvent({
+    kind: 'pointer.button',
+    x: 0.5,
+    y: 0.25,
+    button: 'left',
+    action: 'down',
+    displayId: ' display-2 ',
+  }), {
+    kind: 'pointer.button',
+    x: 0.5,
+    y: 0.25,
+    button: 'left',
+    action: 'down',
+    displayId: 'display-2',
+  })
+  assert.deepEqual(translateDesktopInputEvent({
+    kind: 'pointer.wheel',
+    x: 0.5,
+    y: 0.25,
+    deltaX: 10,
+    deltaY: -20,
+    displayId: 'display-2',
+  }), {
+    kind: 'pointer.wheel',
+    x: 0.5,
+    y: 0.25,
+    deltaX: 10,
+    deltaY: -20,
+    displayId: 'display-2',
+  })
+  assert.equal(translateDesktopInputEvent({
+    kind: 'pointer.button',
+    x: 0.5,
+    y: 0.25,
+    button: 'left',
+    action: 'down',
+    displayId: '   ',
+  }), null)
 })

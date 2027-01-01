@@ -210,7 +210,7 @@
       "mobile": {
         "controls": "Mobile controls",
         "trackpad": "Trackpad",
-        "trackpadReady": "Drag to move; tap for left click",
+        "trackpadReady": "Drag to move, tap for left click; swipe with two fingers to scroll",
         "trackpadDisabled": "Request control to interact",
         "leftClick": "Left click",
         "rightClick": "Right click",
@@ -220,7 +220,14 @@
         "enter": "Enter",
         "textLabel": "Send text to remote computer",
         "textPlaceholder": "Type text",
-        "sendText": "Send"
+        "sendText": "Send",
+        "dragMode": "Drag",
+        "trackpadDragMode": "Drag mode: touch and move to drag, release to drop",
+        "arrows": "Arrow keys",
+        "arrowUp": "Up arrow",
+        "arrowDown": "Down arrow",
+        "arrowLeft": "Left arrow",
+        "arrowRight": "Right arrow"
       },
       "bindingsTitle": "BOT ↔ Computer",
       "overlay": {
@@ -231,6 +238,14 @@
         "watching": "You are watching · take over anytime",
         "approve": "Approve",
         "reject": "Reject"
+      },
+      "display": {
+        "label": "Display",
+        "option": "Display {{index}} ({{width}}×{{height}})",
+        "primary": "Primary",
+        "invalid": "That display is not available.",
+        "hostUnavailable": "Host is not connected; cannot switch display.",
+        "notController": "Only the current controller can switch displays."
       }
     },
     "host": {
@@ -282,7 +297,8 @@
         "stopping": "Stopping…",
         "unpair": "Unpair this computer",
         "unpairing": "Unpairing…",
-        "openSystemSettings": "Open system settings"
+        "openSystemSettings": "Open system settings",
+        "resumeSharing": "Re-enable local sharing"
       },
       "errors": {
         "enrollFailed": "Failed to register this computer.",
@@ -291,7 +307,9 @@
         "approvalCodeMissing": "No approval code or computer information is available.",
         "emergencyStopFailed": "Emergency stop failed.",
         "unpairFailed": "Failed to unpair this computer.",
-        "openSettingsFailed": "Could not open system settings."
+        "openSettingsFailed": "Could not open system settings.",
+        "refreshPermissionsFailed": "Failed to refresh permission status.",
+        "promptPermissionFailed": "Could not request system authorization."
       },
       "notices": {
         "enrolled": "This computer is registered. Enter the approval code below to approve it.",
@@ -299,10 +317,26 @@
         "rotated": "Approval code rotated.",
         "approved": "This computer is approved.",
         "emergencyStopped": "Local sharing was emergency stopped.",
-        "unpaired": "This computer was unpaired."
+        "unpaired": "This computer was unpaired.",
+        "permissionsRefreshed": "Permission status refreshed."
       },
       "unpairConfirmTitle": "Unpair this computer?",
-      "unpairConfirmDescription": "Unpairing clears local pairing credentials and revokes the control-plane registration. This computer stops sharing and must be registered again."
+      "unpairConfirmDescription": "Unpairing clears local pairing credentials and revokes the control-plane registration. This computer stops sharing and must be registered again.",
+      "emergencyStoppedRecovery": "To allow remote control again, re-enable local sharing here or from the tray menu.",
+      "emergencyShortcut": "Emergency stop shortcut: {{shortcut}} (active while Wemux is running).",
+      "emergencyShortcutUnavailable": "Emergency stop is also available from the tray menu.",
+      "permissionGuide": {
+        "title": "macOS permissions setup",
+        "description": "Grant both permissions to this native host component so others can view and control this Mac.",
+        "refresh": "Re-check permissions",
+        "stepDone": "Ready. If remote control still fails, quit and reopen Wemux.",
+        "screenStep": "Allow Screen Recording so remote viewers can see this Mac.",
+        "accessibilityStep": "Allow Accessibility so remote mouse and keyboard input can work.",
+        "request": "Request authorization",
+        "requesting": "Requesting…",
+        "restartHint": "After granting a permission, if status does not update, quit and reopen Wemux (or restart the local Worker). macOS may require a restart before capture or input starts working.",
+        "reauthorizationNotice": "After upgrading or reinstalling Wemux, macOS may require you to grant Screen Recording and Accessibility again."
+      }
     },
     "bindings": {
       "title": "Bound BOTs",

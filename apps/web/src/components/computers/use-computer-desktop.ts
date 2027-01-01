@@ -25,6 +25,7 @@ import { isDesktopNativeClient } from '../../lib/native-client'
 import {
   applyControlLostToLease,
   buildDesktopInputClientMessage,
+  buildDisplaySelectMessage,
   buildLeaseHeartbeatMessage,
   buildLeaseRequestMessage,
   buildViewerCapabilities,
@@ -42,6 +43,7 @@ import {
   resolveViewerClientKind,
   sanitizeDesktopTextEvent,
   selectPreferredCodec,
+  withActiveDisplayId,
 } from './computer-desktop-protocol'
 
 export type DesktopSessionStateMessage = Extract<ViewerServerMessage, { type: 'desktop.session.state' }>
@@ -90,6 +92,8 @@ export interface ComputerDesktopClientState {
   latencyMs: number | null
   stats: ComputerDesktopStats
   pendingControlAction: 'acquire' | 'takeover' | 'release' | null
+  activeDisplayId: string | null
+  displayError: 'invalid_display' | 'host_unavailable' | 'not_controller' | null
 }
 
 const EMPTY_LEASE: LeaseStateDto = { status: 'free', surface: 'pointer' }
@@ -109,6 +113,8 @@ const INITIAL_STATE: ComputerDesktopClientState = {
   latencyMs: null,
   stats: { frames: 0, fps: 0, kbps: 0 },
   pendingControlAction: null,
+  activeDisplayId: null,
+  displayError: null,
 }
 
 const TERMINAL_JOIN_STATUSES = new Set([400, 401, 403, 404, 501])
@@ -135,6 +141,7 @@ export interface UseComputerDesktopResult extends ComputerDesktopClientState {
   acquireControl: () => boolean
   takeoverControl: () => boolean
   releaseControl: () => boolean
+  selectDisplay: (displayId: string) => boolean
   sendInput: (event: DesktopInputEvent) => boolean
   disconnect: () => void
 }
@@ -218,6 +225,7 @@ export const useComputerDesktop = ({
   const leaseRef = useRef<LeaseStateDto>(EMPTY_LEASE)
   const holdingRef = useRef(false)
   const connectedRef = useRef(false)
+  const activeDisplayIdRef = useRef<string | null>(null)
   const seqRef = useRef(0)
   const pendingMoveRef = useRef<DesktopInputEvent | null>(null)
   const moveFrameRef = useRef<number | null>(null)
@@ -308,9 +316,10 @@ export const useComputerDesktop = ({
       clearPendingPointerMove()
       return false
     }
-    const safeEvent = event.kind === 'text'
+    const baseEvent = event.kind === 'text'
       ? { ...event, text: sanitizeDesktopTextEvent(event.text) }
       : event
+    const safeEvent = withActiveDisplayId(baseEvent, activeDisplayIdRef.current)
     if (safeEvent.kind !== 'pointer.move') {
       if (pendingMoveRef.current) {
         if (moveFrameRef.current !== null) {
@@ -375,6 +384,17 @@ export const useComputerDesktop = ({
   const acquireControl = useCallback(() => requestLeaseAction('acquire'), [requestLeaseAction])
   const takeoverControl = useCallback(() => requestLeaseAction('takeover'), [requestLeaseAction])
   const releaseControl = useCallback(() => requestLeaseAction('release'), [requestLeaseAction])
+  const selectDisplay = useCallback((displayId: string): boolean => {
+    if (!connectedRef.current || !holdingRef.current) {
+      return false
+    }
+    const message = buildDisplaySelectMessage(displayId)
+    if (!message) {
+      return false
+    }
+    setState((prev) => ({ ...prev, displayError: null }))
+    return sendRawMessage(message)
+  }, [sendRawMessage])
   const disconnect = useCallback(() => { disconnectRef.current?.() }, [])
 
   useEffect(() => {
@@ -401,6 +421,7 @@ export const useComputerDesktop = ({
     joinedSessionId = null
     leaseRef.current = EMPTY_LEASE
     holdingRef.current = false
+    activeDisplayIdRef.current = null
     connectedRef.current = false
     seqRef.current = 0
     pingSamplesRef.current = new Map()
@@ -511,6 +532,7 @@ export const useComputerDesktop = ({
       }
       leaseRef.current = EMPTY_LEASE
       holdingRef.current = false
+      activeDisplayIdRef.current = null
       clearPendingPointerMove()
       setState((prev) => ({
         ...prev,
@@ -585,9 +607,11 @@ export const useComputerDesktop = ({
       switch (message.type) {
         case 'desktop.session.state': {
           applyLease(message.lease)
+          activeDisplayIdRef.current = message.activeDisplayId ?? null
           setState((prev) => ({
             ...prev,
             sessionState: message,
+            activeDisplayId: message.activeDisplayId ?? null,
             error: message.error?.message ?? null,
             errorCode: message.error?.code ?? null,
           }))
@@ -651,6 +675,13 @@ export const useComputerDesktop = ({
             ...prev,
             inputRejectionReason: message.reason,
             pendingControlAction: null,
+          }))
+          break
+        }
+        case 'desktop.display.rejected': {
+          setState((prev) => ({
+            ...prev,
+            displayError: message.reason,
           }))
           break
         }
@@ -998,11 +1029,13 @@ export const useComputerDesktop = ({
       stopSocket()
       markLocalDisconnected()
       leaveJoinedSession()
+      activeDisplayIdRef.current = null
       setState((prev) => ({
         ...prev,
         phase: 'closed',
         holdingControl: false,
         lease: EMPTY_LEASE,
+        activeDisplayId: null,
         pendingControlAction: null,
         controlLost: null,
       }))
@@ -1048,6 +1081,7 @@ export const useComputerDesktop = ({
     acquireControl,
     takeoverControl,
     releaseControl,
+    selectDisplay,
     sendInput,
     disconnect,
   }

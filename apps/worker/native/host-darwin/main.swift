@@ -788,12 +788,18 @@ final class CaptureController: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func emitStatus(_ status: String, errorCode: String? = nil) {
+        stateLock.lock()
+        let currentDisplayId = displayId
+        stateLock.unlock()
         var payload: [String: Any] = [
             "type": "event",
             "event": "captureStatus",
             "status": status,
             "codec": activeCodec,
         ]
+        if !currentDisplayId.isEmpty {
+            payload["displayId"] = currentDisplayId
+        }
         payload.merge(permissionFields()) { _, new in new }
         let displays = listDisplays()
         if !displays.isEmpty {
@@ -986,12 +992,16 @@ final class CaptureController: NSObject, SCStreamOutput, SCStreamDelegate {
         stateLock.lock()
         let wasCapturing = capturing
         let previousConfig = config
+        let currentDisplayId = displayId
         let sameSettings = previousConfig == newConfig
         stateLock.unlock()
         guard wasCapturing else {
             return nil
         }
-        if sameSettings && requestedDisplayId == nil {
+        let resolvedDisplayId = requestedDisplayId
+            ?? (currentDisplayId.isEmpty ? nil : currentDisplayId)
+        let sameDisplay = resolvedDisplayId == nil || resolvedDisplayId == currentDisplayId
+        if sameSettings && sameDisplay {
             stateLock.lock()
             forceKeyframe = true
             let currentEncoder = encoder
@@ -999,7 +1009,7 @@ final class CaptureController: NSObject, SCStreamOutput, SCStreamDelegate {
             currentEncoder?.requestKeyframe()
             return nil
         }
-        let error = start(config: newConfig, displayId: requestedDisplayId)
+        let error = start(config: newConfig, displayId: resolvedDisplayId)
         return error
     }
 

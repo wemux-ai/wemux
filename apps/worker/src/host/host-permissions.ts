@@ -4,9 +4,9 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import type { ComputerPermissionState } from '@shared/types'
-import type { HostPermissionSnapshot } from './drivers/types'
+import type { HostPermissionName, HostPermissionSnapshot } from './drivers/types'
 
-export type HostPermissionName = 'screenRecording' | 'accessibility'
+export type { HostPermissionName } from './drivers/types'
 
 export interface HostPermissionGuidanceItem {
   permission: HostPermissionName

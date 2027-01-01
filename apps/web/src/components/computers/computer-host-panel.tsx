@@ -16,15 +16,20 @@ import {
   emergencyStopComputerHostNative,
   enableComputerHostNative,
   enrollComputerHostNative,
+  getComputerHostEmergencyShortcutNative,
   getComputerHostNativeApprovalCode,
   getComputerHostNativeStatus,
   openComputerHostPermissionSettingsNative,
+  promptComputerHostPermissionNative,
+  refreshComputerHostPermissionsNative,
   rotateComputerHostNativeApprovalCode,
   unpairComputerHostNative,
   type NativeComputerHostApprovalCode,
+  type NativeComputerHostEmergencyShortcut,
   type NativeComputerHostPermissionTarget,
 } from '../../lib/native-client'
 import { readErrorMessage } from './computer-desktop-protocol'
+import { buildHostPermissionOnboarding } from './computer-host-permission-guide'
 import { getComputerApprovalLabelKey } from './computers-page-model'
 
 export interface ComputerHostLocalPanelProps {
@@ -77,6 +82,7 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [emergencyShortcut, setEmergencyShortcut] = useState<NativeComputerHostEmergencyShortcut | null>(null)
 
   const refreshHost = useCallback(async (options?: { silent?: boolean }) => {
     if (!options?.silent) {
@@ -111,6 +117,18 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     }
     setLoading(false)
   }, [t])
+
+  useEffect(() => {
+    let cancelled = false
+    void getComputerHostEmergencyShortcutNative().then((result) => {
+      if (!cancelled && result.ok && result.data?.label) {
+        setEmergencyShortcut(result.data)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     void refreshHost()
@@ -191,6 +209,23 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     await refreshHost()
   })
 
+  const handleRefreshPermissions = () => runAction('refresh-permissions', async () => {
+    const result = await refreshComputerHostPermissionsNative()
+    if (!result.ok) {
+      throw new Error(result.error || t('computers.host.errors.refreshPermissionsFailed'))
+    }
+    toast.success(t('computers.host.notices.permissionsRefreshed'))
+    await refreshHost({ silent: true })
+  })
+
+  const handlePromptPermission = (target: NativeComputerHostPermissionTarget) => runAction(`prompt-${target}`, async () => {
+    const result = await promptComputerHostPermissionNative(target)
+    if (!result.ok) {
+      throw new Error(result.error || t('computers.host.errors.promptPermissionFailed'))
+    }
+    await refreshHost({ silent: true })
+  })
+
   const handleUnpair = async () => {
     const confirmed = await confirm({
       title: t('computers.host.unpairConfirmTitle'),
@@ -219,8 +254,14 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     })
   }
 
-  const screenPermission = status?.capabilities?.screen.permission
-  const inputPermission = status?.capabilities?.input.permission
+  const screenPermission = status?.permissions?.screenRecording ?? status?.capabilities?.screen.permission
+  const inputPermission = status?.permissions?.accessibility ?? status?.capabilities?.input.permission
+  const permissionOnboarding = buildHostPermissionOnboarding({
+    screenRecording: screenPermission,
+    accessibility: inputPermission,
+    driver: status?.driver,
+    osFamily: status?.capabilities?.os.family,
+  })
   const pendingApproval = Boolean(status?.computerId && status.approvalStatus === 'pending_approval')
   const hasComputer = Boolean(status?.computerId)
 
@@ -341,11 +382,117 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
               ) : null}
 
               {status.emergencyStoppedAt ? (
-                <p className="border-t border-border px-4 py-2 text-xs leading-5 text-amber-600 dark:text-amber-400">
-                  {t('computers.host.emergencyStoppedAt', {
-                    time: formatDateTime(status.emergencyStoppedAt, language),
-                  })}
-                </p>
+                <div className="border-t border-border bg-amber-500/5 px-4 py-3 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                  <p>
+                    {t('computers.host.emergencyStoppedAt', {
+                      time: formatDateTime(status.emergencyStoppedAt, language),
+                    })}
+                  </p>
+                  <p className="mt-1">{t('computers.host.emergencyStoppedRecovery')}</p>
+                  <div className="mt-2">
+                    <Button
+                      type="button"
+                      size="xs"
+                      onClick={() => void handleEnable()}
+                      disabled={busyAction !== null}
+                    >
+                      {busyAction === 'enable' ? t('computers.host.actions.enabling') : t('computers.host.actions.resumeSharing')}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {permissionOnboarding.applicable ? (
+                <div className="border-t border-border px-4 py-4" data-host-permission-guide="true">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">{t('computers.host.permissionGuide.title')}</p>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{t('computers.host.permissionGuide.description')}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void handleRefreshPermissions()}
+                      disabled={busyAction !== null}
+                    >
+                      <RefreshCw className={cn('h-3 w-3', busyAction === 'refresh-permissions' && 'animate-spin')} />
+                      {t('computers.host.permissionGuide.refresh')}
+                    </Button>
+                  </div>
+                  <ol className="mt-3 space-y-2">
+                    {permissionOnboarding.steps.map((step, index) => {
+                      const labelKey = step.permission === 'screenRecording'
+                        ? 'computers.host.rows.screenRecording'
+                        : 'computers.host.rows.accessibility'
+                      const promptBusy = busyAction === `prompt-${step.permission}`
+                      return (
+                        <li
+                          key={step.permission}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2"
+                        >
+                          <div className="flex min-w-0 items-start gap-2">
+                            <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border text-[11px] font-semibold text-muted-foreground">
+                              {step.completed ? '✓' : index + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium">{t(labelKey)}</p>
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                {step.completed
+                                  ? t('computers.host.permissionGuide.stepDone')
+                                  : t(step.permission === 'screenRecording'
+                                    ? 'computers.host.permissionGuide.screenStep'
+                                    : 'computers.host.permissionGuide.accessibilityStep')}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={cn(
+                              'inline-flex items-center gap-1 text-[11px]',
+                              step.completed ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400',
+                            )}>
+                              {step.completed
+                                ? <ShieldCheck className="h-3.5 w-3.5" />
+                                : <ShieldAlert className="h-3.5 w-3.5" />}
+                              {formatPermissionState(step.state, t)}
+                            </span>
+                            {!step.completed ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  onClick={() => void handlePromptPermission(step.permission)}
+                                  disabled={busyAction !== null}
+                                >
+                                  {promptBusy ? t('computers.host.permissionGuide.requesting') : t('computers.host.permissionGuide.request')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => handleOpenPermissionSettings(step.permission)}
+                                  disabled={busyAction !== null}
+                                >
+                                  {t('computers.host.actions.openSystemSettings')}
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                  {permissionOnboarding.showsRestartHint ? (
+                    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                      {t('computers.host.permissionGuide.restartHint')}
+                    </p>
+                  ) : null}
+                  {permissionOnboarding.showsReauthorizationNotice ? (
+                    <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                      {t('computers.host.permissionGuide.reauthorizationNotice')}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
 
               <StatusRow label={t('computers.host.rows.screenRecording')}>
@@ -424,6 +571,11 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
                   {busyAction === 'unpair' ? t('computers.host.actions.unpairing') : t('computers.host.actions.unpair')}
                 </Button>
               </div>
+              <p className="border-t border-border px-4 py-2 text-[11px] leading-5 text-muted-foreground">
+                {emergencyShortcut
+                  ? t('computers.host.emergencyShortcut', { shortcut: emergencyShortcut.label })
+                  : t('computers.host.emergencyShortcutUnavailable')}
+              </p>
             </>
           )}
         </>

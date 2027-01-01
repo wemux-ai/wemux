@@ -71,6 +71,8 @@ module.exports = {
     'src/local-node-control.mjs',
     'src/local-worker.mjs',
     'src/computer-host.mjs',
+    'src/computer-host-shortcuts.mjs',
+    'src/computer-host-control-indicator.mjs',
     'src/overlays/**',
     'src/windows-app-identity.mjs',
     'src/windows-window-chrome.mjs',

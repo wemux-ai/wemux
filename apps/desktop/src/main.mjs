@@ -65,6 +65,13 @@ import {
   requestWorkerHostApi,
 } from './computer-host.mjs'
 import {
+  COMPUTER_HOST_EMERGENCY_SHORTCUT,
+  formatComputerHostShortcutLabel,
+  registerComputerHostEmergencyShortcut,
+  unregisterComputerHostEmergencyShortcut,
+} from './computer-host-shortcuts.mjs'
+import { createComputerHostControlIndicator } from './computer-host-control-indicator.mjs'
+import {
   createDesktopUpdateController,
   requestLocalWorkerActivity,
 } from './desktop-updater.mjs'
@@ -132,6 +139,7 @@ const MEETING_MODELS = {
 const moduleDirectory = path.dirname(fileURLToPath(import.meta.url))
 const desktopRoot = path.resolve(moduleDirectory, '..')
 const isMac = process.platform === 'darwin'
+const hostEmergencyShortcutLabel = formatComputerHostShortcutLabel(COMPUTER_HOST_EMERGENCY_SHORTCUT, process.platform)
 // Keep the runtime application identity aligned with the product name in dev
 // and packaged builds (macOS Dock/menu/About panel read this name), while
 // preserving the existing userData directory so dev login/cookies survive.
@@ -207,6 +215,7 @@ let mainWindow = null
 let tray = null
 let desktopOverlays = null
 let desktopOverlayHost = null
+let computerHostControlIndicator = null
 let agentCursorOverlay = null
 let agentCursorWorkerBridge = null
 let isQuitting = false
@@ -834,11 +843,20 @@ const HOST_PERMISSION_LABELS = {
   not_applicable: '无需授权',
 }
 
+const readHostControlHolderName = (state = hostTrayState) => (
+  state.control?.holderName || state.holderName || ''
+)
+
 const describeHostControlShort = () => {
   if (!hostTrayState.active) {
     return ''
   }
-  return hostTrayState.holderActorType === 'bot' ? 'BOT 正在操作' : '正在被远程控制'
+  const holderName = readHostControlHolderName()
+  const isBot = hostTrayState.holderActorType === 'bot' || hostTrayState.control?.holderActorType === 'bot'
+  if (isBot) {
+    return holderName ? `BOT ${holderName} 正在操作` : 'BOT 正在操作'
+  }
+  return holderName ? `${holderName} 正在远程控制` : '正在被远程控制'
 }
 
 const describeHostTrayStatus = () => {
@@ -901,7 +919,7 @@ const showHostPendingApprovalNotification = () => {
 const updateTrayWorkerStatus = () => {
   if (!tray || tray.isDestroyed()) return
   const controlLabel = describeHostControlShort()
-  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}${controlLabel ? ` · ${controlLabel}` : ''}`)
+  tray.setToolTip(`Wemux - ${describeWorkerTrayStatus()}${controlLabel ? ` · ${controlLabel} · 紧急停止 ${hostEmergencyShortcutLabel}` : ''}`)
   if (isMac && typeof tray.setTitle === 'function') {
     tray.setTitle(hostTrayState.active ? '被控' : '')
   }
@@ -928,6 +946,7 @@ const updateHostTrayState = (nextState) => {
   } else {
     lastHostPendingApprovalNoticeKey = ''
   }
+  computerHostControlIndicator?.update(nextState, hostEmergencyShortcutLabel)
   updateTrayWorkerStatus()
 }
 
@@ -957,6 +976,15 @@ const stopHostFromTray = async ({ emergency }) => {
   const result = await invokeHostCommandFromTray(command)
   if (!result.ok) {
     console.warn(`[desktop] failed to ${emergency ? 'emergency stop' : 'stop'} host from tray`, result.error)
+    return
+  }
+  await refreshHostTrayState()
+}
+
+const enableHostFromTray = async () => {
+  const result = await invokeHostCommandFromTray('computer_host_enable')
+  if (!result.ok) {
+    console.warn('[desktop] failed to re-enable host from tray', result.error)
     return
   }
   await refreshHostTrayState()
@@ -1780,6 +1808,12 @@ const createTrayMenu = () => {
       }
       if (hostTrayState.emergencyStoppedAt) {
         items.push({ label: '本机共享已紧急停止', enabled: false })
+        items.push({
+          label: '重新开启本机共享',
+          click: () => {
+            void enableHostFromTray()
+          },
+        })
       }
     } else {
       items.push({ label: '此设备尚未注册为电脑', enabled: false })
@@ -1800,8 +1834,12 @@ const createTrayMenu = () => {
   }
   items.push({ type: 'separator' })
   if (hostTrayState.active) {
+    const holderName = readHostControlHolderName()
+    const isBot = hostTrayState.holderActorType === 'bot' || hostTrayState.control?.holderActorType === 'bot'
     items.push({
-      label: hostTrayState.holderActorType === 'bot' ? 'BOT 正在操作此电脑' : '正在被远程控制',
+      label: isBot
+        ? (holderName ? `BOT ${holderName} 正在操作此电脑` : 'BOT 正在操作此电脑')
+        : (holderName ? `${holderName} 正在远程控制此电脑` : '正在被远程控制'),
       enabled: false,
     })
     items.push({
@@ -1813,7 +1851,7 @@ const createTrayMenu = () => {
   }
   if (hostTrayState.hostEnabled || hostTrayState.active) {
     items.push({
-      label: '紧急停止本机共享',
+      label: `紧急停止本机共享（${hostEmergencyShortcutLabel}）`,
       click: () => {
         void stopHostFromTray({ emergency: true })
       },
@@ -2634,6 +2672,9 @@ const finalizeQuit = async ({ force = false } = {}) => {
   desktopOverlays = null
   desktopOverlayHost?.dispose()
   desktopOverlayHost = null
+  computerHostControlIndicator?.dispose()
+  computerHostControlIndicator = null
+  unregisterComputerHostEmergencyShortcut(globalShortcut)
   agentCursorWorkerBridge?.dispose()
   agentCursorWorkerBridge = null
   agentCursorOverlay?.dispose()
@@ -2763,6 +2804,9 @@ if (!gotSingleInstanceLock) {
       desktopOverlays = null
       desktopOverlayHost?.dispose()
       desktopOverlayHost = null
+      computerHostControlIndicator?.dispose()
+      computerHostControlIndicator = null
+      unregisterComputerHostEmergencyShortcut(globalShortcut)
       agentCursorWorkerBridge?.dispose()
       agentCursorWorkerBridge = null
       agentCursorOverlay?.dispose()
@@ -2882,9 +2926,21 @@ if (!gotSingleInstanceLock) {
       agentCursorOverlay.start()
       agentCursorWorkerBridge = createWorkerAgentCursorBridge({ overlay: agentCursorOverlay })
       agentCursorWorkerBridge.setPort(workerTrayStatus.running ? workerTrayStatus.port : null)
+      computerHostControlIndicator = createComputerHostControlIndicator({
+        BrowserWindow,
+        app,
+        screen,
+        logger: console,
+      })
       createTray()
       void ensureLocalWorkerInBackground()
       globalShortcut.register('CommandOrControl+Shift+W', toggleMainWindow)
+      registerComputerHostEmergencyShortcut({
+        globalShortcut,
+        onEmergencyStop: () => stopHostFromTray({ emergency: true }),
+        platform: process.platform,
+        logger: console,
+      })
       dispatchDeepLinks(takeDeepLinksFromArgv(process.argv))
 
       if (app.isPackaged) {

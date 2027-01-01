@@ -216,9 +216,12 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
     latencyMs,
     stats,
     pendingControlAction,
+    activeDisplayId,
+    displayError,
     acquireControl,
     takeoverControl,
     releaseControl,
+    selectDisplay,
     sendInput,
     disconnect,
   } = desktop
@@ -446,6 +449,10 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
     sendInput({ kind: 'pointer.button', button, action: 'up', ...point })
   }, [sendInput])
 
+  const handleMobilePointerButton = useCallback((button: 'left' | 'right' | 'middle', action: 'down' | 'up') => {
+    sendInput({ kind: 'pointer.button', button, action, ...lastPointerRef.current })
+  }, [sendInput])
+
   const handleMobileWheel = useCallback((deltaX: number, deltaY: number) => {
     const point = lastPointerRef.current
     sendInput({
@@ -598,11 +605,14 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const displayResolution = stats.width && stats.height ? `${stats.width} × ${stats.height}` : '—'
   const focusActive = windowFocused
   const showMobileControls = isTouchDevice || isNarrowViewport
-  const primaryDisplay = computer?.capabilities.host?.screen?.displays?.find((display) => display.primary)
-    ?? computer?.capabilities.host?.screen?.displays?.[0]
-  const primaryScale = primaryDisplay?.scale && primaryDisplay.scale > 0 ? primaryDisplay.scale : 1
-  const overlayLogicalWidth = primaryDisplay ? Math.max(1, Math.round(primaryDisplay.width / primaryScale)) : 1920
-  const overlayLogicalHeight = primaryDisplay ? Math.max(1, Math.round(primaryDisplay.height / primaryScale)) : 1080
+  const hostDisplays = sessionState?.hostCapabilities?.screen?.displays?.length
+    ? sessionState.hostCapabilities.screen.displays
+    : computer?.capabilities.host?.screen?.displays ?? []
+  const primaryDisplay = hostDisplays.find((display) => display.primary) ?? hostDisplays[0]
+  const activeDisplay = hostDisplays.find((display) => display.id === activeDisplayId) ?? primaryDisplay
+  const activeDisplayScale = activeDisplay?.scale && activeDisplay.scale > 0 ? activeDisplay.scale : 1
+  const overlayLogicalWidth = activeDisplay ? Math.max(1, Math.round(activeDisplay.width / activeDisplayScale)) : 1920
+  const overlayLogicalHeight = activeDisplay ? Math.max(1, Math.round(activeDisplay.height / activeDisplayScale)) : 1080
   const pendingApproval = pendingApprovals[0] ?? null
   const overlayActorName = computerEvents.overlay.cursor?.actor.name
     ?? computerEvents.overlay.activeActor?.name
@@ -792,9 +802,45 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
                     : t('computers.console.actions.requestControl')}
                 </Button>
               )}
+              {hostDisplays.length > 1 ? (
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="sr-only sm:not-sr-only">{t('computers.console.display.label')}</span>
+                  <select
+                    aria-label={t('computers.console.display.label')}
+                    className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-50"
+                    disabled={!phaseConnected || !holdingControl}
+                    value={activeDisplayId ?? activeDisplay?.id ?? hostDisplays[0]?.id ?? ''}
+                    onChange={(event) => {
+                      if (event.target.value) {
+                        selectDisplay(event.target.value)
+                      }
+                    }}
+                  >
+                    {hostDisplays.map((display, index) => (
+                      <option key={display.id} value={display.id}>
+                        {t('computers.console.display.option', {
+                          index: index + 1,
+                          width: Math.round(display.width),
+                          height: Math.round(display.height),
+                        })}
+                        {display.primary ? ` · ${t('computers.console.display.primary')}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
             </div>
             <div className="min-w-0 flex-1">
               {renderLeaseNotice()}
+              {displayError ? (
+                <p className="text-xs text-amber-500">
+                  {displayError === 'invalid_display'
+                    ? t('computers.console.display.invalid')
+                    : displayError === 'not_controller'
+                      ? t('computers.console.display.notController')
+                      : t('computers.console.display.hostUnavailable')}
+                </p>
+              ) : null}
             </div>
             <div className="hidden items-center gap-2 md:flex">
               <Input
@@ -873,6 +919,7 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
               holdingControl={captureActive}
               onMove={handleMobileMove}
               onClick={handleMobileClick}
+              onPointerButton={handleMobilePointerButton}
               onWheel={handleMobileWheel}
               onKey={handleMobileKey}
               onText={handleMobileText}

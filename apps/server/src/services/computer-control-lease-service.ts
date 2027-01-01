@@ -400,12 +400,16 @@ export const translateDesktopInputEvent = (raw: unknown): DesktopInputEvent | nu
     ) {
       return null
     }
+    if (raw.displayId !== undefined && !isNonEmptyTrimmedString(raw.displayId, 128)) {
+      return null
+    }
     return {
       kind: 'pointer.button',
       x: raw.x,
       y: raw.y,
       button: raw.button,
       action: raw.action,
+      ...(typeof raw.displayId === 'string' ? { displayId: raw.displayId.trim() } : {}),
     }
   }
 
@@ -418,12 +422,16 @@ export const translateDesktopInputEvent = (raw: unknown): DesktopInputEvent | nu
     ) {
       return null
     }
+    if (raw.displayId !== undefined && !isNonEmptyTrimmedString(raw.displayId, 128)) {
+      return null
+    }
     return {
       kind: 'pointer.wheel',
       x: raw.x,
       y: raw.y,
       deltaX: raw.deltaX,
       deltaY: raw.deltaY,
+      ...(typeof raw.displayId === 'string' ? { displayId: raw.displayId.trim() } : {}),
     }
   }
 
@@ -1208,6 +1216,24 @@ export const createComputerControlLeaseService = (
       }
       const active = await syncActiveLease(input.computerId, surface, input.at ?? now())
       return buildLeaseStateDto(active ? memoryToRecord(active) : null, surface)
+    },
+
+    async isViewerHoldingControl(input: {
+      computerId: string
+      viewerId: string
+      surface?: DesktopSurface
+      at?: string
+    }): Promise<boolean> {
+      const surface = normalizeSurface(input.surface)
+      if (!surface) {
+        return false
+      }
+      const active = await syncActiveLease(input.computerId, surface, input.at ?? now())
+      return Boolean(
+        active
+        && active.holderKind === 'human'
+        && active.holderConnectionId === input.viewerId,
+      )
     },
 
     async validateAndTranslateInput(input: ValidateDesktopInputParams): Promise<ValidateDesktopInputResult> {

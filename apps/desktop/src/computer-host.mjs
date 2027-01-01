@@ -1,7 +1,12 @@
 // [INPUT]: Worker loopback port resolution, /api/host/* requests, Electron shell/notification hooks, and IPC command arguments.
-// [OUTPUT]: Validated computer_host_* IPC command handler, host permission system-settings deep links, remote-control/tray host state parsing (including approval/permission/control holder), and local stop/emergency-stop/enroll commands.
+// [OUTPUT]: Validated computer_host_* IPC command handler, host permission system-settings deep links plus prompt/refresh endpoints, emergency-stop shortcut metadata, remote-control/tray host state parsing (including approval/permission/control holder), and local stop/emergency-stop/enroll commands.
 // [POS]: Desktop main-process bridge to the existing local worker host API (PR #126); safe degradation when worker/host APIs are unavailable; never logs approval codes or tokens.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
+
+import {
+  COMPUTER_HOST_EMERGENCY_SHORTCUT,
+  formatComputerHostShortcutLabel,
+} from './computer-host-shortcuts.mjs'
 
 export const COMPUTER_HOST_COMMANDS = Object.freeze([
   'computer_host_status',
@@ -10,6 +15,9 @@ export const COMPUTER_HOST_COMMANDS = Object.freeze([
   'computer_host_rotate_approval_code',
   'computer_host_unpair',
   'computer_host_open_permission_settings',
+  'computer_host_refresh_permissions',
+  'computer_host_prompt_permission',
+  'computer_host_emergency_shortcut',
   'computer_host_stop',
   'computer_host_emergency_stop',
   'computer_host_enroll',
@@ -116,10 +124,14 @@ const normalizeHostControlState = (value) => {
   const holderActorId = typeof value.holderActorId === 'string' && value.holderActorId.trim()
     ? value.holderActorId.trim().slice(0, 128)
     : undefined
+  const holderName = typeof value.holderName === 'string' && value.holderName.trim()
+    ? value.holderName.trim().slice(0, 120)
+    : undefined
   return {
     status,
     ...(holderActorType ? { holderActorType } : {}),
     ...(holderActorId ? { holderActorId } : {}),
+    ...(holderName ? { holderName } : {}),
   }
 }
 
@@ -137,6 +149,7 @@ export const parseHostRemoteControlState = (status) => {
   const control = normalizeHostControlState(status.control)
   const controlActive = control?.status === 'controlled'
   const holderActorType = controlActive ? control?.holderActorType : undefined
+  const holderName = controlActive ? control?.holderName : undefined
   const active = status.remoteControlActive === true
     || status.beingControlled === true
     || status.desktopSessionActive === true
@@ -147,6 +160,7 @@ export const parseHostRemoteControlState = (status) => {
     ...(sessionStatus ? { sessionStatus } : {}),
     ...(controlActive ? { controlActive: true } : {}),
     ...(holderActorType ? { holderActorType } : {}),
+    ...(holderName ? { holderName } : {}),
   }
 }
 
@@ -241,6 +255,28 @@ export const createComputerHostIpcHandler = ({
       return { ok: false, unavailable: true, error: 'local worker unavailable' }
     }
     return requestWorkerHostApi({ port, path, method, body, fetchImpl, timeoutMs })
+  }
+
+  if (command === 'computer_host_emergency_shortcut') {
+    return {
+      ok: true,
+      data: {
+        shortcut: COMPUTER_HOST_EMERGENCY_SHORTCUT,
+        label: formatComputerHostShortcutLabel(COMPUTER_HOST_EMERGENCY_SHORTCUT, platform),
+      },
+    }
+  }
+
+  if (command === 'computer_host_refresh_permissions') {
+    return request('/api/host/permissions/refresh', 'POST', {})
+  }
+
+  if (command === 'computer_host_prompt_permission') {
+    const target = args && typeof args === 'object' ? args.target ?? args.kind : undefined
+    if (target !== 'screenRecording' && target !== 'accessibility') {
+      return { ok: false, error: 'permission target must be screenRecording or accessibility' }
+    }
+    return request('/api/host/permissions/prompt', 'POST', { target })
   }
 
   if (command === 'computer_host_open_permission_settings') {

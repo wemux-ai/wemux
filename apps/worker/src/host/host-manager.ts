@@ -15,7 +15,7 @@ import type {
 import { loadWorkerConfig, saveWorkerConfig } from '../core/config'
 import { getWorkerVersion } from '../core/app-root'
 import { getWorkerRuntimeState, updateWorkerRuntimeState } from '../core/runtime-state'
-import type { HostDriver } from './drivers/types'
+import type { HostDriver, HostPermissionName } from './drivers/types'
 import { buildHostCapabilities } from './host-capabilities'
 import {
   HostRuntime,
@@ -299,6 +299,16 @@ export const refreshHostCapabilitiesLocally = () => {
 export const refreshHostCapabilitiesFromRuntime = async () => {
   return hostRuntime.probeCapabilities({ persist: true })
 }
+
+export const refreshHostPermissionsFromRuntime = async () => {
+  return hostRuntime.refreshPermissions()
+}
+
+export const promptHostPermissionFromRuntime = async (permission: HostPermissionName) => {
+  return hostRuntime.promptPermission(permission)
+}
+
+export const getActiveHostRemoteControlHolder = () => hostRuntime.getActiveControlHolder()
 
 export const openHostSessionFromControlPlane = async (
   message: HostSessionOpenMessage,
