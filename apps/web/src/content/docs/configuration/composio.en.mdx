@@ -1,0 +1,75 @@
+---
+title: Composio Connect
+description: Connect apps through Composio's remote MCP server with OAuth 2.1, dynamic client registration, and PKCE — no platform API key required.
+---
+
+# Composio Connect
+
+Composio Connect is a remote MCP server (`https://connect.composio.dev/mcp`) that gives Bots access to 1,500+ apps through a small set of meta-tools. Wemux integrates it with OAuth 2.1, dynamic client registration (DCR), and PKCE so each user connects with their own Composio account.
+
+## What you need
+
+- A Wemux server with Postgres and `SECRET_ENCRYPTION_KEY` configured (tokens are encrypted at rest).
+- A personal Composio account for browser authorization. The platform does **not** need a Composio API key.
+- No `WEMUX_OFFICIAL_CONNECTOR_*` environment variables are required.
+
+Optional server overrides:
+
+| Variable | Default | Purpose |
+|---------|---------|---------|
+| `WEMUX_COMPOSIO_MCP_URL` | `https://connect.composio.dev/mcp` | Remote MCP endpoint used for discovery and proxying |
+| `WEMUX_COMPOSIO_CLIENT_NAME` | `Wemux` | Client name shown in dynamic client registration |
+| `WEMUX_PUBLIC_BASE_URL` | Request origin | Public base URL used to build the OAuth callback URL |
+
+## Connect your Composio account
+
+1. Open **Integrations** in the Wemux web console.
+2. Find the **Composio Connect** card and click **Connect**.
+3. Your browser opens Composio's login/authorization page. Sign in with your Composio account and approve the request.
+4. Wemux redirects back to **Integrations** and shows the connection as connected.
+5. Use **Refresh token** to rotate the stored OAuth tokens, or **Disconnect** to delete the local connection.
+
+Connections are stored per user. One user's Composio connection is never used for another user's Bots.
+
+## How it works
+
+1. **Discovery** — Wemux reads the OAuth protected resource metadata from the MCP endpoint (`WWW-Authenticate` / `/.well-known/oauth-protected-resource`) and then the authorization server metadata (`/.well-known/oauth-authorization-server`).
+2. **Dynamic client registration + PKCE** — Wemux registers a public client for the callback URL and starts an authorization code flow with PKCE (`S256`). The OAuth `state` is encrypted and carries the user id, return path, and PKCE verifier with a short expiry.
+3. **Encrypted storage** — The callback exchanges the authorization code for access/refresh tokens. Tokens are encrypted with `secret-crypto` and stored in `composio_connections`, one row per user.
+4. **Server-side MCP proxy** — Workers receive a managed MCP server named `composio` that points to `${WEMUX_PUBLIC_BASE_URL}/api/composio/mcp` with the runtime's existing executor/user identity headers only. The Wemux server resolves the acting user, attaches that user's Composio Bearer token upstream, and refreshes it when it expires. Composio tokens never go to workers, chat history, logs, API responses, or model context.
+5. **Meta-tools only** — The proxy exposes only Composio meta-tools (`COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_GET_TOOL_SCHEMAS`, `COMPOSIO_MULTI_EXECUTE_TOOL`, `COMPOSIO_MANAGE_CONNECTIONS`, `COMPOSIO_WAIT_FOR_CONNECTIONS`, `COMPOSIO_REMOTE_WORKBENCH`, `COMPOSIO_REMOTE_BASH_TOOL`) and caps the exposed tool list. `COMPOSIO_SEARCH_TOOLS` discovers app tools and plans on demand instead of loading thousands of tools into the model.
+6. **On-demand app authorization** — When a Bot first uses an app that is not authorized yet, Composio returns an authorization link in the tool result. The proxy forwards tool results unchanged so the complete link stays visible and clickable in the chat. After the user authorizes the app in the browser, the app connection persists and the Bot can retry the request.
+
+## Runtime usage
+
+Bots are instructed through MCP `initialize.instructions` and tool descriptions to:
+
+- Call `COMPOSIO_SEARCH_TOOLS` first to discover the right tool and execution plan.
+- Use `COMPOSIO_GET_TOOL_SCHEMAS` / `COMPOSIO_MULTI_EXECUTE_TOOL` to execute discovered tools.
+- Show the full app authorization link to the user when an app is not connected yet, then retry after authorization.
+
+The `composio` MCP server is injected automatically by the server; no per-agent MCP configuration is required.
+
+## Local verification (mock server)
+
+The automated tests start a local mock Composio MCP + OAuth 2.1 server and cover metadata discovery, dynamic client registration, PKCE authorization, callback token exchange, encrypted storage, meta-tool proxy, search, first-use authorization link passthrough, token refresh, disconnect, cross-user isolation, and token non-leakage:
+
+```bash
+pnpm exec tsx --test apps/server/src/services/composio/composio-connect.test.ts
+```
+
+## Live acceptance with a real Composio account
+
+The automated tests use a local mock and do not use a real Composio account. To finish live acceptance on a local development environment:
+
+1. Configure `SECRET_ENCRYPTION_KEY` and apply the `composio_connections` migration (server startup runs Drizzle migrations).
+2. Open **Integrations**, click **Connect** on the Composio Connect card, and complete the browser login/authorization with your own Composio account.
+3. Confirm the card shows **Connected**, restart the session or start a new Bot chat, and ask the Bot to search for and use an app (for example, list recent emails or send a test message).
+4. Verify the first use of an unauthorized app returns a clickable Composio authorization link in the chat, authorize the app in the browser, and retry the request successfully.
+5. Verify **Refresh token** succeeds and that **Disconnect** removes access; reconnect once to confirm the full flow is repeatable.
+
+## Next steps
+
+- [MCP Servers](/docs/configuration/mcp) — Configure additional MCP servers for your agents
+- [OpenCode Setup](/docs/configuration/opencode) — Configure the AI agent runtime
+- [Model Selection](/docs/configuration/models) — Choose the right model

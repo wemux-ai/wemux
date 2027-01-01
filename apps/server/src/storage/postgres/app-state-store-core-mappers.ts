@@ -5,7 +5,7 @@ import { getEnv } from '@shared/env'
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 import { isRuntimeId } from '@shared/agent-type'
 import { mergeAgentRuntimeSettings, normalizeAgentConfig } from '@shared/agent-config'
-import { ensureOfficialConnectorMcpServer } from '@shared/mcp'
+import { ensureComposioMcpServer, ensureOfficialConnectorMcpServer } from '@shared/mcp'
 import { sortMainChatSessions } from '@shared/main-chat-session'
 import { normalizeOpenCodeExecutionConfig, resolveOpenCodeExecutionModel } from '@shared/opencode-execution-config'
 import { deriveProjectColor, normalizeHexColor } from '@shared/project-color'
@@ -84,14 +84,19 @@ export const normalizeConfig = (config: Partial<AppState['config']> | undefined)
   }))
   const officialConnectorTarget = readOfficialConnectorTarget()
   if (!officialConnectorTarget) {
-    return normalized
+    return {
+      ...normalized,
+      mcpServers: ensureComposioMcpServer(normalized.mcpServers),
+    }
   }
 
   const runtimeToken = readOfficialConnectorRuntimeToken()
   const headers = runtimeToken ? { Authorization: `Bearer ${runtimeToken}` } : undefined
   return {
     ...normalized,
-    mcpServers: ensureOfficialConnectorMcpServer(normalized.mcpServers, officialConnectorTarget, headers),
+    mcpServers: ensureComposioMcpServer(
+      ensureOfficialConnectorMcpServer(normalized.mcpServers, officialConnectorTarget, headers),
+    ),
   }
 }
 

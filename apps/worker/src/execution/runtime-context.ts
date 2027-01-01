@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import os from 'node:os'
 import path from 'node:path'
 import { resolveRuntimeIdForAgentType, type RuntimeId } from '@shared/agent-type'
-import { materializeMcpServersForOpencode, VIBEMUX_MCP_TARGET, OFFICIAL_CONNECTOR_MCP_SERVER_ID } from '@shared/mcp'
+import { materializeMcpServersForOpencode, VIBEMUX_MCP_TARGET, OFFICIAL_CONNECTOR_MCP_SERVER_ID, COMPOSIO_MCP_SERVER_ID, COMPOSIO_MCP_TARGET } from '@shared/mcp'
 import { MANAGED_MODEL_RUNTIME_ENV } from '@shared/model-profile'
 import type { AgentType, ExecutorSkillPackage, WorkerConfig } from '@shared/types'
 import { getWorkspaceUserScopeDir } from '@shared/workspace-paths'
@@ -28,6 +28,7 @@ const VIBEMUX_MCP_ACTING_USER_ENV = 'VIBEMUX_MCP_ACTING_USER'
 const VIBEMUX_MCP_RUNTIME_AGENT_ENV = 'VIBEMUX_MCP_RUNTIME_AGENT'
 const VIBEMUX_CONNECTOR_TOKEN_ENV = 'VIBEMUX_CONNECTOR_TOKEN'
 const VIBEMUX_MCP_WORKSPACE_ENV = 'VIBEMUX_MCP_WORKSPACE'
+const VIBEMUX_MCP_ENDPOINT_PATH_ENV = 'VIBEMUX_MCP_ENDPOINT_PATH'
 
 type ManagedCodexModelRuntime = {
   bindingId: string
@@ -494,7 +495,8 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
 
     const isManagedWemuxServer = server.target === VIBEMUX_MCP_TARGET
     const isOfficialConnectorServer = server.id === OFFICIAL_CONNECTOR_MCP_SERVER_ID
-    if (isManagedWemuxServer || isOfficialConnectorServer) {
+    const isComposioServer = server.id === COMPOSIO_MCP_SERVER_ID || server.target === COMPOSIO_MCP_TARGET
+    if (isManagedWemuxServer || isOfficialConnectorServer || isComposioServer) {
       const oldKey = legacyRuntimeConfigKey(server.id || server.name)
       baseConfig = removeTomlTable(baseConfig, ['mcp_servers', key])
       baseConfig = removeTomlTable(baseConfig, ['mcp_servers', key, 'env'])
@@ -522,7 +524,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
       continue
     }
 
-    if (isManagedWemuxServer) {
+    if (isManagedWemuxServer || isComposioServer) {
       if (!config.executorToken?.trim()) {
         continue
       }
@@ -540,6 +542,9 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
       const normalizedBuiltinWorkspaceId = workspaceId?.trim()
       env[VIBEMUX_MCP_EXECUTOR_TOKEN_ENV] = config.executorToken.trim()
       env[VIBEMUX_MCP_CLOUD_URL_ENV] = config.cloudUrl.trim()
+      if (isComposioServer) {
+        env[VIBEMUX_MCP_ENDPOINT_PATH_ENV] = '/api/composio/mcp'
+      }
       if (runtimeActingUserId) {
         env[VIBEMUX_MCP_ACTING_USER_ENV] = runtimeActingUserId
       }
@@ -558,6 +563,7 @@ const buildCodexMcpConfig = (config: WorkerConfig, existingConfigContent = '', a
         `[mcp_servers."${escapeTomlString(key)}".env]`,
         `${VIBEMUX_MCP_EXECUTOR_TOKEN_ENV} = "${escapeTomlString(config.executorToken.trim())}"`,
         `${VIBEMUX_MCP_CLOUD_URL_ENV} = "${escapeTomlString(config.cloudUrl.trim())}"`,
+        ...(isComposioServer ? [`${VIBEMUX_MCP_ENDPOINT_PATH_ENV} = "/api/composio/mcp"`] : []),
         ...(runtimeActingUserId ? [`${VIBEMUX_MCP_ACTING_USER_ENV} = "${escapeTomlString(runtimeActingUserId)}"`] : []),
         ...(normalizedRuntimeAgentId ? [`${VIBEMUX_MCP_RUNTIME_AGENT_ENV} = "${escapeTomlString(normalizedRuntimeAgentId)}"`] : []),
         ...(normalizedBuiltinWorkspaceId ? [`${VIBEMUX_MCP_WORKSPACE_ENV} = "${escapeTomlString(normalizedBuiltinWorkspaceId)}"`] : []),

@@ -33,6 +33,10 @@ export const VIBEMUX_MCP_TARGET = 'built-in://vibemux'
 export const OFFICIAL_CONNECTOR_MCP_SERVER_ID = 'mcp-official-connector'
 export const OFFICIAL_CONNECTOR_MCP_SERVER_NAME = 'official-connector'
 
+export const COMPOSIO_MCP_SERVER_ID = 'mcp-composio'
+export const COMPOSIO_MCP_SERVER_NAME = 'composio'
+export const COMPOSIO_MCP_TARGET = 'composio://connect'
+
 export const VIBEMUX_READ_ONLY_MCP_TOOL_NAMES = [
   'executor.list',
   'project.list',
@@ -135,6 +139,16 @@ export const createOfficialConnectorMcpServerPolicy = (target: string, enabled =
   headers,
 })
 
+export const createComposioMcpServerPolicy = (enabled = true): McpServerPolicy => ({
+  id: COMPOSIO_MCP_SERVER_ID,
+  name: COMPOSIO_MCP_SERVER_NAME,
+  target: COMPOSIO_MCP_TARGET,
+  transport: 'http',
+  enabled,
+  capabilityMode: 'resources+tools',
+  managedBySystem: true,
+})
+
 export const parseMcpServerPolicy = (item: unknown, index: number): McpServerPolicy | null => {
   if (!isRecord(item)) {
     return null
@@ -172,7 +186,7 @@ export const parseMcpServerPolicy = (item: unknown, index: number): McpServerPol
     visibility,
     workspaceId,
     ownerUserId,
-    managedBySystem: item.managedBySystem === true || name === VIBEMUX_MCP_SERVER_NAME,
+    managedBySystem: item.managedBySystem === true || name === VIBEMUX_MCP_SERVER_NAME || name === COMPOSIO_MCP_SERVER_NAME,
     ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
   }
 }
@@ -209,6 +223,31 @@ export const ensureOfficialConnectorMcpServer = (
       capabilityMode: 'resources+tools' as const,
       managedBySystem: true,
       headers: normalizedHeaders,
+    }
+  })
+}
+
+export const ensureComposioMcpServer = (servers: McpServerPolicy[]): McpServerPolicy[] => {
+  const existing = servers.find((item) => (
+    item.name === COMPOSIO_MCP_SERVER_NAME || item.id === COMPOSIO_MCP_SERVER_ID || item.target === COMPOSIO_MCP_TARGET
+  ))
+  if (!existing) {
+    return [...servers, createComposioMcpServerPolicy(true)]
+  }
+
+  return servers.map((item) => {
+    if (item.id !== existing.id && item.name !== existing.name) {
+      return item
+    }
+
+    return {
+      ...item,
+      id: COMPOSIO_MCP_SERVER_ID,
+      name: COMPOSIO_MCP_SERVER_NAME,
+      target: COMPOSIO_MCP_TARGET,
+      transport: 'http' as const,
+      capabilityMode: 'resources+tools' as const,
+      managedBySystem: true,
     }
   })
 }
@@ -343,6 +382,39 @@ const buildOfficialConnectorServer = (
   }
 }
 
+// Composio Connect：与官方连接器一样经 Wemux server 代理（/api/composio/mcp），
+// 运行时只携带 executor token 与 acting user 身份，Composio token 永远留在服务端。
+const buildComposioServer = (
+  params: {
+    cloudUrl: string
+    executorToken?: string
+    actingUserId?: string
+    runtimeAgentId?: string
+    workspaceId?: string
+  },
+) => {
+  const cloudUrl = trimTrailingSlash(params.cloudUrl)
+  const executorToken = params.executorToken?.trim()
+  if (!cloudUrl || !executorToken) {
+    return null
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${executorToken}`,
+    'x-executor-token': executorToken,
+    ...(params.actingUserId?.trim() ? { 'x-wemux-acting-user': params.actingUserId.trim() } : {}),
+    ...(params.runtimeAgentId?.trim() ? { 'x-wemux-runtime-agent': params.runtimeAgentId.trim() } : {}),
+    ...(params.workspaceId?.trim() ? { 'x-wemux-workspace': params.workspaceId.trim() } : {}),
+  }
+
+  return {
+    type: 'remote',
+    url: `${cloudUrl}/api/composio/mcp`,
+    enabled: true,
+    headers,
+  }
+}
+
 export type McpValidationResult = { ok: true } | { ok: false; error: string }
 
 export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationResult => {
@@ -366,7 +438,7 @@ export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationR
     return { ok: true }
   }
 
-  if (target === VIBEMUX_MCP_TARGET) {
+  if (target === VIBEMUX_MCP_TARGET || target === COMPOSIO_MCP_TARGET) {
     return { ok: true }
   }
 
@@ -400,11 +472,13 @@ export const materializeMcpServersForOpencode = (
       const key = server.id?.trim() || createStableId('mcp', server.name, index)
       const definition = server.target === VIBEMUX_MCP_TARGET
         ? buildBuiltinVibemuxServer(params)
-        : server.id === OFFICIAL_CONNECTOR_MCP_SERVER_ID
-          ? buildOfficialConnectorServer(server, params)
-          : server.transport === 'stdio' || server.target.startsWith('stdio://')
-            ? buildStdioServer(server.target)
-            : buildRemoteServer(server.target, server.headers)
+        : server.id === COMPOSIO_MCP_SERVER_ID || server.target === COMPOSIO_MCP_TARGET
+          ? buildComposioServer(params)
+          : server.id === OFFICIAL_CONNECTOR_MCP_SERVER_ID
+            ? buildOfficialConnectorServer(server, params)
+            : server.transport === 'stdio' || server.target.startsWith('stdio://')
+              ? buildStdioServer(server.target)
+              : buildRemoteServer(server.target, server.headers)
 
       if (definition) {
         result[key] = definition

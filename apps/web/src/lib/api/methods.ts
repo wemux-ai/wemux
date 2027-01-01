@@ -6,6 +6,7 @@
  */
 import { bootstrapMethods } from './methods/bootstrap'
 import { connectorMethods } from './methods/connector'
+import { composioMethods } from './methods/composio'
 import { remoteMcpOAuthMethods } from './methods/remote-mcp-oauth'
 import { collaborationMethods } from './methods/collaboration'
 import { projectsMethods } from './methods/projects'
@@ -88,6 +89,7 @@ export const api = {
   ...adminMethods,
   ...railwayMethods,
   ...connectorMethods,
+  ...composioMethods,
   ...remoteMcpOAuthMethods,
   ...miscMethods,
   ...getCommercialApiMethods(),

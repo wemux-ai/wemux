@@ -3451,6 +3451,26 @@
       "syncFailed": "Sync failed",
       "connectFailed": "Connect failed",
       "disconnectFailed": "Disconnect failed"
+    },
+    "composio": {
+      "name": "Composio Connect",
+      "desc": "Connect 1,500+ apps with one Composio OAuth login. Bots only get meta-tools and authorize apps on demand.",
+      "connected": "Connected",
+      "notConnected": "Not connected",
+      "needsReauth": "Reconnect required",
+      "connect": "Connect",
+      "connecting": "Redirecting…",
+      "disconnect": "Disconnect",
+      "refresh": "Refresh token",
+      "refreshing": "Refreshing…",
+      "connectedSince": "Connected {{time}}",
+      "tokenExpires": "Token expires {{time}}",
+      "connectedNotice": "Composio connected. Bots can now use your connected apps.",
+      "errorNotice": "Composio authorization failed. Please try again.",
+      "invalidStateNotice": "Composio authorization expired or invalid. Please try again.",
+      "connectFailed": "Connect failed",
+      "disconnectFailed": "Disconnect failed",
+      "refreshFailed": "Refresh failed"
     }
   },
   "admin": {
