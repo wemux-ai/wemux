@@ -56,7 +56,7 @@ cd apps/mobile/android
 ./gradlew assembleDebug           # output: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The generated project signs with a debug keystore, which is fine for local testing. For a production-grade build, configure your own release keystore in `android/app/build.gradle`.
+The generated project signs with a debug keystore, which is fine for local testing. For a signed release build, export `WEMUX_ANDROID_KEYSTORE_PATH`, `WEMUX_ANDROID_KEYSTORE_PASSWORD`, `WEMUX_ANDROID_KEY_ALIAS`, and `WEMUX_ANDROID_KEY_PASSWORD` before prebuild: `plugins/with-android-release-signing.cjs` wires them into the generated `android/app/build.gradle` at Gradle configuration time without writing secrets into the repository or generated files. Release builds do not use Firebase or `google-services.json`; leaving all four variables unset falls back to the debug keystore for community builds.
 
 To build a standalone debug APK that embeds the JS bundle and launches without Metro, opt in to the debug bundle config plugin:
 
@@ -98,7 +98,7 @@ implements APNs HTTP/2 (ES256 provider JWT) and FCM HTTP v1 (RS256
 service-account OAuth). Server credentials come from `WEMUX_APNS_*` and
 `WEMUX_FCM_*` environment variables; when absent, that platform degrades to
 `provider-not-configured` without network calls or blocking product flows.
-Android builds load `google-services.json` through the optional gitignored
-`WEMUX_MOBILE_GOOGLE_SERVICES_FILE`. Full configuration, minimal signing
-credentials, and real-device acceptance checklists are in
+Android builds do not use Firebase or `google-services.json`, and the shared
+iOS bundle identifier / Android package is `ai.wemux.app`. Full configuration,
+minimal signing credentials, and real-device acceptance checklists are in
 `apps/mobile/RELEASE-AND-PUSH-CHECKLIST.md`.

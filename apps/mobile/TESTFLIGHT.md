@@ -9,6 +9,10 @@ that signing or upload has happened.
 > Apple Distribution certificate, no provisioning profile, no App Store Connect
 > API key, and no EAS credentials. See "Current verification snapshot" and
 > "Known gaps" below.
+>
+> **Identifier update (2027-01-01):** the iOS bundle identifier and Android
+> package are `ai.wemux.app`. Android builds do not use Firebase /
+> `google-services.json`.
 
 ## 1. Current app configuration
 
@@ -20,8 +24,8 @@ Derived from `apps/mobile/app.config.cjs`, `apps/mobile/package.json`,
 | --- | --- | --- |
 | Expo SDK / React Native | Expo `~57.0.16` / RN `0.86.2` | `expo` CLI `57.0.18` |
 | Display name / slug | `Wemux` / `wemux` | |
-| iOS bundle identifier | `com.wemux.app` | Also Android package |
-| URL scheme | `wemux` | Generated `Info.plist` also lists `com.wemux.app` |
+| iOS bundle identifier | `ai.wemux.app` | Also Android package |
+| URL scheme | `wemux` | Generated `Info.plist` also lists `ai.wemux.app` |
 | Marketing version | `0.3.133` | Read from root `package.json` via `app.config.cjs`; generated `CFBundleShortVersionString` is `0.3.133` |
 | Build number | `1` | Default from prebuild (`CFBundleVersion=1`, `CURRENT_PROJECT_VERSION=1`). Must increment per upload. |
 | Deployment target | iOS `16.4` (Podfile), `LSMinimumSystemVersion=12.0` | `arm64` required |
@@ -78,10 +82,10 @@ Verify:
 ## 3. App Store Connect app record
 
 - [ ] Enroll in the Apple Developer Program and record the 10-character Team ID (not stored in repo).
-- [ ] Register an explicit App ID for `com.wemux.app` in Certificates, Identifiers & Profiles.
+- [ ] Register an explicit App ID for `ai.wemux.app` in Certificates, Identifiers & Profiles.
 - [ ] Enable the Push Notifications capability on the App ID (`aps-environment` entitlement is kept and required for signing; the server APNs provider needs an APNs auth key configured via `WEMUX_APNS_*`, see `RELEASE-AND-PUSH-CHECKLIST.md`).
 - [ ] Enable Associated Domains only if universal links are added (currently absent).
-- [ ] Create the App Store Connect app record: platform iOS, bundle ID `com.wemux.app`, name (check availability; "Wemux" may be taken), primary language, SKU (for example `wemux-ios`), user access.
+- [ ] Create the App Store Connect app record: platform iOS, bundle ID `ai.wemux.app`, name (check availability; "Wemux" may be taken), primary language, SKU (for example `wemux-ios`), user access.
 - [ ] Fill App Information: subtitle, primary category (Productivity or Developer Tools), content rights, age rating.
 - [ ] Privacy Policy URL: `https://wemux.ai/privacy` (verified HTTP 200).
 - [ ] Support URL: `https://wemux.ai/faq` (verified HTTP 200) or the public issue tracker; support email `support@wemux.ai`.
@@ -99,7 +103,7 @@ Verify:
 ### Credentials
 
 - [ ] Apple Distribution certificate (`.p12`) or EAS-managed distribution certificate.
-- [ ] App Store provisioning profile for `com.wemux.app` (distribution profile includes Push Notifications if the entitlement remains).
+- [ ] App Store provisioning profile for `ai.wemux.app` (distribution profile includes Push Notifications if the entitlement remains).
 - [ ] App Store Connect API key (`.p8`, key ID, issuer ID) for CI upload/automatic signing.
 - [ ] APNs auth key (`.p8`, key ID, team ID) for the server push provider (`WEMUX_APNS_PRIVATE_KEY` / `WEMUX_APNS_KEY_ID` / `WEMUX_APNS_TEAM_ID`); never commit or log it.
 - [ ] Store all secrets in CI/EAS secret storage: `.p12`, `.mobileprovision`, `.p8`, passwords, `EXPO_TOKEN`. Never commit them, print them in logs, or bake them into the repo. Create a temporary CI keychain and delete it after the job. Rotate any exposed key immediately.
@@ -206,9 +210,9 @@ xcrun simctl openurl booted 'wemux://chat'
 - Not configured: no Associated Domains entitlement, no `applinks` config, and
   `https://wemux.ai/.well-known/apple-app-site-association` (and
   `/apple-app-site-association`) return HTTP 404.
-- To add them later: enable Associated Domains for `com.wemux.app`, add
+- To add them later: enable Associated Domains for `ai.wemux.app`, add
   `ios.associatedDomains: ["applinks:wemux.ai"]` to app config, serve an AASA
-  file containing `appIDs: ["<TEAM_ID>.com.wemux.app"]` with the supported
+  file containing `appIDs: ["<TEAM_ID>.ai.wemux.app"]` with the supported
   paths over HTTPS (no redirects), and test with
   `xcrun simctl openurl booted 'https://wemux.ai/...'`.
 
@@ -226,13 +230,14 @@ xcrun simctl openurl booted 'wemux://chat'
 - Real-device upload/camera and permission prompt checks are listed in
   `RELEASE-AND-PUSH-CHECKLIST.md`; they still require physical devices.
 
-## 6. Current verification snapshot (2026-12-28)
+## 6. Current verification snapshot (2026-12-28; identifier re-verified 2027-01-01)
 
-Performed on a clean worktree based on `origin/main` at `983d6b3`:
+Performed on a clean worktree based on `origin/main` at `983d6b3`, with the
+bundle identifier migration to `ai.wemux.app` re-verified on `dcc534e`:
 
 - `pnpm --dir apps/mobile install --frozen-lockfile` — completed.
 - `pnpm --dir apps/mobile typecheck` — passed.
-- `EXPO_PUBLIC_WEMUX_APP_URL=https://wemux.ai/chat pnpm exec expo prebuild --platform ios --no-install` — generated the ignored `ios/` project; `Info.plist` and entitlements pass `plutil -lint`; bundle ID `com.wemux.app`, scheme `wemux`, version `0.3.133`, build `1` confirmed.
+- `EXPO_PUBLIC_WEMUX_APP_URL=https://wemux.ai/chat pnpm exec expo prebuild --platform ios --no-install` — generated the ignored `ios/` project; `Info.plist` and entitlements pass `plutil -lint`; bundle ID `ai.wemux.app`, scheme `wemux`, version `0.3.133`, build `1` confirmed.
 - `EXPO_PUBLIC_WEMUX_APP_URL=https://wemux.ai/chat pnpm exec expo export --platform ios --output-dir <outside-repo>` — succeeded (681 modules, ~1.7 MB Hermes bytecode bundle).
 - Headless Chrome at 390×844 with an injected `window.__WEMUX_MOBILE__` bridge: `https://wemux.ai/chat` redirected to `/login`, login UI and inputs rendered, no horizontal overflow (`scrollWidth == innerWidth == 390`); deep-link dispatch produced history pushes for `/workspace?workspaceId=...`, `/meeting-records`, `/chat`, and `/workspaces` before the auth guard redirected to `/login`. This is a browser fallback, not simulator verification.
 - `node scripts/open-core/public-boundary.mjs --tree HEAD` — passed.
