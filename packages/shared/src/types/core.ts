@@ -300,6 +300,34 @@ export interface ConversationHandoffSnapshot {
   recentMessages: ConversationHandoffEntry[]
 }
 
+/** Tool execution state preserved across lossy context compaction. */
+export interface ContextCompactionToolState {
+  name: string
+  status: 'pending' | 'running' | 'completed' | 'error'
+  summary: string
+}
+
+/**
+ * Persisted long-conversation compaction result for a Bot chat session.
+ * Stored in conversations.runtime_json alongside handoffSnapshot so it survives reconnects and restarts.
+ */
+export interface ConversationContextCompaction {
+  version: 1
+  status: 'compacted' | 'fallback'
+  /** Hash of the full history that produced summaryText; reuse only while the history is unchanged. */
+  fingerprint: string
+  compactedAt: string
+  sourceMessageCount: number
+  /** Number of earlier messages folded into summaryText (excludes recent messages kept verbatim). */
+  compactedMessageCount: number
+  keptRecentCount: number
+  estimatedTokensBefore: number
+  estimatedTokensAfter: number
+  summaryText: string
+  toolStates?: ContextCompactionToolState[]
+  failureReason?: string
+}
+
 export interface MainChatRuntimeContinuation {
   runtimeId: RuntimeId
   scopeKey: string

@@ -10,6 +10,7 @@ import { claimExecutorLivenessOwnership, getOwnerPresenceReader } from './execut
 import { clusterConfig } from '../cluster/config'
 import { markDistributedTaskLost, syncDistributedTaskEvent } from '../cluster/task-sync'
 import { createExecutionEvent } from '../storage/execution-event-store'
+import { recordBotNodeOffline } from '../services/bot-runtime-diagnostics'
 import { track } from '../services/telemetry-service'
 import { CLUSTER_NODE_STALE_TIMEOUT_MS, ensureCurrentNodeRecord, getNodeFresh, listExecutorDistributedTasks, markStaleClusterNodesOffline, updateDistributedTask } from '../storage/distributed-task-store'
 import { isPostgresConfigured } from '../storage/postgres/db'
@@ -241,6 +242,20 @@ const markExecutorOffline = async (executorId: string, reason: string, options?:
       reason,
     },
     layer: 'connection',
+  })
+  await recordBotNodeOffline({
+    occurredAt: at,
+    nodeId: executor.executorId,
+    executorName: executor.name,
+    ownerUserId: executor.ownerUserId,
+    reasonRaw: reason,
+    summary: reason,
+    metadata: {
+      clusterNodeId: clusterConfig.nodeId,
+      runningTaskCount: previousPresence?.runningTaskIds?.length ?? 0,
+      queuedTaskCount: previousPresence?.queuedTaskIds?.length ?? 0,
+      distributedTaskCount: listExecutorDistributedTasks(executorId).length,
+    },
   })
   const shouldRequeueDispatchLease = reason.includes('heartbeat timed out')
   for (const task of listExecutorDistributedTasks(executorId)) {

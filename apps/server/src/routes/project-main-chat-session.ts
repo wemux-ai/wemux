@@ -8,6 +8,7 @@ import type {
   AgentRunningStatus,
   AppState,
   ChatMessage,
+  ConversationContextCompaction,
   ConversationHandoffSnapshot,
   MainChatSession,
   Project,
@@ -288,8 +289,11 @@ export const setMainChatRuntimeSessionId = (
   }, scope.runtimeId))
 }
 
-export const buildConversationHandoffPromptSection = (handoffSnapshot?: ConversationHandoffSnapshot) => {
-  return renderConversationHandoffPromptSection(handoffSnapshot)
+export const buildConversationHandoffPromptSection = (
+  handoffSnapshot?: ConversationHandoffSnapshot,
+  contextCompaction?: ConversationContextCompaction,
+) => {
+  return renderConversationHandoffPromptSection(handoffSnapshot, contextCompaction)
 }
 
 export const buildMainChatWorkerPrompt = (
@@ -297,8 +301,9 @@ export const buildMainChatWorkerPrompt = (
   message: string,
   handoffSnapshot?: ConversationHandoffSnapshot,
   userId = '',
+  contextCompaction?: ConversationContextCompaction,
 ) => {
-  const historySection = buildConversationHandoffPromptSection(handoffSnapshot)
+  const historySection = buildConversationHandoffPromptSection(handoffSnapshot, contextCompaction)
 
   return [
     buildMainAgentSystemPrompt(projects, userId),

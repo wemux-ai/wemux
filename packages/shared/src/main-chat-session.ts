@@ -58,7 +58,11 @@ export const summarizeMainChatSession = (
   const messages = session.messages ?? []
   const messageCount = messages.length
   const latestMessagePreview = buildMainChatSessionLatestPreview(session)
-  const { messages: _messages, ...sessionWithoutMessages } = session
+  const {
+    messages: _messages,
+    contextCompaction: _contextCompaction,
+    ...sessionWithoutMessages
+  } = session
 
   if (previewMessages === 0) {
     return {

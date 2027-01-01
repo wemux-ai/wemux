@@ -20,6 +20,7 @@ import type {
   AgentManaged,
   AgentRunningStatus,
   AgentRuntimeSettings,
+  ConversationContextCompaction,
   ConversationHandoffSnapshot,
   DistributedReturnMode,
   DistributedTaskStatus,
@@ -809,6 +810,8 @@ export interface MainChatSession {
   runtimeSessionIds?: Partial<Record<AgentType, string>>
   runtimeContinuations?: MainChatRuntimeContinuation[]
   handoffSnapshot?: ConversationHandoffSnapshot
+  /** Long-conversation compaction result; optional for backward compatibility with older sessions. */
+  contextCompaction?: ConversationContextCompaction
   sourceChannel?: 'telegram' | 'feishu' | 'wechat' | 'discord' | 'slack' | 'wecom' | 'whatsapp' | 'dingtalk'
   externalConversationId?: string
   externalUserId?: string

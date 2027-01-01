@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isEmptyThreadMirrorPlan, planThreadMirror } from './thread-message-sync'
+import { buildMainChatSessionFromThread, isEmptyThreadMirrorPlan, planThreadMirror } from './thread-message-sync'
 import type { ChatMessage, MainChatSession } from './types'
 
 const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
@@ -217,4 +217,33 @@ test('planThreadMirror keeps a re-added message id out of the deletion list', ()
 
   assert.deepEqual(second.deletedMessageIds, [])
   assert.deepEqual(second.messages.map((item) => item.message.id), ['message-2'])
+})
+
+test('planThreadMirror persists contextCompaction in thread runtime and restores it on read', () => {
+  const contextCompaction = {
+    version: 1 as const,
+    status: 'compacted' as const,
+    fingerprint: 'fp-1',
+    compactedAt: '2027-01-01T00:00:00.000Z',
+    sourceMessageCount: 24,
+    compactedMessageCount: 18,
+    keptRecentCount: 6,
+    estimatedTokensBefore: 5000,
+    estimatedTokensAfter: 1200,
+    summaryText: '【会话目标与关键请求】\n1. 完成上下文压缩',
+    toolStates: [{ name: 'read_file', status: 'completed' as const, summary: 'read_file(file)' }],
+  }
+  const first = planThreadMirror([buildSession({ contextCompaction })])
+
+  assert.deepEqual(first.threads[0]?.runtime?.contextCompaction, contextCompaction)
+
+  const restored = buildMainChatSessionFromThread({
+    id: 'session-1',
+    title: '默认会话',
+    runtime: first.threads[0]?.runtime,
+    createdAt: '2026-08-03T00:00:00.000Z',
+    updatedAt: '2026-08-03T00:00:00.000Z',
+  }, [])
+
+  assert.deepEqual(restored.contextCompaction, contextCompaction)
 })

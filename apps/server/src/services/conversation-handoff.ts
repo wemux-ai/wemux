@@ -3,7 +3,7 @@
 // [POS]: 会话 handoff 摘要构建
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
-import type { ConversationHandoffSnapshot, ConversationMessageRecord } from '@shared/types'
+import type { ConversationContextCompaction, ConversationHandoffSnapshot, ConversationMessageRecord } from '@shared/types'
 
 const HANDOFF_RECENT_MESSAGE_LIMIT = 6
 const HANDOFF_SUMMARY_LINE_LIMIT = 4
@@ -117,7 +117,21 @@ export const buildTaskConversationHandoffSnapshot = (
   return buildConversationHandoffSnapshot(normalizedMessages)
 }
 
-export const buildConversationHandoffPromptSection = (handoffSnapshot?: ConversationHandoffSnapshot) => {
+export const buildConversationHandoffPromptSection = (
+  handoffSnapshot?: ConversationHandoffSnapshot,
+  compaction?: ConversationContextCompaction,
+) => {
+  if (compaction?.status === 'compacted' && compaction.summaryText.trim()) {
+    const sections: string[] = [
+      '--- 较早对话压缩摘要 ---',
+      compaction.summaryText.trim(),
+    ]
+    if (handoffSnapshot?.recentMessages.length) {
+      sections.push('--- 最近对话 ---', ...handoffSnapshot.recentMessages.map((message) => formatHistoryMessage(message)))
+    }
+    return sections.join('\n')
+  }
+
   if (!handoffSnapshot) {
     return ''
   }
