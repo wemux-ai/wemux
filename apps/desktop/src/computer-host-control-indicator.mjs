@@ -4,7 +4,7 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 apps/desktop/AGENTS.md
 
 const INDICATOR_WIDTH = 320
-const INDICATOR_HEIGHT = 86
+const INDICATOR_HEIGHT = 120
 const INDICATOR_MARGIN = 16
 
 const escapeHtml = (value) => String(value)
@@ -14,17 +14,19 @@ const escapeHtml = (value) => String(value)
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#39;')
 
-const sanitizeLabel = (value) => {
+const sanitizeLabel = (value, maxLength = 60) => {
   if (typeof value !== 'string') return ''
-  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60)
+  return value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, maxLength)
 }
+// Keep the holder label short enough that title + up to three body lines + shortcut line fit the fixed banner height.
+const HOLDER_LABEL_MAX_LENGTH = 24
 
 export const buildComputerHostControlIndicatorModel = (state, shortcutLabel = '') => {
   if (!state || state.active !== true) {
     return null
   }
-  const holderName = sanitizeLabel(state.holderName)
-    || sanitizeLabel(state.control?.holderName)
+  const holderName = sanitizeLabel(state.holderName, HOLDER_LABEL_MAX_LENGTH)
+    || sanitizeLabel(state.control?.holderName, HOLDER_LABEL_MAX_LENGTH)
   const isBot = state.holderActorType === 'bot' || state.control?.holderActorType === 'bot'
   const holderLabel = holderName || (isBot ? 'BOT' : '远程设备')
   const shortcut = sanitizeLabel(shortcutLabel)

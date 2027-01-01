@@ -27,6 +27,13 @@ test('control indicator model shows holder and emergency shortcut only while con
   })
   assert.equal(bot?.title, 'BOT 正在操作这台电脑')
   assert.equal(bot?.holderLabel, 'BOT')
+
+  const longHolder = buildComputerHostControlIndicatorModel({
+    active: true,
+    holderActorType: 'human',
+    holderName: 'A'.repeat(80),
+  }, '⌘⌥⇧Esc')
+  assert.equal(longHolder?.holderLabel.length, 24)
 })
 
 test('control indicator bounds stay inside the work area', () => {
@@ -34,13 +41,13 @@ test('control indicator bounds stay inside the work area', () => {
     x: 1104,
     y: 16,
     width: 320,
-    height: 86,
+    height: 120,
   })
   assert.deepEqual(resolveComputerHostIndicatorBounds({ x: -1280, y: 24, width: 1280, height: 800 }), {
     x: -336,
     y: 40,
     width: 320,
-    height: 86,
+    height: 120,
   })
 })
 
