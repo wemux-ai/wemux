@@ -1,5 +1,5 @@
 // [INPUT]: Collapsed sidebar navigation items, workspace/user data and sidebar actions from AppSidebar.
-// [OUTPUT]: Compact icon rail for collapsed desktop sidebars: one continuous column (Bot -> workspace icon/image -> new task/work destinations -> More menu -> tools + avatar), no separator lines, one selected state, 20px/1.75 icons on a 40px Mac rhythm; original glass, backgrounds and hover/selected palette preserved.
+// [OUTPUT]: Compact icon rail for collapsed desktop sidebars: one continuous column (Bot -> workspace icon/image -> new task/work destinations -> More menu -> tools + avatar), no separator lines, one selected state, 18px/1.75 icons on a 34px Mac rhythm (32px targets in a 44px rail); original glass, backgrounds and hover/selected palette preserved.
 // [POS]: Presentational rail + shared help menu; AppSidebar owns data and routing.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -450,7 +450,7 @@ export function AppSidebarRail({
       <div
         data-native-drag-region={isMacNative ? 'deep' : undefined}
         data-testid="sidebar-rail-drag-strip"
-        className="h-10 w-full shrink-0"
+        className="h-[34px] w-full shrink-0"
         aria-hidden="true"
       />
 

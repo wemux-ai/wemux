@@ -162,7 +162,7 @@ export function PageTabsBar({
       data-native-drag-region={nativeTitlebar ? 'deep' : undefined}
       className={cn(
         'wemux-page-tabs-scroll flex min-w-0 flex-1 items-center overflow-x-hidden',
-        nativeTitlebar || previewMode ? 'gap-0.5 px-0 py-1' : 'gap-1 px-1 py-1',
+        nativeTitlebar || previewMode ? 'gap-0.5 px-0 py-0.5' : 'gap-1 px-1 py-0.5',
       )}
       data-tab-count={currentVisibleTabs.length}
       data-tab-density={currentVisibleTabs.length > 4 ? 'crowded' : 'comfortable'}
@@ -179,8 +179,8 @@ export function PageTabsBar({
             key={tab.id}
             data-active={selected ? 'true' : 'false'}
             className={cn(
-              'wemux-page-tab group flex items-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-150',
-              'h-7',
+              'wemux-page-tab group flex items-center gap-1 rounded-[6px] border px-1.5 text-[11px] font-medium leading-none tracking-[-0.005em] transition-colors duration-150',
+              'h-6',
               selected
                 ? 'border-white/[0.08] bg-white/[0.09] text-zinc-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
                 : 'border-transparent bg-transparent text-zinc-500 hover:border-white/[0.06] hover:bg-white/[0.05] hover:text-zinc-200',
@@ -190,10 +190,10 @@ export function PageTabsBar({
             <button
               type="button"
               onClick={() => handleSelectTab(tab)}
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+              className="flex min-w-0 flex-1 items-center gap-1 text-left"
               aria-current={selected ? 'page' : undefined}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} />
               <span className="wemux-page-tab-title min-w-0 truncate">{tab.title}</span>
             </button>
             {closable ? (
@@ -204,13 +204,13 @@ export function PageTabsBar({
                 onClick={() => handleCloseTab(tab)}
                 data-tab-close
                 className={cn(
-                  'wemux-page-tab-close h-5 w-5 rounded text-zinc-600 hover:bg-zinc-800 hover:text-zinc-100',
+                  'wemux-page-tab-close h-4 w-4 rounded text-zinc-600 hover:bg-zinc-800 hover:text-zinc-100',
                   selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                 )}
                 aria-label={t('common.close')}
                 title={t('common.close')}
               >
-                <X className="h-3 w-3" />
+                <X className="h-2.5 w-2.5" />
               </Button>
             ) : null}
           </div>

@@ -1317,10 +1317,10 @@ export function AppSidebar() {
               className={cn(
                 "flex items-center",
                 isMacNative
-                  ? "h-10 bg-transparent pr-2"
+                  ? "h-[34px] bg-transparent pr-2"
                   : isMobile
                     ? "h-10 bg-transparent px-3"
-                    : "h-10 bg-transparent pr-2",
+                    : "h-[34px] bg-transparent pr-2",
               )}
               style={!isMobile && !isMacNative ? { paddingLeft: getExpandedSidebarHeaderPaddingLeftPx(false) } : undefined}
             >
@@ -1329,14 +1329,14 @@ export function AppSidebar() {
                   {/* Keep the drag hotzone right of the fixed titlebar chrome
                       (toggle + history buttons) so it never swallows their clicks. */}
                   <div
-                    className="h-10 shrink-0"
+                    className="h-[34px] shrink-0"
                     style={{ width: getTitlebarChromeRightPx(true) }}
                     aria-hidden="true"
                   />
                   <div
                     data-native-drag-region={collapsed ? undefined : 'deep'}
                     data-testid="sidebar-header-drag-zone"
-                    className="h-10 min-w-0 flex-1"
+                    className="h-[34px] min-w-0 flex-1"
                     aria-hidden="true"
                   />
                 </>
@@ -1361,9 +1361,9 @@ export function AppSidebar() {
                       onClick={requestGlobalSearchOpen}
                       data-testid="sidebar-global-search"
                       title={language === 'zh' ? '搜索全部内容' : 'Search everything'}
-                      className="h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
+                      className="h-7 w-7 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
                     >
-                      <Search size={16} />
+                      <Search size={15} />
                       <span className="sr-only">{language === 'zh' ? '搜索' : 'Search'}</span>
                     </Button>
                   ) : null}
@@ -1372,7 +1372,7 @@ export function AppSidebar() {
             </div>
 
             {isMacNative ? (
-              <div className="flex items-center gap-1.5 px-2 pb-1 pt-1">
+              <div className="flex items-center gap-1 px-1.5 pb-1 pt-0.5">
                 <div className="min-w-0 flex-1">
                   <AppSidebarWorkspaceSwitcher
                     currentWorkspace={currentWorkspace}
@@ -1390,16 +1390,16 @@ export function AppSidebar() {
                   onClick={requestGlobalSearchOpen}
                   data-testid="sidebar-global-search"
                   title={language === 'zh' ? '搜索全部内容' : 'Search everything'}
-                  className="h-8 w-8 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
+                  className="h-7 w-7 shrink-0 rounded-md text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100"
                 >
-                  <Search size={16} />
+                  <Search size={15} />
                   <span className="sr-only">{language === 'zh' ? '搜索' : 'Search'}</span>
                 </Button>
               </div>
             ) : null}
 
             <ScrollArea className="flex-1">
-              <div className="space-y-5 pb-4 pl-3 pr-2 pt-2">
+              <div className="space-y-4 pb-4 pl-2.5 pr-2 pt-1.5">
                 <SidebarSection>
                   <Button
                     type="button"

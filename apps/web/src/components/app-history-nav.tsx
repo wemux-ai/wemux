@@ -24,7 +24,7 @@ type AppHistoryNavButtonsProps = {
 }
 
 const historyButtonClassName =
-  'h-7 w-7 rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 disabled:text-zinc-600 disabled:opacity-45 [-webkit-app-region:no-drag] [app-region:no-drag]'
+  'h-[26px] w-[26px] rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 disabled:text-zinc-600 disabled:opacity-45 [-webkit-app-region:no-drag] [app-region:no-drag]'
 
 export function AppHistoryNavButtons({
   canGoBack,
@@ -53,7 +53,7 @@ export function AppHistoryNavButtons({
         data-testid="app-history-back"
         className={historyButtonClassName}
       >
-        <ArrowLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+        <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
       </Button>
       <Button
         type="button"
@@ -66,7 +66,7 @@ export function AppHistoryNavButtons({
         data-testid="app-history-forward"
         className={historyButtonClassName}
       >
-        <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
+        <ArrowRight size={15} strokeWidth={1.8} aria-hidden="true" />
       </Button>
     </div>
   )
