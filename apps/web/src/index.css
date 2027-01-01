@@ -583,13 +583,13 @@ html.wemux-react-native-window {
 }
 
 .wemux-desktop-shell .wemux-app-content {
-  margin-right: 8px;
-  margin-bottom: 8px;
-  border-top: 1px solid var(--wemux-desktop-border);
-  border-right: 1px solid var(--wemux-desktop-border);
-  border-bottom: 1px solid var(--wemux-desktop-border);
+  margin-right: 6px;
+  margin-bottom: 6px;
+  border-top: 0.5px solid var(--wemux-desktop-border);
+  border-right: 0.5px solid var(--wemux-desktop-border);
+  border-bottom: 0.5px solid var(--wemux-desktop-border);
   border-left: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background-color: var(--wemux-desktop-container);
 }
 
@@ -635,7 +635,7 @@ html.wemux-react-native-window {
   container-type: inline-size;
   flex: 1 1 0;
   min-width: 32px;
-  max-width: 220px;
+  max-width: 176px;
   min-inline-size: 32px;
   overflow: hidden;
 }
@@ -658,13 +658,13 @@ html.wemux-react-native-window {
 }
 
 /* The icon remains the stable affordance at the narrowest browser-tab size. */
-@container (max-width: 96px) {
+@container (max-width: 88px) {
   .wemux-page-tab-title {
     max-width: 5ch;
   }
 }
 
-@container (max-width: 68px) {
+@container (max-width: 62px) {
   .wemux-page-tab-title {
     display: none;
   }
@@ -676,8 +676,8 @@ html.wemux-react-native-window {
 
 /* At the narrowest browser-tab size the close affordance must stay reachable:
    overlay the close button on the icon while hovering instead of hiding it.
-   (Container queries measure the content box: icon 14 + gap 6 + close 20 = 40.) */
-@container (max-width: 42px) {
+   (Container queries measure the content box: icon 12 + gap 4 + close 16 = 32.) */
+@container (max-width: 38px) {
   .wemux-page-tab {
     position: relative;
   }
@@ -686,8 +686,8 @@ html.wemux-react-native-window {
     position: absolute;
     inset: 0;
     margin: auto;
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     display: none;
   }
 

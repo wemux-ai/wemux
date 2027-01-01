@@ -58,12 +58,12 @@ export function UserMenuPopover({ user, onLogout, language = 'zh', railCompact =
           type="button"
           className={cn(
             'flex items-center rounded-xl transition-colors hover:bg-zinc-900/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700',
-            railCompact ? 'h-9 w-9 justify-center p-0' : 'gap-2.5',
+            railCompact ? 'h-8 w-8 justify-center p-0' : 'gap-2.5',
           )}
           aria-label={language === 'zh' ? '用户菜单' : 'User menu'}
           title={language === 'zh' ? '账户菜单' : 'Account menu'}
         >
-          <Avatar className="h-8 w-8 shrink-0 rounded-xl border border-zinc-800 bg-zinc-900">
+          <Avatar className={cn('shrink-0 rounded-xl border border-zinc-800 bg-zinc-900', railCompact ? 'h-7 w-7' : 'h-8 w-8')}>
             <AvatarImage src={resolveMediaUrl(user.avatarUrl)} />
             <AvatarFallback className="rounded-xl bg-zinc-900 text-[10px] font-semibold text-zinc-100">
               {getInitials(user.name)}

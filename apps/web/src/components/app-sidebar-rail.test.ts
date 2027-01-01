@@ -5,32 +5,34 @@ import { getSidebarRailLayout } from './app-sidebar-rail-layout'
 
 const readSource = (relativePath: string) => readFileSync(new URL(relativePath, import.meta.url), 'utf8')
 
-test('collapsed Mac rail is 52px wide with 36px targets on a 40px rhythm and 20px/1.75 icons; web desktop stays 64px', () => {
+test('collapsed Mac rail is 44px wide with 32px targets on a 34px rhythm and 18px/1.75 icons; web desktop stays a roomier 56px', () => {
   const mac = getSidebarRailLayout(true)
-  assert.equal(mac.widthPx, 52)
-  assert.equal(mac.targetPx, 36)
-  assert.equal(mac.gapPx, 4)
-  assert.equal(mac.rhythmPx, 40)
-  assert.equal(mac.asideClassName, 'w-[52px] min-w-[52px] max-w-[52px]')
+  assert.equal(mac.widthPx, 44)
+  assert.equal(mac.targetPx, 32)
+  assert.equal(mac.gapPx, 2)
+  assert.equal(mac.rhythmPx, 34)
+  assert.equal(mac.asideClassName, 'w-11 min-w-11 max-w-11')
   assert.equal(mac.panelClassName, 'pb-2')
-  assert.equal(mac.targetSizeClassName, 'h-9 w-9')
-  assert.equal(mac.clusterClassName, 'gap-1')
-  assert.equal(mac.scrollListClassName, 'gap-1 pb-2 pt-3')
+  assert.equal(mac.targetSizeClassName, 'h-8 w-8')
+  assert.equal(mac.clusterClassName, 'gap-0.5')
+  assert.equal(mac.scrollListClassName, 'gap-0.5 pb-2 pt-2')
   assert.equal(mac.footerClassName, 'gap-0.5')
-  assert.equal(mac.iconSize, 20)
+  assert.equal(mac.iconSize, 18)
   assert.equal(mac.iconStrokeWidth, 1.75)
-  assert.equal(mac.iconClassName, 'size-5')
-  assert.equal(mac.botIconSize, 22)
-  assert.equal(mac.botIconClassName, 'size-[22px]')
+  assert.equal(mac.iconClassName, 'size-[18px]')
+  assert.equal(mac.botIconSize, 20)
+  assert.equal(mac.botIconClassName, 'size-5')
 
   const web = getSidebarRailLayout(false)
-  assert.equal(web.widthPx, 64)
-  assert.equal(web.targetPx, 40)
-  assert.equal(web.rhythmPx, 48)
-  assert.equal(web.asideClassName, 'w-16 min-w-16 max-w-16')
-  assert.equal(web.targetSizeClassName, 'h-10 w-10')
-  assert.equal(web.iconSize, 20)
+  assert.equal(web.widthPx, 56)
+  assert.equal(web.targetPx, 36)
+  assert.equal(web.gapPx, 4)
+  assert.equal(web.rhythmPx, 40)
+  assert.equal(web.asideClassName, 'w-14 min-w-14 max-w-14')
+  assert.equal(web.targetSizeClassName, 'h-9 w-9')
+  assert.equal(web.iconSize, 18)
   assert.equal(web.iconStrokeWidth, 1.75)
+  assert.equal(web.iconClassName, 'size-[18px]')
 })
 
 test('rail column: Bot entry first, then workspace identity tile, then scrollable new-task/nav/More, then grouped tools dock with the avatar last', () => {
@@ -178,7 +180,8 @@ test('workspace switcher uses an existing workspace image or the original nav-co
   assert.match(switcherSource, /<AvatarImage src=\{currentWorkspaceAvatarUrl\}/)
   assert.match(switcherSource, /<AvatarImage src=\{resolveMediaUrl\(workspace\.avatarUrl\)\}/)
   // Original workspace trigger palette, no rail-specific white-alpha hover/open colors.
-  assert.match(switcherSource, /h-9 w-9 justify-center rounded-xl px-0/)
+  assert.match(switcherSource, /railCompact\s*\?\s*"h-8 w-8 justify-center rounded-xl px-0"/)
+  assert.match(switcherSource, /: "h-9 w-9 justify-center rounded-xl px-0"/)
   assert.match(switcherSource, /hover:bg-zinc-900\/60 data-\[state=open\]:bg-zinc-900\/60 data-\[state=open\]:text-zinc-50/)
   assert.equal(switcherSource.includes('hover:bg-white/[0.07]'), false)
   assert.equal(switcherSource.includes('aria-expanded:bg-white'), false)
@@ -205,7 +208,7 @@ test('rail footer adds no capsule background/border/shadow and help/user/workspa
   assert.equal(userSource.includes('focus-visible:ring-white/30'), false)
 })
 
-test('top strip aligns with the Mac window controls: full-width 40px drag region, traffic lights centered on the titlebar row', () => {
+test('top strip aligns with the Mac window controls: full-width 34px drag region, traffic lights centered on the titlebar row', () => {
   const layout = getSidebarRailLayout(true)
   assert.equal(layout.panelClassName.includes('px-'), false, 'horizontal padding must not shrink the drag strip; content is centered by the flex column')
   const railSource = readSource('./app-sidebar-rail.tsx')
@@ -213,13 +216,13 @@ test('top strip aligns with the Mac window controls: full-width 40px drag region
   assert.ok(dragIndex > 0)
   const dragBlock = railSource.slice(Math.max(0, dragIndex - 180), dragIndex + 220)
   assert.match(dragBlock, /data-native-drag-region=\{isMacNative \? 'deep' : undefined\}/)
-  assert.match(dragBlock, /h-10 w-full shrink-0/)
+  assert.match(dragBlock, /h-\[34px\] w-full shrink-0/)
   // The drag strip is the first thing inside the rail, before the Bot/workspace cluster.
   assert.ok(dragIndex < railSource.indexOf('data-testid="sidebar-rail-bot-entry"'))
 
   const mainSource = readSource('../../../../apps/desktop/src/main.mjs')
   assert.match(mainSource, /titleBarStyle: isMac \? 'hiddenInset' : 'default'/)
-  assert.match(mainSource, /trafficLightPosition: isMac \? \{ x: 16, y: 12 \} : undefined/)
+  assert.match(mainSource, /trafficLightPosition: isMac \? \{ x: 16, y: 9 \} : undefined/)
   const landingSource = readSource('./marketing/landing-real-product-shell.tsx')
   // The marketing mock keeps the same 40px centred row (13.5px top + 13px dot = 20px centre).
   assert.match(landingSource, /absolute left-4 top-\[13\.5px\] z-50 flex items-center gap-\[9px\]/)

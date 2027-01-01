@@ -76,7 +76,7 @@ test('titlebar controls sit outside every drag region on the chrome, sidebar hea
   assert.match(sidebarSource, /getTitlebarChromeRightPx\(true\)/)
   assert.match(sidebarSource, /data-native-drag-region=\{collapsed \? undefined : 'deep'\}/)
 
-  // The collapsed Mac rail (52px) ends before the toggle starts (76px), so its drag
+  // The collapsed Mac rail (44px) ends before the toggle starts (72px), so its drag
   // strip cannot overlap the titlebar buttons.
   const railWidth = getSidebarRailLayout(true).widthPx
   const toggleLeft = getTitlebarToggleLeftPx(true)

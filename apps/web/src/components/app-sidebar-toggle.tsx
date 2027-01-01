@@ -31,12 +31,12 @@ export function AppSidebarToggle({ collapsed, onToggle, className }: AppSidebarT
       data-testid="sidebar-titlebar-toggle"
       data-sidebar-toggle-state={collapsed ? 'collapsed' : 'expanded'}
       className={cn(
-        'h-7 w-7 shrink-0 rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100',
+        'h-[26px] w-[26px] shrink-0 rounded-md text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100',
         '[-webkit-app-region:no-drag] [app-region:no-drag]',
         className,
       )}
     >
-      <PanelLeft size={16} strokeWidth={1.8} aria-hidden="true" />
+      <PanelLeft size={15} strokeWidth={1.8} aria-hidden="true" />
     </Button>
   )
 }

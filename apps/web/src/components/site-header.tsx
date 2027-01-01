@@ -97,7 +97,7 @@ export function SiteHeader() {
         className={isMobile
           ? "flex h-12 items-center gap-2 px-3 sm:px-4"
           : cn(
-              "flex h-10 items-center gap-2",
+              "flex h-[34px] items-center gap-2",
               collapsed ? "pr-2" : "px-2",
             )}
         style={collapsedHeaderPaddingLeft ? { paddingLeft: collapsedHeaderPaddingLeft } : undefined}

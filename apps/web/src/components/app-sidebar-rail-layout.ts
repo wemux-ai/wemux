@@ -1,5 +1,5 @@
 // [INPUT]: Whether the collapsed desktop rail is rendered inside the native Mac shell.
-// [OUTPUT]: Shared compact-rail metrics and Tailwind class tokens (Mac: 52px rail, 36px targets, 40px rhythm, 20px icons at 1.75 stroke; web desktop keeps 64px/40px).
+// [OUTPUT]: Shared compact-rail metrics and Tailwind class tokens (Mac: 44px rail, 32px targets, 34px rhythm, 18px icons at 1.75 stroke; web desktop keeps a slightly roomier 56px/36px).
 // [POS]: Pure layout tokens consumed by AppSidebar and AppSidebarRail.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -25,41 +25,41 @@ export type SidebarRailLayout = {
 export const getSidebarRailLayout = (isMacNative: boolean): SidebarRailLayout => {
   if (isMacNative) {
     return {
-      widthPx: 52,
-      targetPx: 36,
-      gapPx: 4,
-      rhythmPx: 40,
-      asideClassName: 'w-[52px] min-w-[52px] max-w-[52px]',
-      // The 40px drag strip above replaces top padding so the first target starts
+      widthPx: 44,
+      targetPx: 32,
+      gapPx: 2,
+      rhythmPx: 34,
+      asideClassName: 'w-11 min-w-11 max-w-11',
+      // The 34px drag strip above replaces top padding so the first target starts
       // on the same line as the main content frame, right below the window controls.
       panelClassName: 'pb-2',
-      targetSizeClassName: 'h-9 w-9',
-      clusterClassName: 'gap-1',
-      scrollListClassName: 'gap-1 pb-2 pt-3',
+      targetSizeClassName: 'h-8 w-8',
+      clusterClassName: 'gap-0.5',
+      scrollListClassName: 'gap-0.5 pb-2 pt-2',
       footerClassName: 'gap-0.5',
-      iconSize: 20,
+      iconSize: 18,
       iconStrokeWidth: 1.75,
-      iconClassName: 'size-5',
-      botIconSize: 22,
-      botIconClassName: 'size-[22px]',
+      iconClassName: 'size-[18px]',
+      botIconSize: 20,
+      botIconClassName: 'size-5',
     }
   }
 
   return {
-    widthPx: 64,
-    targetPx: 40,
-    gapPx: 8,
-    rhythmPx: 48,
-    asideClassName: 'w-16 min-w-16 max-w-16',
-    panelClassName: 'pb-3 pt-3',
-    targetSizeClassName: 'h-10 w-10',
-    clusterClassName: 'gap-2',
-    scrollListClassName: 'gap-2 pb-3 pt-3',
+    widthPx: 56,
+    targetPx: 36,
+    gapPx: 4,
+    rhythmPx: 40,
+    asideClassName: 'w-14 min-w-14 max-w-14',
+    panelClassName: 'pb-2 pt-2',
+    targetSizeClassName: 'h-9 w-9',
+    clusterClassName: 'gap-1',
+    scrollListClassName: 'gap-1 pb-2 pt-2.5',
     footerClassName: 'gap-1',
-    iconSize: 20,
+    iconSize: 18,
     iconStrokeWidth: 1.75,
-    iconClassName: 'size-5',
-    botIconSize: 22,
-    botIconClassName: 'size-[22px]',
+    iconClassName: 'size-[18px]',
+    botIconSize: 20,
+    botIconClassName: 'size-5',
   }
 }

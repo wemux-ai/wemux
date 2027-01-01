@@ -49,7 +49,7 @@ export function AppSidebarWorkspaceSwitcher({
 }: {
   collapsed?: boolean
   compact?: boolean
-  /** Mac compact rail: 36px target so the avatar tile matches the 40px icon rhythm. */
+  /** Mac compact rail: 32px target so the avatar tile matches the 34px icon rhythm. */
   railCompact?: boolean
   currentWorkspace: CollaborationWorkspace | null
   user: User | null
@@ -68,7 +68,7 @@ export function AppSidebarWorkspaceSwitcher({
   const isRailTile = railCompact && collapsed && !compact
   const currentWorkspaceAvatarUrl = resolveMediaUrl(currentWorkspace?.avatarUrl)
   const showRailOrganizationIcon = isRailTile && !currentWorkspaceAvatarUrl
-  const triggerAvatarSize = compact ? 28 : (isRailTile ? 28 : 22)
+  const triggerAvatarSize = compact ? 28 : (isRailTile ? 24 : 22)
   const itemAvatarSize = compact ? 36 : 22
 
   const handleCreateWorkspace = async () => {
@@ -97,8 +97,8 @@ export function AppSidebarWorkspaceSwitcher({
               "text-zinc-100 transition-colors hover:bg-zinc-900/60 data-[state=open]:bg-zinc-900/60 data-[state=open]:text-zinc-50",
               collapsed
                 ? railCompact
-                  ? "h-9 w-9 justify-center rounded-xl px-0"
-                  : "h-10 w-10 justify-center rounded-xl px-0"
+                  ? "h-8 w-8 justify-center rounded-xl px-0"
+                  : "h-9 w-9 justify-center rounded-xl px-0"
                 : compact
                   ? "h-11 w-full justify-start gap-2.5 rounded-xl px-2 text-left"
                   : "h-8 w-full justify-start gap-1.5 rounded-md px-1 text-left",
@@ -110,9 +110,9 @@ export function AppSidebarWorkspaceSwitcher({
           >
             {showRailOrganizationIcon ? (
               <Building2
-                size={20}
+                size={18}
                 strokeWidth={1.75}
-                className="size-5 shrink-0 text-zinc-400"
+                className="size-[18px] shrink-0 text-zinc-400"
                 aria-hidden="true"
               />
             ) : (

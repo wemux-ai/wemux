@@ -1,6 +1,6 @@
 // [INPUT]: Desktop sidebar collapse state, Mac native inset, and in-app history navigation.
 // [OUTPUT]: Window-fixed titlebar cluster: sidebar toggle (and Mac history) in an explicit no-drag container that never moves with the sidebar; the overlay itself paints no drag region.
-// [POS]: Overlay on the 40px shell titlebar; the sidebar/header layers own the drag hotzones outside this cluster. Mobile keeps the SiteHeader drawer button instead.
+// [POS]: Overlay on the 34px shell titlebar; the sidebar/header layers own the drag hotzones outside this cluster. Mobile keeps the SiteHeader drawer button instead.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { isMacNativeClient } from '../lib/native-client'
@@ -20,7 +20,7 @@ export function AppTitlebarChrome() {
   return (
     <div
       data-testid="app-titlebar-chrome"
-      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-10 items-center"
+      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[34px] items-center"
     >
       {/* Spacer keeps the cluster at the fixed window coordinate; it must not
           paint a drag region because the overlay sits above the sidebar/header

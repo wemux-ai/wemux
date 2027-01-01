@@ -2533,8 +2533,8 @@ const openMainWindow = (target, { fallback = null } = {}) => {
       backgroundColor: isMac ? '#00000000' : '#09090b',
       titleBarStyle: isMac ? 'hiddenInset' : 'default',
       ...resolveWindowsBrowserWindowChromeOptions(process.platform),
-      // Centre the 12px controls on the 40px titlebar row (y 14..26 -> centre 20) so back/forward/tabs align with them.
-      trafficLightPosition: isMac ? { x: 16, y: 12 } : undefined,
+      // Centre the 12px controls on the 34px titlebar row (y 11..23 -> centre 17) so the compact back/forward/tabs align with them.
+      trafficLightPosition: isMac ? { x: 16, y: 9 } : undefined,
       vibrancy: isMac ? 'sidebar' : undefined,
       visualEffectState: isMac ? 'active' : undefined,
       webPreferences: {
