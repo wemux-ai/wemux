@@ -96,7 +96,7 @@ Wemux 是开源的 Agent 协作平台：它编排的 AI Agent 在 **worker 机�
 | Admin 控制台（用户 / 反馈 / 运营） | ✅ | 计费 / 积分 / 网关 / 云节点 / 合作商面板 |
 | 原生客户端（Electron 桌面 + React Native Android/iOS） | ✅ | — |
 | 托管模型网关（官方模型目录） | — | ✅ |
-| 云节点（托管沙箱 worker 池） | **自托管运行时已包含**（docker-cli / ascii-box；本地 OpenSandbox 开发环境见 [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)） | 托管池 |
+| 云节点（托管沙箱 worker 池） | **自托管运行时已包含**（opensandbox / docker-cli / ascii-box；旧 boxlite / cloudflare-sandbox 配置值保持兼容；本地 OpenSandbox 开发环境见 [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)） | 托管池 |
 | 订阅 / 按量计费、积分与支付 | — | ✅ |
 | 合作商系统 | — | ✅ |
 

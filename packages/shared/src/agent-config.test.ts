@@ -273,3 +273,16 @@ test('normalizeManagedCloudConfig keeps legacy cloudflare sandbox config readabl
     bootstrapCommand: 'wemux-worker daemon',
   })
 })
+
+test('normalizeManagedCloudConfig accepts opensandbox and preserves legacy provider values', () => {
+  const openSandbox = normalizeManagedCloudConfig({ runtimeProvider: 'opensandbox', idleAutoStopMinutes: '30' })
+  assert.equal(openSandbox.runtimeProvider, 'opensandbox')
+  assert.equal(openSandbox.idleAutoStopMinutes, '30')
+
+  for (const legacy of ['disabled', 'unsafe-local-process', 'docker-cli', 'boxlite-cli', 'ascii-box-cli', 'ascii-box-sdk', 'cloudflare-sandbox'] as const) {
+    assert.equal(normalizeManagedCloudConfig({ runtimeProvider: legacy }).runtimeProvider, legacy, `legacy provider ${legacy} must stay readable`)
+  }
+
+  // 未知值仍回退默认 disabled，不会被误当成 opensandbox。
+  assert.equal(normalizeManagedCloudConfig({ runtimeProvider: 'unknown-provider' as never }).runtimeProvider, 'disabled')
+})

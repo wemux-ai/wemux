@@ -221,7 +221,7 @@ export const normalizeManagedCloudConfig = (config?: Partial<ManagedCloudConfig>
         : DEFAULT_MANAGED_CLOUD_CONFIG.allowLocalControlPlaneRuntime)
 
   return {
-    runtimeProvider: runtimeProvider === 'unsafe-local-process' || runtimeProvider === 'docker-cli' || runtimeProvider === 'boxlite-cli' || runtimeProvider === 'ascii-box-cli' || runtimeProvider === 'ascii-box-sdk' || runtimeProvider === 'cloudflare-sandbox' || runtimeProvider === 'disabled'
+    runtimeProvider: runtimeProvider === 'unsafe-local-process' || runtimeProvider === 'docker-cli' || runtimeProvider === 'opensandbox' || runtimeProvider === 'boxlite-cli' || runtimeProvider === 'ascii-box-cli' || runtimeProvider === 'ascii-box-sdk' || runtimeProvider === 'cloudflare-sandbox' || runtimeProvider === 'disabled'
       ? runtimeProvider
       : DEFAULT_MANAGED_CLOUD_CONFIG.runtimeProvider,
     idleAutoStopMinutes: config?.idleAutoStopMinutes?.trim() || DEFAULT_MANAGED_CLOUD_CONFIG.idleAutoStopMinutes,

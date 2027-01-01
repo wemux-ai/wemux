@@ -24,7 +24,7 @@ import { formatExecutorLatency } from '../../lib/executor-latency'
 import { useTranslation } from '../../lib/i18n/react'
 import { cn, formatDate } from '../../lib/utils'
 import { api, type CollaborationWorkspace, type WorkerDoctorPayload } from '../../lib/api'
-import { resolveManagedCloudLifecycleStateForDisplay } from '../../lib/managed-cloud-executor'
+import { resolveManagedCloudIsolationPlacementLabel, resolveManagedCloudLifecycleStateForDisplay } from '../../lib/managed-cloud-executor'
 import type { DistributedTask, ExecutorRecord, ProjectBinding } from '@shared/types'
 
 const ACTIVE_DISTRIBUTED_TASK_STATUSES = new Set(['assigned', 'preparing', 'executing', 'syncing_back'])
@@ -531,13 +531,7 @@ export function ExecutorDetailDialog({
                     {executor.executorSource === 'managed-cloud' ? (
                       <InfoField
                         label={tr(language, '隔离落点', 'Isolation Placement')}
-                        value={managedRuntimeHostMode === 'remote-docker-host'
-                          || managedRuntimeHostMode === 'remote-boxlite-host'
-                          || managedRuntimeHostMode === 'remote-cloudflare-sandbox'
-                          ? tr(language, '远程运行宿主', 'Remote runtime host')
-                          : managedRuntimeHostMode === 'control-plane-host'
-                          ? tr(language, '控制面宿主机', 'Control-plane host')
-                          : '-'}
+                        value={resolveManagedCloudIsolationPlacementLabel(managedRuntimeHostMode, language)}
                       />
                     ) : null}
                   </div>

@@ -5,6 +5,7 @@ import type { ManagedCloudRuntimeStatus } from './api'
 import {
   buildExecutorOptionsWithManagedCloud,
   createManagedCloudExecutorOption,
+  resolveManagedCloudIsolationPlacementLabel,
   resolveManagedCloudLifecycleStateForDisplay,
 } from './managed-cloud-executor'
 
@@ -93,6 +94,65 @@ test('maps legacy boxlite and cloudflare sandbox host modes to generic remote ho
   assert.equal(legacyCloudflare.machineName, 'Hosted Cloud · Remote Container Host')
   assert.doesNotMatch(legacyBox.machineName, /boxlite|cloudflare/i)
   assert.doesNotMatch(legacyCloudflare.machineName, /boxlite|cloudflare|sandbox/i)
+})
+
+test('labels OpenSandbox managed cloud runtime without changing legacy provider labels', () => {
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'opensandbox',
+      hostMode: 'remote-opensandbox-host',
+      poolSize: 0,
+    })).machineName,
+    'Hosted Cloud · OpenSandbox',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'opensandbox',
+      hostMode: 'remote-opensandbox-host',
+      poolSize: 0,
+    })).name,
+    'Hosted Cloud',
+  )
+  // 旧 provider 标签保持不变
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'ascii-box-cli',
+      hostMode: 'remote-boxlite-host',
+    })).machineName,
+    'Hosted Cloud · Remote ASCII Box Host',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'boxlite-cli',
+      hostMode: 'remote-boxlite-host',
+    })).machineName,
+    'Hosted Cloud · Remote Container Host',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'cloudflare-sandbox',
+      hostMode: 'remote-cloudflare-sandbox',
+    })).machineName,
+    'Hosted Cloud · Remote Container Host',
+  )
+  assert.equal(
+    createManagedCloudExecutorOption(createRuntime({
+      providerName: 'docker-cli',
+      hostMode: 'control-plane-host',
+    })).machineName,
+    'Hosted Cloud · Local Docker Runtime',
+  )
+})
+
+test('isolates placement labels for OpenSandbox and keeps legacy host-mode labels', () => {
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('remote-opensandbox-host', 'zh'), 'OpenSandbox 运行宿主')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('remote-opensandbox-host', 'en'), 'OpenSandbox runtime host')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('remote-docker-host', 'zh'), '远程运行宿主')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('remote-boxlite-host', 'en'), 'Remote runtime host')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('remote-cloudflare-sandbox', 'zh'), '远程运行宿主')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('control-plane-host', 'zh'), '控制面宿主机')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel('none', 'en'), '-')
+  assert.equal(resolveManagedCloudIsolationPlacementLabel(null, 'zh'), '-')
 })
 
 test('P0-3 online managed cloud executors are not displayed as stopped', () => {
