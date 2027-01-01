@@ -1,5 +1,5 @@
 // [INPUT]: Device-local app-behavior settings, local worker /api/status activity, quit intents, login-page URL, local-node stop/start verification results, and renderer IPC authorization metadata.
-// [OUTPUT]: Three-state local task classification (idle/busy/unknown), quit-time idle shortcuts when logged out or the local worker is not running, exit protection and wait-for-tasks draining decisions, always-available force-quit prompt choices, truthful control-plane/runtime/desired local-node state with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
+// [OUTPUT]: Three-state local task classification (idle/busy/unknown), quit-time idle shortcuts when logged out or the local worker is not running, exit protection and wait-for-tasks draining decisions, always-available force-quit prompt choices, truthful control-plane/runtime/desired local-node state (running / stopped / not_running / not_installed / start_failed; 'unknown' reserved for an unverified requested stop) with verified-only sticky stop, session-scope isolation, trusted-local-main-frame settings authorization, and a window-mode-independent tray cancel/retry action while a wait is active or its intake pause is still pending.
 // [POS]: Pure Electron-free desktop behavior policy module; consumed by main.mjs for window/quit/node lifecycle and covered by node:test.
 // [PROTOCOL]: Update this header when policy or exports change, then check apps/desktop/AGENTS.md.
 
@@ -17,7 +17,7 @@ export {
 
 export const APP_BEHAVIOR_STATE_VERSION = 2
 export const EXIT_PROTECTION_MODES = Object.freeze(['busy', 'always', 'never'])
-export const LOCAL_NODE_RUNTIME_STATES = Object.freeze(['running', 'stopped', 'unknown'])
+export const LOCAL_NODE_RUNTIME_STATES = Object.freeze(['running', 'stopped', 'not_running', 'not_installed', 'start_failed', 'unknown'])
 export const CONTROL_PLANE_CONNECTION_STATES = Object.freeze(['connected', 'disconnected', 'unpaired', 'unknown'])
 export const EXIT_PROMPT_DOUBLE_PRESS_MS = 2_000
 export const APP_BEHAVIOR_COMMANDS = Object.freeze([
@@ -269,6 +269,17 @@ export const normalizeControlPlaneConnection = (value) => (
   CONTROL_PLANE_CONNECTION_STATES.includes(value) ? value : 'unknown'
 )
 
+/**
+ * When the user wants the local node running but it is not running, report
+ * why: not installed, a start failure, or simply not running. 'unknown' is
+ * reserved for an unverified manual stop, never for the desired-running path.
+ */
+export const resolveLocalNodeOfflineRuntimeState = ({ reason, installed } = {}) => {
+  if (reason === 'not_installed' || installed === false) return 'not_installed'
+  if (reason === 'start_failed') return 'start_failed'
+  return 'not_running'
+}
+
 export const authorizeAppBehaviorCommand = ({
   command,
   mode,
@@ -409,6 +420,7 @@ export const createAppBehaviorController = (initial = {}) => {
     workerRunning,
     controlPlaneConnection,
     reason,
+    installed,
     nowMs = Date.now(),
     epoch,
   } = {}) => {
@@ -434,10 +446,18 @@ export const createAppBehaviorController = (initial = {}) => {
         checkedAtMs: nowMs,
       }
     } else {
+      // Desired running but not running: say so truthfully (not installed /
+      // start failed / not running) instead of the stop-unconfirmed bucket.
+      // "无法确认是否已停止" only belongs to a requested stop that is unverified.
+      const runtimeState = resolveLocalNodeOfflineRuntimeState({ reason, installed })
       localNodeObservation = {
-        runtimeState: 'unknown',
+        runtimeState,
         controlPlaneConnection: connection,
-        reason: reason || 'worker_not_confirmed_stopped',
+        reason: runtimeState === 'not_installed'
+          ? 'not_installed'
+          : runtimeState === 'start_failed'
+            ? 'start_failed'
+            : 'worker_not_running',
         checkedAtMs: nowMs,
       }
     }
@@ -656,7 +676,7 @@ export const createAppBehaviorController = (initial = {}) => {
     }
     const runtimeState = workerRunning === true
       ? 'running'
-      : (localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'unknown')
+      : (localNodeDesiredState === 'stopped' && localNodeStopVerified ? 'stopped' : 'not_running')
     const connection = controlPlaneDisconnected ? 'disconnected' : 'unknown'
     localNodeObservation = {
       runtimeState,
@@ -743,7 +763,9 @@ export const createAppBehaviorController = (initial = {}) => {
     localNodeObservation = {
       runtimeState: workerRunning === true
         ? 'running'
-        : (remainsVerifiedStopped ? 'stopped' : 'unknown'),
+        : (remainsVerifiedStopped
+          ? 'stopped'
+          : (failureReason === 'not_installed' ? 'not_installed' : 'start_failed')),
       controlPlaneConnection: connection,
       reason: failureReason,
       checkedAtMs: nowMs,

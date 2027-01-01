@@ -347,19 +347,39 @@ export const probeWorker = async ({
   }
 }
 
+const resolveWorkerHomeProfileEnvironment = (homePath) => {
+  const base = String(homePath || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase() || ''
+  for (const candidateEnvironment of WORKER_ENVIRONMENTS) {
+    const suffix = WORKER_PROFILE_SUFFIXES[candidateEnvironment]
+    if (base === `.wemux${suffix}` || base === `.vibemux${suffix}`) {
+      return candidateEnvironment
+    }
+  }
+  return null
+}
+
 export const buildWorkerHomeCandidates = ({
   explicitHome,
   homedir = os.homedir(),
   environment,
 } = {}) => {
+  const targetEnvironment = normalizeInspectEnvironment(environment)
   const configuredHome = explicitHome?.trim()
   if (configuredHome) {
-    return [path.resolve(configuredHome.replace(/^~(?=$|[\\/])/, homedir))]
+    const resolvedHome = path.resolve(configuredHome.replace(/^~(?=$|[\\/])/, homedir))
+    // An explicit home that clearly belongs to another profile (for example
+    // WEMUX_WORKER_HOME=~/.wemux-dev inherited from a dev shell by the packaged
+    // production app) must never leak that profile's pairing state into this
+    // environment. Fall through to the current environment's own homes.
+    const homeEnvironment = resolveWorkerHomeProfileEnvironment(resolvedHome)
+    if (!homeEnvironment || !targetEnvironment || homeEnvironment === targetEnvironment) {
+      return [resolvedHome]
+    }
   }
 
   const homes = []
-  const environments = normalizeInspectEnvironment(environment)
-    ? [environment]
+  const environments = targetEnvironment
+    ? [targetEnvironment]
     : WORKER_ENVIRONMENTS
   for (const candidateEnvironment of environments) {
     const suffix = WORKER_PROFILE_SUFFIXES[candidateEnvironment]
@@ -384,12 +404,23 @@ export const resolveDesktopInspectEnvironment = ({
 })
 
 export const readWorkerPairingState = ({
-  configPaths = buildWorkerConfigCandidates(),
+  configPaths,
+  environment = 'production',
+  explicitHome,
+  homedir = os.homedir(),
   exists = existsSync,
   readText = (filePath) => readFileSync(filePath, 'utf8'),
 } = {}) => {
+  // Pairing config is strictly per environment. Without explicit paths, only
+  // the requested environment's (default: production) profile homes are read;
+  // scanning every profile would let ~/.wemux-dev mark production as paired.
+  const resolvedConfigPaths = configPaths ?? buildWorkerConfigCandidates({
+    explicitHome,
+    homedir,
+    environment: normalizeInspectEnvironment(environment) || 'production',
+  })
   let firstUnpaired = null
-  for (const configPath of configPaths) {
+  for (const configPath of resolvedConfigPaths) {
     if (!exists(configPath)) {
       continue
     }
@@ -415,6 +446,15 @@ export const buildWorkerCliCandidates = ({
   environment,
 } = {}) => {
   const directories = []
+  const inspectEnvironment = normalizeInspectEnvironment(environment)
+  // Prefer the current environment's own install directory so a current
+  // channel binary (e.g. ~/.wemux-worker/bin/wemux-worker) wins over legacy
+  // vibemux-worker shims that happen to sit earlier on PATH.
+  if (inspectEnvironment === 'preview') {
+    directories.push(path.join(homedir, '.wemux-preview-worker', 'bin'))
+  } else if (inspectEnvironment === 'production') {
+    directories.push(path.join(homedir, '.wemux-worker', 'bin'))
+  }
   const pathDelimiter = platform === 'win32' ? ';' : ':'
   for (const directory of String(env.PATH || '').split(pathDelimiter)) {
     const normalized = directory.trim().replace(/^"(.*)"$/, '$1')
@@ -443,12 +483,7 @@ export const buildWorkerCliCandidates = ({
     )
   }
 
-  const inspectEnvironment = normalizeInspectEnvironment(environment)
-  if (inspectEnvironment === 'preview') {
-    directories.push(path.join(homedir, '.wemux-preview-worker', 'bin'))
-  } else if (inspectEnvironment === 'production') {
-    directories.push(path.join(homedir, '.wemux-worker', 'bin'))
-  } else {
+  if (!inspectEnvironment || inspectEnvironment === 'development') {
     directories.push(
       path.join(homedir, '.wemux-worker', 'bin'),
       path.join(homedir, '.wemux-preview-worker', 'bin'),
@@ -993,7 +1028,7 @@ export const inspectLocalWorkerInstallation = ({
     homedir,
     environment: inspectEnvironment,
   })
-  const cliPath = resolvedCliCandidates.find((candidate) => exists(candidate) && cliNameMatchesEnvironment(candidate, inspectEnvironment)) || null
+  const cliPathCandidate = resolvedCliCandidates.find((candidate) => exists(candidate) && cliNameMatchesEnvironment(candidate, inspectEnvironment)) || null
   const serviceInstalls = []
   for (const candidate of resolvedServiceCandidates) {
     if (!exists(candidate.envPath)) {
@@ -1011,6 +1046,18 @@ export const inspectLocalWorkerInstallation = ({
     }
     serviceInstalls.push(install)
   }
+  // On macOS/Windows the desktop starts a worker through its registered
+  // service (launchd plist / scheduled task or service manifest). A CLI shim
+  // without a matching registration — for example a stale legacy
+  // vibemux-worker whose LaunchAgent was removed — only exits 1 on
+  // `service start`. Report it as not ready so first-run install/repair runs
+  // instead of skipping it and failing.
+  const requiresRegisteredService = (platform === 'darwin' || platform === 'win32')
+    && Boolean(inspectEnvironment)
+    && inspectEnvironment !== 'development'
+  const cliPath = cliPathCandidate && (serviceInstalls.length > 0 || !requiresRegisteredService)
+    ? cliPathCandidate
+    : null
   const pairingConfigPaths = [...resolvedConfigPaths]
   for (const install of serviceInstalls) {
     const serviceHome = install.env?.WEMUX_WORKER_HOME || install.env?.VIBEMUX_WORKER_HOME
@@ -1417,6 +1464,26 @@ export const startLocalWorkerService = async ({
           errors.push(`supervisor ${install.serviceName}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
+    }
+  }
+
+  if (platform === 'darwin') {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : 0
+    for (const install of serviceInstalls) {
+      if (install.format !== 'plist' || !install.label || !install.envPath) {
+        continue
+      }
+      const target = `gui/${uid}/${install.label}`
+      const print = await runCommand({ command: 'launchctl', args: ['print', target], spawnImpl, env })
+      if (!print.ok) {
+        // Tolerate "already bootstrapped": kickstart below still starts it.
+        await runCommand({ command: 'launchctl', args: ['bootstrap', `gui/${uid}`, install.envPath], spawnImpl, env })
+      }
+      const kickstart = await runCommand({ command: 'launchctl', args: ['kickstart', '-k', target], spawnImpl, env })
+      if (kickstart.ok) {
+        return { started: true, method: 'launchd', serviceName: install.serviceName }
+      }
+      errors.push(`launchd kickstart ${install.label}: ${kickstart.error || `exit ${kickstart.code}`}`)
     }
   }
 

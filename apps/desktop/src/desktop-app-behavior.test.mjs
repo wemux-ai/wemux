@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   EXIT_PROMPT_DOUBLE_PRESS_MS,
+  LOCAL_NODE_RUNTIME_STATES,
   authorizeAppBehaviorCommand,
   classifyLocalTaskActivity,
   createAppBehaviorController,
@@ -10,6 +11,7 @@ import {
   normalizeAppBehaviorSettings,
   parseAppBehaviorState,
   resolveExitWaitTrayAction,
+  resolveLocalNodeOfflineRuntimeState,
   serializeAppBehaviorState,
   validateAppBehaviorPatch,
 } from './desktop-app-behavior.mjs'
@@ -509,4 +511,58 @@ test('设备本地状态持久化：仅确认停稳后持久化手动停止，�
     settings: defaultAppBehaviorSettings(),
     localNodeDesiredState: 'running',
   })
+})
+
+test('期望运行但未运行时，节点状态区分未安装/启动失败/未运行，而不是停止态无法确认', () => {
+  assert.deepEqual([...LOCAL_NODE_RUNTIME_STATES], ['running', 'stopped', 'not_running', 'not_installed', 'start_failed', 'unknown'])
+  assert.equal(resolveLocalNodeOfflineRuntimeState({ reason: 'not_installed', installed: false }), 'not_installed')
+  assert.equal(resolveLocalNodeOfflineRuntimeState({ installed: false }), 'not_installed')
+  assert.equal(resolveLocalNodeOfflineRuntimeState({ reason: 'start_failed', installed: true }), 'start_failed')
+  assert.equal(resolveLocalNodeOfflineRuntimeState({ installed: true }), 'not_running')
+
+  const controller = createAppBehaviorController()
+
+  const notInstalled = controller.observeLocalNode({ workerRunning: false, installed: false, controlPlaneConnection: 'unknown' })
+  assert.equal(notInstalled.runtimeState, 'not_installed')
+  assert.equal(notInstalled.reason, 'not_installed')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+
+  const startFailed = controller.observeLocalNode({ workerRunning: false, installed: true, reason: 'start_failed', controlPlaneConnection: 'unknown' })
+  assert.equal(startFailed.runtimeState, 'start_failed')
+  assert.equal(startFailed.reason, 'start_failed')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+
+  const notRunning = controller.observeLocalNode({ workerRunning: false, installed: true, controlPlaneConnection: 'unknown' })
+  assert.equal(notRunning.runtimeState, 'not_running')
+  assert.equal(notRunning.reason, 'worker_not_running')
+
+  // Explicit start failures record the truthful state too.
+  const failedInstall = controller.recordLocalNodeStartFailure({ workerRunning: false, reason: 'not_installed', controlPlaneConnection: 'unknown' })
+  assert.equal(failedInstall.ok, false)
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'not_installed')
+  assert.equal(controller.getSnapshot().localNodeReason, 'not_installed')
+
+  const failedStart = controller.recordLocalNodeStartFailure({ workerRunning: false, reason: 'worker_not_running', controlPlaneConnection: 'unknown' })
+  assert.equal(failedStart.ok, false)
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'start_failed')
+  assert.equal(controller.getSnapshot().localNodeReason, 'worker_not_running')
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.planLocalNodeStart({ appMode: 'local', scopeKey: 'local' }).action, 'start')
+})
+
+test('未验证的停止失败不再把期望运行的节点标成停止态未知', () => {
+  const controller = createAppBehaviorController()
+  const result = controller.confirmLocalNodeStop({
+    verified: false,
+    workerRunning: false,
+    processRunning: null,
+    autoReviveSuppressed: false,
+    reason: 'stop_unverified',
+  })
+  assert.equal(result.ok, false)
+  assert.equal(controller.getSnapshot().localNodeDesiredState, 'running')
+  assert.equal(controller.getSnapshot().stoppedByUser, false)
+  assert.equal(controller.getSnapshot().localNodeRuntimeState, 'not_running')
+  assert.equal(controller.observeLocalNode({ workerRunning: true, controlPlaneConnection: 'connected' }).runtimeState, 'running')
 })

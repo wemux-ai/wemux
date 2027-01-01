@@ -8,6 +8,7 @@ import test from 'node:test'
 import {
   buildHostNativeWorkerEnv,
   resolveDesktopHostNativeBinary,
+  buildWorkerCliCandidates,
   buildWorkerConfigCandidates,
   buildWorkerConsolePortCandidates,
   buildEnvironmentWorkerPortCandidates,
@@ -1047,4 +1048,228 @@ test('installLocalWorker refuses invalid input, non-installer responses, and rep
   assert.equal(failed.ok, false)
   assert.equal(failed.exitCode, 1)
   assert.equal(failed.error, 'installer_exit_nonzero')
+})
+
+test('buildWorkerConfigCandidates keeps production isolated from dev/preview profile homes', () => {
+  const homedir = '/Users/demo'
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: '/Users/demo/.wemux-dev', environment: 'production', homedir }),
+    ['/Users/demo/.wemux/node/config.json', '/Users/demo/.vibemux/node/config.json'],
+  )
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: '/Users/demo/.wemux-preview', environment: 'production', homedir }),
+    ['/Users/demo/.wemux/node/config.json', '/Users/demo/.vibemux/node/config.json'],
+  )
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: '/Users/demo/.wemux-dev', environment: 'development', homedir }),
+    ['/Users/demo/.wemux-dev/node/config.json'],
+  )
+  assert.deepEqual(
+    buildWorkerConfigCandidates({ explicitHome: '/data/custom-home', environment: 'production', homedir }),
+    ['/data/custom-home/node/config.json'],
+  )
+})
+
+test('readWorkerPairingState is environment-scoped by default and never reports dev pairing for production', () => {
+  const homedir = '/Users/demo'
+  const files = new Map([
+    ['/Users/demo/.wemux-dev/node/config.json', JSON.stringify({ executorId: 'dev-exec', executorToken: 'dev-token' })],
+    ['/Users/demo/.wemux-preview/node/config.json', JSON.stringify({ executorId: 'preview-exec', executorToken: 'preview-token' })],
+  ])
+  const prod = readWorkerPairingState({
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(prod.paired, false)
+  assert.equal(prod.executorId, null)
+
+  // Default (no environment / explicitHome) is production, never an all-profile scan.
+  const defaulted = readWorkerPairingState({
+    homedir,
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(defaulted.paired, false)
+
+  // An inherited WEMUX_WORKER_HOME pointing at the dev profile is ignored in production.
+  const spoofed = readWorkerPairingState({
+    homedir,
+    environment: 'production',
+    explicitHome: '/Users/demo/.wemux-dev',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(spoofed.paired, false)
+
+  files.set('/Users/demo/.wemux/node/config.json', JSON.stringify({ executorId: 'prod-exec', executorToken: 'prod-token' }))
+  const paired = readWorkerPairingState({
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(paired.paired, true)
+  assert.equal(paired.executorId, 'prod-exec')
+  assert.equal(paired.configPath, '/Users/demo/.wemux/node/config.json')
+
+  const dev = readWorkerPairingState({
+    homedir,
+    environment: 'development',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(dev.paired, true)
+  assert.equal(dev.executorId, 'dev-exec')
+})
+
+test('inspectLocalWorkerInstallation ignores a legacy CLI whose launchd service is not registered', async () => {
+  const homedir = '/Users/demo'
+  const files = new Map([
+    ['/Users/demo/.local/bin/vibemux-worker', ''],
+    ['/Users/demo/.wemux-dev/node/config.json', JSON.stringify({ executorId: 'dev-exec', executorToken: 'dev-token' })],
+  ])
+  const inspect = () => inspectLocalWorkerInstallation({
+    platform: 'darwin',
+    env: { PATH: '/Users/demo/.local/bin:/usr/bin' },
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  const installation = inspect()
+  assert.equal(installation.cliPath, null)
+  assert.equal(installation.serviceInstalls.length, 0)
+  assert.equal(installation.paired, false)
+  assert.equal(installation.executorId, null)
+
+  let startCalls = 0
+  const status = await ensureLocalWorker({
+    environment: 'production',
+    probe: async () => ({ running: false, host: '127.0.0.1', port: 48100, environment: 'production' }),
+    installationLoader: inspect,
+    start: async () => {
+      startCalls += 1
+      return { started: true, method: 'cli' }
+    },
+    attempts: 1,
+    intervalMs: 0,
+    sleepImpl: async () => {},
+  })
+  assert.equal(status.reason, 'not_installed')
+  assert.equal(status.running, false)
+  assert.equal(status.installed, false)
+  assert.equal(status.cliPath, null)
+  assert.equal(startCalls, 0)
+})
+
+test('a paired production config without a registered service stays not_installed so repair can run', () => {
+  const homedir = '/Users/demo'
+  const files = new Map([
+    ['/Users/demo/.local/bin/vibemux-worker', ''],
+    ['/Users/demo/.wemux/node/config.json', JSON.stringify({ executorId: 'prod-exec', executorToken: 'prod-token' })],
+  ])
+  const installation = inspectLocalWorkerInstallation({
+    platform: 'darwin',
+    env: { PATH: '/Users/demo/.local/bin:/usr/bin' },
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(installation.cliPath, null)
+  assert.equal(installation.serviceInstalls.length, 0)
+  // The stale pairing is reported truthfully, but it cannot make the worker startable.
+  assert.equal(installation.paired, true)
+  assert.deepEqual(planLocalWorkerEnsure({
+    running: false,
+    paired: installation.paired,
+    cliAvailable: Boolean(installation.cliPath),
+    serviceInstalled: installation.serviceInstalls.length > 0,
+  }), { action: 'none', reason: 'not_installed' })
+})
+
+test('inspectLocalWorkerInstallation keeps a production CLI when its launchd service is registered', () => {
+  const homedir = '/Users/demo'
+  const plist = '/Users/demo/Library/LaunchAgents/com.wemux.wemux-worker.plist'
+  const files = new Map([
+    ['/Users/demo/.local/bin/wemux-worker', ''],
+    [plist, '<plist><dict><key>WEMUX_WORKER_PORT_PROFILE</key><string>production</string><key>WEMUX_WORKER_HOME</key><string>/Users/demo/.wemux</string></dict></plist>'],
+    ['/Users/demo/.wemux/node/config.json', JSON.stringify({ executorId: 'prod-exec', executorToken: 'prod-token' })],
+  ])
+  const installation = inspectLocalWorkerInstallation({
+    platform: 'darwin',
+    env: { PATH: '/Users/demo/.local/bin:/usr/bin' },
+    homedir,
+    environment: 'production',
+    exists: (filePath) => files.has(filePath),
+    readText: (filePath) => files.get(filePath),
+  })
+  assert.equal(installation.cliPath, '/Users/demo/.local/bin/wemux-worker')
+  assert.equal(installation.serviceInstalls.length, 1)
+  assert.equal(installation.serviceInstalls[0].label, 'com.wemux.wemux-worker')
+  assert.equal(installation.paired, true)
+  assert.equal(installation.executorId, 'prod-exec')
+  assert.deepEqual(planLocalWorkerEnsure({
+    running: false,
+    paired: installation.paired,
+    cliAvailable: Boolean(installation.cliPath),
+    serviceInstalled: installation.serviceInstalls.length > 0,
+  }), { action: 'start', reason: null })
+})
+
+test('startLocalWorkerService boots and kickstarts a registered macOS launchd service', async () => {
+  const commands = []
+  const envPath = '/Users/demo/Library/LaunchAgents/com.wemux.wemux-worker.plist'
+  const result = await startLocalWorkerService({
+    platform: 'darwin',
+    environment: 'production',
+    installation: {
+      cliPath: null,
+      paired: true,
+      devWorker: null,
+      serviceInstalls: [{
+        serviceName: 'wemux-worker',
+        format: 'plist',
+        label: 'com.wemux.wemux-worker',
+        envPath,
+        workerPath: '',
+        args: [],
+        env: { WEMUX_WORKER_HOME: '/Users/demo/.wemux' },
+      }],
+    },
+    spawnImpl: (command, args) => {
+      commands.push([command, ...args])
+      return createExitChild(args[0] === 'print' ? 113 : 0)
+    },
+  })
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 0
+  assert.deepEqual(result, { started: true, method: 'launchd', serviceName: 'wemux-worker' })
+  assert.deepEqual(commands, [
+    ['launchctl', 'print', `gui/${uid}/com.wemux.wemux-worker`],
+    ['launchctl', 'bootstrap', `gui/${uid}`, envPath],
+    ['launchctl', 'kickstart', '-k', `gui/${uid}/com.wemux.wemux-worker`],
+  ])
+})
+
+test('buildWorkerCliCandidates prefers the current-channel install dir before PATH legacy shims', () => {
+  const candidates = buildWorkerCliCandidates({
+    platform: 'darwin',
+    env: { PATH: '/Users/demo/.local/bin:/usr/bin' },
+    homedir: '/Users/demo',
+    environment: 'production',
+  })
+  assert.equal(candidates[0], '/Users/demo/.wemux-worker/bin/wemux-worker')
+  assert.ok(
+    candidates.indexOf('/Users/demo/.wemux-worker/bin/wemux-worker')
+      < candidates.indexOf('/Users/demo/.local/bin/vibemux-worker'),
+  )
+  const preview = buildWorkerCliCandidates({
+    platform: 'darwin',
+    env: { PATH: '/Users/demo/.local/bin:/usr/bin' },
+    homedir: '/Users/demo',
+    environment: 'preview',
+  })
+  assert.equal(preview[0], '/Users/demo/.wemux-preview-worker/bin/wemux-worker-preview')
 })
