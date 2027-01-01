@@ -52,6 +52,7 @@ import { Route as BlogIndexRouteImport } from './routes/blog.index'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as UseCasesSlugRouteImport } from './routes/use-cases.$slug'
 import { Route as TopicsSlugRouteImport } from './routes/topics.$slug'
+import { Route as SheetFileIdRouteImport } from './routes/sheet.$fileId'
 import { Route as SharedTokenRouteImport } from './routes/shared.$token'
 import { Route as ProfileUserIdRouteImport } from './routes/profile.$userId'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
@@ -59,11 +60,10 @@ import { Route as DocsWorkerInstallRouteImport } from './routes/docs.worker-inst
 import { Route as DocsLangRouteImport } from './routes/docs.$lang'
 import { Route as DocsSplatRouteImport } from './routes/docs.$'
 import { Route as DocFileIdRouteImport } from './routes/doc.$fileId'
-import { Route as SheetFileIdRouteImport } from './routes/sheet.$fileId'
-import { Route as BaseFileIdRouteImport } from './routes/base.$fileId'
 import { Route as ComputersComputerIdRouteImport } from './routes/computers.$computerId'
 import { Route as CompareSlugRouteImport } from './routes/compare.$slug'
 import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
+import { Route as BaseFileIdRouteImport } from './routes/base.$fileId'
 import { Route as AgentProfileAgentIdRouteImport } from './routes/agent-profile.$agentId'
 import { Route as AdminWorkspacesRouteImport } from './routes/admin/workspaces'
 import { Route as AdminUsersRouteImport } from './routes/admin/users'
@@ -294,6 +294,11 @@ const TopicsSlugRoute = TopicsSlugRouteImport.update({
   path: '/topics/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SheetFileIdRoute = SheetFileIdRouteImport.update({
+  id: '/sheet/$fileId',
+  path: '/sheet/$fileId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SharedTokenRoute = SharedTokenRouteImport.update({
   id: '/shared/$token',
   path: '/shared/$token',
@@ -329,16 +334,6 @@ const DocFileIdRoute = DocFileIdRouteImport.update({
   path: '/doc/$fileId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SheetFileIdRoute = SheetFileIdRouteImport.update({
-  id: '/sheet/$fileId',
-  path: '/sheet/$fileId',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const BaseFileIdRoute = BaseFileIdRouteImport.update({
-  id: '/base/$fileId',
-  path: '/base/$fileId',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ComputersComputerIdRoute = ComputersComputerIdRouteImport.update({
   id: '/computers/$computerId',
   path: '/computers/$computerId',
@@ -352,6 +347,11 @@ const CompareSlugRoute = CompareSlugRouteImport.update({
 const BlogSlugRoute = BlogSlugRouteImport.update({
   id: '/blog/$slug',
   path: '/blog/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BaseFileIdRoute = BaseFileIdRouteImport.update({
+  id: '/base/$fileId',
+  path: '/base/$fileId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AgentProfileAgentIdRoute = AgentProfileAgentIdRouteImport.update({
@@ -471,18 +471,18 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AdminUsersRoute
   '/admin/workspaces': typeof AdminWorkspacesRoute
   '/agent-profile/$agentId': typeof AgentProfileAgentIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
-  '/sheet/$fileId': typeof SheetFileIdRoute
-  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
   '/profile/$userId': typeof ProfileUserIdRoute
   '/shared/$token': typeof SharedTokenRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/topics/$slug': typeof TopicsSlugRoute
   '/use-cases/$slug': typeof UseCasesSlugRoute
   '/admin/': typeof AdminIndexRoute
@@ -541,17 +541,17 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AdminUsersRoute
   '/admin/workspaces': typeof AdminWorkspacesRoute
   '/agent-profile/$agentId': typeof AgentProfileAgentIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
-  '/sheet/$fileId': typeof SheetFileIdRoute
-  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
   '/profile/$userId': typeof ProfileUserIdRoute
   '/shared/$token': typeof SharedTokenRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/topics/$slug': typeof TopicsSlugRoute
   '/use-cases/$slug': typeof UseCasesSlugRoute
   '/admin': typeof AdminIndexRoute
@@ -612,18 +612,18 @@ export interface FileRoutesById {
   '/admin/users': typeof AdminUsersRoute
   '/admin/workspaces': typeof AdminWorkspacesRoute
   '/agent-profile/$agentId': typeof AgentProfileAgentIdRoute
+  '/base/$fileId': typeof BaseFileIdRoute
   '/blog/$slug': typeof BlogSlugRoute
   '/compare/$slug': typeof CompareSlugRoute
   '/computers/$computerId': typeof ComputersComputerIdRoute
   '/doc/$fileId': typeof DocFileIdRoute
-  '/sheet/$fileId': typeof SheetFileIdRoute
-  '/base/$fileId': typeof BaseFileIdRoute
   '/docs/$': typeof DocsSplatRoute
   '/docs/$lang': typeof DocsLangRouteWithChildren
   '/docs/worker-install': typeof DocsWorkerInstallRoute
   '/invite/$token': typeof InviteTokenRoute
   '/profile/$userId': typeof ProfileUserIdRoute
   '/shared/$token': typeof SharedTokenRoute
+  '/sheet/$fileId': typeof SheetFileIdRoute
   '/topics/$slug': typeof TopicsSlugRoute
   '/use-cases/$slug': typeof UseCasesSlugRoute
   '/admin/': typeof AdminIndexRoute
@@ -685,18 +685,18 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/workspaces'
     | '/agent-profile/$agentId'
+    | '/base/$fileId'
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
-    | '/sheet/$fileId'
-    | '/base/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
     | '/invite/$token'
     | '/profile/$userId'
     | '/shared/$token'
+    | '/sheet/$fileId'
     | '/topics/$slug'
     | '/use-cases/$slug'
     | '/admin/'
@@ -755,17 +755,17 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/workspaces'
     | '/agent-profile/$agentId'
+    | '/base/$fileId'
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
-    | '/sheet/$fileId'
-    | '/base/$fileId'
     | '/docs/$'
     | '/docs/worker-install'
     | '/invite/$token'
     | '/profile/$userId'
     | '/shared/$token'
+    | '/sheet/$fileId'
     | '/topics/$slug'
     | '/use-cases/$slug'
     | '/admin'
@@ -825,18 +825,18 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/admin/workspaces'
     | '/agent-profile/$agentId'
+    | '/base/$fileId'
     | '/blog/$slug'
     | '/compare/$slug'
     | '/computers/$computerId'
     | '/doc/$fileId'
-    | '/sheet/$fileId'
-    | '/base/$fileId'
     | '/docs/$'
     | '/docs/$lang'
     | '/docs/worker-install'
     | '/invite/$token'
     | '/profile/$userId'
     | '/shared/$token'
+    | '/sheet/$fileId'
     | '/topics/$slug'
     | '/use-cases/$slug'
     | '/admin/'
@@ -887,18 +887,18 @@ export interface RootRouteChildren {
   WorkspaceRoute: typeof WorkspaceRoute
   WorkspacesRoute: typeof WorkspacesRoute
   AgentProfileAgentIdRoute: typeof AgentProfileAgentIdRoute
+  BaseFileIdRoute: typeof BaseFileIdRoute
   BlogSlugRoute: typeof BlogSlugRoute
   CompareSlugRoute: typeof CompareSlugRoute
   ComputersComputerIdRoute: typeof ComputersComputerIdRoute
   DocFileIdRoute: typeof DocFileIdRoute
-  SheetFileIdRoute: typeof SheetFileIdRoute
-  BaseFileIdRoute: typeof BaseFileIdRoute
   DocsSplatRoute: typeof DocsSplatRoute
   DocsLangRoute: typeof DocsLangRouteWithChildren
   DocsWorkerInstallRoute: typeof DocsWorkerInstallRoute
   InviteTokenRoute: typeof InviteTokenRoute
   ProfileUserIdRoute: typeof ProfileUserIdRoute
   SharedTokenRoute: typeof SharedTokenRoute
+  SheetFileIdRoute: typeof SheetFileIdRoute
   TopicsSlugRoute: typeof TopicsSlugRoute
   UseCasesSlugRoute: typeof UseCasesSlugRoute
   BlogIndexRoute: typeof BlogIndexRoute
@@ -1213,6 +1213,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TopicsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sheet/$fileId': {
+      id: '/sheet/$fileId'
+      path: '/sheet/$fileId'
+      fullPath: '/sheet/$fileId'
+      preLoaderRoute: typeof SheetFileIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/shared/$token': {
       id: '/shared/$token'
       path: '/shared/$token'
@@ -1262,20 +1269,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocFileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sheet/$fileId': {
-      id: '/sheet/$fileId'
-      path: '/sheet/$fileId'
-      fullPath: '/sheet/$fileId'
-      preLoaderRoute: typeof SheetFileIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/base/$fileId': {
-      id: '/base/$fileId'
-      path: '/base/$fileId'
-      fullPath: '/base/$fileId'
-      preLoaderRoute: typeof BaseFileIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/computers/$computerId': {
       id: '/computers/$computerId'
       path: '/computers/$computerId'
@@ -1295,6 +1288,13 @@ declare module '@tanstack/react-router' {
       path: '/blog/$slug'
       fullPath: '/blog/$slug'
       preLoaderRoute: typeof BlogSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/base/$fileId': {
+      id: '/base/$fileId'
+      path: '/base/$fileId'
+      fullPath: '/base/$fileId'
+      preLoaderRoute: typeof BaseFileIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/agent-profile/$agentId': {
@@ -1478,18 +1478,18 @@ const rootRouteChildren: RootRouteChildren = {
   WorkspaceRoute: WorkspaceRoute,
   WorkspacesRoute: WorkspacesRoute,
   AgentProfileAgentIdRoute: AgentProfileAgentIdRoute,
+  BaseFileIdRoute: BaseFileIdRoute,
   BlogSlugRoute: BlogSlugRoute,
   CompareSlugRoute: CompareSlugRoute,
   ComputersComputerIdRoute: ComputersComputerIdRoute,
   DocFileIdRoute: DocFileIdRoute,
-  SheetFileIdRoute: SheetFileIdRoute,
-  BaseFileIdRoute: BaseFileIdRoute,
   DocsSplatRoute: DocsSplatRoute,
   DocsLangRoute: DocsLangRouteWithChildren,
   DocsWorkerInstallRoute: DocsWorkerInstallRoute,
   InviteTokenRoute: InviteTokenRoute,
   ProfileUserIdRoute: ProfileUserIdRoute,
   SharedTokenRoute: SharedTokenRoute,
+  SheetFileIdRoute: SheetFileIdRoute,
   TopicsSlugRoute: TopicsSlugRoute,
   UseCasesSlugRoute: UseCasesSlugRoute,
   BlogIndexRoute: BlogIndexRoute,

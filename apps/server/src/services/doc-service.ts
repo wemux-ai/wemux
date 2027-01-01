@@ -37,6 +37,7 @@ import {
   updateDriveFile,
 } from '../repositories/drive-store'
 import { isWorkspaceMember } from '../repositories/workspace'
+import { notifyMobilePushEvent } from './mobile-push-dispatcher'
 
 const CONFIRMATION_TTL_MS = 15 * 60 * 1000
 
@@ -279,6 +280,13 @@ export const deleteDoc = async (
         requestedById: ctx.userId,
         requestedByAgentId: ctx.agentId,
         expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString(),
+      })
+      // 手机端后台推送：待确认审批，点击直达 /drive?approvals=1（仅确认 id，不含文档名/内容）。
+      notifyMobilePushEvent({
+        eventType: 'approval.pending',
+        target: 'drive',
+        userId: ctx.userId,
+        confirmationId: confirmation.id,
       })
       await recordAudit(ctx, fileId, file.workspaceId, 'doc.delete_requested', {
         confirmationId: confirmation.id,

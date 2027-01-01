@@ -255,7 +255,7 @@ export const WorkspaceSessionChat = forwardRef<WorkspaceSessionChatHandle, Works
     state.setExecutorMenuOpen(false)
     void navigate({
       to: '/execution',
-      search: { createExecutor: '1', editExecutorId: undefined, terminalExecutorId: undefined, workspaceId: undefined, teamId: undefined },
+      search: { createExecutor: '1', editExecutorId: undefined, terminalExecutorId: undefined, nodeId: undefined, workspaceId: undefined, teamId: undefined },
     })
   }
 

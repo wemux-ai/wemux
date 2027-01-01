@@ -14,6 +14,8 @@ export type DeepLinkDelivery = {
   stop: () => void
   setWebReady: (ready: boolean) => void
   takePending: () => string[]
+  /** Deliver a validated in-app route (for example from a notification click) through the same queue. */
+  receive: (url: string) => void
 }
 
 export const createDeepLinkDelivery = ({
@@ -91,5 +93,8 @@ export const createDeepLinkDelivery = ({
     stop,
     setWebReady,
     takePending: () => pending.splice(0),
+    receive: (url: string) => {
+      receive(url)
+    },
   }
 }

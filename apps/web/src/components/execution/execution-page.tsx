@@ -49,6 +49,7 @@ export function ExecutionPage({
   autoOpenCreateDialog,
   autoOpenEditExecutorId,
   autoOpenTerminalExecutorId,
+  focusExecutorId,
   executorLoading,
   busy,
   onPairingVisibilityChange,
@@ -108,6 +109,8 @@ export function ExecutionPage({
   autoOpenCreateDialog: boolean
   autoOpenEditExecutorId?: string
   autoOpenTerminalExecutorId?: string
+  /** Deep-link target from mobile push (`/execution?nodeId=...`): opens that node's detail dialog. */
+  focusExecutorId?: string
   executorLoading: boolean
   busy: boolean
   onPairingVisibilityChange: (value: 'private' | 'workspace') => void
@@ -250,6 +253,7 @@ export function ExecutionPage({
             autoOpenCreateDialog={autoOpenCreateDialog}
             autoOpenEditExecutorId={autoOpenEditExecutorId}
             autoOpenTerminalExecutorId={autoOpenTerminalExecutorId}
+            focusExecutorId={focusExecutorId}
             executorLoading={executorLoading}
             busy={busy}
             onPairingVisibilityChange={onPairingVisibilityChange}

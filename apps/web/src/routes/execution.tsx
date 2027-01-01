@@ -34,6 +34,7 @@ export const Route = createFileRoute('/execution')({
     createExecutor: search.createExecutor === '1' ? '1' : undefined,
     editExecutorId: typeof search.editExecutorId === 'string' && search.editExecutorId ? search.editExecutorId : undefined,
     terminalExecutorId: typeof search.terminalExecutorId === 'string' && search.terminalExecutorId ? search.terminalExecutorId : undefined,
+    nodeId: typeof search.nodeId === 'string' && search.nodeId ? search.nodeId : undefined,
     workspaceId: typeof search.workspaceId === 'string' && search.workspaceId ? search.workspaceId : undefined,
     teamId: typeof search.teamId === 'string' && search.teamId ? search.teamId : undefined,
   }),
@@ -208,6 +209,7 @@ function ExecutionRoute() {
       autoOpenCreateDialog={search.createExecutor === '1'}
       autoOpenEditExecutorId={search.editExecutorId}
       autoOpenTerminalExecutorId={autoOpenTerminalExecutorId}
+      focusExecutorId={search.nodeId}
       executorLoading={executorsLoading}
       busy={busy}
       onPairingVisibilityChange={setPairingVisibility}

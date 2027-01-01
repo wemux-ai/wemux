@@ -18,6 +18,7 @@ import {
 } from '../storage/postgres/computer-approval-store'
 import { publishMainChatEvent } from './main-chat-ws-service'
 import { registerMainChatPendingInteraction, updateMainChatInteractionStatus } from './main-chat-interaction-registry'
+import { notifyMobilePushEvent } from './mobile-push-dispatcher'
 
 export const DEFAULT_COMPUTER_APPROVAL_TIMEOUT_MS = 120_000
 export const MAX_PENDING_COMPUTER_APPROVALS_PER_BOT = 1
@@ -440,6 +441,13 @@ export const createComputerApprovalService = (deps: ComputerApprovalServiceDepen
       } catch (error) {
         console.error('[computer-approval] notifier failed', error instanceof Error ? error.message : String(error))
       }
+      // 手机端后台推送：不带 tool/prompt/argsSummary，仅跳转电脑审批页查看详情。
+      notifyMobilePushEvent({
+        eventType: 'approval.pending',
+        userId: input.ownerUserId,
+        computerId: input.computerId,
+        approvalId,
+      })
       return {
         ok: true,
         record,

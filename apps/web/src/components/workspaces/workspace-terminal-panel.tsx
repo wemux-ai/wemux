@@ -122,6 +122,8 @@ type WorkspaceTerminalInstanceProps = {
   terminalScope: 'workspace' | 'executor'
   terminalTitle: string
   isManagedCloud?: boolean
+  /** Touch shells skip auto-focus so opening/reconnecting a terminal does not pop the soft keyboard. */
+  isMobile?: boolean
   transport: TerminalTransport
   transportPreference: TerminalTransportPreference
   localWorkerEndpoint?: LocalWorkerEndpoint
@@ -430,6 +432,7 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
   terminalScope,
   terminalTitle,
   isManagedCloud = false,
+  isMobile = false,
   transport,
   transportPreference,
   localWorkerEndpoint,
@@ -522,13 +525,15 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
         }
 
         fitTerminal(xterm, fitAddon)
-        xterm.focus()
+        if (!isMobile) {
+          xterm.focus()
+        }
         if (readyRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
           socketRef.current.send(JSON.stringify({ type: 'resize', cols: xterm.cols, rows: xterm.rows }))
         }
       })
     }
-  }, [active, closed])
+  }, [active, closed, isMobile])
 
   useEffect(() => {
     const mountNode = mountRef.current
@@ -897,7 +902,9 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
                 xterm.writeln(`\r\n${tr(language, '已连接到', 'Connected to')} ${message.cwd || cwd || executorName}${modeRef.current === 'pipe' ? tr(language, '（兼容模式）', ' (compat mode)') : ''} · ${resolveTerminalTransportLabel(terminalTransportRef.current, remoteTransportKind)}`)
               }
               fitTerminal(xterm, fitAddon)
-              xterm.focus()
+              if (!isMobile) {
+                xterm.focus()
+              }
               if (currentSocket.readyState === WebSocket.OPEN) {
                 currentSocket.send(JSON.stringify({ type: 'resize', cols: xterm.cols, rows: xterm.rows }))
               }
@@ -1104,7 +1111,7 @@ const WorkspaceTerminalInstance = forwardRef<WorkspaceTerminalInstanceHandle, Wo
       recordCommandInput(input)
       socket.send(JSON.stringify({ type: 'input', input }))
     })
-  }, [closed, cwd, executorId, executorName, executorRealtimeBaseUrl, isManagedCloud, language, localWorkerEndpoint, localWorkerExecutorId, paused, projectId, recordCommandInput, remoteTransportKind, remoteTransportLabel, t, terminalId, terminalScope, terminalTitle, transport, transportPreference, workspaceId])
+  }, [closed, cwd, executorId, executorName, executorRealtimeBaseUrl, isManagedCloud, isMobile, language, localWorkerEndpoint, localWorkerExecutorId, paused, projectId, recordCommandInput, remoteTransportKind, remoteTransportLabel, t, terminalId, terminalScope, terminalTitle, transport, transportPreference, workspaceId])
 
   useEffect(() => () => {
     cleanupRef.current()
@@ -2344,6 +2351,7 @@ function WorkspaceTerminalPanelContent({
           terminalId={pane.terminalId}
           terminalScope={terminalScope}
           terminalTitle={pane.connectionTitle}
+          isMobile={isMobile}
           transport={transport}
           transportPreference={transportPreference}
           localWorkerEndpoint={localWorkerEndpoint}

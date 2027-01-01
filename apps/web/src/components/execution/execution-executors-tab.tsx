@@ -687,6 +687,7 @@ export function ExecutorsTab({
   autoOpenCreateDialog,
   autoOpenEditExecutorId,
   autoOpenTerminalExecutorId,
+  focusExecutorId,
   executorLoading,
   busy,
   onPairingVisibilityChange,
@@ -729,6 +730,7 @@ export function ExecutorsTab({
   autoOpenCreateDialog: boolean
   autoOpenEditExecutorId?: string
   autoOpenTerminalExecutorId?: string
+  focusExecutorId?: string
   executorLoading: boolean
   busy: boolean
   onPairingVisibilityChange: (value: 'private' | 'workspace') => void
@@ -784,6 +786,13 @@ export function ExecutorsTab({
     return workspaceIds.length > 0 ? workspaceIds : (executor.teamId ? [executor.teamId] : [])
   }
   const unifiedExecutors = executors
+  // Mobile push deep link `/execution?nodeId=...` opens the matching node detail dialog once loaded.
+  useEffect(() => {
+    if (!focusExecutorId) return
+    if (unifiedExecutors.some((executor) => executor.executorId === focusExecutorId)) {
+      setSelectedExecutorId(focusExecutorId)
+    }
+  }, [focusExecutorId, unifiedExecutors])
   const workspacesByExecutorId = useMemo(() => {
     const map = new Map<string, CollaborationWorkspace[]>()
     for (const workspace of workspaces) {

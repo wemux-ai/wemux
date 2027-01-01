@@ -613,7 +613,13 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   const activeDisplayScale = activeDisplay?.scale && activeDisplay.scale > 0 ? activeDisplay.scale : 1
   const overlayLogicalWidth = activeDisplay ? Math.max(1, Math.round(activeDisplay.width / activeDisplayScale)) : 1920
   const overlayLogicalHeight = activeDisplay ? Math.max(1, Math.round(activeDisplay.height / activeDisplayScale)) : 1080
-  const pendingApproval = pendingApprovals[0] ?? null
+  // Push deep link `/computers/<id>?approvalId=<id>` prefers the requested pending approval.
+  const requestedApprovalId = typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('approvalId')
+    : null
+  const pendingApproval = (requestedApprovalId
+    ? pendingApprovals.find((approval) => approval.approvalId === requestedApprovalId)
+    : undefined) ?? pendingApprovals[0] ?? null
   const overlayActorName = computerEvents.overlay.cursor?.actor.name
     ?? computerEvents.overlay.activeActor?.name
     ?? (lease.status === 'controlled' ? lease.holder?.name ?? lease.holder?.id : undefined)

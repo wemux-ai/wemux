@@ -4,7 +4,7 @@
 
 - Owns the Expo/React Native iOS and Android application shell.
 - Reuses the product renderer through `react-native-webview` while native screens can migrate incrementally.
-- Owns mobile deep links, local notifications, microphone recording and Expo OTA update commands.
+- Owns mobile deep links, local and remote push notifications (`src/push-notifications.ts`, APNs/FCM device-token registration, notification click routing), microphone recording and Expo OTA update commands.
 - Android also owns the foreground meeting-listening service, GGUF model
   downloads, and the JNI MOSS/MiniCPM5 runtime used for offline transcription.
 - Owns WebView entry URL resolution in `src/app-url.ts`, system-browser auth
@@ -12,7 +12,12 @@
   state/verifier-bound handoff exchange, never UA spoofing or embedded Google
   OAuth), and the opt-in `plugins/with-debug-bundle.cjs` config plugin used by
   CI to embed the JS bundle into standalone internal-test debug APKs.
-- Exposes only the message-based `window.__WEMUX_MOBILE__` bridge to the renderer.
+- Owns `plugins/with-mobile-capture.cjs` (Android package-visibility queries for
+  camera/document file inputs; `CAMERA` permission intentionally omitted) and
+  `app.config.cjs` photo/camera usage strings and notification channel config.
+- Exposes only the message-based `window.__WEMUX_MOBILE__` bridge to the renderer;
+  push commands (`push_register`, `push_unregister`, `push_status`) carry the
+  signed-in API base/token and return registration status without raw push tokens.
 
 ## Boundaries
 

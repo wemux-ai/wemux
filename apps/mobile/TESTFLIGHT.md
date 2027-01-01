@@ -27,8 +27,9 @@ Derived from `apps/mobile/app.config.cjs`, `apps/mobile/package.json`,
 | Deployment target | iOS `16.4` (Podfile), `LSMinimumSystemVersion=12.0` | `arm64` required |
 | Official WebView URL | `https://wemux.ai/chat` (release) | Debug default is `http://127.0.0.1:15173/chat` unless `EXPO_PUBLIC_WEMUX_APP_URL` is set |
 | App Transport Security | `NSAllowsArbitraryLoads=false`, `NSAllowsLocalNetworking=true` | HTTPS works; local HTTP is allowed for development |
-| Permissions | `NSMicrophoneUsageDescription` only | Used for meeting recording (`expo-audio`); no camera/photo/location/tracking usage strings |
+| Permissions | `NSMicrophoneUsageDescription`, `NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription` | Microphone for meeting recording (`expo-audio`); camera/photo strings cover WebView image upload and camera capture; no location/tracking usage strings |
 | Entitlements | `aps-environment=development` | Added by `expo-notifications` plugin; required for push capability, must match the distribution profile |
+| Remote push | APNs / FCM via `expo-notifications` device token registration | See `RELEASE-AND-PUSH-CHECKLIST.md`; real device tokens require signed builds + server `WEMUX_APNS_*` / `WEMUX_FCM_*` credentials |
 | Associated Domains / Universal Links | None | No `com.apple.developer.associated-domains`; `wemux.ai` AASA endpoints return 404 |
 | Updates | `expo-updates` installed; `EXUpdatesEnabled=false` | No `updates` config or EAS project ID in repo |
 | App icon | Source `assets/icon.png` is `512x512` RGBA; prebuild generates `1024x1024` RGB without alpha | Valid App Store dimensions/alpha; a native `1024x1024` source is recommended for sharpness |
@@ -78,7 +79,7 @@ Verify:
 
 - [ ] Enroll in the Apple Developer Program and record the 10-character Team ID (not stored in repo).
 - [ ] Register an explicit App ID for `com.wemux.app` in Certificates, Identifiers & Profiles.
-- [ ] Enable the Push Notifications capability on the App ID if the `aps-environment` entitlement is kept (required for signing; the mobile bridge currently sends local notifications and the server push provider is a placeholder).
+- [ ] Enable the Push Notifications capability on the App ID (`aps-environment` entitlement is kept and required for signing; the server APNs provider needs an APNs auth key configured via `WEMUX_APNS_*`, see `RELEASE-AND-PUSH-CHECKLIST.md`).
 - [ ] Enable Associated Domains only if universal links are added (currently absent).
 - [ ] Create the App Store Connect app record: platform iOS, bundle ID `com.wemux.app`, name (check availability; "Wemux" may be taken), primary language, SKU (for example `wemux-ios`), user access.
 - [ ] Fill App Information: subtitle, primary category (Productivity or Developer Tools), content rights, age rating.
@@ -99,7 +100,8 @@ Verify:
 
 - [ ] Apple Distribution certificate (`.p12`) or EAS-managed distribution certificate.
 - [ ] App Store provisioning profile for `com.wemux.app` (distribution profile includes Push Notifications if the entitlement remains).
-- [ ] App Store Connect API key (`.p8`, key ID, issuer ID) for CI upload/automatic signing; APNs key if remote push is enabled later.
+- [ ] App Store Connect API key (`.p8`, key ID, issuer ID) for CI upload/automatic signing.
+- [ ] APNs auth key (`.p8`, key ID, team ID) for the server push provider (`WEMUX_APNS_PRIVATE_KEY` / `WEMUX_APNS_KEY_ID` / `WEMUX_APNS_TEAM_ID`); never commit or log it.
 - [ ] Store all secrets in CI/EAS secret storage: `.p12`, `.mobileprovision`, `.p8`, passwords, `EXPO_TOKEN`. Never commit them, print them in logs, or bake them into the repo. Create a temporary CI keychain and delete it after the job. Rotate any exposed key immediately.
 
 ### EAS Build (optional; not configured yet)
@@ -193,9 +195,11 @@ xcrun simctl openurl booted 'wemux://chat'
   `chat`/`workspace`/`workspaces` (for example `wemux://tasks/task-123`) are
   parsed as `/task-123` because the host is dropped. Use triple-slash
   `wemux:///tasks/...` or extend the resolver before relying on them.
-- Push notifications use route paths such as `/meeting-records` and `/chat`;
-  the current mobile shell does not register a notification response listener
-  or route notification taps, and the server push provider is unconfigured.
+- Remote push notifications use the validated internal routes `/chat?sessionId=...`,
+  `/computers/<computerId>?approvalId=...`, `/drive?approvals=1`, and `/execution?nodeId=...`; the
+  mobile shell registers a notification response listener and routes taps
+  through the deep-link queue. Server delivery requires APNs/FCM credentials;
+  simulator/emulator token retrieval degrades gracefully to `token_unavailable`.
 
 ### Universal links / AASA
 
@@ -210,16 +214,17 @@ xcrun simctl openurl booted 'wemux://chat'
 
 ### WebView / privacy permissions
 
-- Current `Info.plist` has microphone usage text for meeting recording.
-  Web page code uses `navigator.mediaDevices.getUserMedia({ audio: true })` as
-  a browser fallback; iOS native recording uses `expo-audio`. No camera use was
-  found in current web source, so no camera usage string is present.
-- The web UI has file inputs for CSV/image uploads. Verify WKWebView file
-  picking on simulator; if camera capture or photo-library access is exposed,
-  add `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` before
-  enabling it, and update App Privacy accordingly.
+- `Info.plist` now declares `NSMicrophoneUsageDescription` (meeting recording
+  via `expo-audio`), `NSCameraUsageDescription`, and
+  `NSPhotoLibraryUsageDescription` (WebView image upload / camera capture).
+- Android declares `POST_NOTIFICATIONS` and `RECORD_AUDIO`, plus package
+  visibility `<queries>` for `IMAGE_CAPTURE` and `GET_CONTENT` added by
+  `plugins/with-mobile-capture.cjs`. `CAMERA` is intentionally not declared so
+  `react-native-webview` can launch the system camera without a runtime grant.
 - `sharedCookiesEnabled` / `thirdPartyCookiesEnabled` are enabled for login
   persistence; verify logout clears the WebView session on a device.
+- Real-device upload/camera and permission prompt checks are listed in
+  `RELEASE-AND-PUSH-CHECKLIST.md`; they still require physical devices.
 
 ## 6. Current verification snapshot (2026-12-28)
 
@@ -239,9 +244,9 @@ Performed on a clean worktree based on `origin/main` at `983d6b3`:
 2. No Apple Developer Team ID, distribution certificate, provisioning profile, APNs key, or App Store Connect API key is available in this environment; no signing, archive, or upload was attempted.
 3. Universal links/AASA are not configured; only the custom `wemux://` scheme is available.
 4. `ITSAppUsesNonExemptEncryption` is absent from `Info.plist`; export compliance must be confirmed before upload.
-5. `aps-environment=development` is generated by the notifications plugin; the App ID/provisioning profile must include Push Notifications, and distribution builds need the production entitlement/EAS-managed credentials. Remote push delivery and notification-tap routing are not implemented.
+5. `aps-environment=development` is generated by the notifications plugin; the App ID/provisioning profile must include Push Notifications, and distribution builds need the production entitlement/EAS-managed credentials. Remote push code (APNs/FCM providers, registration, tap routing) is implemented and unit-tested, but real-device delivery still requires the APNs/FCM credentials and signed builds.
 6. Debug builds default to `http://127.0.0.1:15173/chat`; use `EXPO_PUBLIC_WEMUX_APP_URL=https://wemux.ai/chat` for simulator checks against the official site (Release builds already use the official URL).
 7. iPad is enabled via `supportsTablet: true`, but iPad layout/screenshots have not been validated; either test iPad and supply screenshots or disable tablet support before release.
-8. File upload / photo or camera flows in WKWebView have not been verified; add missing usage descriptions if camera/photo capture is exposed.
+8. File upload / photo or camera flows in WKWebView have not been verified on a physical device; usage descriptions and Android package-visibility queries are now declared. See `RELEASE-AND-PUSH-CHECKLIST.md` for the real-device checklist.
 9. Build number is static `1`; configure incrementing before repeated uploads.
 10. App Review metadata (demo account, screenshots, privacy answers, account deletion, WebView minimum-functionality explanation) and EAS project configuration (`eas.json`, `projectId`, `EXPO_TOKEN`) remain release-owner tasks.

@@ -100,7 +100,7 @@ export function DashboardPage({ metrics, workspaceId }: { metrics: Metrics; work
           </div>
           <Link
             to="/execution"
-            search={{ createExecutor: undefined, editExecutorId: undefined, terminalExecutorId: undefined, workspaceId: undefined, teamId: undefined }}
+            search={{ createExecutor: undefined, editExecutorId: undefined, terminalExecutorId: undefined, nodeId: undefined, workspaceId: undefined, teamId: undefined }}
             className="inline-flex w-full shrink-0 items-center justify-center rounded-md border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-sm text-amber-100 underline-offset-2 hover:bg-amber-500/15 sm:w-auto sm:bg-transparent sm:px-0 sm:py-0 sm:underline"
           >
             {t('dashboard.page.nodeVersionAlertAction')}

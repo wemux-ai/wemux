@@ -75,3 +75,30 @@ iOS on device/simulator: open `apps/mobile/ios/Wemux.xcworkspace` in Xcode, sele
 ```bash
 pnpm build:mobile      # expo export: static renderer bundle into apps/mobile/dist
 ```
+
+### Mobile push notifications
+
+The mobile shell registers its native APNs (iOS) or FCM (Android) device token
+through `POST /api/device-tokens` after login and unbinds it on logout. Tokens
+are owner-scoped; registering the same token under another account transfers
+ownership, and responses never echo raw tokens. `POST /api/device-tokens/unregister`
+unbinds by token (idempotent), `DELETE /api/device-tokens/:id` unbinds by row id,
+and `POST /api/device-tokens/test` sends a fixed connectivity test through the
+configured providers.
+
+`apps/server/src/services/mobile-push-dispatcher.ts` dispatches three
+privacy-preserving events fire-and-forget: Bot reply completion
+(`/chat?sessionId=<id>`), approval pending — computer tool approvals
+(`/computers/<computerId>?approvalId=<approvalId>`) and Drive document/sheet/base
+confirmations (`/drive?approvals=1`) — and worker node offline
+(`/execution?nodeId=<executorId>`). Payloads use fixed non-sensitive copy plus
+only opaque ids and a validated internal route — never message bodies, prompts,
+tool args, or credentials. `apps/server/src/services/mobile-push-providers.ts`
+implements APNs HTTP/2 (ES256 provider JWT) and FCM HTTP v1 (RS256
+service-account OAuth). Server credentials come from `WEMUX_APNS_*` and
+`WEMUX_FCM_*` environment variables; when absent, that platform degrades to
+`provider-not-configured` without network calls or blocking product flows.
+Android builds load `google-services.json` through the optional gitignored
+`WEMUX_MOBILE_GOOGLE_SERVICES_FILE`. Full configuration, minimal signing
+credentials, and real-device acceptance checklists are in
+`apps/mobile/RELEASE-AND-PUSH-CHECKLIST.md`.
