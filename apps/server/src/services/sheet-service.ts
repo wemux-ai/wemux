@@ -36,6 +36,7 @@ import {
 import { getDrizzleDb } from '../storage/postgres/drizzle-db'
 import { driveFiles, sheetSnapshots } from '../storage/postgres/schema-core'
 import { BaseServiceError, type BaseActorContext, type BaseRequiredRole } from './base-service'
+import { notifyMobilePushEvent } from './mobile-push-dispatcher'
 import {
   SheetIoError,
   assertSnapshotObject,
@@ -292,6 +293,13 @@ const requestConfirmation = async (
     requestedById: ctx.userId,
     requestedByAgentId: ctx.agentId ?? null,
     expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString(),
+  })
+  // 手机端后台推送：待确认审批，点击直达 /drive?approvals=1（仅确认 id，不含表格内容）。
+  notifyMobilePushEvent({
+    eventType: 'approval.pending',
+    target: 'drive',
+    userId: ctx.userId,
+    confirmationId: confirmation.id,
   })
   const requested: SheetAuditAction = action === 'delete_sheet'
     ? 'sheet.delete_requested'

@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { api, resolveApiUrl, type AuthUser } from './api'
 import { betterAuthClient } from './better-auth-client'
+import { syncMobilePushRegistration, unregisterMobilePush } from './mobile-push-client'
 
 export type User = AuthUser
 
@@ -79,6 +80,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   const logout = async () => {
     try { await betterAuthClient.signOut() } catch { /* 忽略第三方 session 清理失败 */ }
     try { await api.logout() } catch { /* 服务端不可达也继续清理 */ }
+    try { await unregisterMobilePush() } catch { /* 移动端推送解绑失败不阻塞退出登录 */ }
     localStorage.removeItem('auth_token')
     localStorage.removeItem('user')
     setUser(null)
@@ -125,6 +127,11 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   useEffect(() => {
     checkAuth()
   }, [])
+
+  // 移动端壳：登录/切换账号时注册 APNs/FCM token，退出时解绑；浏览器和桌面端为空操作。
+  useEffect(() => {
+    void syncMobilePushRegistration(token)
+  }, [token])
 
   return (
     <AuthContext.Provider value={{ user, token, loading, login, updateUser, logout, checkAuth }}>

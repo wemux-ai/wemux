@@ -1,5 +1,5 @@
-// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/auth-handoff, src/deep-link-delivery, src/injected-bridge, src/native-bridge, src/system-auth
-// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, single-delivery deep links, system-browser auth return and update events
+// [INPUT]: Expo Linking/Notifications, react-native-webview, src/app-url, src/auth-handoff, src/deep-link-delivery, src/injected-bridge, src/native-bridge, src/push-notifications, src/system-auth
+// [OUTPUT]: Android/iOS WebView shell with injected window.__WEMUX_MOBILE__ bridge, single-delivery deep links, push permission/token registration, notification-click routing, system-browser auth return and update events
 // [POS]: Mobile native entry shell; owns the WebView container and bridge wiring, not product UI or control-plane state
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -22,6 +22,13 @@ import { isMobileAuthCallbackUrl } from './src/auth-handoff'
 import { createDeepLinkDelivery } from './src/deep-link-delivery'
 import { buildInjectedNativeBridge } from './src/injected-bridge'
 import { handleMobileBridgeRequest, type MobileBridgeRequest } from './src/native-bridge'
+import {
+  createMobilePushController,
+  isMobilePushBridgeCommand,
+  MOBILE_PUSH_CHANNEL_ID,
+  toMobilePushDeepLink,
+  type MobilePushController,
+} from './src/push-notifications'
 import {
   createSystemBrowserAuth,
   type MobileAuthSession,
@@ -52,6 +59,7 @@ export default function App() {
   const webReadyRef = useRef(false)
   const pendingAuthSession = useRef<MobileAuthSession | null>(null)
   const pendingAuthFailure = useRef<string | null>(null)
+  const pushControllerRef = useRef<MobilePushController | null>(null)
   const [canGoBack, setCanGoBack] = useState(false)
   const [loadError, setLoadError] = useState('')
   const injectedBridge = useMemo(
@@ -156,6 +164,48 @@ true;
   }, [deepLinkDelivery])
 
   useEffect(() => {
+    const controller = createMobilePushController({
+      platform: Platform.OS,
+      getPermissionsAsync: () => Notifications.getPermissionsAsync(),
+      requestPermissionsAsync: () => Notifications.requestPermissionsAsync(),
+      getDevicePushTokenAsync: () => Notifications.getDevicePushTokenAsync(),
+      ensureAndroidChannel: async () => {
+        if (Platform.OS !== 'android') return
+        await Notifications.setNotificationChannelAsync(MOBILE_PUSH_CHANNEL_ID, {
+          name: 'Wemux 通知',
+          importance: Notifications.AndroidImportance.HIGH,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#34d399',
+        })
+      },
+      fetch: (url, init) => fetch(url, init as RequestInit),
+      deliverRoute: (route) => {
+        const deepLink = toMobilePushDeepLink(route) ?? 'wemux:///chat'
+        deepLinkDelivery.receive(deepLink)
+      },
+    })
+    pushControllerRef.current = controller
+    void controller.initialize()
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      controller.handleNotificationResponse(response)
+    })
+    // Cold start from a notification click: queue the route until the WebView is ready.
+    void Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) controller.handleNotificationResponse(response)
+      })
+      .catch(() => undefined)
+    const tokenSubscription = Notifications.addPushTokenListener((token) => {
+      void controller.refreshRegistration(token?.data)
+    })
+    return () => {
+      responseSubscription.remove()
+      tokenSubscription.remove()
+      pushControllerRef.current = null
+    }
+  }, [deepLinkDelivery])
+
+  useEffect(() => {
     if (Platform.OS !== 'android') return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!canGoBack) return false
@@ -193,10 +243,21 @@ true;
             return { id: request.id, error: error instanceof Error ? error.message : String(error) }
           }
         })()
-      : await handleMobileBridgeRequest(
-          request,
-          () => deepLinkDelivery.takePending(),
-        )
+      : isMobilePushBridgeCommand(request.command)
+        ? await (async () => {
+            try {
+              const controller = pushControllerRef.current
+              if (!controller) throw new Error('push controller unavailable')
+              const result = await controller.handleBridgeCommand(request.command, request.args ?? {})
+              return { id: request.id, result }
+            } catch (error) {
+              return { id: request.id, error: error instanceof Error ? error.message : String(error) }
+            }
+          })()
+        : await handleMobileBridgeRequest(
+            request,
+            () => deepLinkDelivery.takePending(),
+          )
     webViewRef.current?.injectJavaScript(serializeInjectedEvent('wemux-mobile-response', response))
     if (request.command === 'install_update' && !response.error) {
       webViewRef.current?.injectJavaScript(`

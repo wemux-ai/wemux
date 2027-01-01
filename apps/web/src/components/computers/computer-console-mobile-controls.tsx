@@ -286,7 +286,7 @@ export function ComputerConsoleMobileControls({
   return (
     <section
       aria-label={t('computers.console.mobile.controls')}
-      className={cn('border-t border-border bg-background px-3 py-3 text-foreground', className)}
+      className={cn('max-h-[55dvh] shrink-0 overflow-y-auto overscroll-contain border-t border-border bg-background px-3 py-3 text-foreground', className)}
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
         <div

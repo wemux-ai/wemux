@@ -103,6 +103,7 @@ import {
   recordBotInterruption,
   resolveMainChatInterruptionSurface,
 } from '../services/bot-runtime-diagnostics'
+import { notifyMobilePushEvent } from '../services/mobile-push-dispatcher'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -1994,6 +1995,13 @@ export const streamMainChatResponse = async (params: {
     publishMainChatEvent(resolvedSessionId, 'message_saved', {
       content: streamResult.output,
       status: 'complete',
+    })
+    // 手机端后台推送：仅传 owner/session 标识，固定脱敏文案在 dispatcher 内生成，不携带回复正文。
+    notifyMobilePushEvent({
+      eventType: 'bot.completed',
+      userId: params.userId,
+      sessionId: resolvedSessionId,
+      eventId: crypto.randomUUID(),
     })
     return { completed: true as const }
   } finally {

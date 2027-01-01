@@ -13,6 +13,7 @@ export const Route = createFileRoute('/computers/')({
         createExecutor: undefined,
         editExecutorId: undefined,
         terminalExecutorId: undefined,
+        nodeId: undefined,
         workspaceId: undefined,
         teamId: undefined,
       },

@@ -21,6 +21,7 @@ import type {
 } from '@shared/types'
 import { BASE_FIELD_TYPES, BASE_MIME_TYPE } from '@shared/types'
 import { isWorkspaceMember } from '../repositories/workspace'
+import { notifyMobilePushEvent } from './mobile-push-dispatcher'
 import {
   getDriveFileById,
   hasRoleLevel,
@@ -719,6 +720,13 @@ const requestConfirmation = async (
     requestedById: ctx.userId,
     requestedByAgentId: ctx.agentId ?? null,
     expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString(),
+  })
+  // 手机端后台推送：待确认审批，点击直达 /drive?approvals=1（仅确认 id，不含多维表格数据）。
+  notifyMobilePushEvent({
+    eventType: 'approval.pending',
+    target: 'drive',
+    userId: ctx.userId,
+    confirmationId: confirmation.id,
   })
   await recordAudit(
     ctx,

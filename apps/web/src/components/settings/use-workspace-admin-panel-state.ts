@@ -293,6 +293,7 @@ export function useWorkspaceAdminPanelState({
         createExecutor: undefined,
         editExecutorId: executorId,
         terminalExecutorId: undefined,
+        nodeId: undefined,
         workspaceId: teamId,
         teamId: undefined,
       },
