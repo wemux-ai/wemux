@@ -3,8 +3,7 @@ const { readFileSync } = require('node:fs')
 
 const productPackage = JSON.parse(readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'))
 const embedDebugBundle = process.env.WEMUX_MOBILE_EMBED_DEBUG_BUNDLE === '1'
-// Optional, gitignored Firebase config (google-services.json / GoogleService-Info.plist) supplied by release credentials.
-const googleServicesFile = process.env.WEMUX_MOBILE_GOOGLE_SERVICES_FILE?.trim() || ''
+// Android builds intentionally do not read Firebase / google-services.json configuration.
 
 module.exports = {
   expo: {
@@ -18,8 +17,7 @@ module.exports = {
     icon: './assets/icon.png',
     ios: {
       supportsTablet: true,
-      bundleIdentifier: 'com.wemux.app',
-      ...(googleServicesFile ? { googleServicesFile } : {}),
+      bundleIdentifier: 'ai.wemux.app',
       infoPlist: {
         NSMicrophoneUsageDescription: 'Wemux uses the microphone when you start meeting recording.',
         NSCameraUsageDescription: 'Wemux uses the camera when you take a photo to upload in chat or tasks.',
@@ -27,8 +25,7 @@ module.exports = {
       },
     },
     android: {
-      package: 'com.wemux.app',
-      ...(googleServicesFile ? { googleServicesFile } : {}),
+      package: 'ai.wemux.app',
       adaptiveIcon: {
         foregroundImage: './assets/icon.png',
         backgroundColor: '#09090b',
@@ -52,6 +49,7 @@ module.exports = {
       ['expo-notifications', { defaultChannel: 'wemux_events', color: '#34d399' }],
       './plugins/with-meeting-listening.cjs',
       './plugins/with-mobile-capture.cjs',
+      './plugins/with-android-release-signing.cjs',
       ...(embedDebugBundle ? ['./plugins/with-debug-bundle.cjs'] : []),
     ],
   },

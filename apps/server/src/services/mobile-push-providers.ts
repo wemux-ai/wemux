@@ -71,7 +71,7 @@ export const resolveApnsConfig = (env: NodeJS.ProcessEnv = process.env): ApnsCon
   const teamId = env.WEMUX_APNS_TEAM_ID?.trim() || ''
   const keyId = env.WEMUX_APNS_KEY_ID?.trim() || ''
   const privateKeyPem = normalizePem(env.WEMUX_APNS_PRIVATE_KEY || '')
-  const bundleId = env.WEMUX_APNS_BUNDLE_ID?.trim() || 'com.wemux.app'
+  const bundleId = env.WEMUX_APNS_BUNDLE_ID?.trim() || 'ai.wemux.app'
   const environment = env.WEMUX_APNS_ENVIRONMENT?.trim().toLowerCase() === 'sandbox' ? 'sandbox' : 'production'
   if (!teamId || !keyId || !privateKeyPem) {
     return null

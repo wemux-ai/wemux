@@ -63,9 +63,15 @@ test('resolveApnsConfig returns null for missing or invalid credentials and pars
     WEMUX_APNS_ENVIRONMENT: 'sandbox',
   })
   assert.ok(config)
-  assert.equal(config?.bundleId, 'com.wemux.app')
+  assert.equal(config?.bundleId, 'ai.wemux.app')
   assert.equal(config?.environment, 'sandbox')
   assert.equal(config?.host, 'api.sandbox.push.apple.com')
+  assert.equal(resolveApnsConfig({
+    WEMUX_APNS_TEAM_ID: 'TEAM123456',
+    WEMUX_APNS_KEY_ID: 'KEY1234567',
+    WEMUX_APNS_PRIVATE_KEY: pem,
+    WEMUX_APNS_BUNDLE_ID: 'ai.wemux.app.custom',
+  })?.bundleId, 'ai.wemux.app.custom')
 })
 
 test('resolveFcmConfig parses raw/base64 service account JSON and falls back to individual env vars', () => {
@@ -121,7 +127,7 @@ test('APNs provider signs an ES256 provider JWT and sends only fixed alert copy 
   const request = requests[0]!
   assert.equal(request.host, 'api.push.apple.com')
   assert.equal(request.path, '/3/device/abc123devicetoken')
-  assert.equal(request.headers['apns-topic'], 'com.wemux.app')
+  assert.equal(request.headers['apns-topic'], 'ai.wemux.app')
   assert.equal(request.headers['apns-push-type'], 'alert')
   assert.equal(request.headers['apns-priority'], '10')
   assert.equal(request.headers['apns-collapse-id'], 'wemux.approval.pending')

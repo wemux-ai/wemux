@@ -15,6 +15,12 @@
 - Owns `plugins/with-mobile-capture.cjs` (Android package-visibility queries for
   camera/document file inputs; `CAMERA` permission intentionally omitted) and
   `app.config.cjs` photo/camera usage strings and notification channel config.
+- Owns the shared app identifier `ai.wemux.app` (iOS `bundleIdentifier`,
+  Android `package` / `applicationId`) in `app.config.cjs` and
+  `plugins/with-android-release-signing.cjs`, which reads
+  `WEMUX_ANDROID_KEYSTORE_PATH` / `_PASSWORD` / `_ALIAS` / `_KEY_PASSWORD` from
+  the environment to sign Android release builds without Firebase or
+  `google-services.json`; generated native projects and secrets stay untracked.
 - Exposes only the message-based `window.__WEMUX_MOBILE__` bridge to the renderer;
   push commands (`push_register`, `push_unregister`, `push_status`) carry the
   signed-in API base/token and return registration status without raw push tokens.
