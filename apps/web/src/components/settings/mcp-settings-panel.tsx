@@ -23,6 +23,7 @@ import {
   parseMcpServerPolicies,
   type McpServerPolicy,
 } from '../../lib/agent-config'
+import { RemoteMcpOAuthControls } from './remote-mcp-oauth-controls'
 
 const mcpPresets = [
   { name: 'filesystem', target: 'http://127.0.0.1:7001/mcp', transport: 'http' as const, summary: '本地文件读写与目录遍历' },
@@ -340,6 +341,8 @@ export function McpSettingsPanel({
                         />
                       </Field>
                     </FieldSection>
+
+                    <RemoteMcpOAuthControls server={selectedServer} />
 
                     <FieldSection
                       icon={<Cable className="h-4 w-4" />}

@@ -6,6 +6,7 @@
  */
 import { bootstrapMethods } from './methods/bootstrap'
 import { connectorMethods } from './methods/connector'
+import { remoteMcpOAuthMethods } from './methods/remote-mcp-oauth'
 import { collaborationMethods } from './methods/collaboration'
 import { projectsMethods } from './methods/projects'
 import { automationsMethods } from './methods/automations'
@@ -45,6 +46,15 @@ export type {
   ConnectorProviderAuthField,
   ConnectorProviderRecord,
 } from './methods/connector'
+export type {
+  RemoteMcpOAuthConnection,
+  RemoteMcpOAuthStartPayload,
+  RemoteMcpOAuthManualPayload,
+  RemoteMcpToolCallPayload,
+  RemoteMcpToolCallResponse,
+  RemoteMcpToolCallCompleted,
+  RemoteMcpConfirmationDecisionResponse,
+} from './methods/remote-mcp-oauth'
 
 /** 核心 api 对象类型：核心方法 + 商业扩展（admin-ops 等，公开版无实现）。 */
 export type Api = typeof api
@@ -78,6 +88,7 @@ export const api = {
   ...adminMethods,
   ...railwayMethods,
   ...connectorMethods,
+  ...remoteMcpOAuthMethods,
   ...miscMethods,
   ...getCommercialApiMethods(),
 }

@@ -79,13 +79,28 @@ npx -y @modelcontextprotocol/server-git
 
 然后配置 Wemux 连接到这些本地服务器。
 
+## 远程 MCP OAuth 2.1
+
+远程 `http(s)` MCP 服务器支持标准 OAuth 2.1 连接，无需手动粘贴长期令牌：
+
+1. 在 **设置 → MCP**（或 MCP 页面）登记远程 MCP 地址。
+2. 选中该服务器并点击 **Connect**。
+3. Wemux 会从 MCP 端点发现 Protected Resource Metadata / Authorization Server Metadata。
+4. 如果授权服务器提供 Dynamic Client Registration（RFC 7591）端点，Wemux 会自动注册客户端，并用 Authorization Code + PKCE（S256）打开浏览器授权。
+5. 如果远端不支持 DCR，Wemux 会显示 **Client ID** / **Client Secret** 回退表单（公共客户端可不填 Secret），然后继续同样的 PKCE 流程。
+
+授权完成后，回调会交换授权码并将令牌加密存储在服务端（`encryptSecret`，AES-256-GCM）。访问令牌在过期前自动刷新，并且只在服务端构建执行配置时以 `Authorization: Bearer ...` 请求头注入，不会出现在接口列表响应、连接状态 DTO、聊天历史或日志中。
+
+敏感远程工具（工具名包含 `send`、`email`、`delete`、`pay`、`payment`、`purchase`、`transfer`、`invoice`、`refund`、`wire` 等）会在工具元数据中标记。经过 Wemux 代理调用（`/api/remote-mcp/tools/call`）时，首次会返回 `confirmation_required` 与 `confirmationId`，只有用户在 `/api/remote-mcp/tools/confirm` 批准后才会真正执行。OpenCode 直连远程 MCP 时仍使用注入的 Authorization 请求头；需要确认的调用请走 Wemux 代理调用路径。
+
 ## 安全考虑
 
 | 关注点 | 缓解措施 |
 |---------|-----------|
 | 文件系统访问 | 仅限项目目录 |
 | Git 操作 | 使用具有最小范围的专用令牌 |
-| 外部 API | 在环境变量中存储令牌 |
+| 外部 API | 优先使用远程 MCP OAuth 2.1；令牌加密存储在服务端 |
+| 远程 MCP 工具 | 敏感工具经 Wemux 代理调用路径执行前需要用户确认 |
 
 ## MCP 故障排除
 

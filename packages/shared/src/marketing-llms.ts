@@ -136,7 +136,7 @@ export const marketingCoreDocumentationLinks: MarketingLlmsLink[] = [
   {
     path: '/docs/en/docs/configuration/mcp',
     title: 'MCP servers',
-    description: 'How to configure Model Context Protocol servers for extended agent capabilities.',
+    description: 'Configure MCP servers, including remote MCP OAuth 2.1 with dynamic client registration and encrypted server-side tokens.',
   },
   {
     path: '/docs/en/docs/troubleshooting/common-issues',
