@@ -288,6 +288,67 @@ const normalizeHandoffSnapshot = (params: {
   }
 }
 
+const normalizeContextCompaction = (
+  value?: MainChatSession['contextCompaction'],
+): MainChatSession['contextCompaction'] => {
+  if (!isRecord(value) || value.version !== 1) {
+    return undefined
+  }
+
+  const status = value.status === 'compacted' || value.status === 'fallback' ? value.status : null
+  const fingerprint = typeof value.fingerprint === 'string' ? value.fingerprint.trim() : ''
+  const summaryText = typeof value.summaryText === 'string' ? value.summaryText.trim() : ''
+  if (!status || !fingerprint || !summaryText) {
+    return undefined
+  }
+
+  const compactedAt = typeof value.compactedAt === 'string' && value.compactedAt.trim()
+    ? value.compactedAt.trim()
+    : undefined
+  if (!compactedAt) {
+    return undefined
+  }
+
+  const toNonNegativeInt = (input: unknown) => (
+    typeof input === 'number' && Number.isFinite(input) && input >= 0
+      ? Math.floor(input)
+      : 0
+  )
+
+  const toolStates = Array.isArray(value.toolStates)
+    ? value.toolStates
+        .filter((item) => (
+          isRecord(item)
+          && typeof item.name === 'string'
+          && item.name.trim().length > 0
+          && (item.status === 'pending' || item.status === 'running' || item.status === 'completed' || item.status === 'error')
+          && typeof item.summary === 'string'
+        ))
+        .map((item) => ({
+          name: String(item.name).trim(),
+          status: item.status as 'pending' | 'running' | 'completed' | 'error',
+          summary: String(item.summary).trim(),
+        }))
+    : undefined
+
+  return {
+    version: 1,
+    status,
+    fingerprint,
+    compactedAt,
+    sourceMessageCount: toNonNegativeInt(value.sourceMessageCount),
+    compactedMessageCount: toNonNegativeInt(value.compactedMessageCount),
+    keptRecentCount: toNonNegativeInt(value.keptRecentCount),
+    estimatedTokensBefore: toNonNegativeInt(value.estimatedTokensBefore),
+    estimatedTokensAfter: toNonNegativeInt(value.estimatedTokensAfter),
+    summaryText,
+    ...(toolStates && toolStates.length > 0 ? { toolStates } : {}),
+    ...(typeof value.failureReason === 'string' && value.failureReason.trim()
+      ? { failureReason: value.failureReason.trim() }
+      : {}),
+  }
+}
+
 export const normalizeMainChatSessions = (
   sessions: MainChatSession[] | undefined,
   selectedSessionId?: string,
@@ -318,6 +379,7 @@ export const normalizeMainChatSessions = (
       updatedAt: session.updatedAt,
       messageCount: session.messages?.length ?? 0,
     }),
+    contextCompaction: normalizeContextCompaction(session.contextCompaction),
     sourceChannel: session.sourceChannel === 'telegram' || session.sourceChannel === 'feishu' || session.sourceChannel === 'wechat' || session.sourceChannel === 'discord' || session.sourceChannel === 'slack' || session.sourceChannel === 'wecom' || session.sourceChannel === 'whatsapp' || session.sourceChannel === 'dingtalk' ? session.sourceChannel : undefined,
     externalConversationId: session.externalConversationId?.trim() || undefined,
     externalUserId: session.externalUserId?.trim() || undefined,

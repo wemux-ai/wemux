@@ -15,6 +15,8 @@ import { ensureAgentMindFiles, settleMindInitialization } from '../services/agen
 import { ensureAgentWorkdir } from '../services/agent-workdir-service'
 import { botPlacementService, type BotPlacementService, type BotPlacementServiceResult } from '../services/bot-placement-service'
 import { botAttributionService, isValidBotProjectionCursor, MAX_BOT_PROJECTION_LIMIT, type BotAttributionQuery, type BotAttributionService } from '../services/bot-attribution-service'
+import { isBotInterruptionReason, isBotRuntimeEventKind } from '@shared/bot-runtime-diagnostics'
+import { listBotRuntimeEvents } from '../storage/postgres/bot-runtime-event-store'
 import { loadState } from '../storage/app-state-store'
 import { removeMainChatSessionsForDeletedAgent } from './project-main-chat'
 import { agentSchema, agentUpdateSchema, getUserIdFromHeader, withState } from './shared'
@@ -205,6 +207,44 @@ export const registerBotRoutes = (
     }
     return { ok: true, userId, botId }
   }
+
+  // Task #68: owner-scoped diagnostic feed for bot interruptions and worker-node offline events.
+  app.get('/api/bot-runtime-events', requireAuth, async (c) => {
+    const userId = getUserIdFromHeader(c)
+    if (!userId) {
+      return c.json({ message: '未登录' }, 401)
+    }
+    const kindRaw = c.req.query('kind')?.trim() || undefined
+    if (kindRaw && !isBotRuntimeEventKind(kindRaw)) {
+      return c.json({ code: 'invalid_request', message: 'kind 参数无效。' }, 400)
+    }
+    const reasonRaw = c.req.query('reason')?.trim() || undefined
+    if (reasonRaw && !isBotInterruptionReason(reasonRaw)) {
+      return c.json({ code: 'invalid_request', message: 'reason 参数无效。' }, 400)
+    }
+    const limitRaw = c.req.query('limit')?.trim()
+    let limit = 50
+    if (limitRaw) {
+      const parsed = Number.parseInt(limitRaw, 10)
+      if (!Number.isFinite(parsed) || String(parsed) !== limitRaw || parsed < 1 || parsed > 200) {
+        return c.json({ code: 'invalid_request', message: 'limit 参数无效。' }, 400)
+      }
+      limit = parsed
+    }
+    const cursorOccurredAt = c.req.query('cursorOccurredAt')?.trim() || ''
+    const cursorId = c.req.query('cursorId')?.trim() || ''
+    const page = await listBotRuntimeEvents({
+      ownerUserId: userId,
+      botId: c.req.query('botId')?.trim() || undefined,
+      sessionId: c.req.query('sessionId')?.trim() || undefined,
+      nodeId: c.req.query('nodeId')?.trim() || undefined,
+      kind: kindRaw && isBotRuntimeEventKind(kindRaw) ? kindRaw : undefined,
+      reason: reasonRaw && isBotInterruptionReason(reasonRaw) ? reasonRaw : undefined,
+      limit,
+      cursor: cursorOccurredAt && cursorId ? { occurredAt: cursorOccurredAt, id: cursorId } : null,
+    })
+    return c.json(page)
+  })
 
   app.get('/api/bots/:botId/work-items', requireAuth, async (c) => {
     const owned = requireOwnedBotForProjection(c)

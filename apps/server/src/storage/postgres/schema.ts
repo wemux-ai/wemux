@@ -32,6 +32,9 @@ import type {
   ComputerToolName,
   BotComputerBindingStatus,
   BotComputerPermissions,
+  BotInterruptionReason,
+  BotRuntimeEventKind,
+  BotRuntimeEventSurface,
   BotTarget,
   BotTargetKind,
   BotPlacementSnapshot,
@@ -307,6 +310,35 @@ export const executionEventLogs = pgTable('execution_event_logs', {
   index('execution_event_logs_type_idx').on(table.eventType, table.occurredAt.desc()),
   index('execution_event_logs_layer_idx').on(table.layer, table.occurredAt.desc()),
   index('execution_event_logs_failure_idx').on(table.isFailure, table.occurredAt.desc()),
+])
+
+// Bot turn interruption + worker node offline diagnostics (structured, redacted, backward-compatible additive table).
+export const botRuntimeEvents = pgTable('bot_runtime_events', {
+  id: text('id').primaryKey(),
+  occurredAt: text('occurred_at').notNull(),
+  kind: text('kind').$type<BotRuntimeEventKind>().notNull(),
+  reason: text('reason').$type<BotInterruptionReason>().notNull(),
+  surface: text('surface').$type<BotRuntimeEventSurface>().notNull(),
+  sessionId: text('session_id'),
+  botId: text('bot_id'),
+  nodeId: text('node_id'),
+  executorName: text('executor_name'),
+  requestId: text('request_id'),
+  taskId: text('task_id'),
+  workspaceId: text('workspace_id'),
+  ownerUserId: text('owner_user_id'),
+  errorCode: text('error_code'),
+  summary: text('summary').notNull(),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  index('bot_runtime_events_occurred_at_idx').on(table.occurredAt.desc()),
+  index('bot_runtime_events_session_idx').on(table.sessionId, table.occurredAt.desc()),
+  index('bot_runtime_events_bot_idx').on(table.botId, table.occurredAt.desc()),
+  index('bot_runtime_events_node_idx').on(table.nodeId, table.occurredAt.desc()),
+  index('bot_runtime_events_owner_idx').on(table.ownerUserId, table.occurredAt.desc()),
+  index('bot_runtime_events_kind_idx').on(table.kind, table.occurredAt.desc()),
+  index('bot_runtime_events_reason_idx').on(table.reason, table.occurredAt.desc()),
 ])
 
 export const automations = pgTable('automations', {

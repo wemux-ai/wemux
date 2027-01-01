@@ -10,6 +10,7 @@ import type { BotPlacementSnapshot } from './bot-placement'
 import type { AgentType } from './agent-type'
 import type {
   AgentRunningStatus,
+  ConversationContextCompaction,
   ConversationHandoffSnapshot,
   MainChatRuntimeContinuation,
   ModelTokenUsage,
@@ -42,6 +43,7 @@ export interface ThreadRuntimeState {
   runtimeSessionIds?: Partial<Record<AgentType, string>>
   runtimeContinuations?: MainChatRuntimeContinuation[]
   handoffSnapshot?: ConversationHandoffSnapshot
+  contextCompaction?: ConversationContextCompaction
   /** A3: latest Bot placement decision snapshot for this main-chat session. */
   placement?: BotPlacementSnapshot
 }

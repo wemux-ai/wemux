@@ -114,6 +114,11 @@ import {
   getServerAgentSettings,
   type ServerAgentType,
 } from '../server-agent'
+import {
+  mapAbortReasonToInterruptionReason,
+  mapMainChatFailureCategoryToReason,
+  recordBotInterruption,
+} from '../bot-runtime-diagnostics'
 import { publishTaskChatTimelineEvent } from './runtime-state'
 import type { TaskMessageResult } from './types'
 import {
@@ -2520,6 +2525,31 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     )
 
     const interruptionMessage = getWorkspacePromptInterruptionMessage(result)
+    if (!result.ok || interruptionMessage) {
+      const failureCategory = normalizeUserFacingError(result.output || interruptionMessage || '', {
+        language: 'zh',
+        mode: 'auto',
+      }).category
+      await recordBotInterruption({
+        occurredAt: completedAt,
+        reason: result.abortReason
+          ? mapAbortReasonToInterruptionReason(result.abortReason)
+          : mapMainChatFailureCategoryToReason(failureCategory),
+        surface: 'workspace_chat',
+        sessionId: params.workspaceSessionId ?? params.session.id,
+        botId: runtimeSession.customAgentId || runtimeSession.placement?.botId,
+        nodeId: executorId,
+        taskId: params.task.id,
+        workspaceId: params.workspaceId,
+        ownerUserId: params.userId,
+        errorCode: result.abortReason ?? failureCategory,
+        summary: interruptionMessage || result.output || '工作区对话失败',
+        metadata: {
+          model: turnExecutionModel,
+          resumed: Boolean(resumeSessionId),
+        },
+      })
+    }
     if (interruptionMessage) {
       createSystemMessageEvent(
         timeline,
@@ -2608,6 +2638,25 @@ export const runWorkspaceMessageViaExecutor = async (params: {
     const interruptionMessage = abortReason
       ? friendlyErrorMessage.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止')
       : ''
+    await recordBotInterruption({
+      reason: abortReason
+        ? mapAbortReasonToInterruptionReason(abortReason)
+        : mapMainChatFailureCategoryToReason(normalizedError.category),
+      surface: 'workspace_chat',
+      sessionId: params.workspaceSessionId ?? params.session.id,
+      botId: params.session.customAgentId || params.session.placement?.botId,
+      nodeId: executorId,
+      executorName,
+      taskId: params.task.id,
+      workspaceId: params.workspaceId,
+      ownerUserId: params.userId,
+      errorCode: abortReason ?? normalizedError.category,
+      summary: interruptionMessage || friendlyErrorMessage || rawErrorMessage,
+      metadata: {
+        model: turnExecutionModel,
+        failureCategory: normalizedError.category,
+      },
+    })
     const stoppedByUser = abortReason === 'user_stop'
     if (interruptionMessage) {
       createSystemMessageEvent(timeline, interruptionMessage, new Date().toISOString(), abortReason)

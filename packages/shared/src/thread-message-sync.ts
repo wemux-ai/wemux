@@ -127,6 +127,7 @@ const buildThreadRuntimeState = (session: MainChatSession): ThreadRuntimeState |
     ...(session.runtimeSessionIds === undefined ? {} : { runtimeSessionIds: session.runtimeSessionIds }),
     ...(session.runtimeContinuations === undefined ? {} : { runtimeContinuations: session.runtimeContinuations }),
     ...(session.handoffSnapshot === undefined ? {} : { handoffSnapshot: session.handoffSnapshot }),
+    ...(session.contextCompaction === undefined ? {} : { contextCompaction: session.contextCompaction }),
     ...(session.placement === undefined ? {} : { placement: session.placement }),
   }
 
@@ -310,6 +311,7 @@ export const buildMainChatSessionFromThread = (
     ...(row.runtime?.runtimeSessionIds === undefined ? {} : { runtimeSessionIds: row.runtime.runtimeSessionIds }),
     ...(row.runtime?.runtimeContinuations === undefined ? {} : { runtimeContinuations: row.runtime.runtimeContinuations }),
     ...(row.runtime?.handoffSnapshot === undefined ? {} : { handoffSnapshot: row.runtime.handoffSnapshot }),
+    ...(row.runtime?.contextCompaction === undefined ? {} : { contextCompaction: row.runtime.contextCompaction }),
     ...((row.placement ?? row.runtime?.placement) === undefined ? {} : { placement: row.placement ?? row.runtime?.placement }),
     ...(row.sourceChannel === undefined ? {} : { sourceChannel: row.sourceChannel }),
     ...(row.externalConversationId === undefined ? {} : { externalConversationId: row.externalConversationId }),

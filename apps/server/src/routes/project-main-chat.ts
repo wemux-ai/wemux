@@ -32,6 +32,7 @@ import type {
   AgentRunningStatus,
   AppState,
   ChatMessage,
+  ConversationContextCompaction,
   ConversationHandoffSnapshot,
   ExecutorAgentPromptAbortReason,
   ExecutionModelOption,
@@ -68,6 +69,7 @@ import { loadAgentModelOptionsFromExecutor } from '../services/task-chat-dispatc
 import { getDefaultUserAgent } from '../repositories/agent'
 import { withMainChatStatePlacement } from '../services/bot-session-attribution'
 import { bindMainChatExecutionAbortSignal } from '../services/main-chat-runtime-state'
+import { resolveConversationPromptContext } from '../services/conversation-context-compaction'
 import { getScopedState, publishState, withState } from './shared'
 import { resolveCustomChatAgent, type ResolvedCustomChatAgent } from './project-main-chat-agent'
 import {
@@ -94,7 +96,13 @@ import {
 import { getManagedCloudGate } from '../services/gate/managed-cloud-gate'
 import { ensureManagedCloudExecutor } from '../services/managed-cloud-lifecycle'
 import { resolveLocalExecutorRuntimeOverrides } from '../services/local-executor-runtime-policy'
-import { executeMainChatWithRetryAndFallback } from '../services/main-chat-model-retry'
+import { classifyMainChatRetryError, executeMainChatWithRetryAndFallback } from '../services/main-chat-model-retry'
+import {
+  mapAbortReasonToInterruptionReason,
+  mapMainChatFailureCategoryToReason,
+  recordBotInterruption,
+  resolveMainChatInterruptionSurface,
+} from '../services/bot-runtime-diagnostics'
 export { createCustomAgentChatSession, createMainChatSession } from './project-main-chat-session'
 
 export type MainAgentChatResponse = {
@@ -963,8 +971,9 @@ const buildCustomChatWorkerPrompt = (
   userId = '',
   mind?: { soul?: string; memory?: string },
   isPrimary = false,
+  contextCompaction?: ConversationContextCompaction,
 ) => {
-  const historySection = buildConversationHandoffPromptSection(handoffSnapshot)
+  const historySection = buildConversationHandoffPromptSection(handoffSnapshot, contextCompaction)
 
   return [
     buildCustomAgentSystemPrompt(
@@ -1041,6 +1050,20 @@ export const requestMainChatExecutorReply = async (params: {
     }
   }
   if (!executorResult.ok) {
+    await recordBotInterruption({
+      reason: executorResult.code === 'node_offline' || executorResult.code === 'node_not_found'
+        ? 'worker_offline'
+        : 'unknown',
+      surface: resolveMainChatInterruptionSurface(targetSession),
+      sessionId: targetSession.id,
+      botId: targetSession.customAgentId || targetSession.botId || targetSession.placement?.botId,
+      nodeId: targetSession.executorId,
+      ownerUserId: targetSession.ownerUserId || params.userId,
+      workspaceId: targetSession.workspaceId,
+      errorCode: executorResult.code,
+      summary: executorResult.message,
+      metadata: { phase: 'resolve_executor', preferredLocalExecutorId: params.preferredLocalExecutorId },
+    })
     return {
       ok: false as const,
       status: executorResult.status,
@@ -1089,7 +1112,15 @@ export const requestMainChatExecutorReply = async (params: {
     }
   }
   const historyMessages = getMainChatPromptHistory(targetSession, params.message)
-  const handoffSnapshot = buildMainChatHandoffSnapshot(historyMessages) ?? targetSession.handoffSnapshot
+  const promptContext = await resolveConversationPromptContext({
+    messages: historyMessages,
+    previousCompaction: targetSession.contextCompaction,
+  })
+  const handoffSnapshot = promptContext.handoffSnapshot ?? buildMainChatHandoffSnapshot(historyMessages) ?? targetSession.handoffSnapshot
+  const contextCompaction = promptContext.compaction
+  if (!promptContext.degraded) {
+    targetSession.contextCompaction = contextCompaction
+  }
   const runtimeSkills = customAgent
     ? resolveRuntimeSkills({ userId: params.userId }).filter((skill, index, skills) => {
         return skills.findIndex((item) => item.id === skill.id) === index
@@ -1195,6 +1226,7 @@ export const requestMainChatExecutorReply = async (params: {
           params.userId,
           mind ?? undefined,
           customAgent.agent.id === resolvedPrimaryAgentId,
+          contextCompaction,
         )
       })()
     : buildMainChatWorkerPrompt(
@@ -1202,6 +1234,7 @@ export const requestMainChatExecutorReply = async (params: {
         buildMessageWithRuntimeSkillMentions(params.message, { userId: params.userId }),
         handoffSnapshot,
         params.userId,
+        contextCompaction,
       )
   const prompt = [
     buildMainAgentRuntimeToolInstructions(effectiveAgentType),
@@ -1241,6 +1274,33 @@ export const requestMainChatExecutorReply = async (params: {
         toolCalls: [] as ToolCall[],
       }
     }
+  }
+
+  const turnStartedAtMs = Date.now()
+  const recordTurnInterruption = async (input: {
+    reason: ReturnType<typeof mapAbortReasonToInterruptionReason>
+    errorCode?: string
+    summary?: string
+    metadata?: Record<string, unknown>
+  }) => {
+    await recordBotInterruption({
+      reason: input.reason,
+      surface: resolveMainChatInterruptionSurface(targetSession),
+      sessionId: targetSession.id,
+      botId: targetSession.customAgentId || targetSession.botId || targetSession.placement?.botId,
+      nodeId: executorResult.executor.executorId || targetSession.executorId,
+      executorName: executorResult.executor.name,
+      requestId: promptRequestId || undefined,
+      ownerUserId: targetSession.ownerUserId || params.userId,
+      workspaceId: targetSession.workspaceId,
+      errorCode: input.errorCode,
+      summary: input.summary,
+      metadata: {
+        agentType: effectiveAgentType,
+        durationMs: Math.max(0, Date.now() - turnStartedAtMs),
+        ...(input.metadata ?? {}),
+      },
+    })
   }
 
   try {
@@ -1491,6 +1551,16 @@ export const requestMainChatExecutorReply = async (params: {
         const abortError = runResult.error
         const abortReason = (abortError as Error & { abortReason?: ExecutorAgentPromptAbortReason })?.abortReason ?? 'unknown'
         const abortMessage = abortError instanceof Error ? abortError.message?.trim() : ''
+        await recordTurnInterruption({
+          reason: mapAbortReasonToInterruptionReason(abortReason),
+          errorCode: abortReason,
+          summary: abortMessage || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止'),
+          metadata: {
+            abortReason,
+            model: activeContinuationScope.executionModel,
+            attempts: runResult.attempts,
+          },
+        })
         return {
           ok: false as const,
           aborted: true as const,
@@ -1505,6 +1575,18 @@ export const requestMainChatExecutorReply = async (params: {
         }
       }
 
+      await recordTurnInterruption({
+        reason: mapMainChatFailureCategoryToReason(runResult.classification.category, runResult.classification.reason),
+        errorCode: runResult.classification.reason || runResult.classification.category,
+        summary: runResult.message,
+        metadata: {
+          failureCategory: runResult.classification.category,
+          model: runResult.model || activeContinuationScope.executionModel,
+          attempts: runResult.attempts,
+          retries: runResult.retries,
+          usedFallback: runResult.usedFallback,
+        },
+      })
       return {
         ok: false as const,
         status: 503 as const,
@@ -1533,6 +1615,12 @@ export const requestMainChatExecutorReply = async (params: {
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       const abortReason = (error as Error & { abortReason?: ExecutorAgentPromptAbortReason }).abortReason ?? 'unknown'
+      await recordTurnInterruption({
+        reason: mapAbortReasonToInterruptionReason(abortReason),
+        errorCode: abortReason,
+        summary: error.message?.trim() || (abortReason === 'user_stop' ? '已停止' : '本次回复已中止'),
+        metadata: { abortReason, model: activeContinuationScope.executionModel },
+      })
       return {
         ok: false as const,
         aborted: true as const,
@@ -1551,6 +1639,16 @@ export const requestMainChatExecutorReply = async (params: {
       }
     }
 
+    const classification = classifyMainChatRetryError(error, params.signal)
+    await recordTurnInterruption({
+      reason: mapMainChatFailureCategoryToReason(classification.category, classification.reason),
+      errorCode: classification.reason || classification.category,
+      summary: error instanceof Error ? error.message : 'Bot 系统对话失败。',
+      metadata: {
+        failureCategory: classification.category,
+        model: activeContinuationScope.executionModel,
+      },
+    })
     return {
       ok: false as const,
       status: 503 as const,
