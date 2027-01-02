@@ -5,6 +5,7 @@
 
 import { z } from 'zod'
 import marketingContentJson from './marketing-content.json'
+import marketingDocsContentJson from './marketing-docs-content.json'
 import { getMarketingTopicBySlug } from './marketing-topics'
 
 export const marketingCollections = ['blog', 'compare', 'use-cases'] as const
@@ -62,6 +63,7 @@ const marketingContentEntrySchema = z.object({
 const marketingContentEntries = z.array(marketingContentEntrySchema).parse(marketingContentJson) as MarketingContentEntry[]
 
 const marketingContentPathSet = new Set(marketingContentEntries.map((entry) => entry.path))
+const docsContentPathSet = new Set(marketingDocsContentJson.pages.map((page) => page.url))
 
 for (const entry of marketingContentEntries) {
   for (const topicSlug of entry.topicSlugs) {
@@ -71,7 +73,7 @@ for (const entry of marketingContentEntries) {
   }
 
   for (const relatedPath of entry.relatedPaths) {
-    if (!marketingContentPathSet.has(relatedPath) && relatedPath !== '/docs/worker-install') {
+    if (!marketingContentPathSet.has(relatedPath) && !docsContentPathSet.has(relatedPath) && relatedPath !== '/docs/worker-install') {
       throw new Error(`Unknown related marketing path "${relatedPath}" in ${entry.path}`)
     }
   }

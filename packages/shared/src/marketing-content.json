@@ -949,6 +949,96 @@
     "keyClaim": "A local node is proven useful when the first Bot task returns readable logs, a Git branch, and a human review decision, not just a green status."
   },
   {
+    "collection": "blog",
+    "slug": "run-claude-code-and-codex-in-parallel",
+    "path": "/blog/run-claude-code-and-codex-in-parallel",
+    "title": "Run Claude Code and Codex in Parallel (with OpenCode)",
+    "description": "Run Claude Code, Codex, and OpenCode side by side on real repositories: split tasks, isolate worktrees, route each task to a node, and review every branch.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated Git worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "How to Run Claude Code, Codex, and OpenCode in Parallel Workflows",
+    "heroDescription": "Run Claude Code, Codex, and OpenCode side by side: one task per agent in its own Git worktree (Git worktree mode), routed to the right node, with logs, branches, and human review.",
+    "order": 9,
+    "status": "published",
+    "topicSlugs": [
+      "multi-agent-orchestration",
+      "ai-coding-delivery"
+    ],
+    "publishedAt": "2027-01-02",
+    "updatedAt": "2027-01-02",
+    "relatedPaths": [
+      "/blog/manage-multiple-ai-coding-agents-and-human-tasks",
+      "/compare/wemux-vs-claude-code",
+      "/compare/wemux-vs-codex",
+      "/docs/en/docs/configuration/models"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Parallel coding agents become useful when each runtime gets its own task and worktree, routing is explicit, and a human reviews every branch.",
+    "keyClaim": "Run Claude Code, Codex, and OpenCode in parallel by isolating each task in its own worktree, routing it to a node that has the runtime, and approving every branch before merge."
+  },
+  {
+    "collection": "blog",
+    "slug": "cross-node-file-transfer-and-remote-terminal",
+    "path": "/blog/cross-node-file-transfer-and-remote-terminal",
+    "title": "Cross-Node File Transfer and Remote Terminal for AI Agents",
+    "description": "Learn how Wemux transfers files between authorized nodes over LAN or object storage, verifies SHA-256, and opens a remote terminal on any online node.",
+    "imageAlt": "wemux one-click transfer product poster illustrating moving work between real device nodes.",
+    "imagePath": "/marketing/articles/wemux-one-click-transfer.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "How to Transfer Files and Open a Remote Terminal Across AI Agent Nodes",
+    "heroDescription": "Move files between authorized Wemux nodes with LAN-first transfer, object-storage fallback, and SHA-256 checks, then open a remote terminal on any online node.",
+    "order": 11,
+    "status": "published",
+    "topicSlugs": [
+      "remote-handoff",
+      "real-workstations"
+    ],
+    "publishedAt": "2027-01-02",
+    "updatedAt": "2027-01-02",
+    "relatedPaths": [
+      "/use-cases/continue-ai-coding-work-on-another-machine",
+      "/use-cases/local-node",
+      "/docs/en/docs/core-concepts/workers",
+      "/use-cases/self-hosted-ai-native-organization-os"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Moving work between machines needs more than a path: authorized nodes, a LAN-first channel with relay fallback, and checksum verification before the file lands.",
+    "keyClaim": "Wemux moves files between authorized nodes with LAN direct transfer preferred and object-storage relay as fallback, verifies size and SHA-256, and opens a remote terminal on any online node."
+  },
+  {
+    "collection": "blog",
+    "slug": "human-in-the-loop-ai-agent-review",
+    "path": "/blog/human-in-the-loop-ai-agent-review",
+    "title": "Human-in-the-Loop AI Agent Review: Approval Before Merge",
+    "description": "How human-in-the-loop review works for AI coding agents: isolated worktrees, logs and branches as evidence, four review decisions, and self-hosted ownership.",
+    "imageAlt": "wemux workspaces poster showing AI agents working in isolated Git worktrees on real device nodes.",
+    "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
+    "eyebrow": "Guide",
+    "featured": false,
+    "heroTitle": "Human-in-the-Loop AI Agent Review: How Approval Before Merge Works",
+    "heroDescription": "Human-in-the-loop review for AI agents: isolated worktrees, logs and branches as evidence, four review decisions, and merging in your Git provider.",
+    "order": 12,
+    "status": "published",
+    "topicSlugs": [
+      "ai-coding-delivery",
+      "ai-native-organization-os"
+    ],
+    "publishedAt": "2027-01-02",
+    "updatedAt": "2027-01-02",
+    "relatedPaths": [
+      "/docs/en/docs/guides/review-results",
+      "/use-cases/self-hosted-ai-native-organization-os",
+      "/use-cases/ai-coding-delivery",
+      "/blog/manage-multiple-ai-coding-agents-and-human-tasks"
+    ],
+    "author": "wemux Editorial Team",
+    "pointOfView": "Agents can execute autonomously; a person still owns the merge decision, backed by inspectable evidence and clear data boundaries.",
+    "keyClaim": "Human-in-the-loop review keeps a person accountable for AI agent work through isolated worktrees, inspectable logs/branches/artifacts, four explicit review decisions, and a self-hostable control plane."
+  },
+  {
     "collection": "compare",
     "slug": "wemux-vs-grok-bot",
     "path": "/compare/wemux-vs-grok-bot",
