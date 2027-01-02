@@ -91,7 +91,7 @@ test('indexed marketing pages expose the required exact titles and descriptions'
   )
   assert.equal(
     getSeoIndexedMarketingPage('/compare')?.description,
-    'Compare wemux with Cursor, Claude Code, Codex, Copilot, Devin, Replit, and more for multi-agent delivery, worker routing, and team review.',
+    'Compare wemux with Grok Build (formerly Cursor), Claude Code, Codex, Copilot, Devin, Grok Bot, and more for multi-agent delivery, routing, and team review.',
   )
   assert.equal(
     getSeoIndexedMarketingPage('/use-cases')?.description,

@@ -2,7 +2,7 @@
 
 Devin is often understood as an autonomous software engineering agent. Its appeal is straightforward: users want to assign real software tasks in natural language and have the system act more like an outsourced engineer than a code assistant.
 
-That creates a different buying mental model from tools like Cursor or Claude Code.
+That creates a different buying mental model from tools like Grok Build (formerly Cursor) or Claude Code.
 
 ## Where Devin is strong
 
