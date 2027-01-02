@@ -26,6 +26,7 @@ test('marketing head emits canonical, hreflang alternates, and discovery links f
     alternateLinks: [
       { href: '/docs/en/docs/guides/cli-reference', hrefLang: 'en', rel: 'alternate' },
       { href: '/docs/zh/docs/guides/cli-reference', hrefLang: 'zh', rel: 'alternate' },
+      { href: '/docs/en/docs/guides/cli-reference', hrefLang: 'x-default', rel: 'alternate' },
     ],
     description: 'CLI',
     path: '/docs/zh/docs/guides/cli-reference',
@@ -35,5 +36,6 @@ test('marketing head emits canonical, hreflang alternates, and discovery links f
   assert.ok(head.links.some((link) => link.rel === 'canonical' && link.href === 'https://wemux.ai/docs/zh/docs/guides/cli-reference'))
   assert.ok(head.links.some((link) => link.rel === 'alternate' && link.hrefLang === 'en' && link.href === '/docs/en/docs/guides/cli-reference'))
   assert.ok(head.links.some((link) => link.rel === 'alternate' && link.hrefLang === 'zh' && link.href === '/docs/zh/docs/guides/cli-reference'))
+  assert.ok(head.links.some((link) => link.rel === 'alternate' && link.hrefLang === 'x-default' && link.href === '/docs/en/docs/guides/cli-reference'))
   assert.ok(head.links.some((link) => link.rel === 'describedby' && link.href === '/llms.txt'))
 })

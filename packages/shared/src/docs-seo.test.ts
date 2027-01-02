@@ -12,12 +12,14 @@ import {
   buildDocsAlternateHeadLinkTags,
   buildDocsAlternateHeadLinks,
   buildIndexableDocsSitemapEntriesXml,
+  docsHtmlLangByLocale,
   docsOgLocaleByLocale,
   hasDocsTranslationPair,
   isIndexableDocsSeoPath,
   listDocsTranslationPairs,
   listIndexableDocsSeoPages,
   listIndexableDocsSeoPaths,
+  resolveDocsSeoHtmlLang,
   resolveDocsSeoOgLocale,
   resolveDocsSeoPath,
 } from './docs-seo'
@@ -137,21 +139,49 @@ test('real docs content files yield hreflang only for actual en/zh translation p
     assert.deepEqual(buildDocsAlternateHeadLinks(enPath, models), [
       { href: enPath, hrefLang: 'en', rel: 'alternate' },
       { href: zhPath, hrefLang: 'zh', rel: 'alternate' },
+      { href: enPath, hrefLang: 'x-default', rel: 'alternate' },
     ])
     assert.deepEqual(buildDocsAlternateHeadLinks(zhPath, models), [
       { href: enPath, hrefLang: 'en', rel: 'alternate' },
       { href: zhPath, hrefLang: 'zh', rel: 'alternate' },
+      { href: enPath, hrefLang: 'x-default', rel: 'alternate' },
     ])
   }
 
   assert.deepEqual(buildDocsAlternateHeadLinks('/docs/en', models), [
     { href: '/docs/en', hrefLang: 'en', rel: 'alternate' },
     { href: '/docs/zh', hrefLang: 'zh', rel: 'alternate' },
+    { href: '/docs/en', hrefLang: 'x-default', rel: 'alternate' },
   ])
   assert.equal(
     buildDocsAlternateHeadLinkTags('/docs/zh', models),
-    '<link rel="alternate" hreflang="en" href="/docs/en" />\n<link rel="alternate" hreflang="zh" href="/docs/zh" />',
+    '<link rel="alternate" hreflang="en" href="/docs/en" />\n<link rel="alternate" hreflang="zh" href="/docs/zh" />\n<link rel="alternate" hreflang="x-default" href="/docs/en" />',
   )
+})
+
+test('all 20 real en/zh docs pairs resolve html lang and x-default alternates', async () => {
+  const models = {
+    en: await collectDocsModel(docsContentDir, 'en'),
+    zh: await collectDocsModel(docsContentDir, 'zh'),
+  }
+  const pairs = listDocsTranslationPairs(models)
+  assert.equal(pairs.length, 20)
+  assert.deepEqual(docsHtmlLangByLocale, { en: 'en', zh: 'zh-CN' })
+
+  for (const pair of pairs) {
+    assert.equal(resolveDocsSeoHtmlLang(pair.en), 'en', `expected en html lang for ${pair.en}`)
+    assert.equal(resolveDocsSeoHtmlLang(pair.zh), 'zh-CN', `expected zh-CN html lang for ${pair.zh}`)
+    assert.equal(resolveDocsSeoHtmlLang(`${pair.zh}?from=nav#intro`), 'zh-CN', `query/hash must not affect html lang for ${pair.zh}`)
+    assert.deepEqual(buildDocsAlternateHeadLinks(pair.zh, models), [
+      { href: pair.en, hrefLang: 'en', rel: 'alternate' },
+      { href: pair.zh, hrefLang: 'zh', rel: 'alternate' },
+      { href: pair.en, hrefLang: 'x-default', rel: 'alternate' },
+    ])
+  }
+
+  for (const pathname of ['/', '/docs', '/docs/en', '/docs/zhfoo', '/build', '/use-cases/local-node', '/blog/connect-local-node-verify-first-bot-task']) {
+    assert.equal(resolveDocsSeoHtmlLang(pathname), 'en', `expected en html lang for ${pathname}`)
+  }
 })
 
 test('missing translations do not emit hreflang and legacy redirect paths stay out of index/sitemap', () => {
