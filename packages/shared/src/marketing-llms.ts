@@ -42,7 +42,7 @@ export const marketingPositioningSummary =
   'wemux is the AI-Native Operating System for your organization, an AI-native organization OS that orchestrates AI agents across real machines, repositories, and persistent team workflows.'
 
 export const marketingPositioningDetail =
-  'wemux helps teams coordinate agent work across real repositories and workstations, route code delivery onto the right machine, keep execution visible, and bring back reviewable outputs such as logs, branches, and commits. Teams can route work to local nodes on machines they control, start official cloud nodes on demand, transfer files between nodes, open remote terminals, and collaborate across web and desktop, with human approval before merge.'
+  'wemux helps teams coordinate agent work across real repositories and workstations, route code delivery onto the right machine, keep execution visible, and bring back reviewable outputs such as logs, branches, and commits. Teams can route work to local nodes on machines they control, start official cloud nodes on demand, transfer files between nodes, open remote terminals, and collaborate across web and desktop, with human acceptance recorded on the task by moving it to Done, while merging stays in your Git provider.'
 
 export const marketingCoreCapabilityLinks: MarketingLlmsLink[] = [
   {
@@ -78,7 +78,7 @@ export const marketingCoreCapabilityLinks: MarketingLlmsLink[] = [
   {
     path: '/docs/en/docs/guides/review-results',
     title: 'Human review',
-    description: 'How teams inspect logs, branches, and artifacts and decide whether to approve, retry, or take over.',
+    description: 'How teams inspect logs, branches, and artifacts and decide whether to accept work by moving the task to Done, send it back with feedback, retry a failed run, or cancel a queued remote run.',
   },
   {
     path: '/use-cases/manage-multiple-ai-coding-agents',

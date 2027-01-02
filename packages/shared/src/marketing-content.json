@@ -823,7 +823,7 @@
     "author": "wemux Founding Team",
     "authorUrl": "https://zijiekyro.com/about",
     "pointOfView": "An AI-native organization OS is adopted layer by layer — tasks, workers, review, then scale — not by switching on autonomy everywhere at once.",
-    "keyClaim": "Teams get value from an AI-native organization OS when every agent task has an owner, a real workstation, and a human review gate before merge."
+    "keyClaim": "Teams get value from an AI-native organization OS when every agent task has an owner, a real workstation, and human acceptance recorded on the task, with merging handled in the team's Git provider."
   },
   {
     "collection": "blog",
@@ -854,7 +854,7 @@
     "author": "wemux Founding Team",
     "authorUrl": "https://zijiekyro.com/about",
     "pointOfView": "Managing multiple AI coding agents is a task-and-delivery problem, not a model-speed problem.",
-    "keyClaim": "Teams keep control of parallel AI coding agents when every task is routed to an isolated worktree, logged, and approved by a human before merge."
+    "keyClaim": "Teams keep control of parallel AI coding agents when every task is routed to an isolated worktree, logged, and accepted by a human moving the task to Done, with merging handled in the team's Git provider."
   },
   {
     "collection": "use-cases",
@@ -976,7 +976,7 @@
     ],
     "author": "wemux Editorial Team",
     "pointOfView": "Parallel coding agents become useful when each runtime gets its own task and worktree, routing is explicit, and a human reviews every branch.",
-    "keyClaim": "Run Claude Code, Codex, and OpenCode in parallel by isolating each task in its own worktree, routing it to a node that has the runtime, and approving every branch before merge."
+    "keyClaim": "Run Claude Code, Codex, and OpenCode in parallel by isolating each task in its own worktree, routing it to a node that has the runtime, and accepting every branch by moving its task to Done; merging stays in the Git provider."
   },
   {
     "collection": "blog",
