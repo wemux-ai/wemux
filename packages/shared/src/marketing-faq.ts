@@ -33,6 +33,18 @@ export const marketingFaqItems = [
     answer: 'No. Software delivery is the first wedge, but the same control plane can run research, QA, documentation, launch checklists, and recurring operations work that needs traceable execution.',
     question: 'Is Wemux only for coding?',
   },
+  {
+    answer: 'Wemux can route tasks to local nodes on machines you control (Mac and Linux; Windows has limited native support, with WSL recommended), to private servers, or to official hosted cloud nodes started on demand. The Apache-2.0 community edition can also be self-hosted end to end, with an optional self-hosted cloud node runtime.',
+    question: 'Where can Wemux run agents?',
+  },
+  {
+    answer: 'Yes. Within the same user account or a shared organization workspace, Bots and Drive can transfer files between nodes: direct LAN transfer is preferred with an object-storage relay fallback, and size and SHA-256 are verified. From the unified node list you can also open a remote terminal on any online node; a stopped official cloud node can be started first.',
+    question: 'Can Wemux move files and open terminals across machines?',
+  },
+  {
+    answer: 'Yes. The Wemux community edition is available under Apache-2.0 and can be self-hosted, including the control plane, workers, and web console. Official hosted cloud nodes are an optional commercial service described on the Pricing page.',
+    question: 'Is Wemux open source?',
+  },
 ] as const satisfies readonly MarketingFaqItem[]
 
 export function listMarketingFaqItems(): MarketingFaqItem[] {

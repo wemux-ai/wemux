@@ -640,7 +640,7 @@ function FaqSection({ language, text }: { language: Language; text: LandingText 
               {localize({ zh: '为什么不是 AI 聊天工具', en: 'Why not another AI chat tool' }, language)}
             </a>
             <a className="transition hover:text-white" href="/compare/wemux-vs-cursor">
-              {localize({ zh: 'wemux 对比 Cursor', en: 'wemux vs Cursor' }, language)}
+              {localize({ zh: 'wemux 对比 Grok Build（原 Cursor）', en: 'wemux vs Grok Build (formerly Cursor)' }, language)}
             </a>
             <a className="transition hover:text-white" href="/compare/wemux-vs-claude-code">
               {localize({ zh: 'wemux 对比 Claude Code', en: 'wemux vs Claude Code' }, language)}
@@ -765,7 +765,7 @@ function SiteFooter({ language, text }: { language: Language; text: LandingText 
           </FooterLinkGroup>
 
           <FooterLinkGroup title={localize({ zh: '对比', en: 'Compare' }, language)}>
-            <a className={footerLinkClass} href="/compare/wemux-vs-cursor">{localize({ zh: 'wemux 对比 Cursor', en: 'wemux vs Cursor' }, language)}</a>
+            <a className={footerLinkClass} href="/compare/wemux-vs-cursor">{localize({ zh: 'wemux 对比 Grok Build（原 Cursor）', en: 'wemux vs Grok Build (formerly Cursor)' }, language)}</a>
             <a className={footerLinkClass} href="/compare/wemux-vs-claude-code">{localize({ zh: 'wemux 对比 Claude Code', en: 'wemux vs Claude Code' }, language)}</a>
             <a className={footerLinkClass} href="/compare/wemux-vs-codex">{localize({ zh: 'wemux 对比 Codex', en: 'wemux vs Codex' }, language)}</a>
             <a className={footerLinkClass} href="/compare/best-ai-coding-platform-for-teams">

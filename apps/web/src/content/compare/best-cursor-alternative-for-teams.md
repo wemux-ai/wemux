@@ -1,5 +1,7 @@
 # Best Cursor Alternative for Teams
 
+Editor's note: Cursor was renamed Grok Build on November 30, 2026. This guide keeps "Cursor" for search context; see the official [Cursor is now Grok Build](https://grok.com/news/cursor-is-now-grok-build) announcement and [Wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor).
+
 Many teams looking for a Cursor alternative are not actually unhappy with AI editing. They are unhappy with what happens after the editing step.
 
 The real problem is often this:

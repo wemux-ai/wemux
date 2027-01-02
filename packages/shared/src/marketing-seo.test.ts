@@ -114,7 +114,7 @@ test('sitemap reflects changed marketing page dates and keeps unchanged pages on
   const expectedLastModified: Record<string, string> = {
     '/use-cases/ai-native-organization-os': '2026-12-18',
     '/blog/what-is-an-ai-native-organization-os': '2026-12-23',
-    '/topics/ai-native-organization-os': '2026-12-29',
+    '/topics/ai-native-organization-os': '2027-01-02',
   }
 
   for (const path of newPaths) {

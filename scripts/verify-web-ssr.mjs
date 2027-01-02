@@ -27,7 +27,8 @@ const cases = [
     path: '/compare',
     includes: [
       'href="/compare/wemux-vs-cursor"',
-      'wemux vs Cursor',
+      'Wemux vs Grok Build (formerly Cursor)',
+      'href="/compare/wemux-vs-grok-bot"',
     ],
   },
   {
