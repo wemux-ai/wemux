@@ -51,3 +51,19 @@ export const getNodeVersionStatus = (
 export const isNodeVersionOutdated = (version?: string, currentVersion = CURRENT_APP_VERSION) => {
   return getNodeVersionStatus(version, currentVersion) === 'outdated'
 }
+
+export type NodeUpdateAvailabilityInput = {
+  status?: string | null
+  version?: string | null
+}
+
+/**
+ * 「可更新」只对在线且版本落后的节点生效；离线/配对中节点不展示也不计入更新提醒。
+ */
+export const isExecutorUpdateAvailable = (
+  executor: NodeUpdateAvailabilityInput | null | undefined,
+  currentVersion = CURRENT_APP_VERSION,
+) => (
+  executor?.status === 'online'
+  && isNodeVersionOutdated(executor.version ?? undefined, currentVersion)
+)

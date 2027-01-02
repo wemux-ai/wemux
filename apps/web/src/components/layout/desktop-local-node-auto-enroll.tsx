@@ -1,10 +1,10 @@
 // [INPUT]: Authenticated desktop app shell, signed-in user identity, and Electron native bridge availability.
-// [OUTPUT]: Renders nothing; automatically brings the local worker node online and binds the primary Bot to it.
+// [OUTPUT]: Renders nothing; automatically brings the local worker node online (progress is published to the shared status store) and binds the primary Bot to it.
 // [POS]: "Login is a local node" bootstrap mounted in the authenticated desktop shell.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useEffect, useRef } from 'react'
-import { ensureDesktopLocalNodeOnline } from '../../lib/desktop-local-node'
+import { ensureDesktopLocalNodeOnline, isDesktopLocalNodeErrorRetryable } from '../../lib/desktop-local-node'
 import { useAuth } from '../../lib/auth-context'
 import { isDesktopNativeClient } from '../../lib/native-client'
 
@@ -36,7 +36,7 @@ export function DesktopLocalNodeAutoEnroll() {
       } finally {
         runningRef.current = false
       }
-      if (cancelled || result.ok || attempt >= RETRY_DELAYS_MS.length) {
+      if (cancelled || result.ok || !isDesktopLocalNodeErrorRetryable(result.error) || attempt >= RETRY_DELAYS_MS.length) {
         return
       }
       const delay = RETRY_DELAYS_MS[attempt]

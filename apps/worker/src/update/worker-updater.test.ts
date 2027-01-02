@@ -5,6 +5,7 @@ import path, { delimiter } from 'node:path'
 import test from 'node:test'
 
 import {
+  getDefaultWorkerServiceName,
   getInstalledWorkerExecutableCandidates,
   getInstalledWorkerExecutablePath,
   resolveWorkerInstallPrefix,
@@ -14,14 +15,25 @@ import {
   buildNpmWorkerUpdateApplyArgs,
   buildWorkerUpdateNpmEnv,
   canAutoApplyWorkerUpdateInCurrentProcess,
+  clearWorkerUpdateFailures,
+  getWorkerUpdateFailureState,
+  isWorkerUpdateVersionBlocked,
+  maybeAutoApplyWorkerUpdate,
   preserveWorkerInstallerWrapper,
+  recordWorkerUpdateFailure,
   reinstallWorkerServiceRegistration,
+  resetWorkerUpdateFailureStateForTests,
   resolveAutoUpdateApplyOptions,
   resolveNpmCommandForWorkerUpdate,
   resolveWorkerEntryPathInRoot,
+  resolveWorkerUpdateRetryDelayMs,
   shouldApplyNpmWorkerUpdateOutOfProcess,
   smokeCheckStagedWorkerRoot,
   WORKER_ENTRY_SMOKE_COMMAND,
+  WORKER_UPDATE_COOLDOWN_FAILURE_THRESHOLD,
+  WORKER_UPDATE_RETRY_BASE_MS,
+  WORKER_UPDATE_RETRY_MAX_MS,
+  WORKER_UPDATE_VERSION_COOLDOWN_MS,
 } from './worker-updater'
 import { resolveNpmWorkerInstallPrefixFromAppRoot } from '../core/app-root'
 import type { PlatformService, ServiceInstallOptions } from '../service/platform-service'
@@ -245,8 +257,8 @@ test('reinstallWorkerServiceRegistration rewrites the service registration again
     assert.equal(recordedOptions?.autoStart, true)
     assert.equal(recordedOptions?.restartOnFailure, true)
     assert.equal(recordedOptions?.logDir, path.join(tempDir, 'logs'))
-    assert.equal(recordedOptions?.env.VIBEMUX_WORKER_INSTALL_PREFIX, installPrefix)
-    assert.equal(recordedOptions?.env.VIBEMUX_WORKER_EXECUTABLE_PATH, workerPath)
+    assert.equal(recordedOptions?.env.WEMUX_WORKER_INSTALL_PREFIX, installPrefix)
+    assert.equal(recordedOptions?.env.WEMUX_WORKER_EXECUTABLE_PATH, workerPath)
   } finally {
     if (originalExecutablePath === undefined) {
       delete process.env.VIBEMUX_WORKER_EXECUTABLE_PATH
@@ -269,7 +281,7 @@ test('resolveAutoUpdateApplyOptions requests an explicit service restart for ser
   try {
     assert.deepEqual(resolveAutoUpdateApplyOptions(), {
       restartServiceAfterApply: true,
-      serviceName: 'vibemux-worker',
+      serviceName: getDefaultWorkerServiceName(),
     })
   } finally {
     if (original === undefined) {
@@ -409,5 +421,80 @@ test('smokeCheckStagedWorkerRoot passes only when the staged entry loads cleanly
     )
   } finally {
     rmSync(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('worker update failure backoff grows exponentially and caps at the max delay', () => {
+  assert.equal(resolveWorkerUpdateRetryDelayMs(1), WORKER_UPDATE_RETRY_BASE_MS)
+  assert.equal(resolveWorkerUpdateRetryDelayMs(2), WORKER_UPDATE_RETRY_BASE_MS * 5)
+  assert.equal(resolveWorkerUpdateRetryDelayMs(3), WORKER_UPDATE_RETRY_BASE_MS * 25)
+  assert.equal(resolveWorkerUpdateRetryDelayMs(4), WORKER_UPDATE_RETRY_MAX_MS)
+  assert.equal(resolveWorkerUpdateRetryDelayMs(10), WORKER_UPDATE_RETRY_MAX_MS)
+})
+
+test('repeated failures for one version trigger a version cooldown and block retries until it expires', () => {
+  resetWorkerUpdateFailureStateForTests()
+  const start = 1_000_000
+  try {
+    recordWorkerUpdateFailure('0.4.0', start)
+    assert.equal(isWorkerUpdateVersionBlocked('0.4.0', start + WORKER_UPDATE_RETRY_BASE_MS - 1), true)
+    assert.equal(isWorkerUpdateVersionBlocked('0.4.0', start + WORKER_UPDATE_RETRY_BASE_MS), false)
+    assert.equal(isWorkerUpdateVersionBlocked('0.5.0', start + 1), false)
+
+    recordWorkerUpdateFailure('0.4.0', start + WORKER_UPDATE_RETRY_BASE_MS)
+    let state = recordWorkerUpdateFailure('0.4.0', start + WORKER_UPDATE_RETRY_BASE_MS + WORKER_UPDATE_RETRY_BASE_MS * 5)
+    assert.equal(state.failures, WORKER_UPDATE_COOLDOWN_FAILURE_THRESHOLD)
+    assert.equal(state.cooldownUntil, start + WORKER_UPDATE_RETRY_BASE_MS + WORKER_UPDATE_RETRY_BASE_MS * 5 + WORKER_UPDATE_VERSION_COOLDOWN_MS)
+    assert.equal(isWorkerUpdateVersionBlocked('0.4.0', state.nextRetryAt - 1), true)
+    assert.equal(isWorkerUpdateVersionBlocked('0.4.0', state.cooldownUntil), false)
+
+    clearWorkerUpdateFailures('0.4.0')
+    assert.equal(getWorkerUpdateFailureState(), null)
+  } finally {
+    resetWorkerUpdateFailureStateForTests()
+  }
+})
+
+test('maybeAutoApplyWorkerUpdate does not re-download a failing version during backoff', async () => {
+  resetWorkerUpdateFailureStateForTests()
+  const originalEnv = {
+    VIBEMUX_WORKER_RESTART_STRATEGY: process.env.VIBEMUX_WORKER_RESTART_STRATEGY,
+    VIBEMUX_WORKER_AUTO_UPDATE: process.env.VIBEMUX_WORKER_AUTO_UPDATE,
+  }
+  try {
+    process.env.VIBEMUX_WORKER_RESTART_STRATEGY = 'system-service'
+    process.env.VIBEMUX_WORKER_AUTO_UPDATE = '1'
+    recordWorkerUpdateFailure('0.4.0')
+    const check = {
+      ok: true,
+      available: true,
+      currentVersion: '0.3.0',
+      latestVersion: '0.4.0',
+      packageName: 'wemux-worker',
+      packageTag: 'latest',
+      message: 'update available',
+    }
+    const applied = await maybeAutoApplyWorkerUpdate(check)
+    assert.equal(applied, false)
+    assert.equal(getWorkerUpdateFailureState()?.failures, 1)
+
+    // Once the backoff expires the same version is retried and failures count increments.
+    resetWorkerUpdateFailureStateForTests()
+    recordWorkerUpdateFailure('0.4.0', Date.now() - WORKER_UPDATE_RETRY_BASE_MS - 1000)
+    const originalError = console.error
+    console.error = () => undefined
+    try {
+      const retried = await maybeAutoApplyWorkerUpdate(check)
+      assert.equal(retried, false)
+      assert.equal(getWorkerUpdateFailureState()?.failures, 2)
+    } finally {
+      console.error = originalError
+    }
+  } finally {
+    resetWorkerUpdateFailureStateForTests()
+    if (originalEnv.VIBEMUX_WORKER_RESTART_STRATEGY === undefined) delete process.env.VIBEMUX_WORKER_RESTART_STRATEGY
+    else process.env.VIBEMUX_WORKER_RESTART_STRATEGY = originalEnv.VIBEMUX_WORKER_RESTART_STRATEGY
+    if (originalEnv.VIBEMUX_WORKER_AUTO_UPDATE === undefined) delete process.env.VIBEMUX_WORKER_AUTO_UPDATE
+    else process.env.VIBEMUX_WORKER_AUTO_UPDATE = originalEnv.VIBEMUX_WORKER_AUTO_UPDATE
   }
 })

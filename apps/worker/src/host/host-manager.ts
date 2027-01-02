@@ -168,13 +168,16 @@ export const buildEnrollmentReportedCapabilities = (
 export const applyHostEnrollment = (response: ComputerEnrollExchangeResponse) => {
   const current = loadWorkerConfig()
   const existingHost = current.hostComputer
+  const approvalStatus = response.computer.approvalStatus === 'pending_approval'
+    ? 'approved'
+    : response.computer.approvalStatus
   const nextHost: WorkerHostLocalState = {
     enabled: existingHost?.enabled ?? false,
     computerId: response.computer.id,
     name: response.computer.name,
-    approvalStatus: response.computer.approvalStatus,
-    approvalCode: response.approvalCode,
-    approvalCodeExpiresAt: response.approvalCodeExpiresAt,
+    approvalStatus,
+    approvalCode: undefined,
+    approvalCodeExpiresAt: undefined,
     capabilities: response.computer.capabilities.host ?? existingHost?.capabilities,
     emergencyStoppedAt: undefined,
     updatedAt: nowIso(),
@@ -197,20 +200,23 @@ export const applyHostApprovalUpdated = (
   if (!existingHost) {
     return current
   }
+  // Computers are approved by default now; legacy pending updates are normalized
+  // to approved so old devices do not stay stuck behind the removed approval gate.
+  const normalizedStatus: ComputerApprovalStatus = approvalStatus === 'pending_approval' ? 'approved' : approvalStatus
   const nextHost: WorkerHostLocalState = {
     ...existingHost,
-    approvalStatus,
-    approvalCode: approvalStatus === 'pending_approval' ? existingHost.approvalCode : undefined,
-    approvalCodeExpiresAt: approvalStatus === 'pending_approval' ? existingHost.approvalCodeExpiresAt : undefined,
-    enabled: approvalStatus === 'revoked' || approvalStatus === 'rejected' ? false : existingHost.enabled,
+    approvalStatus: normalizedStatus,
+    approvalCode: undefined,
+    approvalCodeExpiresAt: undefined,
+    enabled: normalizedStatus === 'revoked' || normalizedStatus === 'rejected' ? false : existingHost.enabled,
     updatedAt: nowIso(),
   }
   const next = persistHostConfig({
     ...current,
     hostComputer: nextHost,
   })
-  if (approvalStatus === 'revoked' || approvalStatus === 'rejected') {
-    void hostRuntime.stopAll(approvalStatus === 'revoked' ? 'computer_revoked' : 'computer_rejected', {
+  if (normalizedStatus === 'revoked' || normalizedStatus === 'rejected') {
+    void hostRuntime.stopAll(normalizedStatus === 'revoked' ? 'computer_revoked' : 'computer_rejected', {
       notify: true,
       status: 'closed',
     })

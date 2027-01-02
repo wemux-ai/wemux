@@ -23,6 +23,7 @@ import { previewTunnelManager } from '../preview-tunnel/manager'
 import { checkForWorkerUpdate, getWorkerReleaseChannel, type WorkerUpdateCheckResult } from '../update/worker-release'
 import {
   beginWorkerSelfUpdate,
+  isWorkerUpdateVersionBlocked,
   maybeAutoApplyWorkerUpdate,
   resolveWorkerUpdateExitMode,
   type WorkerUpdateStartResult,
@@ -1033,6 +1034,9 @@ export const runWorkerDaemon = async () => {
     autoUpdateCheckInFlight = true
     void checkForWorkerUpdate().then((check) => {
       if (updateDrainRequested || !check.ok || !check.available) {
+        return
+      }
+      if (isWorkerUpdateVersionBlocked(check.latestVersion)) {
         return
       }
 

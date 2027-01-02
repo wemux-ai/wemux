@@ -20,7 +20,7 @@ const enrollmentSchema = z.object({
 })
 
 const approveSchema = z.object({
-  approvalCode: z.string().trim().min(1).max(64),
+  approvalCode: z.string().trim().max(64).optional(),
   allowRemoteDesktop: z.boolean().optional(),
 })
 

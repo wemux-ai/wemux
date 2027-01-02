@@ -233,23 +233,23 @@ const dispatchRuntimeTarget = (harness: ReturnType<typeof createDesktopRuntimeHa
   })
 )
 
-test('desktop login enrollment stays pending until the owner approves, then becomes a selectable runtime computer', async () => {
+test('desktop login enrollment is directly approved and selectable as a runtime computer', async () => {
   const harness = createDesktopRuntimeHarness()
-  const { enrolled, approvalCode } = await harness.enrollDesktop({
+  const { enrolled } = await harness.enrollDesktop({
     ownerUserId: 'user-a',
     machineId: 'desktop-machine-a',
     machineName: 'DESKTOP-A',
     name: 'My Windows PC',
   })
-  assert.equal(enrolled.computer.approvalStatus, 'pending_approval')
+  assert.equal(enrolled.computer.approvalStatus, 'approved')
   const computerId = enrolled.computer.id
   assert.equal(computerId, enrolled.executorId)
 
-  const pendingTargets = await harness.app.request(`/api/collab/workspaces/ws-1/runtime-target?thisComputerId=${computerId}`, {
+  const targets = await harness.app.request(`/api/collab/workspaces/ws-1/runtime-target?thisComputerId=${computerId}`, {
     headers: authHeaders('user-a'),
   })
-  assert.equal(pendingTargets.status, 200)
-  const pendingBody = await pendingTargets.json() as {
+  assert.equal(targets.status, 200)
+  const body = await targets.json() as {
     target: unknown
     options: Array<{
       target: { kind: string; computerId?: string }
@@ -259,47 +259,12 @@ test('desktop login enrollment stays pending until the owner approves, then beco
       allowAgentControl?: boolean
     }>
   }
-  assert.equal(pendingBody.target, null)
-  const pendingOption = pendingBody.options.find((option) => option.target.kind === 'computer' && option.target.computerId === computerId)
-  assert.equal(pendingOption?.state, 'pending_approval')
-  assert.equal(pendingOption?.selectable, false)
-  assert.equal(pendingOption?.isThisComputer, true)
-  assert.equal(pendingOption?.allowAgentControl, false)
-
-  const rejectedPending = await harness.app.request('/api/collab/workspaces/ws-1/runtime-target', {
-    method: 'PUT',
-    headers: authHeaders('user-a'),
-    body: JSON.stringify({ target: { kind: 'computer', computerId } }),
-  })
-  assert.equal(rejectedPending.status, 403)
-  assert.equal((await rejectedPending.json() as { code: string }).code, 'node_not_approved')
-  assert.equal(harness.audits.at(-1)?.eventType, 'workspace.runtime_target.update_rejected')
-
-  const otherOwnerApprove = await harness.approveDesktop('user-b', computerId, approvalCode)
-  assert.equal(otherOwnerApprove.status, 404)
-
-  const wrongCode = await harness.approveDesktop('user-a', computerId, 'WRONGCODE')
-  assert.equal(wrongCode.status, 400)
-  assert.equal((await wrongCode.json() as { code: string }).code, 'approval_code_invalid')
-
-  const approved = await harness.approveDesktop('user-a', computerId, approvalCode)
-  assert.equal(approved.status, 200)
-  const approvedBody = await approved.json() as {
-    approvalStatus: string
-    accessPolicy: { allowRemoteDesktop: boolean; allowAgentControl: boolean }
-  }
-  assert.equal(approvedBody.approvalStatus, 'approved')
-  assert.equal(approvedBody.accessPolicy.allowRemoteDesktop, true)
-  assert.equal(approvedBody.accessPolicy.allowAgentControl, false)
-
-  const approvedTargets = await harness.app.request(`/api/collab/workspaces/ws-1/runtime-target?thisComputerId=${computerId}`, {
-    headers: authHeaders('user-a'),
-  })
-  const approvedBodyTargets = await approvedTargets.json() as typeof pendingBody
-  const approvedOption = approvedBodyTargets.options.find((option) => option.target.kind === 'computer' && option.target.computerId === computerId)
-  assert.equal(approvedOption?.state, 'available')
-  assert.equal(approvedOption?.selectable, true)
-  assert.equal(approvedOption?.allowAgentControl, false)
+  assert.equal(body.target, null)
+  const option = body.options.find((item) => item.target.kind === 'computer' && item.target.computerId === computerId)
+  assert.equal(option?.state, 'available')
+  assert.equal(option?.selectable, true)
+  assert.equal(option?.isThisComputer, true)
+  assert.equal(option?.allowAgentControl, false)
 
   const saveTarget = await harness.app.request('/api/collab/workspaces/ws-1/runtime-target', {
     method: 'PUT',
@@ -320,7 +285,7 @@ test('desktop login enrollment stays pending until the owner approves, then beco
   }
 })
 
-test('pending desktop computer with same-ID online worker dispatches ordinary work on the executor without approving the computer', async () => {
+test('default-approved desktop computer dispatches ordinary and explicit work on the same executor', async () => {
   const harness = createDesktopRuntimeHarness()
   const { enrolled } = await harness.enrollDesktop({
     ownerUserId: 'user-a',
@@ -330,12 +295,12 @@ test('pending desktop computer with same-ID online worker dispatches ordinary wo
   })
   const computerId = enrolled.computer.id
   assert.equal(computerId, enrolled.executorId)
-  assert.equal(enrolled.computer.approvalStatus, 'pending_approval')
+  assert.equal(enrolled.computer.approvalStatus, 'approved')
 
   const ordinary = await dispatchRuntimeTarget(harness)
   assert.equal(ordinary.ok, true)
   if (ordinary.ok) {
-    assert.deepEqual(ordinary.target, { kind: 'executor', executorId: computerId })
+    assert.deepEqual(ordinary.target, { kind: 'computer', computerId })
     assert.equal(ordinary.executorNodeId, computerId)
     assert.equal(ordinary.source, 'first-online-local-computer')
   }
@@ -343,10 +308,10 @@ test('pending desktop computer with same-ID online worker dispatches ordinary wo
   const explicitComputer = await dispatchRuntimeTarget(harness, {
     explicitTarget: { kind: 'computer', computerId },
   })
-  assert.equal(explicitComputer.ok, false)
-  if (!explicitComputer.ok) {
-    assert.equal(explicitComputer.code, 'node_not_approved')
-    assert.equal(explicitComputer.status, 403)
+  assert.equal(explicitComputer.ok, true)
+  if (explicitComputer.ok) {
+    assert.deepEqual(explicitComputer.target, { kind: 'computer', computerId })
+    assert.equal(explicitComputer.executorNodeId, computerId)
   }
 })
 

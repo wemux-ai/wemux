@@ -87,6 +87,8 @@ test('host reporting requires both feature flag and local opt-in', async () => {
     applyHostEnrollment(enrollResponse)
     assert.equal(isHostReportingActive(loadWorkerConfig()), false)
     assert.equal(buildHostReportCapabilities(loadWorkerConfig()), undefined)
+    assert.equal(loadWorkerConfig().hostComputer?.approvalStatus, 'approved')
+    assert.equal(loadWorkerConfig().hostComputer?.approvalCode, undefined)
 
     enableHostLocally()
     const localEnabled = loadWorkerConfig()
@@ -124,6 +126,11 @@ test('approval updates, rotation, emergency stop, and local opt-in state mirror 
     let config = loadWorkerConfig()
     assert.equal(config.hostComputer?.approvalCode, 'WXYZ6789')
     assert.equal(config.hostComputer?.approvalCodeExpiresAt, '2026-12-18T00:20:00.000Z')
+
+    applyHostApprovalUpdated('pending_approval', { allowRemoteDesktop: false, allowAgentControl: false })
+    config = loadWorkerConfig()
+    assert.equal(config.hostComputer?.approvalStatus, 'approved')
+    assert.equal(config.hostComputer?.approvalCode, undefined)
 
     applyHostApprovalUpdated('approved', { allowRemoteDesktop: true, allowAgentControl: false })
     updateWorkerRuntimeState({ config: loadWorkerConfig() })

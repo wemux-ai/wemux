@@ -1,36 +1,33 @@
 // [INPUT]: Desktop-shell computer host IPC wrappers, local worker host status/capabilities, owner auth APIs, and app confirm dialog.
-// [OUTPUT]: Native-only "This Computer" panel for enrollment, approval code display/rotation/local approval, permission onboarding, enable/emergency stop, and unpair.
+// [OUTPUT]: Native-only "This Computer" panel for automatic registration status, permission onboarding, enable/emergency stop, and unpair (no approval-code gate).
 // [POS]: Electron desktop surface inside `/computers`; safe degradation when the local worker host API is unavailable.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Loader2, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import type { WorkerHostStatusResponse } from '@shared/types'
 import { Button } from '../ui/button'
 import { useAppDialog } from '../ui/app-dialog-provider'
 import { useTranslation } from '../../lib/i18n/react'
-import { api } from '../../lib/api'
 import { cn } from '../../lib/utils'
 import {
   emergencyStopComputerHostNative,
   enableComputerHostNative,
-  enrollComputerHostNative,
   getComputerHostEmergencyShortcutNative,
-  getComputerHostNativeApprovalCode,
   getComputerHostNativeStatus,
   openComputerHostPermissionSettingsNative,
   promptComputerHostPermissionNative,
   refreshComputerHostPermissionsNative,
-  rotateComputerHostNativeApprovalCode,
   unpairComputerHostNative,
-  type NativeComputerHostApprovalCode,
   type NativeComputerHostEmergencyShortcut,
   type NativeComputerHostPermissionTarget,
 } from '../../lib/native-client'
 import { readErrorMessage } from './computer-desktop-protocol'
 import { buildHostPermissionOnboarding } from './computer-host-permission-guide'
 import { getComputerApprovalLabelKey } from './computers-page-model'
+import { useDesktopLocalNodeProgress } from '../layout/desktop-local-node-status'
+import { describeDesktopLocalNodeProgress } from '../../lib/desktop-local-node'
 
 export interface ComputerHostLocalPanelProps {
   onComputerChanged?: () => void
@@ -78,7 +75,6 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
   const { t, language } = useTranslation()
   const { confirm } = useAppDialog()
   const [status, setStatus] = useState<WorkerHostStatusResponse | null>(null)
-  const [approval, setApproval] = useState<NativeComputerHostApprovalCode | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
@@ -91,7 +87,6 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     const result = await getComputerHostNativeStatus()
     if (!result.ok) {
       setStatus(null)
-      setApproval(null)
       setError(result.unavailable ? t('computers.host.unavailable') : (result.error || t('computers.host.unavailable')))
       setLoading(false)
       return
@@ -99,22 +94,6 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     const nextStatus = result.data ?? null
     setStatus(nextStatus)
     setError(null)
-    if (nextStatus?.approvalStatus === 'pending_approval') {
-      const approvalResult = await getComputerHostNativeApprovalCode()
-      if (approvalResult.ok && approvalResult.data) {
-        setApproval(approvalResult.data)
-      } else {
-        setApproval({
-          approvalCode: nextStatus.approvalCode,
-          approvalCodeExpiresAt: nextStatus.approvalCodeExpiresAt,
-          approvalStatus: nextStatus.approvalStatus,
-          computerId: nextStatus.computerId,
-          name: nextStatus.name,
-        })
-      }
-    } else {
-      setApproval(null)
-    }
     setLoading(false)
   }, [t])
 
@@ -159,17 +138,6 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     }
   }
 
-  const handleEnroll = () => runAction('enroll', async () => {
-    const enrollment = await api.createComputerEnrollment({})
-    const enrolled = await enrollComputerHostNative({ enrollmentCode: enrollment.code })
-    if (!enrolled.ok) {
-      throw new Error(enrolled.error || t('computers.host.errors.enrollFailed'))
-    }
-    toast.success(t('computers.host.notices.enrolled'))
-    await refreshHost()
-    onComputerChanged?.()
-  })
-
   const handleEnable = () => runAction('enable', async () => {
     const result = await enableComputerHostNative()
     if (!result.ok) {
@@ -177,27 +145,6 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     }
     toast.success(t('computers.host.notices.enabled'))
     await refreshHost()
-  })
-
-  const handleRotateApprovalCode = () => runAction('rotate', async () => {
-    const result = await rotateComputerHostNativeApprovalCode()
-    if (!result.ok) {
-      throw new Error(result.error || t('computers.host.errors.rotateFailed'))
-    }
-    toast.success(t('computers.host.notices.rotated'))
-    await refreshHost()
-  })
-
-  const handleApproveLocally = () => runAction('approve', async () => {
-    const computerId = status?.computerId || approval?.computerId
-    const approvalCode = approval?.approvalCode?.trim() || ''
-    if (!computerId || !approvalCode) {
-      throw new Error(t('computers.host.errors.approvalCodeMissing'))
-    }
-    await api.approveComputer(computerId, { approvalCode, allowRemoteDesktop: true })
-    toast.success(t('computers.host.notices.approved'))
-    await refreshHost()
-    onComputerChanged?.()
   })
 
   const handleEmergencyStop = () => runAction('emergency-stop', async () => {
@@ -254,6 +201,9 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     })
   }
 
+  const localNodeProgress = useDesktopLocalNodeProgress()
+  const localNodeView = describeDesktopLocalNodeProgress(localNodeProgress, language === 'zh' ? 'zh' : 'en')
+  const showLocalNodeProgress = localNodeProgress.phase !== 'idle' && localNodeProgress.phase !== 'online'
   const screenPermission = status?.permissions?.screenRecording ?? status?.capabilities?.screen.permission
   const inputPermission = status?.permissions?.accessibility ?? status?.capabilities?.input.permission
   const permissionOnboarding = buildHostPermissionOnboarding({
@@ -262,8 +212,8 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
     driver: status?.driver,
     osFamily: status?.capabilities?.os.family,
   })
-  const pendingApproval = Boolean(status?.computerId && status.approvalStatus === 'pending_approval')
   const hasComputer = Boolean(status?.computerId)
+  const effectiveApprovalStatus = status?.approvalStatus === 'pending_approval' ? 'approved' : (status?.approvalStatus ?? 'approved')
 
   return (
     <section className={cn('overflow-hidden rounded-xl border border-border bg-card text-card-foreground', className)}>
@@ -304,69 +254,31 @@ export function ComputerHostLocalPanel({ onComputerChanged, className }: Compute
               {status.connected ? t('computers.host.workerConnected') : t('computers.host.workerDisconnected')}
             </span>
           </StatusRow>
+          {showLocalNodeProgress ? (
+            <StatusRow label={language === 'zh' ? '本机节点' : 'Local node'}>
+              <span className={cn(
+                'inline-flex items-center gap-1.5',
+                localNodeProgress.phase === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-sky-600 dark:text-sky-400',
+              )} data-testid="computer-host-local-node-progress" data-phase={localNodeProgress.phase}>
+                {localNodeProgress.phase === 'error' ? <ShieldAlert className="h-3.5 w-3.5" /> : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {localNodeView.label}
+              </span>
+            </StatusRow>
+          ) : null}
 
           {!hasComputer ? (
             <div className="border-t border-border px-4 py-4">
               <p className="text-sm font-medium">{t('computers.host.unregisteredTitle')}</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">{t('computers.host.unregisteredDescription')}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => void handleEnroll()}
-                  disabled={busyAction !== null}
-                >
-                  {busyAction === 'enroll' ? t('computers.host.actions.enrolling') : t('computers.host.actions.register')}
-                </Button>
-              </div>
             </div>
           ) : (
             <>
               <StatusRow label={t('computers.host.rows.device')}>
                 <span className="truncate font-medium">{status.name || t('computers.host.unnamedComputer')}</span>
                 <span className="text-xs text-muted-foreground">
-                  {t(getComputerApprovalLabelKey(status.approvalStatus ?? 'pending_approval'))}
+                  {t(getComputerApprovalLabelKey(effectiveApprovalStatus))}
                 </span>
               </StatusRow>
-
-              {pendingApproval ? (
-                <div className="border-t border-border px-4 py-4">
-                  <p className="text-sm font-medium">{t('computers.host.approvalCodeTitle')}</p>
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <code className="rounded-md border border-border-strong bg-muted px-3 py-1.5 font-mono text-lg font-semibold tracking-[0.18em]">
-                      {approval?.approvalCode || t('computers.host.approvalCodeUnavailable')}
-                    </code>
-                    {approval?.approvalCodeExpiresAt ? (
-                      <span className="text-xs text-muted-foreground">
-                        {t('computers.host.approvalCodeExpires', {
-                          time: formatDateTime(approval.approvalCodeExpiresAt, language),
-                        })}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('computers.host.approvalCodeRisk')}</p>
-                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{t('computers.host.approvalCodeOtherDevice')}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleApproveLocally()}
-                      disabled={busyAction !== null || !approval?.approvalCode}
-                    >
-                      {busyAction === 'approve' ? t('computers.host.actions.approving') : t('computers.host.actions.approveThisComputer')}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleRotateApprovalCode()}
-                      disabled={busyAction !== null}
-                    >
-                      {busyAction === 'rotate' ? t('computers.host.actions.rotating') : t('computers.host.actions.rotateApprovalCode')}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
 
               <StatusRow label={t('computers.host.rows.hostSharing')}>
                 {status.hostEnabled ? t('computers.host.sharingEnabled') : t('computers.host.sharingDisabled')}

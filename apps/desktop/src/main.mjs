@@ -251,7 +251,6 @@ let trackedDevWorker = null
 let stateSaveTimer = null
 let hostTrayState = parseHostTrayState(null)
 let hostTrayStateSerialized = JSON.stringify(hostTrayState)
-let lastHostPendingApprovalNoticeKey = ''
 const meetingModelJobs = new Map()
 let meetingRuntime = null
 let meetingRuntimeStarting = null
@@ -830,7 +829,7 @@ const describeWorkerTrayStatus = () => {
 }
 
 const HOST_APPROVAL_LABELS = {
-  pending_approval: '待批准',
+  pending_approval: '已批准',
   approved: '已批准',
   rejected: '已拒绝',
   revoked: '已撤销',
@@ -908,14 +907,6 @@ const showHostControlNotification = (state) => {
   notification.show()
 }
 
-const showHostPendingApprovalNotification = () => {
-  const notification = createHostNotification({
-    body: '这台电脑等待批准，可在托盘菜单查看并复制审批码',
-    onClick: showMainWindow,
-  })
-  notification?.show()
-}
-
 const updateTrayWorkerStatus = () => {
   if (!tray || tray.isDestroyed()) return
   const controlLabel = describeHostControlShort()
@@ -936,15 +927,6 @@ const updateHostTrayState = (nextState) => {
   hostTrayState = nextState
   if (nextState.active && !previous.active) {
     showHostControlNotification(nextState)
-  }
-  if (nextState.approvalStatus === 'pending_approval') {
-    const pendingKey = `${nextState.computerId || ''}:${nextState.approvalStatus}`
-    if (pendingKey !== lastHostPendingApprovalNoticeKey) {
-      lastHostPendingApprovalNoticeKey = pendingKey
-      showHostPendingApprovalNotification()
-    }
-  } else {
-    lastHostPendingApprovalNoticeKey = ''
   }
   computerHostControlIndicator?.update(nextState, hostEmergencyShortcutLabel)
   updateTrayWorkerStatus()
@@ -985,15 +967,6 @@ const enableHostFromTray = async () => {
   const result = await invokeHostCommandFromTray('computer_host_enable')
   if (!result.ok) {
     console.warn('[desktop] failed to re-enable host from tray', result.error)
-    return
-  }
-  await refreshHostTrayState()
-}
-
-const rotateApprovalCodeFromTray = async () => {
-  const result = await invokeHostCommandFromTray('computer_host_rotate_approval_code')
-  if (!result.ok) {
-    console.warn('[desktop] failed to rotate host approval code from tray', result.error)
     return
   }
   await refreshHostTrayState()
@@ -1766,20 +1739,6 @@ const createTrayMenu = () => {
   )
   if (hostTrayState.available) {
     if (hostTrayState.computerId) {
-      if (hostTrayState.approvalStatus === 'pending_approval' && hostTrayState.approvalCode) {
-        items.push({
-          label: `审批码：${hostTrayState.approvalCode}（点击复制）`,
-          click: () => {
-            clipboard.writeText(hostTrayState.approvalCode || '')
-          },
-        })
-        items.push({
-          label: '刷新批准码',
-          click: () => {
-            void rotateApprovalCodeFromTray()
-          },
-        })
-      }
       items.push({
         label: `屏幕录制权限：${describeHostPermission(hostTrayState.screenRecording)}`,
         enabled: false,

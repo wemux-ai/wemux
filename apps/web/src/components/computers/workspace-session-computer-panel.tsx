@@ -115,7 +115,7 @@ export const deriveWorkspaceSessionComputerPanelModel = (params: {
     ...(agentStatusHolder ? { agentStatusHolder } : {}),
     ...(leaseHolderKind ? { leaseHolderKind } : {}),
     ...(leaseHolderName ? { leaseHolderName } : {}),
-    canTakeover: leaseHolderKind === 'bot' && computer.approvalStatus === 'approved' && computer.online,
+    canTakeover: leaseHolderKind === 'bot' && (computer.approvalStatus === 'approved' || computer.approvalStatus === 'pending_approval') && computer.online,
     relevantApproval,
     overlayState: overlay.state,
     overlayTyping: Boolean(overlay.typing),
@@ -179,7 +179,7 @@ export function WorkspaceSessionComputerPanel({
   }, [normalizedBotId, refreshSummary])
 
   const computerId = summary?.bound && summary.computer ? summary.computer.id : ''
-  const eventsEnabled = Boolean(computerId && summary?.computer?.approvalStatus === 'approved')
+  const eventsEnabled = Boolean(computerId && (summary?.computer?.approvalStatus === 'approved' || summary?.computer?.approvalStatus === 'pending_approval'))
 
   const refreshApprovals = useCallback(async () => {
     if (!computerId || !eventsEnabled) {

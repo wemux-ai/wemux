@@ -4,7 +4,7 @@ import { AlertTriangle, Bot, CircleDot, Inbox, Sparkles } from 'lucide-react'
 import { useApp } from '../../lib/app-provider'
 import { filterTasksForCollaborationWorkspace } from '../../lib/app-helpers'
 import { useTranslation } from '../../lib/i18n/react'
-import { CURRENT_APP_VERSION, isNodeVersionOutdated } from '../../lib/node-version'
+import { CURRENT_APP_VERSION, isExecutorUpdateAvailable } from '../../lib/node-version'
 import { useExecutorRuntimeData } from '../../lib/use-executor-runtime-data'
 import { useInbox } from '../../lib/inbox-provider'
 import { useAvailableAgents } from '../../lib/use-available-agents'
@@ -63,7 +63,7 @@ export function DashboardPage({ metrics, workspaceId }: { metrics: Metrics; work
   const retryDensity = metrics.total > 0 ? Math.min(100, Math.round((metrics.retries / metrics.total) * 100)) : 0
   const reviewLoad = metrics.total > 0 ? Math.round((pendingApprovals / metrics.total) * 100) : 0
   const outdatedNodes = useMemo(
-    () => executors.filter((executor) => isNodeVersionOutdated(executor.version)),
+    () => executors.filter((executor) => isExecutorUpdateAvailable(executor)),
     [executors],
   )
 

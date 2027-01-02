@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { ComputerDto } from '@shared/types'
 import {
-  canSubmitApprovalCode,
   formatComputerPlatform,
   formatComputerPlatformDetail,
   getComputerApprovalLabelKey,
@@ -10,7 +9,6 @@ import {
   getComputerAvailabilitySummary,
   getComputerRowActions,
   hasPermissionWarning,
-  normalizeApprovalCodeInput,
   partitionComputers,
 } from './computers-page-model'
 
@@ -42,27 +40,16 @@ const createComputer = (overrides: Partial<ComputerDto> = {}): ComputerDto => ({
   ...overrides,
 })
 
-test('approval code input normalizes case, punctuation, and length', () => {
-  assert.equal(normalizeApprovalCodeInput(' abcd-2345 '), 'ABCD2345')
-  assert.equal(normalizeApprovalCodeInput('wrong234'), 'WRONG234')
-  assert.equal(normalizeApprovalCodeInput('a'.repeat(60)).length, 32)
-  assert.equal(canSubmitApprovalCode('abcd2345'), true)
-  assert.equal(canSubmitApprovalCode('  -  '), false)
-  assert.equal(canSubmitApprovalCode('ABCD2345', true), false)
-})
-
-test('owner actions gate approve/reject/console/revoke by approval state and ownership', () => {
+test('owner actions only expose connect/revoke capabilities and legacy pending behaves as approved', () => {
   const pending = createComputer({ approvalStatus: 'pending_approval', controllable: false, accessPolicy: { allowRemoteDesktop: false } })
   const pendingActions = getComputerRowActions(pending, 'owner-1')
   assert.equal(pendingActions.isOwner, true)
-  assert.equal(pendingActions.canApprove, true)
-  assert.equal(pendingActions.canReject, true)
-  assert.equal(pendingActions.canOpenConsole, false)
-  assert.equal(pendingActions.canToggleRemoteDesktop, false)
+  assert.equal(pendingActions.canOpenConsole, true)
+  assert.equal(pendingActions.canToggleRemoteDesktop, true)
+  assert.equal(pendingActions.canRevoke, true)
 
   const approved = createComputer()
   const approvedActions = getComputerRowActions(approved, 'owner-1')
-  assert.equal(approvedActions.canApprove, false)
   assert.equal(approvedActions.canOpenConsole, true)
   assert.equal(approvedActions.canToggleRemoteDesktop, true)
   assert.equal(approvedActions.canRevoke, true)
@@ -79,15 +66,17 @@ test('owner actions gate approve/reject/console/revoke by approval state and own
   assert.equal(getComputerRowActions(revoked, 'owner-1').canOpenConsole, false)
 })
 
-test('partitions computers pending/active/inactive with online-first active ordering', () => {
+test('partitions legacy pending as active without a pending approval bucket', () => {
   const offline = createComputer({ id: 'offline', online: false, updatedAt: '2026-12-18T03:00:00.000Z' })
   const online = createComputer({ id: 'online', online: true, updatedAt: '2026-12-18T02:00:00.000Z' })
-  const pending = createComputer({ id: 'pending', approvalStatus: 'pending_approval', updatedAt: '2026-12-18T01:00:00.000Z' })
+  const pending = createComputer({ id: 'pending', approvalStatus: 'pending_approval', accessPolicy: { allowRemoteDesktop: false }, updatedAt: '2026-12-18T01:00:00.000Z' })
   const revoked = createComputer({ id: 'revoked', approvalStatus: 'revoked', updatedAt: '2026-12-18T04:00:00.000Z' })
 
   const partitioned = partitionComputers([offline, online, pending, revoked])
-  assert.deepEqual(partitioned.pending.map((computer) => computer.id), ['pending'])
-  assert.deepEqual(partitioned.active.map((computer) => computer.id), ['online', 'offline'])
+  assert.deepEqual('pending' in partitioned, false)
+  assert.deepEqual(partitioned.active.map((computer) => computer.id), ['online', 'pending', 'offline'])
+  assert.equal(partitioned.active.find((computer) => computer.id === 'pending')?.approvalStatus, 'approved')
+  assert.equal(partitioned.active.find((computer) => computer.id === 'pending')?.accessPolicy.allowRemoteDesktop, true)
   assert.deepEqual(partitioned.inactive.map((computer) => computer.id), ['revoked'])
 })
 
@@ -100,11 +89,13 @@ test('platform labels, availability summaries, and status badges are stable', ()
   assert.equal(getComputerAvailabilitySummary(createComputer()), 'online')
   assert.equal(getComputerAvailabilitySummary(createComputer({ online: false })), 'offline')
   assert.equal(getComputerAvailabilitySummary(createComputer({ accessPolicy: { allowRemoteDesktop: false } })), 'remoteDesktopDisabled')
-  assert.equal(getComputerAvailabilitySummary(createComputer({ approvalStatus: 'pending_approval' })), 'notApproved')
+  assert.equal(getComputerAvailabilitySummary(createComputer({ approvalStatus: 'pending_approval', accessPolicy: { allowRemoteDesktop: false } })), 'online')
+  assert.equal(getComputerAvailabilitySummary(createComputer({ approvalStatus: 'revoked' })), 'notApproved')
 
-  assert.equal(getComputerApprovalLabelKey('pending_approval'), 'computers.status.pending')
+  assert.equal(getComputerApprovalLabelKey('pending_approval'), 'computers.status.approved')
+  assert.equal(getComputerApprovalLabelKey('approved'), 'computers.status.approved')
   assert.equal(getComputerApprovalTone('approved'), 'success')
-  assert.equal(getComputerApprovalTone('pending_approval'), 'warning')
+  assert.equal(getComputerApprovalTone('pending_approval'), 'success')
   assert.equal(getComputerApprovalTone('revoked'), 'neutral')
 })
 

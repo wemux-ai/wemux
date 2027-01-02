@@ -17,8 +17,10 @@ import { checkForWorkerUpdate, type WorkerUpdateCheckResult } from './worker-rel
 import {
   buildWorkerServiceEnv,
   ensureServiceLogDir,
-  getDefaultWorkerBinName,
+  findInstalledWorkerExecutablePath,
+  getDefaultWorkerBinNames,
   getDefaultWorkerServiceName,
+  getInstalledWorkerExecutableCandidates,
   getInstalledWorkerExecutablePath,
   resolveWorkerInstallPrefix,
   resolveWorkerServiceCommand,
@@ -87,6 +89,75 @@ export const cleanupStaleWorkerUpdateDirs = () => {
 
 let updateCheckInFlight = false
 let lastNotifiedVersion: string | null = null
+
+export const WORKER_UPDATE_RETRY_BASE_MS = 60_000
+export const WORKER_UPDATE_RETRY_MAX_MS = 30 * 60_000
+export const WORKER_UPDATE_VERSION_COOLDOWN_MS = 6 * 60 * 60_000
+export const WORKER_UPDATE_COOLDOWN_FAILURE_THRESHOLD = 3
+
+export type WorkerUpdateFailureState = {
+  version: string
+  failures: number
+  nextRetryAt: number
+  cooldownUntil: number
+}
+
+let workerUpdateFailureState: WorkerUpdateFailureState | null = null
+
+/** Exponential backoff: 1m, 5m, 25m, capped at 30m. */
+export const resolveWorkerUpdateRetryDelayMs = (
+  failures: number,
+  baseMs = WORKER_UPDATE_RETRY_BASE_MS,
+  maxMs = WORKER_UPDATE_RETRY_MAX_MS,
+) => {
+  const exponent = Math.max(0, failures - 1)
+  return Math.min(maxMs, baseMs * (5 ** exponent))
+}
+
+export const recordWorkerUpdateFailure = (
+  version: string,
+  nowMs = Date.now(),
+): WorkerUpdateFailureState => {
+  const previous = workerUpdateFailureState?.version === version ? workerUpdateFailureState : null
+  const failures = (previous?.failures ?? 0) + 1
+  const retryDelayMs = resolveWorkerUpdateRetryDelayMs(failures)
+  const cooldownUntil = failures >= WORKER_UPDATE_COOLDOWN_FAILURE_THRESHOLD
+    ? nowMs + WORKER_UPDATE_VERSION_COOLDOWN_MS
+    : previous?.cooldownUntil ?? 0
+  workerUpdateFailureState = {
+    version,
+    failures,
+    nextRetryAt: Math.max(nowMs + retryDelayMs, cooldownUntil),
+    cooldownUntil,
+  }
+  return workerUpdateFailureState
+}
+
+export const isWorkerUpdateVersionBlocked = (
+  version: string | undefined,
+  nowMs = Date.now(),
+) => {
+  if (!version || !workerUpdateFailureState) {
+    return false
+  }
+  if (workerUpdateFailureState.version !== version) {
+    return false
+  }
+  return nowMs < workerUpdateFailureState.nextRetryAt
+}
+
+export const clearWorkerUpdateFailures = (version?: string) => {
+  if (!version || workerUpdateFailureState?.version === version) {
+    workerUpdateFailureState = null
+  }
+}
+
+export const resetWorkerUpdateFailureStateForTests = () => {
+  workerUpdateFailureState = null
+  lastNotifiedVersion = null
+}
+
+export const getWorkerUpdateFailureState = () => workerUpdateFailureState
 
 const AUTO_UPDATE_DISABLED_VALUES = new Set(['0', 'false', 'off'])
 const AUTO_UPDATE_ENABLED_VALUES = new Set(['1', 'true', 'on'])
@@ -201,7 +272,7 @@ const extractArchive = (archivePath: string, destinationDir: string) => {
 }
 
 const restartUpdatedWorker = (targetRoot: string) => {
-  spawn(getInstalledWorkerExecutablePath(targetRoot), ['daemon'], {
+  spawn(findInstalledWorkerExecutablePath(targetRoot) || getInstalledWorkerExecutablePath(targetRoot), ['daemon'], {
     detached: true,
     stdio: 'ignore',
   }).unref()
@@ -314,9 +385,10 @@ const installNpmPackageIntoPrefix = (packageName: string, version: string, targe
     throw new Error(result.stderr?.trim() || result.error?.message || 'npm install worker update failed')
   }
 
-  const binPath = getInstalledWorkerExecutablePath(targetPrefix)
-  if (!existsSync(binPath)) {
-    throw new Error(`更新后的 Worker 可执行文件不存在: ${binPath}`)
+  const binPath = findInstalledWorkerExecutablePath(targetPrefix)
+  if (!binPath) {
+    const expected = getInstalledWorkerExecutableCandidates(targetPrefix)
+    throw new Error(`更新后的 Worker 可执行文件不存在: ${expected.join(', ')}`)
   }
 
   // 换入前先证明 staging 能完整加载：npm 覆盖安装可能产出缺文件的合并树（见 2026-08-23 故障复盘）。
@@ -376,18 +448,22 @@ export const reinstallWorkerServiceRegistration = async (params: {
 }
 
 export const preserveWorkerInstallerWrapper = (backupRoot: string, targetRoot: string) => {
-  const wrapperName = `${getDefaultWorkerBinName()}-node-wrapper`
-  const backupWrapperPath = path.join(backupRoot, 'bin', wrapperName)
-  if (!existsSync(backupWrapperPath)) {
-    return false
-  }
+  let preserved = false
+  for (const binName of getDefaultWorkerBinNames()) {
+    const wrapperName = `${binName}-node-wrapper`
+    const backupWrapperPath = path.join(backupRoot, 'bin', wrapperName)
+    if (!existsSync(backupWrapperPath)) {
+      continue
+    }
 
-  const targetWrapperPath = path.join(targetRoot, 'bin', wrapperName)
-  mkdirSync(path.dirname(targetWrapperPath), { recursive: true })
-  rmSync(targetWrapperPath, { force: true })
-  copyFileSync(backupWrapperPath, targetWrapperPath)
-  chmodSync(targetWrapperPath, 0o755)
-  return true
+    const targetWrapperPath = path.join(targetRoot, 'bin', wrapperName)
+    mkdirSync(path.dirname(targetWrapperPath), { recursive: true })
+    rmSync(targetWrapperPath, { force: true })
+    copyFileSync(backupWrapperPath, targetWrapperPath)
+    chmodSync(targetWrapperPath, 0o755)
+    preserved = true
+  }
+  return preserved
 }
 
 export const resolveWorkerUpdateExitMode = (
@@ -565,7 +641,12 @@ export const maybeAutoApplyWorkerUpdate = async (prefetchedCheck?: WorkerUpdateC
   try {
     const check = prefetchedCheck ?? await checkForWorkerUpdate()
     if (!check.ok || !check.available || !check.latestVersion) {
+      clearWorkerUpdateFailures()
       lastNotifiedVersion = null
+      return false
+    }
+
+    if (isWorkerUpdateVersionBlocked(check.latestVersion)) {
       return false
     }
 
@@ -585,13 +666,26 @@ export const maybeAutoApplyWorkerUpdate = async (prefetchedCheck?: WorkerUpdateC
       return false
     }
 
-    const result = await beginWorkerSelfUpdate(check, resolveAutoUpdateApplyOptions())
+    const recordFailure = (message: string) => {
+      const state = recordWorkerUpdateFailure(check.latestVersion!)
+      const retryInSec = Math.max(0, Math.ceil((state.nextRetryAt - Date.now()) / 1000))
+      console.error(`[worker] 自动更新失败（版本 ${check.latestVersion}）: ${message}；已退避，${retryInSec}s 后再试。`)
+      return false
+    }
+
+    let result: WorkerUpdateStartResult
+    try {
+      result = await beginWorkerSelfUpdate(check, resolveAutoUpdateApplyOptions())
+    } catch (error) {
+      return recordFailure(error instanceof Error ? error.message : String(error))
+    }
+    if (!result.applied) {
+      return recordFailure(result.message)
+    }
+    clearWorkerUpdateFailures(check.latestVersion)
     console.log(`[worker] ${result.message}`)
-    lastNotifiedVersion = result.applied ? check.latestVersion : null
-    return result.applied
-  } catch (error) {
-    lastNotifiedVersion = null
-    throw error
+    lastNotifiedVersion = check.latestVersion
+    return true
   } finally {
     updateCheckInFlight = false
   }

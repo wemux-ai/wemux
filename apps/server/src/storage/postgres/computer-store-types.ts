@@ -200,6 +200,7 @@ export interface ComputerStore {
   getComputer(computerId: string): Promise<ComputerRecord | null>
   listComputersByOwner(ownerUserId: string): Promise<ComputerRecord[]>
   createOrUpdateComputer(record: ComputerRecord, audit?: ComputerAuditDraft): Promise<ComputerRecord>
+  deleteComputer(computerId: string): Promise<boolean>
   updateComputerFields(computerId: string, patch: Partial<Pick<ComputerRecord, 'name' | 'platform' | 'osVersion' | 'arch' | 'accessPolicy' | 'hostCapabilities' | 'lastSeenAt' | 'updatedAt'>>): Promise<ComputerRecord | null>
   recordApprovalAttempt(params: { computerId: string; attempts: number; updatedAt: string }): Promise<ComputerRecord | null>
   updateApprovalCode(params: { computerId: string; approvalCodeHash: string; approvalCodeExpiresAt: string; updatedAt: string; audit?: ComputerAuditDraft }): Promise<ComputerRecord | null>

@@ -78,22 +78,19 @@
     },
     "page": {
       "title": "我的电脑",
-      "description": "管理已注册到你账号的电脑，批准新设备并开启远程桌面。",
+      "description": "管理已注册到你账号的电脑，开启远程桌面与查看连接状态。",
       "loading": "正在加载电脑列表…",
       "emptyTitle": "还没有电脑",
-      "emptyDescription": "在这台电脑上安装并登录 Wemux 桌面端，然后在「此电脑」中注册；或使用已配对的 Worker 桌面端完成注册。",
-      "emptyDescriptionDesktop": "在上方「此电脑」中注册本机，注册后输入本机显示的批准码完成批准。",
+      "emptyDescription": "在这台电脑上安装并登录 Wemux 桌面端，本机节点上线后会自动注册为电脑。",
+      "emptyDescriptionDesktop": "本机节点启动并连接后会自动注册为电脑，无需手动批准；可在上方查看状态。",
       "downloadDesktop": "下载桌面端",
       "ownerOnly": "电脑不存在或无权访问。"
     },
     "actions": {
       "refresh": "刷新",
-      "approve": "批准",
-      "reject": "拒绝",
       "revoke": "撤销并解绑",
       "openConsole": "打开控制台",
       "openTerminal": "远程终端",
-      "approving": "批准中…",
       "working": "处理中…",
       "enableAgentControl": "允许 BOT 操作"
     },
@@ -108,12 +105,6 @@
     },
     "dialogs": {
       "cancel": "取消",
-      "approvalTitle": "批准这台电脑",
-      "approvalDescription": "「{{name}}」（{{platform}}）正在等待批准。请输入这台电脑本机显示的 8 位批准码。",
-      "approvalCodeLabel": "批准码",
-      "approvalCodePlaceholder": "输入本机显示的批准码",
-      "approvalCodeHelp": "批准码显示在这台电脑的桌面端「此电脑」面板中，10 分钟内有效。批准后，登录此账号的其他设备可远程查看并操作这台电脑。",
-      "approvalCodeRequired": "请输入批准码。",
       "rejectTitle": "拒绝「{{name}}」？",
       "rejectDescription": "拒绝后本机 Worker 会解除配对；如需再次使用，请在电脑上重新注册并批准。",
       "revokeTitle": "撤销并解绑「{{name}}」？",
@@ -122,7 +113,6 @@
       "agentControlDescription": "绑定后的 BOT 可截屏、点击、输入文本、启动应用并在敏感操作前请求审批。多个 BOT 会共享本机 OS 用户、已安装工具和浏览器登录态，但工作区/worktree/记忆按 BOT 隔离；你随时可在控制台接管。"
     },
     "status": {
-      "pending": "待批准",
       "approved": "已批准",
       "rejected": "已拒绝",
       "revoked": "已撤销",
@@ -141,8 +131,6 @@
       "boundBots": "已绑定 BOT：{{bots}}"
     },
     "sections": {
-      "pendingTitle": "待批准",
-      "pendingDescription": "输入那台电脑本机显示的批准码后才会启用远程桌面。",
       "activeTitle": "已登记电脑",
       "inactiveTitle": "已拒绝或已撤销"
     },
@@ -201,9 +189,8 @@
       },
       "blocked": {
         "title": "暂时无法打开控制台",
-        "pending": "这台电脑尚未批准。请先在「节点管理」中输入本机批准码。",
-        "rejected": "这台电脑的注册已被拒绝，需要重新注册。",
-        "revoked": "这台电脑已被撤销，需要重新注册并批准。",
+        "rejected": "这台电脑的授权已被拒绝，需要重新注册。",
+        "revoked": "这台电脑的授权已被撤销，需要重新注册。",
         "policyDisabled": "这台电脑的远程桌面访问已在「节点管理」中关闭。",
         "offline": "这台电脑当前离线，请确认本机 Worker 正在运行。"
       },
@@ -250,20 +237,15 @@
     },
     "host": {
       "title": "此电脑",
-      "description": "管理本机的电脑注册、批准码、共享开关和系统权限。",
+      "description": "管理本机的电脑共享、系统权限与紧急停止。",
       "loading": "正在读取本机状态…",
       "unavailable": "无法连接本地 Worker。",
       "unavailableDescription": "请确认本机已安装并启动 Wemux Worker，然后刷新重试。",
       "workerConnected": "已连接",
       "workerDisconnected": "未连接",
       "unnamedComputer": "未命名电脑",
-      "unregisteredTitle": "这台设备尚未注册为电脑",
-      "unregisteredDescription": "注册后这台电脑会以待批准状态出现在「节点管理」中，并显示本机批准码。",
-      "approvalCodeTitle": "本机批准码",
-      "approvalCodeUnavailable": "暂不可用",
-      "approvalCodeExpires": "有效期至 {{time}}",
-      "approvalCodeRisk": "批准后，登录此账号的其他设备可远程查看并操作这台电脑。",
-      "approvalCodeOtherDevice": "也可以在另一台已登录设备的「节点管理」中输入这个批准码完成批准。",
+      "unregisteredTitle": "本机尚未完成自动注册",
+      "unregisteredDescription": "本机节点在线后会自动注册为电脑并可直接连接，无需手动批准。",
       "sharingEnabled": "已开启本机共享",
       "sharingDisabled": "未开启本机共享",
       "reportingActive": "正在上报主机能力",
@@ -285,12 +267,6 @@
       },
       "actions": {
         "refresh": "刷新",
-        "register": "注册这台电脑",
-        "enrolling": "注册中…",
-        "approveThisComputer": "批准这台电脑",
-        "approving": "批准中…",
-        "rotateApprovalCode": "刷新批准码",
-        "rotating": "刷新中…",
         "enableSharing": "开启本机共享",
         "enabling": "开启中…",
         "emergencyStop": "紧急停止",
@@ -301,10 +277,7 @@
         "resumeSharing": "重新开启本机共享"
       },
       "errors": {
-        "enrollFailed": "注册本机失败。",
         "enableFailed": "开启本机共享失败。",
-        "rotateFailed": "刷新批准码失败。",
-        "approvalCodeMissing": "没有可用的批准码或电脑信息。",
         "emergencyStopFailed": "紧急停止失败。",
         "unpairFailed": "解绑本机失败。",
         "openSettingsFailed": "无法打开系统设置。",
@@ -312,10 +285,7 @@
         "promptPermissionFailed": "无法触发系统授权请求。"
       },
       "notices": {
-        "enrolled": "本机已注册，请在下方输入批准码完成批准。",
         "enabled": "已开启本机共享。",
-        "rotated": "已刷新本机批准码。",
-        "approved": "已批准本机。",
         "emergencyStopped": "已紧急停止本机共享。",
         "unpaired": "已解绑本机。",
         "permissionsRefreshed": "已重新检测授权状态。"
@@ -4454,7 +4424,7 @@
     "thisComputer": "这台电脑",
     "online": "在线",
     "offline": "离线",
-    "pendingApproval": "待批准",
+    "pendingApproval": "已批准",
     "notSetUp": "未启用",
     "revoked": "已撤销",
     "unsupported": "待支持",
@@ -4469,21 +4439,17 @@
     "impactHint": "更改默认运行电脑只影响之后新建的工作区和未指定电脑的任务。",
     "emptyTitle": "还没有可用的电脑",
     "emptyDesktop": "在这台电脑上启用",
-    "emptyDesktopHint": "注册这台电脑并启动本机 Worker。",
+    "emptyDesktopHint": "启用本机 Worker；节点上线后会自动注册为电脑并可直接连接。",
     "emptyWeb": "下载桌面客户端",
     "emptyWebHint": "在要运行的电脑上安装 Wemux 桌面客户端，并接入 Worker。",
     "connectWorker": "接入 Worker 说明",
-    "registerThisComputer": "注册本机",
-    "registering": "正在注册…",
-    "approveThisComputer": "批准这台电脑",
     "approving": "正在批准…",
     "enableThisComputer": "启动本机 Worker",
     "enabling": "正在启动…",
     "openComputers": "打开我的电脑",
     "hostFlagOff": "请先在设置 → 实验功能中启用「这台电脑」，再注册本机。",
     "hostWorkerUnavailable": "本机 Worker 未运行或未配对。请先在桌面端启动或配对本机 Worker。",
-    "enrolledPending": "本机已登记，等待所有者批准。",
-    "approved": "这台电脑已批准，可以选用。",
+    "approved": "这台电脑已就绪，可以选用。",
     "defaultReadonlySummary": "默认运行在：{{name}}（空间默认）",
     "defaultReadonlyUnset": "默认运行在：未设置（沿用现有默认）",
     "openSettings": "去组织设置修改",
@@ -4495,6 +4461,7 @@
     "botFollowWorkspaceDefaultHint": "未指定时跟随组织默认运行电脑",
     "botCloudPending": "云端运行（待支持）",
     "botCloudPendingHint": "云端运行暂未开放。请改为跟随空间默认，或指定一台电脑。",
-    "current": "当前"
+    "current": "当前",
+    "autoRegisterHint": "本机节点上线后会自动注册为电脑并可直接连接，无需手动批准。"
   }
 }

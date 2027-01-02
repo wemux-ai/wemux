@@ -117,7 +117,7 @@ test('English copy mirrors the truthful states', () => {
   assert.equal(startFailed.label, 'Start failed')
   assert.equal(startFailed.showReinstallButton, true)
   assert.match(startFailed.reasonText ?? '', /boom/)
-  assert.match(startFailed.reasonText ?? '', /Reinstall local node/)
+  assert.match(startFailed.reasonText ?? '', /reinstall the local node/i)
 })
 
 test('start/stop failure copy maps install and repair reasons', () => {

@@ -8,6 +8,7 @@ import { ExecutionLogCenter } from '../execution-log-center'
 import { ExecutionExecutorTerminalPage } from './execution-executor-terminal-page'
 import { ExecutorsTab } from './execution-executors-tab'
 import { ComputersPage } from '../computers/computers-page'
+import { DesktopLocalNodeStatusCard } from '../layout/desktop-local-node-status'
 import { BindingsTab } from './execution-bindings-tab'
 import { TabButton, type TabId } from './execution-shared'
 import { TasksTab } from './execution-tasks-tab'
@@ -232,6 +233,7 @@ export function ExecutionPage({
 
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          <DesktopLocalNodeStatusCard />
           <ExecutorsTab
             executors={executors}
             distributedTasks={distributedTasks}

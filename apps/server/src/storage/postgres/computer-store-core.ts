@@ -18,7 +18,7 @@ import {
   updateComputerRowFields,
 } from './computer-store-rows'
 
-export const createComputerCoreMethods = (): Pick<ComputerStore, 'createEnrollment' | 'consumeEnrollment' | 'getComputer' | 'listComputersByOwner' | 'createOrUpdateComputer' | 'updateComputerFields' | 'recordApprovalAttempt' | 'updateApprovalCode' | 'approveComputer' | 'rejectComputer' | 'revokeComputer' | 'appendAuditLog' | 'listAuditLogs'> => ({
+export const createComputerCoreMethods = (): Pick<ComputerStore, 'createEnrollment' | 'consumeEnrollment' | 'getComputer' | 'listComputersByOwner' | 'createOrUpdateComputer' | 'deleteComputer' | 'updateComputerFields' | 'recordApprovalAttempt' | 'updateApprovalCode' | 'approveComputer' | 'rejectComputer' | 'revokeComputer' | 'appendAuditLog' | 'listAuditLogs'> => ({
   async createEnrollment(record) {
     await ensurePostgresReady()
     const rows = await getDrizzleDb()
@@ -145,6 +145,15 @@ export const createComputerCoreMethods = (): Pick<ComputerStore, 'createEnrollme
       }
       return cloneRecord(mapComputerRow(rows[0]))
     })
+  },
+
+  async deleteComputer(computerId) {
+    await ensurePostgresReady()
+    const rows = await getDrizzleDb()
+      .delete(computers)
+      .where(eq(computers.id, computerId))
+      .returning({ id: computers.id })
+    return rows.length > 0
   },
 
   async updateComputerFields(computerId, patch) {

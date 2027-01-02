@@ -67,6 +67,7 @@ const createTestApp = (options: { approvalService?: ComputerApprovalService } = 
     },
   }
   let clock = '2026-12-18T00:00:00.000Z'
+  let enrollmentCodeSequence = 0
   let sessionIdSequence = 0
   let sessionTokenSequence = 0
   const service = createComputerRegistryService({
@@ -77,7 +78,7 @@ const createTestApp = (options: { approvalService?: ComputerApprovalService } = 
       let id = 0
       return () => `id-${++id}`
     })(),
-    generateEnrollmentCode: () => 'enrollment-code-1',
+    generateEnrollmentCode: () => `enrollment-code-${++enrollmentCodeSequence}`,
     generateApprovalCode: () => 'ABCD2345',
   })
   const desktopSessionService = createComputerDesktopSessionService({
@@ -151,56 +152,24 @@ const enrollViaRoutes = async (app: Hono, owner = 'user-a') => {
   }
 }
 
-test('owner and control-plane routes complete enrollment, approval, and pending denial', async () => {
+test('owner and control-plane routes enroll directly approved and allow desktop connection without an approval code', async () => {
   const { app, advance } = createTestApp()
   const enrolled = await enrollViaRoutes(app)
-  assert.equal(enrolled.computer.approvalStatus, 'pending_approval')
+  assert.equal(enrolled.computer.approvalStatus, 'approved')
+  assert.equal(enrolled.approvalCode, '')
 
   const list = await app.request('/api/computers', { headers: { 'x-test-user': 'user-a' } })
   assert.equal(list.status, 200)
-  const listPayload = await list.json() as { computers: Array<{ id: string }> }
+  const listPayload = await list.json() as { computers: Array<{ id: string; approvalStatus: string; controllable: boolean }> }
   assert.equal(listPayload.computers[0]?.id, enrolled.executorId)
+  assert.equal(listPayload.computers[0]?.approvalStatus, 'approved')
 
   const otherUser = await app.request(`/api/computers/${enrolled.executorId}`, {
     headers: { 'x-test-user': 'user-b' },
   })
   assert.equal(otherUser.status, 404)
 
-  const pendingSession = await app.request(`/api/computers/${enrolled.executorId}/desktop-sessions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
-    body: JSON.stringify({}),
-  })
-  assert.equal(pendingSession.status, 403)
-  assert.equal((await pendingSession.json() as { code: string }).code, 'computer_not_approved')
-
-  const rotate = await app.request('/api/control-plane/executors/approval-code/rotate', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${enrolled.executorToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  })
-  assert.equal(rotate.status, 200)
-  const rotated = await rotate.json() as { approvalCode: string }
-  assert.equal(rotated.approvalCode, 'ABCD2345')
-
-  const wrongCode = await app.request(`/api/computers/${enrolled.executorId}/approve`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
-    body: JSON.stringify({ approvalCode: 'WRONG234' }),
-  })
-  assert.equal(wrongCode.status, 400)
-  assert.equal((await wrongCode.json() as { code: string }).code, 'approval_code_invalid')
-
-  const approved = await app.request(`/api/computers/${enrolled.executorId}/approve`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
-    body: JSON.stringify({ approvalCode: 'ABCD2345' }),
-  })
-  assert.equal(approved.status, 200)
-  const approvedPayload = await approved.json() as { approvalStatus: string; controllable: boolean }
-  assert.equal(approvedPayload.approvalStatus, 'approved')
-  assert.equal(approvedPayload.controllable, true)
-
+  // No pending_approval gate and no 8-character approval code required.
   const createdSession = await app.request(`/api/computers/${enrolled.executorId}/desktop-sessions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-test-user': 'user-a' },
@@ -412,4 +381,20 @@ test('computer approval routes list persistent approvals, resolve with owner che
   assert.equal(after.status, 200)
   assert.deepEqual((await after.json() as { approvals: unknown[] }).approvals, [])
   await approvalService.clearForTests()
+})
+
+test('repeated enrollment for the same machine deduplicates the computers list and stays directly approved', async () => {
+  const { app } = createTestApp()
+  const first = await enrollViaRoutes(app)
+  for (let index = 0; index < 3; index += 1) {
+    const enrolled = await enrollViaRoutes(app)
+    assert.equal(enrolled.executorId, first.executorId)
+    assert.equal(enrolled.computer.approvalStatus, 'approved')
+  }
+  const list = await app.request('/api/computers', { headers: { 'x-test-user': 'user-a' } })
+  assert.equal(list.status, 200)
+  const payload = await list.json() as { computers: Array<{ id: string; approvalStatus: string }> }
+  assert.equal(payload.computers.length, 1)
+  assert.equal(payload.computers[0]?.id, first.executorId)
+  assert.equal(payload.computers[0]?.approvalStatus, 'approved')
 })
