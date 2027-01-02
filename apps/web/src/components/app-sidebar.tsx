@@ -55,7 +55,7 @@ import { AGENT_SIDEBAR_REFRESH_EVENT, consumeSelectedAgentId, setSelectedAgentId
 import { useTranslation } from "../lib/i18n/react"
 import { useExperimentalSettings } from '../lib/use-experimental-settings'
 import { getAgentAvatarAccent } from "../lib/agent-avatar"
-import { isNodeVersionOutdated } from "../lib/node-version"
+import { isExecutorUpdateAvailable } from "../lib/node-version"
 import { getProjectRuntimeSummary, getProjectWorkspaceUnreadCount, type ProjectRuntimeSummary } from "../lib/runtime-status"
 import { isDevEnvironment } from "../lib/runtime-config"
 import { isMacNativeClient } from "../lib/native-client"
@@ -618,7 +618,7 @@ export function AppSidebar() {
   const onlineExecutorCount = visibleExecutors.filter((executor) => executor.status === "online").length
   const pairedExecutorCount = visibleExecutors.filter((executor) => executor.status === "paired" || executor.status === "pairing").length
   const offlineExecutorCount = visibleExecutors.length - onlineExecutorCount - pairedExecutorCount
-  const updatableExecutorCount = visibleExecutors.filter((executor) => isNodeVersionOutdated(executor.version)).length
+  const updatableExecutorCount = visibleExecutors.filter((executor) => isExecutorUpdateAvailable(executor)).length
   const isInboxActive = currentPath === '/inbox' || (currentPath === '/agents' && currentSearchParams?.get('tab') === 'inbox')
   const isAutomationVisible = isDevEnvironment()
   // 收件箱未读 group 数（实时 SSE 驱动）。

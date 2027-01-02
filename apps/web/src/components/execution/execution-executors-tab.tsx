@@ -29,7 +29,7 @@ import { Textarea } from '../ui/textarea'
 import { resolveApiUrl, type CollaborationWorkspace, type ManagedCloudUsageResponse } from '../../lib/api'
 import { formatExecutorLatency, resolveExecutorLatencyTone } from '../../lib/executor-latency'
 import { useTranslation } from '../../lib/i18n/react'
-import { CURRENT_APP_VERSION, isNodeVersionOutdated } from '../../lib/node-version'
+import { CURRENT_APP_VERSION, isExecutorUpdateAvailable } from '../../lib/node-version'
 import type { WorkerLocalInstallTarget, WorkerRunMode } from '../../lib/worker-connect-command'
 import {
   getExecutorNetworkTypeBadgeClassName,
@@ -1050,7 +1050,7 @@ export function ExecutorsTab({
                 const activeTaskCount = distributedTasks.filter((task) => task.executorNodeId === executor.executorId && ['assigned', 'preparing', 'executing', 'syncing_back'].includes(task.status)).length
                 const deleteBlocked = activeTaskCount > 0
                 const shutdownBlocked = activeTaskCount > 0 || executor.status !== 'online'
-                const outdated = isNodeVersionOutdated(executor.version)
+                const outdated = isExecutorUpdateAvailable(executor)
                 const meshDisplayState = getExecutorMeshDisplayState(executor, language)
 
                 return (

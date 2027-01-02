@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { parseExecutionModelId, resolveMatchingAgentExecutionModelOptionId } from '@shared/model-profile'
 import type { ExecutionModelOption, ExecutorRecord, Task } from '@shared/types'
-import { isNodeVersionOutdated } from '../../../lib/node-version'
+import { isExecutorUpdateAvailable } from '../../../lib/node-version'
 import type { WorkspaceSessionModelMenuPreferences } from '../../../lib/workspace-session-model-menu-preferences'
 import { formatExecutionModelLabel, formatExecutionModelProviderLabel } from '../../../lib/utils'
 import type { ExecutorCardItem, GroupedModelOptionGroup } from './workspace-session-chat-selectors'
@@ -298,7 +298,7 @@ export function useTaskChatModelDerived({
           freeSlots,
           isOnline,
           isBusy,
-          isOutdated: isNodeVersionOutdated(executor.version),
+          isOutdated: isExecutorUpdateAvailable(executor),
         }
       })
       .sort((left, right) => {
