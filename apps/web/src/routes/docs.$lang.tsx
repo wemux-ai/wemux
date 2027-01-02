@@ -4,8 +4,9 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 import { createFileRoute, notFound, Outlet } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { buildDocsLandingUrl, isDocsLocale, type DocsLocale } from '@shared/docs-content'
-import { buildDocsAlternateHeadLinks } from '@shared/docs-seo'
+import { buildDocsAlternateHeadLinks, docsHtmlLangByLocale } from '@shared/docs-seo'
 import { getDocsModel } from '../lib/docs/docs-source'
 import { buildMarketingHead } from '../lib/marketing-site'
 
@@ -36,6 +37,16 @@ export const Route = createFileRoute('/docs/$lang')({
 
 function DocsLangLayoutRoute() {
   const { lang } = Route.useParams()
+  const locale: DocsLocale = isDocsLocale(lang) ? lang : 'en'
+
+  useEffect(() => {
+    const previous = document.documentElement.lang
+    document.documentElement.lang = docsHtmlLangByLocale[locale]
+    return () => {
+      document.documentElement.lang = previous
+    }
+  }, [locale])
+
   if (!isDocsLocale(lang)) {
     throw notFound()
   }

@@ -125,21 +125,28 @@ test('sitemap reflects changed marketing page dates and keeps unchanged pages on
   }
 })
 
-test('sitemap and SEO index include the local node and self-hosted entries', () => {
+test('sitemap and SEO index include the local node and self-hosted entries with real launch date', () => {
   const sitemapXml = buildIndexedMarketingSitemapXml()
 
   for (const path of localNodeEntryPaths) {
     const entry = getMarketingContentEntryByPath(path)
     assert.ok(entry, `missing marketing content entry ${path}`)
     assert.equal(entry.status, 'published')
-    assert.equal(entry.updatedAt, '2026-12-29')
+    assert.equal(entry.publishedAt, '2027-01-02')
+    assert.equal(entry.updatedAt, '2027-01-02')
 
     const page = getSeoIndexedMarketingPage(path)
     assert.ok(page, `missing indexed page ${path}`)
-    assert.equal(page.lastModified, '2026-12-29')
+    assert.equal(page.lastModified, '2027-01-02')
     assert.equal(page.title, entry.title)
     assert.equal(page.description, entry.description)
-    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>2026-12-29</lastmod>`))
+    assert.match(sitemapXml, new RegExp(`<loc>https://wemux\\.ai${path}</loc>\\n    <lastmod>2027-01-02</lastmod>`))
+
+    const structuredData = buildMarketingContentStructuredData(entry)
+    const article = (structuredData['@graph'] as Array<Record<string, unknown>>).find((node) => node['@type'] !== 'BreadcrumbList')
+    assert.ok(article, `missing article node for ${path}`)
+    assert.equal(article.datePublished, '2027-01-02')
+    assert.equal(article.dateModified, '2027-01-02')
   }
 })
 

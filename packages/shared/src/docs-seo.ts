@@ -1,9 +1,9 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 //
 // INPUT: 文档模型（en/zh 页面列表）与公开文档路径
-// OUTPUT: 文档 SEO 纯函数：og:locale、hreflang 翻译对、可索引页面/站点地图条目
+// OUTPUT: 文档 SEO 纯函数：og:locale、html lang、hreflang 翻译对（含 x-default）、可索引页面/站点地图条目
 // POS: 文档站 SEO 契约；web 与私有 SSR 共用。纯函数，不依赖 Node fs / 浏览器 API。
-// 只有 en/zh 实际同时存在的页面才输出 hreflang；/docs 与旧版 /docs/... 重定向不入索引。
+// 只有 en/zh 实际同时存在的页面才输出 hreflang；x-default 指向对应 EN 版本；/docs 与旧版 /docs/... 重定向不入索引。
 
 import {
   buildDocsLandingUrl,
@@ -34,9 +34,11 @@ export type DocsSeoResolvedPath = {
   slug: string
 }
 
+export type DocsAlternateHrefLang = DocsLocale | 'x-default'
+
 export type DocsAlternateHeadLink = {
   href: string
-  hrefLang: DocsLocale
+  hrefLang: DocsAlternateHrefLang
   rel: 'alternate'
 }
 
@@ -60,6 +62,11 @@ export const docsOgLocaleByLocale: Record<DocsLocale, string> = {
 export const docsHreflangByLocale: Record<DocsLocale, string> = {
   en: 'en',
   zh: 'zh',
+}
+
+export const docsHtmlLangByLocale: Record<DocsLocale, 'en' | 'zh-CN'> = {
+  en: 'en',
+  zh: 'zh-CN',
 }
 
 const docsSeoPathPattern = /^\/docs\/(en|zh)(?:\/(docs)(?:\/([^/]+)\/([^/]+))?)?$/
@@ -155,6 +162,7 @@ export function buildDocsAlternateHeadLinks(
   return [
     { href: enPath, hrefLang: 'en', rel: 'alternate' },
     { href: zhPath, hrefLang: 'zh', rel: 'alternate' },
+    { href: enPath, hrefLang: 'x-default', rel: 'alternate' },
   ]
 }
 
@@ -238,4 +246,10 @@ export function buildIndexableDocsSitemapEntriesXml(models: DocsSeoModelSet): st
 export function resolveDocsSeoOgLocale(pathname: string): string {
   const resolved = resolveDocsSeoPath(pathname)
   return resolved ? docsOgLocaleByLocale[resolved.locale] : docsOgLocaleByLocale.en
+}
+
+/** 按请求路径解析文档页的 <html lang>：zh 文档站输出 zh-CN，其余（含 EN 文档与营销页）保持 en。 */
+export function resolveDocsSeoHtmlLang(pathname: string): 'en' | 'zh-CN' {
+  const resolved = resolveDocsSeoPath(pathname)
+  return resolved ? docsHtmlLangByLocale[resolved.locale] : docsHtmlLangByLocale.en
 }

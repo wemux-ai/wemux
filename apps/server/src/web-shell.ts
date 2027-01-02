@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { resolveDocsSeoHtmlLang } from '@shared/docs-seo'
 import { isMarketingSeoIndexableHost, resolveMarketingRequestHost } from '@shared/site-seo'
 
 export const publicDir = path.resolve(process.cwd(), 'apps/web/.output/public')
@@ -203,9 +204,13 @@ export const applyRequestAnalyticsToShellHtml = (html: string, request: Request)
   return html.replace('</head>', `${analyticsMarkup}\n</head>`)
 }
 
+export const applyShellDocumentLang = (html: string, requestPathname: string) => (
+  html.replace(htmlLangPattern, `<html lang="${resolveDocsSeoHtmlLang(requestPathname)}">`)
+)
+
 /**
- * 渲染 shell HTML。`injectHead` 存在时把 SEO block 替换为注入器产物并统一 html lang；
- * 不存在时输出无 SEO 的纯 shell（公开版/应用内路径默认形态）。
+ * 渲染 shell HTML。`injectHead` 存在时把 SEO block 替换为注入器产物并按请求路径同步 html lang
+ * （/docs/zh* 输出 zh-CN，其余保持 en）；不存在时输出无 SEO 的纯 shell（公开版/应用内路径默认形态）。
  */
 export const loadShellHtml = async (
   request: Request,
@@ -218,9 +223,10 @@ export const loadShellHtml = async (
   let html = await shellResponse.text()
 
   if (injectHead) {
-    html = html
-      .replace(seoBlockPattern, injectHead(html))
-      .replace(htmlLangPattern, '<html lang="en">')
+    html = applyShellDocumentLang(
+      html.replace(seoBlockPattern, injectHead(html)),
+      new URL(request.url).pathname,
+    )
   }
 
   html = applyRequestAnalyticsToShellHtml(html, request)
