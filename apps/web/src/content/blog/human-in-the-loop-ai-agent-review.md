@@ -1,8 +1,8 @@
-# Human-in-the-Loop AI Agent Review: How Approval Before Merge Works
+# Human-in-the-Loop AI Agent Review: Accept in Done, Send Back, Retry, Cancel
 
 **Wemux — The AI-Native Organization OS. Open source, self-hosted.**
 
-Human-in-the-loop review keeps a person accountable for what AI agents ship. Each agent works in an isolated Git worktree and returns logs, a branch, and artifacts. A reviewer accepts work by moving the task to Done, comments to request changes, retries a failed run, or cancels a queued task. Merges happen in your Git provider.
+Human-in-the-loop review keeps a person accountable for what AI agents ship. Each agent works in an isolated Git worktree and returns logs, a branch, and artifacts. A reviewer accepts work by moving the task to Done, sends it back with feedback, retries a failed run, or cancels a queued remote run. Merging stays in your Git provider.
 
 The harder AI coding gets, the less useful "just trust the agent" becomes as a control strategy. An agent that can edit files, run tests, and commit to a branch is doing real delivery work. That is exactly why the handoff point needs an explicit structure: what evidence comes back, who inspects it, how a reviewer expresses a decision, and where the data lives.
 
@@ -12,14 +12,14 @@ Wemux treats human-in-the-loop review as an architecture, not a confirmation dia
 
 ## The short answer
 
-Autonomous execution is not merge authority. In Wemux, an agent works inside a task boundary and, for a Git project in worktree mode, a separate Git branch. The person reviewing the result still owns the decision to accept it.
+Autonomous execution is not acceptance. In Wemux, an agent works inside a task boundary and, for a Git project in worktree mode, a separate Git branch. The person reviewing the result still owns the decision to accept it.
 
 The review surface has three parts: **isolation** (each task runs in its own Git worktree and task branch by default for Git projects), **evidence** (execution logs, branch details, artifacts, task comments, and per-round activity records come back with the task), and **decision** (a person accepts the work, sends it back with feedback, retries a failed, lost, or canceled run, or cancels a remote run that has not started).
 
 Two boundaries keep this honest:
 
-- **Approval is a status decision, not a separate approval object.** The current console has no separate **Approve** button. You accept work by moving the task to **Done** (a linked pull request that is merged can also sync the task to Done). The confirmation prompt that appears when a run succeeds is a reminder, not an approval record.
-- **Wemux does not merge and does not enforce a merge gate.** Done is a task status. Merging happens in your Git provider under your branch protection, required checks, and review rules. "Approval before merge" is a team policy that Wemux supports with evidence and status; if you need it enforced, enforce it in the Git provider.
+- **Acceptance is recorded by task status.** You accept work by moving the task to **Done** (a linked pull request that is merged can also sync the task to Done). The prompt that appears when a run succeeds is a reminder to review, not an acceptance record; clearing it does not accept the work.
+- **Wemux does not merge and does not block merges.** Done is a task status. Merging happens in your Git provider under your branch protection, required checks, and review rules. If your team requires a review step in Git, configure that rule in your Git provider; Wemux supports it with evidence and task status.
 
 ## Why "trust the agent" is not a review policy
 
@@ -27,7 +27,7 @@ A policy has to answer five questions:
 
 1. **What is the agent allowed to do without asking?** Within a task, the runtime executes commands and tests autonomously. Wemux does not prompt a person to approve every command by default. Codex and Claude Code offer their own configurable approval or permission modes, and certain sensitive tool categories have separate confirmations, but the delivery checkpoint is the task.
 2. **What must come back for a human to judge?** Not a claim that it is done, but the diff, the logs, the tests, and any artifacts.
-3. **Who decides, and how is the decision recorded?** A person inspects the task and changes its status. The task status is the record of acceptance — there is no separate approval signature.
+3. **Who decides, and how is the decision recorded?** A person inspects the task and changes its status. The task status is the record of acceptance.
 4. **What must be inspected before that decision?** The evidence should match the task's acceptance criteria, and the reviewer should know where to look for gaps.
 5. **When does the work actually ship?** Only after a person accepts it, and only through the team's normal Git and CI path.
 
@@ -37,7 +37,7 @@ Without this structure, review collapses into one of two failure modes. Either t
 
 ```text
 Task intake → Choose worker, Bot, model → Worker executes in isolated Git worktree → Evidence returns + confirmation prompt → Human review
-                                                                                                          ↳ Send feedback / Retry / Cancel → merge in Git provider
+                                                                                                          ↳ Accept (move to Done) / Send back with feedback / Retry / Cancel → Merge in your Git provider
 ```
 
 The task statuses you move through during review are **Backlog**, **Todo**, **In Progress**, **In Review**, **Done**, and **Blocked**. A **Cancelled** status exists in the data model and can be set through the MCP task tools, but the task view does not offer a task-level Cancel action; the Cancel action described below belongs to a remote run on the **Execution** page. Here is how work moves through the main states.
@@ -50,7 +50,7 @@ The task statuses you move through during review are **Backlog**, **Todo**, **In
 6. **Decide.** Accept the work by moving the task to **Done** (a linked pull request that is merged can also sync the task to Done). If it needs revision, leave specific feedback in the task comments mentioning the Bot, or send a message in task chat, so it keeps working. For a failed or canceled Bot run, **Retry** in the task's execution log re-queues that round to continue the task. On the **Execution** page, a failed, lost, or canceled remote run can be re-queued with **Retry**, and a remote run that is queued, assigned, or preparing can be abandoned with **Cancel**. The next section explains each decision; a note after the table explains why **Take Over** is not one of them.
 7. **Merge in your Git provider.** Wemux does not merge branches. After you accept the work, open the branch in your Git provider, create a pull request, and review and merge as normal. If a linked pull request is merged in the Git provider, Wemux can sync the merged state and mark the task Done.
 
-Two practical notes. First, the merge step is the only step that ships code, and it lives outside Wemux's task status. Second, the pull-request Review area in the console can start an AI review or open the workspace, but it is not an approval or merge button either.
+Two practical notes. First, the merge step is the only step that ships code, and it lives outside Wemux's task status. Second, the pull-request Review area in the console can start an AI review or open the workspace, but it does not accept the task or merge the branch.
 
 ## Four decisions a reviewer makes
 
@@ -93,7 +93,7 @@ A review checklist that works for most tasks:
 
 ## Risk-tiered review depth
 
-Not every change deserves the same scrutiny. The review checkpoint stays the same; the depth of review varies with risk. The tiers below are a **team policy suggestion**, not a built-in Wemux feature. The documented review flow does not classify tasks or approve them for you; people decide which tier a change belongs to and whether to escalate.
+Not every change deserves the same scrutiny. The review checkpoint stays the same; the depth of review varies with risk. The tiers below are a **team policy suggestion**, not a built-in Wemux feature. The documented review flow does not classify tasks or make the acceptance decision for you; people decide which tier a change belongs to and whether to escalate.
 
 | Tier | Typical changes | Suggested handling |
 |---|---|---|
@@ -123,7 +123,7 @@ Honest limits are part of a review architecture:
 
 - **It does not guarantee that the agent is correct.** A reviewer can miss things, and acceptance is a human judgment based on the evidence available at the time.
 - **A Git worktree is not a security sandbox.** It isolates changes and branches, and only for Git projects running in worktree mode. It does not isolate the process, network, or file system. The agent runs under the worker's OS user. For untrusted code or sensitive repositories, use a least-privilege account, a container or virtual machine, network restrictions, and credentials you can revoke. Avoid original-dir mode for parallel or untrusted work.
-- **It does not enforce approval before merge.** Wemux does not block a merge, does not merge for you, and does not keep a separate signed approval. Done is a task status. If your team requires "no merge without human approval," configure branch protection, required pull-request reviews, and required status checks in your Git provider.
+- **It does not block merges in your Git provider.** Wemux does not merge branches and does not enforce a merge policy for you. Done is a task status. If your team requires a review step in Git, configure branch protection, required pull-request reviews, and required status checks in your Git provider.
 - **It does not replace code review, CI, or branch protection.** Wemux is the task-level evidence and status layer inside the delivery flow. Your Git provider and CI remain the enforcement points that decide what reaches the main branch.
 - **It does not approve every command.** The documented human checkpoint is at task delivery. Within a task the runtime executes autonomously; Codex and Claude Code can be configured with their own approval or permission modes, and certain sensitive tool categories have separate confirmations, but per-command human approval is not the default.
 - **It is not an automatic risk classifier.** The risk tiers above are a suggested team policy. The documented flow does not quietly label a task "low risk" and skip the person.

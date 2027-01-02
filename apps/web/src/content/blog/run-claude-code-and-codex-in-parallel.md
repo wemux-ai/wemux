@@ -2,7 +2,7 @@
 
 **Wemux — The AI-Native Organization OS. Open source, self-hosted.**
 
-Run Claude Code, Codex, and OpenCode side by side by giving each agent its own task and Git worktree. A control plane routes work to the right node, keeps logs and branches reviewable, and requires human approval before anything is merged.
+Run Claude Code, Codex, and OpenCode side by side by giving each agent its own task and Git worktree. A control plane routes work to the right node, keeps logs and branches reviewable, and returns each result for human review. You accept work by moving the task to Done, and merging stays in your Git provider.
 
 Running several coding agents looks like a throughput problem until the first week is over. Three terminal tabs can start three agents; they cannot tell you which branch is current, which task is waiting for review, or which machine actually ran the work. Parallel runtimes become useful when the unit of work is a task with an owner, an isolated branch, and a review path — not a second chat window.
 
