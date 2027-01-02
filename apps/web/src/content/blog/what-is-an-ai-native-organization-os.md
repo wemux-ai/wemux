@@ -45,7 +45,7 @@ People need to see what is happening. Keeping kanban tasks, agent sessions, work
 
 ### Human review
 
-Agents can execute and produce results, but they do not make the final decision. In Wemux, AI-generated code runs in temporary isolated branches, and every code delivery goes through human review before a one-click merge back to the main branch.
+Agents can execute and produce results, but they do not make the final decision. In Wemux, AI-generated code runs in temporary isolated branches, and every code delivery needs human acceptance: a reviewer moves the task to Done to accept it, and merging stays in your Git provider.
 
 ## What "AI-native" adds
 

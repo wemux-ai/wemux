@@ -58,9 +58,9 @@ The global work status view keeps kanban tasks, agent sessions, worker nodes, br
 
 ### 5. Accept, send back, or retry
 
-AI-generated code runs in temporary isolated branches, so it does not directly contaminate the mainline repository. Every code delivery still goes through human review inside Wemux before a one-click merge back to the main branch. If work starts drifting, a person can send feedback in task comments mentioning the Bot or in task chat, retry a failed run, or switch the assigned agent.
+AI-generated code runs in temporary isolated branches, so it does not directly contaminate the mainline repository. Every code delivery still needs human acceptance: a reviewer moves the task to Done to accept it, and merging stays in your Git provider. If work starts drifting, a person can send feedback in task comments mentioning the Bot or in task chat, retry a failed run, or switch the assigned agent.
 
-From mobile, you can create tasks, assign agents, inspect logs, track status, review results, send feedback, and retry failed runs while away from your desk.
+From mobile, you can create tasks, assign agents, inspect logs, track status, and review results while away from your desk.
 
 ## Beyond software development
 

@@ -98,7 +98,7 @@ const agentProfiles: Record<'agent-developer' | 'agent-tester' | 'agent-reviewer
     skills: ['test-runner', 'browser-use', 'debug-pro'],
     mcpServers: ['Browser', 'Filesystem'],
     workspaceIds: ['checkout-flow', 'mobile-review'],
-    channels: ['Agent Chat', 'Review Notes'],
+    channels: ['Agent Chat', 'Task Activity'],
     tags: ['e2e', 'browser', 'regression'],
     runs: [
       { time: '09:58', title: 'browser', value: 'checkout-flow', tone: 'amber' },

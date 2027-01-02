@@ -57,7 +57,7 @@ Task comments, task chat, and the execution activity log record the conversation
 
 | Action | How to do it | When to use |
 |--------|--------------|-------------|
-| **Accept** | Move the task to **Done** with the status control in the task detail drawer or on the Kanban board. A linked pull request that is merged can also sync the task to Done. | The diff is in scope, tests pass, and the evidence meets the acceptance criteria |
+| **Accept** | Move the task to **Done** with the status control in the task detail drawer or on the Kanban board. A linked pull request that is merged can also sync the task to Done after you refresh its PR status with **Refresh PR Status** on the **Execution** page. | The diff is in scope, tests pass, and the evidence meets the acceptance criteria |
 | **Send back with feedback** | Leave specific feedback in task comments mentioning the Bot (`@Bot`), or send a message in task chat. An ordinary comment that does not mention the Bot does not wake it or change the task status. | The work is incomplete, off-scope, or needs a concrete change you can describe |
 | **Retry** | In the task's execution log, use **Retry** on a single failed or canceled Bot run. On the **Execution** page, retry a failed, lost, or canceled distributed run. | A run failed, was canceled, or was lost. Retry re-runs the same task with the same instructions; it cannot attach new instructions |
 | **Cancel** | On the **Execution** page, cancel a distributed task in `queued`, `assigned`, or `preparing` state. | The remote run is waiting or being prepared and you no longer want it to run. The distributed run is marked canceled and the task returns to **Todo** |
@@ -69,7 +69,7 @@ Task comments, task chat, and the execution activity log record the conversation
 3. Change the task status to **Done** using the status control in the task detail drawer or by moving it on the Kanban board
 4. Optionally add a comment
 
-There is no separate **Approve** button. A linked pull request that is merged can also sync the task to Done. Wemux does not merge for you: review and merge the pull request in your Git provider.
+There is no separate **Approve** button. A linked pull request that is merged can also sync the task to Done after you click **Refresh PR Status** on the **Execution** page. Wemux does not merge for you: review and merge the pull request in your Git provider.
 
 ## Sending Work Back with Feedback
 

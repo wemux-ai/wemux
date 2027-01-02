@@ -56,7 +56,7 @@ Tooling alone will not hold a rollout together. A few rules do most of the work:
 - **The board is the source of truth.** If work is not on the board, it is not in flight.
 - **One task, one isolated branch.** Parallel agents need separate workspaces, not shared checkouts.
 - **Credentials and model keys stay on the worker.** The execution machine should hold the access, while the control plane coordinates.
-- **Human approval before merge.** Autonomy expands inside a task; the review gate stays.
+- **Human acceptance before merge.** Autonomy expands inside a task; the review gate stays, and merging stays in your Git provider.
 - **Limit work in progress.** More simultaneous agents than reviewers creates a review backlog, not more delivery.
 
 These rules are deliberately boring. They make the rollout auditable, and they make it easier to add agents or machines later without renegotiating how work gets done.
