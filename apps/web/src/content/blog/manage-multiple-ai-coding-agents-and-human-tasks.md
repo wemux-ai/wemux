@@ -40,7 +40,7 @@ A reviewer should be able to answer three questions quickly:
 
 1. Does the change match the task's acceptance criteria?
 2. What evidence shows that it ran and was tested?
-3. What is the next step — approve, request changes, retry, or take over?
+3. What is the next step — accept the work by moving the task to Done, send it back with feedback in task comments or task chat, or retry a failed or canceled run?
 
 Review depth can follow risk. A documentation fix and a migration that touches authentication do not need the same scrutiny. What should not vary is the rule that approved work moves forward and unapproved work does not silently land on the main branch. That boundary is central to [AI coding delivery](/use-cases/ai-coding-delivery), and it is also the clearest difference between an orchestration layer and an editor-first tool, as covered in [wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor).
 
@@ -65,7 +65,7 @@ Wemux is an open-source, worker-first AI agent orchestration and delivery consol
 - **Agent roles.** Teams can configure dedicated agent profiles — for example developer, tester, reviewer, or documentation roles — and switch sessions between them.
 - **Worker routing.** Tasks are routed to online workers that have the repository and environment they need. Workers can run on a Mac, a Linux machine, a private server, or a cloud VM.
 - **Isolated execution.** Each worker runs the task in an isolated Git worktree and branch. Coding runtimes such as OpenCode, Claude Code, and Codex run on the worker with your own model keys (BYOK).
-- **Reviewable output.** The worker reports back diffs, logs, branches, and artifacts; a person reviews and approves before changes are merged.
+- **Reviewable output.** The worker reports back diffs, logs, branches, and artifacts; a person reviews the work and accepts it by moving the task to Done; merging stays in the Git provider.
 - **Open source and self-hostable.** The community edition is Apache-2.0 licensed, and the control plane, workers, workspaces, and channel integrations can be self-hosted. A hosted service adds managed cloud nodes and billing for teams that prefer it.
 
 For more on coordinating this layer, browse the [multi-agent orchestration guides](/topics/multi-agent-orchestration). If you are choosing between an editor-first workflow and a delivery console, [wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor) explains the trade-off in more detail.

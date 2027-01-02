@@ -231,7 +231,7 @@ Full setup, custom-domain, worker-pairing, and upgrade instructions: [SELF-HOSTI
 
 Model keys are configured **on the worker side** — your keys never leave your machine. Configure your runtime (OpenCode/Claude Code/Codex) on the worker, then select models in the console's model center. No built-in API keys are shipped with Wemux.
 
-> **Runtime licenses** — the Wemux platform is Apache-2.0, but the agent CLIs it orchestrates carry their own licenses: [OpenCode](https://github.com/sst/opencode) is Apache-2.0; Claude Code and Codex are proprietary tools of Anthropic and OpenAI respectively — you authenticate with your own accounts and are subject to their terms.
+> **Runtime licenses** — the Wemux platform is Apache-2.0, but the agent CLIs it orchestrates carry their own licenses: [OpenCode](https://github.com/sst/opencode) is MIT; Claude Code and Codex are proprietary tools of Anthropic and OpenAI respectively — you authenticate with your own accounts and are subject to their terms.
 
 ## Development
 

@@ -213,7 +213,7 @@ Railway 模板会尝试预置控制面、Postgres 与对象存储 Bucket。如�
 
 模型密钥在 **worker 侧**配置——你的密钥永远不会离开你的机器。在 worker 上配置运行时（OpenCode/Claude Code/Codex），然后在控制台的模型中心选择模型。Wemux 不内置任何 API 密钥。
 
-> **运行时许可** — Wemux 平台是 Apache-2.0，但它编排的 Agent CLI 各自持有许可：[OpenCode](https://github.com/sst/opencode) 是 Apache-2.0；Claude Code 与 Codex 分别是 Anthropic 与 OpenAI 的专有工具——你用自己账户认证并遵守其条款。
+> **运行时许可** — Wemux 平台是 Apache-2.0，但它编排的 Agent CLI 各自持有许可：[OpenCode](https://github.com/sst/opencode) 是 MIT；Claude Code 与 Codex 分别是 Anthropic 与 OpenAI 的专有工具——你用自己账户认证并遵守其条款。
 
 ## 开发
 

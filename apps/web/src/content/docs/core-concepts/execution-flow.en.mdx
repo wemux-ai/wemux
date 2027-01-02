@@ -48,7 +48,7 @@ Human oversight before acceptance:
 - Review the execution logs
 - Inspect the branch and changed files
 - Verify acceptance criteria are met
-- Approve, request changes, or take over
+- Accept the work by moving the task to Done, or send feedback in task comments mentioning the Bot or in task chat
 
 ### 5. Delivery
 
@@ -74,7 +74,7 @@ Wemux keeps humans in charge:
 - **Worker Assignment** - Humans or system can route
 - **Execution Monitoring** - Real-time log visibility
 - **Review & Approval** - Humans decide what gets merged
-- **Takeover** - Humans can take control at any point
+- **Task takeover (distributed tasks only)** - Re-queue a distributed task on the control-plane node; unavailable while executing, syncing, or completed
 
 ## What Gets Returned
 
@@ -84,7 +84,7 @@ Execution produces:
 - **Commit History** - All commits made during execution
 - **Execution Logs** - Full terminal output
 - **Artifacts** - Built files, test results, screenshots
-- **Review Notes** - AI-generated summary of changes
+- **Execution Activity** - Per-round activity record for each Bot run
 
 ## Next Steps
 

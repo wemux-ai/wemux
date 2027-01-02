@@ -21,7 +21,7 @@ A chat can handle one request, but it does not carry priorities, status, and col
 
 - **Scattered tasks.** Chat threads become the task queue by accident, and nobody has a shared view of what is in flight.
 - **Machine-bound execution.** When one computer goes offline, the work stops. Long jobs, private repos, and shared team capacity need routing.
-- **Opaque results.** Without unified logs, sessions, artifacts, and approval, humans cannot confidently confirm, retry, or take over.
+- **Opaque results.** Without unified logs, sessions, artifacts, and approval, humans cannot confidently accept work, send it back with feedback, or retry a failed run.
 
 These limits are explored in more detail in [how to move AI coding beyond chat](/blog/how-to-move-ai-coding-beyond-chat) and [AI chat vs AI delivery](/compare/ai-chat-vs-ai-delivery). The common thread is that the model may be capable while the work still fails to land cleanly.
 
@@ -45,7 +45,7 @@ People need to see what is happening. Keeping kanban tasks, agent sessions, work
 
 ### Human review
 
-Agents can execute and produce results, but they do not make the final decision. In Wemux, AI-generated code runs in temporary isolated branches, and every code delivery goes through human review before a one-click merge back to the main branch.
+Agents can execute and produce results, but they do not make the final decision. In Wemux, AI-generated code runs in temporary isolated branches, and every code delivery needs human acceptance: a reviewer moves the task to Done to accept it, and merging stays in your Git provider.
 
 ## What "AI-native" adds
 
@@ -88,7 +88,7 @@ No. An agent performs work. The operating system organizes tasks, agents, worker
 
 ### Does it make decisions on behalf of the team?
 
-No. Agents execute and deliver, and key results come back for human approval. Confirmation, retries, takeover, and completion stay under human control.
+No. Agents execute and deliver, and key results come back for human approval. Accepting work (moving it to Done), sending it back with feedback, retrying a failed run, and canceling a queued remote run stay under human control.
 
 ### Where can it run?
 

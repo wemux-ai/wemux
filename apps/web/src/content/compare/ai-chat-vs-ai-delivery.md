@@ -20,7 +20,7 @@ Wemux does not attack chat. It fills the gap between a promising answer and a tr
 | --- | --- | --- |
 | Task flow | Great for one request, weak at long-running ownership. | Tasks stay visible across intake, execution, review, and retry. |
 | Execution surface | Often tied to a browser tab or one machine context. | Routes work to the right local box, private machine, or cloud worker. |
-| Result shape | Output is usually a message, snippet, or ad hoc patch. | Output includes branches, commits, logs, artifacts, and review notes. |
+| Result shape | Output is usually a message, snippet, or ad hoc patch. | Output includes branches, commits, logs, and artifacts. |
 | Governance | Easy to lose why a change happened or who approved it. | Humans keep approval while the system records what happened. |
 
 ## The working model

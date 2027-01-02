@@ -61,9 +61,10 @@ Solutions to problems you might encounter while using wemux.
 **Solutions**:
 
 1. Check execution logs for errors
-2. Click **"Take Over"** to stop the task
-3. Retry with updated instructions
+2. Fix the cause of the error
+3. Retry the failed or canceled Bot run from the task's execution log, or retry a failed, lost, or canceled remote run on the **Execution** page
 4. Check worker resources (CPU, memory)
+5. If the task needs different instructions, send feedback in task comments mentioning the Bot (`@Bot`) or in task chat
 
 ### Execution Failed with Error
 
@@ -89,7 +90,7 @@ Solutions to problems you might encounter while using wemux.
 1. Check if the AI model API is responding
 2. Verify API keys are correctly set
 3. Check model rate limits
-4. Take over and run manually
+4. If a Bot run is stuck, cancel that run from the task's execution log, then retry it or send corrected instructions in task comments mentioning the Bot (`@Bot`) or in task chat
 
 ## Repository Issues
 

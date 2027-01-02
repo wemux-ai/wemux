@@ -209,7 +209,7 @@ pnpm install && pnpm dev:worker
    - **Claude Code**：`claude` CLI 登录（`ANTHROPIC_API_KEY`）
    - **Codex**：`codex` CLI 登录
 
-> **运行时许可边界**：Wemux 平台以 Apache-2.0 开源，但它调度的 agent CLI 各自有独立许可——OpenCode 为 Apache-2.0 开源；Claude Code 与 Codex 分别是 Anthropic / OpenAI 的专有工具，需使用你自己的账号登录并遵守其服务条款。
+> **运行时许可边界**：Wemux 平台以 Apache-2.0 开源，但它调度的 agent CLI 各自有独立许可——OpenCode 为 MIT 开源；Claude Code 与 Codex 分别是 Anthropic / OpenAI 的专有工具，需使用你自己的账号登录并遵守其服务条款。
 2. 控制面「模型中心」会从 worker 读取运行时模型列表，选择默认模型即可
 3. 任务/聊天执行时自动使用该模型的密钥
 

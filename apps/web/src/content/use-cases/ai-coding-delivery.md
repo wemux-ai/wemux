@@ -31,7 +31,7 @@ This creates a delivery artifact instead of a vague promise. A real execution pa
 
 ### Human control
 
-Review what happened and decide whether to approve, retry, or take over.
+Review what happened and decide whether to accept the work by moving the task to Done, send it back with feedback in task comments or task chat, or retry a failed run.
 
 That review step is not bureaucracy. It is the boundary that keeps AI useful in a real engineering workflow. Teams want acceleration, not invisible autonomous edits landing without context.
 
