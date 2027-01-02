@@ -279,7 +279,7 @@ export const landingText: Record<Language, LandingText> = {
       cards: [
         { title: '任务散落', eyebrow: '任务入口', description: '聊天框能完成一次请求，却很难承载持续流动的任务、优先级和协作状态。' },
         { title: '执行绑死机器', eyebrow: '执行节点', description: '一台电脑离线，任务就停住；长任务、本地私有仓库和团队共享能力也难调度。' },
-        { title: '结果变成黑盒', eyebrow: '审核确认', description: '没有统一日志、会话、产物和审核入口，人类很难判断是否该确认、重试或接管。' },
+        { title: '结果变成黑盒', eyebrow: '审核确认', description: '没有统一日志、会话、产物和审核入口，人类很难判断是否该接受这项工作、带反馈退回修改，还是重试失败的运行。' },
       ],
       mobileSupport: {
         eyebrow: '手机 / 移动端支持',
@@ -289,7 +289,7 @@ export const landingText: Record<Language, LandingText> = {
         quickActions: ['创建任务', 'AI 聊天', '终端控制', 'Git 操作'],
         capabilities: [
           { title: '随时盯状态', description: '打开手机就能看到哪个任务卡住、哪个节点在线、哪个结果正等你确认。' },
-          { title: '直接做判断', description: '发现跑偏就能立刻要求重试、切换 Agent，或在关键节点接管处理。' },
+          { title: '直接做判断', description: '发现跑偏就能立刻留下反馈退回修改、重试失败的运行，或切换 Agent。' },
           { title: '不中断工作流', description: '人不在电脑前，任务也不会因为没人盯盘就失去节奏和反馈。' },
         ],
         controlTitle: '安全与可控：不止是 AI',
@@ -353,11 +353,11 @@ export const landingText: Record<Language, LandingText> = {
         },
         {
           question: 'Agent 会自动替我做最终决定吗？',
-          answer: '不会。Agent 可以执行任务并产出结果，但最终确认、重试、接管和完成判断都由人类控制。',
+          answer: '不会。Agent 可以执行任务并产出结果，但接受工作（移到完成）、带反馈退回、重试失败运行和取消排队中的远程运行都由人类决定。',
         },
         {
           question: '手机上能做什么？',
-          answer: '可以新建任务、分派 Agent、查看执行日志、追踪状态、审核结果，也可以要求重试或接管。',
+          answer: '可以新建任务、分派 Agent、查看执行日志、追踪状态、审核结果，也可以留下反馈或重试失败的运行。',
         },
       ],
     },
@@ -394,7 +394,7 @@ export const landingText: Record<Language, LandingText> = {
       cards: [
         { title: 'Scattered Tasks', eyebrow: 'Task Intake', description: 'A chat can handle one request, but it does not carry priorities, status, and collaboration over time.' },
         { title: 'Machine-bound Execution', eyebrow: 'Worker Routing', description: 'When one computer goes offline, the work stops. Long jobs, private repos, and shared team capacity need routing.' },
-        { title: 'Opaque Results', eyebrow: 'Human Review', description: 'Without unified logs, sessions, artifacts, and approval, humans cannot confidently confirm, retry, or take over.' },
+        { title: 'Opaque Results', eyebrow: 'Human Review', description: 'Without unified logs, sessions, artifacts, and approval, humans cannot confidently accept work, send it back with feedback, or retry a failed run.' },
       ],
       mobileSupport: {
         eyebrow: 'Phone / Mobile Support',
@@ -404,7 +404,7 @@ export const landingText: Record<Language, LandingText> = {
         quickActions: ['Create Task', 'AI Chat', 'Terminal', 'Git Ops'],
         capabilities: [
           { title: 'Check Status Fast', description: 'See which task is blocked, which worker is online, and which result is waiting for approval the moment you unlock your phone.' },
-          { title: 'Act Immediately', description: 'Request a retry, switch the assigned agent, or take over at the exact moment work starts drifting.' },
+          { title: 'Act Immediately', description: 'Send the work back with feedback, retry a failed run, or switch the assigned agent at the exact moment work starts drifting.' },
           { title: 'Keep the Flow Moving', description: 'The workflow does not lose momentum just because the human operator is away from a laptop.' },
         ],
         controlTitle: 'Safety and control: more than just AI.',
@@ -468,11 +468,11 @@ export const landingText: Record<Language, LandingText> = {
         },
         {
           question: 'Will agents make final decisions for me?',
-          answer: 'No. Agents can execute and produce results, but final confirmation, retries, takeover, and completion stay under human control.',
+          answer: 'No. Agents can execute and produce results, but accepting work (moving it to Done), sending it back with feedback, retrying a failed run, and canceling a queued remote run stay under human decisions.',
         },
         {
           question: 'What can I do from mobile?',
-          answer: 'You can create tasks, assign agents, inspect logs, track status, review results, request retries, or take over work while away from your desk.',
+          answer: 'You can create tasks, assign agents, inspect logs, track status, review results, send feedback, or retry failed runs while away from your desk.',
         },
       ],
     },

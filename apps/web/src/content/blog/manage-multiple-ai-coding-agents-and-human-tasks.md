@@ -40,7 +40,7 @@ A reviewer should be able to answer three questions quickly:
 
 1. Does the change match the task's acceptance criteria?
 2. What evidence shows that it ran and was tested?
-3. What is the next step — approve, request changes, retry, or take over?
+3. What is the next step — accept the work by moving the task to Done, send it back with feedback in task comments or task chat, or retry a failed or canceled run?
 
 Review depth can follow risk. A documentation fix and a migration that touches authentication do not need the same scrutiny. What should not vary is the rule that approved work moves forward and unapproved work does not silently land on the main branch. That boundary is central to [AI coding delivery](/use-cases/ai-coding-delivery), and it is also the clearest difference between an orchestration layer and an editor-first tool, as covered in [wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor).
 

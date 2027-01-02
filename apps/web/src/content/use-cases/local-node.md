@@ -20,7 +20,7 @@ When a task is routed to a local node, wemux runs the same loop it uses for any 
 2. **Route.** Send the task to the paired local worker instead of another machine.
 3. **Execute.** The worker prepares an isolated Git worktree and branch, runs the configured agent runtime, executes the work, and commits changes to the task branch.
 4. **Report.** Send back execution logs, branch details, changed files, and artifacts for review.
-5. **Review.** A person inspects the evidence and chooses to approve, request changes, retry, or take over. Approved work moves forward. Unapproved work stays on its task branch.
+5. **Review.** A person inspects the evidence and chooses to accept the work by moving the task to Done, send it back with feedback in task comments or task chat, retry a failed, lost, or canceled run, or cancel a queued remote run. Accepted work moves forward. Unaccepted work stays on its task branch.
 
 The control plane does not run your code. It coordinates the task, shows status, and collects review evidence. The [execution flow guide](/docs/en/docs/core-concepts/execution-flow) describes that pipeline in more detail.
 
@@ -72,7 +72,7 @@ You do not need to configure every machine at once. Start with one machine and o
 
 1. **Install and pair the worker.** Open the execution page in wemux, add an executor, generate a connect command, and run it on the machine you want to connect. Local installs are available for macOS, Linux, and Windows, with limited native Windows support and WSL recommended. Docker is another option. The generated command pairs the machine and registers a background service.
 2. **Configure a model on the worker.** Set up OpenCode, Claude Code, or Codex with your own account or API key, then choose the model in wemux. Configure the runtime on the worker machine, not in the control plane.
-3. **Run one real task.** Create a task with execution enabled, choose the local worker, and confirm that logs, a branch, and reviewable output come back. Approve, request changes, retry, or take over from the review view.
+3. **Run one real task.** Create a task with execution enabled, choose the local worker, and confirm that logs, a branch, and reviewable output come back. Accept the work by moving the task to Done, send it back with feedback in task comments or task chat, or retry a failed run from the review view.
 
 The [worker install guide](/docs/worker-install) has the exact commands. For the complete first-run checklist, including how to verify what came back, follow [Connect a Local Node and Verify Your First Bot Task](/blog/connect-local-node-verify-first-bot-task).
 

@@ -24,9 +24,9 @@ For a small team, this usually means routing work to the one laptop, Linux box, 
 
 ### Review handoff
 
-Branches, logs, and review notes make it easier to hand work across teammates.
+Branches, logs, and artifacts make it easier to hand work across teammates.
 
-That handoff is where small teams protect focus. A founder or tech lead should be able to review the result quickly, see what the agent actually changed, and either approve it or redirect it without replaying the whole task from scratch.
+That handoff is where small teams protect focus. A founder or tech lead should be able to review the result quickly, see what the agent actually changed, and either accept it or send it back with feedback without replaying the whole task from scratch.
 
 ## Good fit signals
 

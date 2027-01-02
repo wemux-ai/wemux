@@ -56,11 +56,11 @@ That makes it practical to run long jobs on cloud machines, keep private repos o
 
 The global work status view keeps kanban tasks, agent sessions, worker nodes, branch isolation, and human approvals in one control plane. Humans see the process and keep final judgment.
 
-### 5. Review, retry, or take over
+### 5. Accept, send back, or retry
 
-AI-generated code runs in temporary isolated branches, so it does not directly contaminate the mainline repository. Every code delivery still goes through human review inside Wemux before a one-click merge back to the main branch. If work starts drifting, a person can request a retry, switch the assigned agent, or take over.
+AI-generated code runs in temporary isolated branches, so it does not directly contaminate the mainline repository. Every code delivery still goes through human review inside Wemux before a one-click merge back to the main branch. If work starts drifting, a person can send feedback in task comments mentioning the Bot or in task chat, retry a failed run, or switch the assigned agent.
 
-From mobile, you can create tasks, assign agents, inspect logs, track status, review results, request retries, or take over work while away from your desk.
+From mobile, you can create tasks, assign agents, inspect logs, track status, review results, send feedback, and retry failed runs while away from your desk.
 
 ## Beyond software development
 
@@ -98,7 +98,7 @@ No. Development is the first workflow, but writing, research, testing, operation
 
 ### Do agents make the final decision?
 
-No. Agents execute and produce results, but final confirmation, retries, takeover, and completion stay under human control.
+No. Agents execute and produce results, but accepting work (moving it to Done), sending it back with feedback, retrying failed runs, and canceling queued remote runs stay under human control.
 
 ## Next steps
 

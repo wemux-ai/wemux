@@ -175,7 +175,7 @@
       "ai-native-organization-os"
     ],
     "publishedAt": "2026-05-14",
-    "updatedAt": "2026-12-23",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/use-cases/ai-coding-delivery",
       "/use-cases/manage-multiple-ai-coding-agents",
@@ -662,7 +662,7 @@
       "real-workstations"
     ],
     "publishedAt": "2026-05-14",
-    "updatedAt": "2026-05-14",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/docs/worker-install",
       "/compare/ai-chat-vs-ai-delivery",
@@ -691,7 +691,7 @@
       "ai-coding-delivery"
     ],
     "publishedAt": "2026-05-14",
-    "updatedAt": "2026-12-23",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/use-cases/ai-coding-delivery",
       "/use-cases/manage-multiple-ai-coding-agents",
@@ -750,7 +750,7 @@
       "multi-agent-orchestration"
     ],
     "publishedAt": "2026-12-18",
-    "updatedAt": "2026-12-18",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/use-cases/manage-multiple-ai-coding-agents",
       "/compare/ai-chat-vs-ai-delivery",
@@ -781,7 +781,7 @@
       "multi-agent-orchestration"
     ],
     "publishedAt": "2026-12-18",
-    "updatedAt": "2026-12-23",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/use-cases/ai-native-organization-os",
       "/blog/how-to-move-ai-coding-beyond-chat",
@@ -813,7 +813,7 @@
       "ai-coding-delivery"
     ],
     "publishedAt": "2026-12-23",
-    "updatedAt": "2026-12-23",
+    "updatedAt": "2027-01-02",
     "relatedPaths": [
       "/blog/what-is-an-ai-native-organization-os",
       "/use-cases/ai-native-organization-os",

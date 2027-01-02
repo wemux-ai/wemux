@@ -11,14 +11,13 @@ After a task completes, you need to review the output before accepting or retryi
 
 When execution finishes:
 
-1. Task moves to **Review** column in the Kanban board
+1. Task moves to the **In Review** column on the Kanban board
 2. You receive a notification
-3. Review notes are automatically generated
-4. Branch and artifacts are ready for inspection
+3. Branch, logs, and artifacts are ready for inspection
 
 ## Opening the Review
 
-1. Click on the task card in the **Review** column
+1. Click on the task card in the **In Review** column
 2. The task detail drawer opens
 
 ## What to Review
@@ -50,44 +49,41 @@ Download any artifacts produced:
 - Screenshots
 - Generated documentation
 
-### Review Notes
+### Task Comments and Activity
 
-AI-generated summary that includes:
-
-- What was done
-- Key changes made
-- Issues encountered
-- Recommendations
+Task comments, task chat, and the execution activity log record the conversation and each Bot run. Use them for context and feedback history. They are an aid to review, not approval; the final decision stays with a person.
 
 ## Review Actions
 
-| Action | When to Use |
-|--------|-------------|
-| **Approve** | Task meets acceptance criteria, ready to merge |
-| **Request Changes** | Task is incomplete or needs modification |
-| **Retry** | Re-execute the task with the same or updated instructions |
-| **Take Over** | Stop the task and handle manually |
-| **Cancel** | Abandon the task without completion |
+| Action | How to do it | When to use |
+|--------|--------------|-------------|
+| **Accept** | Move the task to **Done** with the status control in the task detail drawer or on the Kanban board. A linked pull request that is merged can also sync the task to Done. | The diff is in scope, tests pass, and the evidence meets the acceptance criteria |
+| **Send back with feedback** | Leave specific feedback in task comments mentioning the Bot (`@Bot`), or send a message in task chat. An ordinary comment that does not mention the Bot does not wake it or change the task status. | The work is incomplete, off-scope, or needs a concrete change you can describe |
+| **Retry** | In the task's execution log, use **Retry** on a single failed or canceled Bot run. On the **Execution** page, retry a failed, lost, or canceled distributed run. | A run failed, was canceled, or was lost. Retry re-runs the same task with the same instructions; it cannot attach new instructions |
+| **Cancel** | On the **Execution** page, cancel a distributed task in `queued`, `assigned`, or `preparing` state. | The remote run is waiting or being prepared and you no longer want it to run. The distributed run is marked canceled and the task returns to **Todo** |
 
-## Approving a Task
+## Accepting a Task
 
-1. Review all output sections
-2. Verify acceptance criteria are met
-3. Click **"Approve"**
-4. Optionally add comments
-5. Task moves to **Done** column
+1. Review the execution logs, branch details, and artifacts
+2. Verify the acceptance criteria are met
+3. Change the task status to **Done** using the status control in the task detail drawer or by moving it on the Kanban board
+4. Optionally add a comment
 
-## Requesting Changes
+There is no separate **Approve** button. A linked pull request that is merged can also sync the task to Done. Wemux does not merge for you: review and merge the pull request in your Git provider.
 
-1. Click **"Request Changes"**
-2. Add specific feedback for the AI
-3. Click **"Send"**
-4. Task returns to **In Progress**
-5. Worker picks up the feedback and retry
+## Sending Work Back with Feedback
+
+There is no separate **Request Changes** button. To send work back:
+
+1. Open the task and identify the specific change you need
+2. Leave feedback in the task comments mentioning the Bot (`@Bot`), or send a message in task chat
+3. The Bot starts another run on the same task with your feedback
+
+A task-chat message opens a run: the task moves to **In Progress** while the Bot works, then to **In Review** when the run succeeds or back to **Todo** if the run fails. An ordinary task comment that does not mention the Bot is stored and notifies the team, but it does not wake the Bot or change the task status.
 
 ## Merging the Branch
 
-After approval:
+After accepting the work:
 
 1. Click **"Open Branch"** to view in your Git provider
 2. Create a pull request

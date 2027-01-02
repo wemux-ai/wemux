@@ -112,8 +112,8 @@ test('rss feed uses the required description and includes the new blog post', ()
 test('sitemap reflects changed marketing page dates and keeps unchanged pages on their prior lastmod', () => {
   const sitemapXml = buildIndexedMarketingSitemapXml()
   const expectedLastModified: Record<string, string> = {
-    '/use-cases/ai-native-organization-os': '2026-12-18',
-    '/blog/what-is-an-ai-native-organization-os': '2026-12-23',
+    '/use-cases/ai-native-organization-os': '2027-01-02',
+    '/blog/what-is-an-ai-native-organization-os': '2027-01-02',
     '/topics/ai-native-organization-os': '2027-01-02',
   }
 

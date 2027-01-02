@@ -23,7 +23,7 @@ Chat is a strong interface for intent. It is a weak system of record. Teams usua
 
 1. **Threads become the queue.** Requests are spread across conversations, so nobody has a reliable view of what is waiting, running, or blocked.
 2. **Execution is tied to one machine or session.** When the work depends on one laptop or one open tab, it stops when that device sleeps or its owner leaves.
-3. **Context stays personal.** Decisions, constraints, and review notes live in someone's chat history instead of the task.
+3. **Context stays personal.** Decisions, constraints, and review context live in someone's chat history instead of the task.
 4. **Review arrives too late.** By the time a person looks at the change, the reasoning is gone and the branch has drifted.
 
 None of these failures means the model is weak. They mean the team has no operating layer around the model. The output can look impressive in a demo and still be difficult to trust, merge, and repeat.
@@ -46,7 +46,7 @@ The agent should run where the code and environment actually exist: on a worker 
 
 ### Step 4: Close with diffs, logs, and human review
 
-A finished run should come back with evidence: what changed, which branch it is on, what commands ran, and what the agent could not verify. A person reviews that evidence and decides to approve, request changes, retry, or take over. Only approved work moves forward. This is the part that separates accountable delivery from "the agent said it was done."
+A finished run should come back with evidence: what changed, which branch it is on, what commands ran, and what the agent could not verify. A person reviews that evidence and decides to accept the work by moving the task to Done, send it back with feedback in task comments or task chat, retry a failed or canceled run, or cancel a queued remote run. Only accepted work moves forward. This is the part that separates accountable delivery from "the agent said it was done."
 
 ## Which operating rules keep the rollout from drifting?
 

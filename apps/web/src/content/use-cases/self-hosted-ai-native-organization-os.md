@@ -75,7 +75,7 @@ Model keys are configured on the worker side. Install and authenticate your runt
 
 ### 5. Route one task and review the result
 
-Create a project, define a task with clear acceptance criteria, and route it to the paired worker. The worker prepares an isolated worktree and branch, runs the agent, commits the changes, and reports logs, branch details, and artifacts. You inspect the result and choose to approve, request changes, retry, or take over. For the full first-run walkthrough, use [Connect a Local Node and Verify Your First Bot Task](/blog/connect-local-node-verify-first-bot-task).
+Create a project, define a task with clear acceptance criteria, and route it to the paired worker. The worker prepares an isolated worktree and branch, runs the agent, commits the changes, and reports logs, branch details, and artifacts. You inspect the result and choose to accept the work by moving the task to Done, send it back with feedback in task comments or task chat, retry a failed, lost, or canceled run, or cancel a queued remote run. For the full first-run walkthrough, use [Connect a Local Node and Verify Your First Bot Task](/blog/connect-local-node-verify-first-bot-task).
 
 The [execution flow guide](/docs/en/docs/core-concepts/execution-flow) and [review guide](/docs/en/docs/guides/review-results) explain what each step returns.
 
