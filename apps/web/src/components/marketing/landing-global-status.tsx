@@ -19,7 +19,7 @@ type WorkerSignal = {
 type BranchRow = {
   name: string
   state: BilingualText
-  tone: 'active' | 'merged'
+  tone: 'active' | 'accepted'
 }
 
 type StatusCopy = {
@@ -31,49 +31,49 @@ type StatusCopy = {
   taskPrefix: string
   workerStatus: string
   branchIsolation: string
-  humanApproval: string
-  pendingDiff: string
+  reviewState: string
+  pendingAcceptance: string
   mainBranch: string
   diffHeader: string
   diffReasoning: string
-  rejectChange: string
-  approveCommit: string
+  sendBack: string
+  accept: string
 }
 
 const statusCopy: Record<Language, StatusCopy> = {
   zh: {
     eyebrow: '01 / 控制面状态',
     title: '全域工作状态',
-    description: '把看板任务、Agent 会话、Worker 节点、分支隔离和人工审核放在同一个控制面里。人类看得见过程，也拿得住最终判断。',
+    description: '把看板任务、Agent 会话、Worker 节点、分支隔离和人工验收放在同一个控制面里。人类看得见过程，也拿得住最终判断。',
     activeTasks: '执行中的任务',
     running: '12 个任务运行中',
     taskPrefix: '任务',
     workerStatus: 'Worker 节点状态',
     branchIsolation: '分支隔离',
-    humanApproval: '等待人工审核',
-    pendingDiff: '待审核 Diff',
+    reviewState: '验收中',
+    pendingAcceptance: '待验收',
     mainBranch: 'main',
-    diffHeader: '// Agent 建议调整 worker 执行配置',
-    diffReasoning: '// 依据：长任务派到云端，私有仓库改动保留人工确认。',
-    rejectChange: '要求重试',
-    approveCommit: '确认并合并',
+    diffHeader: '// Agent 已调整 worker 执行配置',
+    diffReasoning: '// 依据：长任务派到云端节点，并发上限从 2 提高到 4。',
+    sendBack: '带反馈退回',
+    accept: '接受（移到 Done）',
   },
   en: {
     eyebrow: '01 / Control Plane Status',
     title: 'Global Work Status',
-    description: 'Keep kanban tasks, agent sessions, worker nodes, branch isolation, and human approvals in one control plane. Humans see the process and keep final judgment.',
+    description: 'Keep kanban tasks, agent sessions, worker nodes, branch isolation, and human acceptance in one control plane. Humans see the process and keep final judgment.',
     activeTasks: 'Tasks in Flight',
     running: '12 Tasks Running',
     taskPrefix: 'Task',
     workerStatus: 'Worker Node Status',
     branchIsolation: 'Branch Isolation',
-    humanApproval: 'Awaiting Human Review',
-    pendingDiff: 'Pending Diff',
+    reviewState: 'In Review',
+    pendingAcceptance: 'Pending Acceptance',
     mainBranch: 'main',
-    diffHeader: '// Agent proposes worker execution config changes',
-    diffReasoning: '// Reasoning: route long-running work to cloud capacity while keeping private repo changes under human approval.',
-    rejectChange: 'Request Retry',
-    approveCommit: 'Approve & Commit',
+    diffHeader: '// Agent updated the worker execution config',
+    diffReasoning: '// Reasoning: route long-running work to cloud capacity and raise the concurrency limit from 2 to 4.',
+    sendBack: 'Send back with feedback',
+    accept: 'Accept (move to Done)',
   },
 }
 
@@ -100,7 +100,7 @@ const workerSignals: WorkerSignal[] = [
 
 const branchRows: BranchRow[] = [
   { name: 'feature/task-chat-session', state: { zh: '隔离中', en: 'Isolated' }, tone: 'active' },
-  { name: 'patch/worker-runtime', state: { zh: '已合并', en: 'Merged' }, tone: 'merged' },
+  { name: 'patch/worker-runtime', state: { zh: '已验收', en: 'Accepted' }, tone: 'accepted' },
   { name: 'docs/release-notes', state: { zh: '隔离中', en: 'Isolated' }, tone: 'active' },
 ]
 
@@ -143,7 +143,7 @@ export function LandingGlobalStatus({ language }: { language: Language }) {
             <BranchIsolationPanel copy={copy} language={language} />
           </StatusPanel>
           <StatusPanel className="min-h-[27rem] p-6 sm:p-8">
-            <ApprovalPanel copy={copy} />
+            <ReviewPanel copy={copy} />
           </StatusPanel>
         </div>
       </div>
@@ -240,10 +240,10 @@ function BranchCard({ branch, language }: { branch: BranchRow; language: Languag
   )
 }
 
-function ApprovalPanel({ copy }: { copy: StatusCopy }) {
+function ReviewPanel({ copy }: { copy: StatusCopy }) {
   return (
     <div className="flex h-full flex-col">
-      <PanelHeader action={copy.pendingDiff} actionTone="warning" title={copy.humanApproval} />
+      <PanelHeader action={copy.pendingAcceptance} actionTone="warning" title={copy.reviewState} />
       <div className="mt-10 flex-1 border border-white/[0.06] bg-black/25 p-6 font-mono text-[11px] leading-7 text-zinc-600 sm:p-7">
         <p>{copy.diffHeader}</p>
         <div className="mt-5 space-y-1">
@@ -254,20 +254,20 @@ function ApprovalPanel({ copy }: { copy: StatusCopy }) {
             <span className="text-emerald-400">+</span> <span className="text-emerald-500">worker: cloud-vm</span>
           </p>
           <p>
-            <span className="text-rose-300">-</span> <span className="text-zinc-400">review_required: false</span>
+            <span className="text-rose-300">-</span> <span className="text-zinc-400">max_concurrent_tasks: 2</span>
           </p>
           <p>
-            <span className="text-emerald-400">+</span> <span className="text-emerald-500">review_required: true</span>
+            <span className="text-emerald-400">+</span> <span className="text-emerald-500">max_concurrent_tasks: 4</span>
           </p>
         </div>
         <p className="mt-7">{copy.diffReasoning}</p>
       </div>
       <div className="mt-7 grid gap-4 sm:grid-cols-2">
         <button className="rounded-lg bg-zinc-900/50 px-5 py-3.5 text-xs font-bold uppercase tracking-[0.06em] text-zinc-400 transition hover:bg-zinc-800/50 hover:text-zinc-200">
-          {copy.rejectChange}
+          {copy.sendBack}
         </button>
         <button className="rounded-lg bg-white px-5 py-3.5 text-xs font-bold uppercase tracking-[0.06em] text-black transition hover:bg-zinc-100">
-          {copy.approveCommit}
+          {copy.accept}
         </button>
       </div>
     </div>

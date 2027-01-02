@@ -22,7 +22,7 @@ export const marketingFaqItems = [
     question: 'Where do workers run?',
   },
   {
-    answer: 'Wemux keeps humans in charge. Agents can execute, retry, and report, but final confirmation, takeover, and approval stay with the team. It is an orchestration and delivery console, not an autonomy fantasy.',
+    answer: 'Wemux keeps humans in charge. Agents can execute, retry, and report, but people decide what happens next: accept work by moving the task to Done, send it back with feedback, retry a failed run, or cancel a queued remote run. It is an orchestration and delivery console, not an autonomy fantasy.',
     question: 'Does Wemux fully automate software delivery?',
   },
   {
