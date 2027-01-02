@@ -1,5 +1,5 @@
 // [INPUT]: Desktop packaging environment, main-owned control-plane config, local worker console ports, installed worker CLI/service state, and pairing config.
-// [OUTPUT]: Channel-filtered port candidates, TCP probe results, ensure decisions, main-bound first-run installer (official `/install/worker.sh` / `/install.ps1`, redirect-refusing, channel-checked, sanitized errors), local worker start/stop strategies, managed service ownership resolution, and a status snapshot with a reason.
+// [OUTPUT]: Channel-filtered port candidates, TCP probe results, ensure decisions, main-bound first-run installer (official `/install/worker.sh` / `/install.ps1`, redirect-refusing, channel-checked, sanitized errors) that forwards the packaged macOS sidecar env, local worker start/stop strategies that persist/repair the launchd sidecar path, managed service ownership resolution, and a status snapshot with a reason.
 // [POS]: Electron main-process bridge to the user-installed local worker; keeps desktop free of worker runtime implementation details, never lets renderer input choose the installer origin, and never treats a preview worker as the production install.
 // [PROTOCOL]: Update this header when responsibilities change, then check apps/desktop/AGENTS.md.
 import { spawn } from 'node:child_process'
@@ -583,6 +583,103 @@ export const parseMacosServicePlistEnv = (text) => {
   return env
 }
 
+export const HOST_NATIVE_BINARY_ENV = 'WEMUX_HOST_NATIVE_BINARY'
+
+const MACOS_PLIST_ENV_BLOCK = /(<key>\s*EnvironmentVariables\s*<\/key>\s*<dict>)([\s\S]*?)(\s*<\/dict>)/
+
+const escapePlistString = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&apos;')
+
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Persist one environment variable into a launchd plist's
+ * EnvironmentVariables dict while leaving every other key untouched.
+ * Returns null when the plist has no flat EnvironmentVariables dict.
+ */
+export const patchMacosServicePlistEnv = (text, updates = {}) => {
+  const source = String(text || '')
+  const match = source.match(MACOS_PLIST_ENV_BLOCK)
+  if (!match) {
+    return null
+  }
+  let body = match[2]
+  let changed = false
+  for (const [key, rawValue] of Object.entries(updates)) {
+    const value = typeof rawValue === 'string' ? rawValue.trim() : ''
+    if (!key || !value) {
+      continue
+    }
+    const entryPattern = new RegExp(`(<key>\\s*${escapeRegExp(key)}\\s*</key>\\s*)<string>[^<]*</string>`)
+    if (entryPattern.test(body)) {
+      const nextBody = body.replace(entryPattern, (_, prefix) => `${prefix}<string>${escapePlistString(value)}</string>`)
+      if (nextBody !== body) {
+        body = nextBody
+        changed = true
+      }
+      continue
+    }
+    const indent = '        '
+    const separator = body.endsWith('\n') || body === '' ? '' : '\n'
+    body = `${body}${separator}${indent}<key>${escapePlistString(key)}</key>\n${indent}<string>${escapePlistString(value)}</string>`
+    changed = true
+  }
+  if (!changed) {
+    return { text: source, changed: false }
+  }
+  const next = source.replace(MACOS_PLIST_ENV_BLOCK, (_, open, _body, close) => `${open}${body}${close}`)
+  return { text: next, changed: next !== source }
+}
+
+/**
+ * Keep the installed macOS worker's LaunchAgent pointed at the desktop app's
+ * packaged sidecar. launchd starts the worker from this plist, so an env var
+ * injected only into a spawned child (or only into the installer process)
+ * never reaches an already-installed worker.
+ */
+export const syncMacosServiceHostNativeEnv = ({
+  envPath,
+  binaryPath,
+  platform = process.platform,
+  exists = existsSync,
+  readText = (filePath) => readFileSync(filePath, 'utf8'),
+  writeText = (filePath, text) => writeFileSync(filePath, text, 'utf8'),
+} = {}) => {
+  if (platform !== 'darwin') {
+    return { changed: false }
+  }
+  const desired = typeof binaryPath === 'string' ? binaryPath.trim() : ''
+  if (!envPath || !desired || !exists(envPath)) {
+    return { changed: false }
+  }
+  let text
+  try {
+    text = readText(envPath)
+  } catch {
+    return { changed: false, error: 'plist_read_failed' }
+  }
+  if (parseMacosServicePlistEnv(text)[HOST_NATIVE_BINARY_ENV] === desired) {
+    return { changed: false }
+  }
+  const patched = patchMacosServicePlistEnv(text, { [HOST_NATIVE_BINARY_ENV]: desired })
+  if (!patched?.changed) {
+    return { changed: false, error: patched ? 'plist_env_unchanged' : 'plist_env_unavailable' }
+  }
+  if (parseMacosServicePlistEnv(patched.text)[HOST_NATIVE_BINARY_ENV] !== desired) {
+    return { changed: false, error: 'plist_env_verify_failed' }
+  }
+  try {
+    writeText(envPath, patched.text)
+  } catch {
+    return { changed: false, error: 'plist_write_failed' }
+  }
+  return { changed: true }
+}
+
 export const resolveDevWorkerLauncher = ({
   repoRoot = defaultRepoRoot,
   env = process.env,
@@ -878,6 +975,11 @@ export const installLocalWorker = async ({
   spawnImpl = spawn,
   tmpdir = os.tmpdir(),
   env = process.env,
+  // The official installer runs `<worker> service install`, which persists an
+  // allowlist of the installer environment into the launchd plist / Windows
+  // service manifest. Pass the packaged sidecar path here so installed
+  // workers keep it after launchd takes over.
+  workerEnv = {},
   timeoutMs = WORKER_INSTALL_TIMEOUT_MS,
   mkdtempImpl = mkdtempSync,
   writeFileImpl = writeFileSync,
@@ -981,7 +1083,7 @@ export const installLocalWorker = async ({
           scriptPath, '--pairing-code', code, '--server-url', baseUrl,
           ...(workerName ? ['--name', workerName] : []),
         ]
-    const result = await runCommandCaptured({ command, args, spawnImpl, env, timeoutMs })
+    const result = await runCommandCaptured({ command, args, spawnImpl, env: { ...env, ...workerEnv }, timeoutMs })
     if (!result.ok) {
       return {
         ok: false,
@@ -1474,8 +1576,25 @@ export const startLocalWorkerService = async ({
         continue
       }
       const target = `gui/${uid}/${install.label}`
+      const synced = syncMacosServiceHostNativeEnv({
+        envPath: install.envPath,
+        binaryPath: env[HOST_NATIVE_BINARY_ENV],
+        platform,
+      })
       const print = await runCommand({ command: 'launchctl', args: ['print', target], spawnImpl, env })
-      if (!print.ok) {
+      let needsBootstrap = !print.ok
+      if (synced.changed) {
+        if (print.ok) {
+          // launchd caches the job's EnvironmentVariables at bootstrap time.
+          const bootout = await runCommand({ command: 'launchctl', args: ['bootout', target], spawnImpl, env })
+          if (!bootout.ok) {
+            errors.push(`launchd bootout ${install.label}: ${bootout.error || `exit ${bootout.code}`}`)
+            continue
+          }
+        }
+        needsBootstrap = true
+      }
+      if (needsBootstrap) {
         // Tolerate "already bootstrapped": kickstart below still starts it.
         await runCommand({ command: 'launchctl', args: ['bootstrap', `gui/${uid}`, install.envPath], spawnImpl, env })
       }
@@ -1507,6 +1626,60 @@ export const startLocalWorkerService = async ({
   }
 }
 
+/**
+ * One-time upgrade convergence for an already-running launchd worker whose
+ * plist predates the sidecar env injection: persist the packaged sidecar path
+ * and reload the job so launchd hands it to the worker. No-op once synced.
+ */
+export const repairRunningMacosWorkerHostEnv = async ({
+  installation,
+  environment,
+  platform = process.platform,
+  env = process.env,
+  workerEnv = {},
+  spawnImpl = spawn,
+} = {}) => {
+  if (platform !== 'darwin') {
+    return { changed: false, restarted: false }
+  }
+  const desired = workerEnv?.[HOST_NATIVE_BINARY_ENV]?.trim()
+  if (!desired) {
+    return { changed: false, restarted: false }
+  }
+  const installs = Array.isArray(installation?.serviceInstalls) ? installation.serviceInstalls : []
+  const install = installs.find((candidate) => candidate.format === 'plist'
+    && candidate.label
+    && candidate.envPath
+    && (!environment || serviceInstallMatchesEnvironment(candidate, environment)))
+  if (!install) {
+    return { changed: false, restarted: false }
+  }
+  const synced = syncMacosServiceHostNativeEnv({ envPath: install.envPath, binaryPath: desired, platform })
+  if (!synced.changed) {
+    return { changed: false, restarted: false, ...(synced.error ? { error: synced.error } : {}) }
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 0
+  const target = `gui/${uid}/${install.label}`
+  const print = await runCommand({ command: 'launchctl', args: ['print', target], spawnImpl, env })
+  if (!print.ok) {
+    // Not loaded as a launchd job right now; the plist is ready for the next start.
+    return { changed: true, restarted: false }
+  }
+  const bootout = await runCommand({ command: 'launchctl', args: ['bootout', target], spawnImpl, env })
+  if (!bootout.ok) {
+    return { changed: true, restarted: false, error: `launchd bootout: ${bootout.error || `exit ${bootout.code}`}` }
+  }
+  const bootstrap = await runCommand({ command: 'launchctl', args: ['bootstrap', `gui/${uid}`, install.envPath], spawnImpl, env })
+  if (!bootstrap.ok) {
+    return { changed: true, restarted: false, error: `launchd bootstrap: ${bootstrap.error || `exit ${bootstrap.code}`}` }
+  }
+  const kickstart = await runCommand({ command: 'launchctl', args: ['kickstart', '-k', target], spawnImpl, env })
+  if (!kickstart.ok) {
+    return { changed: true, restarted: false, error: `launchd kickstart: ${kickstart.error || `exit ${kickstart.code}`}` }
+  }
+  return { changed: true, restarted: true }
+}
+
 const buildWorkerStatus = ({
   probe,
   installation,
@@ -1514,6 +1687,7 @@ const buildWorkerStatus = ({
   startedBy = null,
   startedPid = null,
   error = null,
+  hostEnvRepair = null,
 }) => ({
   running: Boolean(probe?.running),
   online: Boolean(probe?.running),
@@ -1530,6 +1704,7 @@ const buildWorkerStatus = ({
   startedBy,
   startedPid: Number.isInteger(startedPid) && startedPid > 0 ? startedPid : null,
   error,
+  ...(hostEnvRepair?.changed ? { hostEnvRepair } : {}),
   checkedAtMs: Date.now(),
 })
 
@@ -1549,6 +1724,7 @@ export const ensureLocalWorker = async ({
   sleepImpl = sleep,
   platform = process.platform,
   workerEnv = {},
+  spawnImpl = spawn,
 } = {}) => {
   const probeOnce = probe ?? (() => probeWorker({ candidates, host }))
   let installation
@@ -1571,7 +1747,22 @@ export const ensureLocalWorker = async ({
   }
 
   if (initial.running) {
-    return buildWorkerStatus({ probe: initial, installation, reason: 'already_running' })
+    let hostEnvRepair = null
+    if (platform === 'darwin' && workerEnv?.[HOST_NATIVE_BINARY_ENV]) {
+      try {
+        hostEnvRepair = await repairRunningMacosWorkerHostEnv({
+          installation,
+          environment,
+          platform,
+          env: { ...process.env, ...workerEnv },
+          workerEnv,
+          spawnImpl,
+        })
+      } catch {
+        hostEnvRepair = null
+      }
+    }
+    return buildWorkerStatus({ probe: initial, installation, reason: 'already_running', hostEnvRepair })
   }
 
   const plan = planLocalWorkerEnsure({
