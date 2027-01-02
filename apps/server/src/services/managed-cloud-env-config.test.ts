@@ -90,3 +90,33 @@ test('WEMUX_ ASCII Box env aliases take precedence over legacy VIBEMUX_ values',
     assert.equal(config.boxlitePool[0]?.url, 'http://box-a:8100')
   })
 })
+
+test('resolveManagedCloudConfigFromEnv keeps opensandbox from WEMUX and legacy VIBEMUX env', () => {
+  withEnv({ WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: 'opensandbox' }, () => {
+    assert.equal(resolveManagedCloudConfigFromEnv().runtimeProvider, 'opensandbox')
+  })
+  withEnv({ VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: 'opensandbox' }, () => {
+    assert.equal(resolveManagedCloudConfigFromEnv().runtimeProvider, 'opensandbox')
+  })
+  withEnv({
+    WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: 'docker-cli',
+    VIBEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: 'opensandbox',
+  }, () => {
+    // WEMUX_ 优先
+    assert.equal(resolveManagedCloudConfigFromEnv().runtimeProvider, 'docker-cli')
+  })
+})
+
+test('resolveManagedCloudConfigFromEnv preserves every legacy provider value', () => {
+  for (const provider of ['disabled', 'unsafe-local-process', 'docker-cli', 'boxlite-cli', 'ascii-box-cli', 'ascii-box-sdk', 'cloudflare-sandbox'] as const) {
+    withEnv({ WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: provider }, () => {
+      assert.equal(resolveManagedCloudConfigFromEnv().runtimeProvider, provider)
+    })
+  }
+})
+
+test('resolveManagedCloudConfigFromEnv falls back to disabled for unknown provider values', () => {
+  withEnv({ WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER: 'not-a-provider' }, () => {
+    assert.equal(resolveManagedCloudConfigFromEnv().runtimeProvider, 'disabled')
+  })
+})

@@ -293,9 +293,9 @@ export type ManagedCloudExecutorPayload = {
 
 // 兼容旧服务端/扩展响应：旧 provider/host 值仍被类型接受，由展示层归并为通用宿主标签。
 export type ManagedCloudRuntimeStatus = {
-  providerName: 'disabled' | 'unsafe-local-process' | 'docker-cli' | 'boxlite-cli' | 'ascii-box-cli' | 'ascii-box-sdk' | 'cloudflare-sandbox'
+  providerName: 'disabled' | 'unsafe-local-process' | 'docker-cli' | 'opensandbox' | 'boxlite-cli' | 'ascii-box-cli' | 'ascii-box-sdk' | 'cloudflare-sandbox'
   isolationMode: 'disabled' | 'host-process' | 'container'
-  hostMode: 'none' | 'control-plane-host' | 'remote-docker-host' | 'remote-boxlite-host' | 'remote-cloudflare-sandbox'
+  hostMode: 'none' | 'control-plane-host' | 'remote-docker-host' | 'remote-opensandbox-host' | 'remote-boxlite-host' | 'remote-cloudflare-sandbox'
   available: boolean
   poolSize: number
   target: string
@@ -307,7 +307,7 @@ export type ManagedCloudRuntimeTargetStatus = {
   displayName?: string
   enabled: boolean
   egressMode: 'default' | 'none'
-  hostMode: 'none' | 'control-plane-host' | 'remote-docker-host' | 'remote-boxlite-host' | 'remote-cloudflare-sandbox'
+  hostMode: 'none' | 'control-plane-host' | 'remote-docker-host' | 'remote-opensandbox-host' | 'remote-boxlite-host' | 'remote-cloudflare-sandbox'
   target: string
   image: string
   available: boolean

@@ -7,6 +7,9 @@ const resolveManagedCloudMachineName = (runtime: ManagedCloudRuntimeStatus | nul
   if (runtime?.isolationMode !== 'container') {
     return 'Hosted Cloud'
   }
+  if (runtime.providerName === 'opensandbox' || runtime.hostMode === 'remote-opensandbox-host') {
+    return 'Hosted Cloud · OpenSandbox'
+  }
   if (runtime.poolSize > 1) {
     return 'Hosted Cloud · Remote Container Pool'
   }
@@ -19,6 +22,27 @@ const resolveManagedCloudMachineName = (runtime: ManagedCloudRuntimeStatus | nul
   return providerLabel
     ? `Hosted Cloud · Remote ${providerLabel} Host`
     : 'Hosted Cloud · Remote Container Host'
+}
+
+export const resolveManagedCloudIsolationPlacementLabel = (
+  hostMode: string | null | undefined,
+  language: string,
+): string => {
+  const zh = language === 'zh'
+  if (hostMode === 'remote-opensandbox-host') {
+    return zh ? 'OpenSandbox 运行宿主' : 'OpenSandbox runtime host'
+  }
+  if (
+    hostMode === 'remote-docker-host'
+    || hostMode === 'remote-boxlite-host'
+    || hostMode === 'remote-cloudflare-sandbox'
+  ) {
+    return zh ? '远程运行宿主' : 'Remote runtime host'
+  }
+  if (hostMode === 'control-plane-host') {
+    return zh ? '控制面宿主机' : 'Control-plane host'
+  }
+  return '-'
 }
 
 export const createManagedCloudExecutorOption = (runtime: ManagedCloudRuntimeStatus | null): ExecutorRecord => {

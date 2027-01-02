@@ -30,7 +30,7 @@ const readBoolean = (key: string) => {
 
 const readRuntimeProvider = () => {
   const value = readString('WEMUX_MANAGED_CLOUD_RUNTIME_PROVIDER')
-  return value === 'disabled' || value === 'unsafe-local-process' || value === 'docker-cli' || value === 'boxlite-cli' || value === 'ascii-box-cli' || value === 'ascii-box-sdk' || value === 'cloudflare-sandbox'
+  return value === 'disabled' || value === 'unsafe-local-process' || value === 'docker-cli' || value === 'opensandbox' || value === 'boxlite-cli' || value === 'ascii-box-cli' || value === 'ascii-box-sdk' || value === 'cloudflare-sandbox'
     ? value
     : undefined
 }

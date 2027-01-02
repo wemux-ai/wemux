@@ -94,7 +94,7 @@ This repository is the self-hostable **community edition**: everything in the le
 | Admin console (users / feedback / ops) | ✅ | billing, credits, gateways, cloud-nodes, partners panels |
 | Native clients (Electron desktop + React Native Android/iOS) | ✅ | — |
 | Hosted model gateway (official model catalog) | — | ✅ |
-| Managed cloud nodes (hosted sandbox workers) | **self-hosted runtime included** (docker-cli / ascii-box; local OpenSandbox dev environment in [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)) | hosted pool |
+| Managed cloud nodes (hosted sandbox workers) | **self-hosted runtime included** (opensandbox / docker-cli / ascii-box; legacy boxlite / cloudflare-sandbox values remain compatible; local OpenSandbox dev environment in [docs/OPENSANDBOX-DEV.md](docs/OPENSANDBOX-DEV.md)) | hosted pool |
 | Subscription / usage billing, credits & payments | — | ✅ |
 | Partner (合作商) systems | — | ✅ |
 
