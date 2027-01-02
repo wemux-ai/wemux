@@ -1,16 +1,16 @@
 // [INPUT]: Desktop native bridge commands (app_behavior_get/set/cancel_wait, local_node_status/stop/start) and settings shell props.
-// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, cancel-wait/retry-resume action, and truthful local-node states (running / manually stopped / not installed / not running / start failed / stop unverified) with install + repair actions.
+// [OUTPUT]: "This Computer → App behavior" settings panel: exit protection mode, keep-local-node-on-exit toggle, cancel-wait/retry-resume action, and truthful local-node states; install/repair is routed to the single node-management lifecycle surface.
 // [POS]: Desktop-only settings surface; device-local preferences are persisted by the Electron main process and only trusted local main frames may change them.
 // [PROTOCOL]: Update this header when the settings contract changes, then check apps/desktop/AGENTS.md.
 
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Play, Square } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { ArrowRight, Loader2, Play, Square } from 'lucide-react'
 import { Button } from '../ui/button'
 import { NativeSelect } from '../ui/native-select'
 import { Switch } from '../ui/switch'
 import { useTranslation } from '../../lib/i18n/react'
 import { invokeNativeShell, isDesktopNativeClient } from '../../lib/native-client'
-import { ensureDesktopLocalNodeOnline } from '../../lib/desktop-local-node'
 import {
   describeLocalNodeStartFailure,
   describeLocalNodeStopFailure,
@@ -134,37 +134,16 @@ export function AppBehaviorPanel({
     }
   }
 
-  const startLocalNode = async ({ reinstall = false }: { reinstall?: boolean } = {}) => {
-    setBusyAction(reinstall ? 'reinstall' : 'start')
+  const startLocalNode = async () => {
+    setBusyAction('start')
     setNotice(null)
     try {
-      if (reinstall) {
-        // Repair a broken/outdated current-channel install: run the official
-        // installer with a fresh one-time pairing code (main binds the origin).
-        const installed = await ensureDesktopLocalNodeOnline({ forceInstall: true })
-        if (!installed.ok) {
-          setNotice(describeLocalNodeStartFailure({ reason: installed.error || 'install_failed', error: installed.error }, zh))
-        }
-        await refresh()
-        return
-      }
-      if (runtimeState === 'not_installed') {
-        // Not installed: the web-side bootstrap installs, pairs and starts the
-        // official worker, then verifies it is online.
-        const installed = await ensureDesktopLocalNodeOnline()
-        if (!installed.ok) {
-          setNotice(describeLocalNodeStartFailure({ reason: installed.error || 'not_installed', error: installed.error }, zh))
-        }
-        await refresh()
-        return
-      }
       const result = await invokeNativeShell<LocalNodeActionResult>('local_node_start')
       if (!result?.ok) {
         if (result?.reason === 'not_installed') {
-          const installed = await ensureDesktopLocalNodeOnline()
-          if (!installed.ok) {
-            setNotice(describeLocalNodeStartFailure({ reason: installed.error || 'not_installed', error: installed.error }, zh))
-          }
+          setNotice(zh
+            ? '本机节点尚未安装，请在节点管理查看自动安装状态并重试。'
+            : 'The local node is not installed yet; check the automatic install status and retry in Workstation Management.')
         } else {
           setNotice(describeLocalNodeStartFailure(result, zh))
         }
@@ -324,31 +303,41 @@ export function AppBehaviorPanel({
                 </div>
                 {view.showStartButton ? (
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => { void startLocalNode() }}
-                      disabled={startDisabled}
-                      data-testid="local-node-start"
-                      className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
-                    >
-                      {busyAction === 'start' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
-                      {view.startButtonLabel}
-                    </Button>
-                    {view.showReinstallButton ? (
+                    {view.notInstalled || view.startFailed ? (
+                      <Button
+                        asChild
+                        size="sm"
+                        data-testid="local-node-open-management"
+                        className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
+                      >
+                        <Link
+                          to="/execution"
+                          search={{
+                            createExecutor: undefined,
+                            editExecutorId: undefined,
+                            terminalExecutorId: undefined,
+                            nodeId: undefined,
+                            workspaceId: undefined,
+                            teamId: undefined,
+                          }}
+                        >
+                          {zh ? '前往节点管理处理' : 'Open Workstation Management'}
+                          <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                        </Link>
+                      </Button>
+                    ) : (
                       <Button
                         type="button"
                         size="sm"
-                        variant="outline"
-                        onClick={() => { void startLocalNode({ reinstall: true }) }}
+                        onClick={() => { void startLocalNode() }}
                         disabled={startDisabled}
-                        data-testid="local-node-reinstall"
-                        className="border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-900 hover:text-zinc-50"
+                        data-testid="local-node-start"
+                        className="bg-zinc-100 text-zinc-950 hover:bg-zinc-200"
                       >
-                        {busyAction === 'reinstall' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}
-                        {zh ? '重新安装本机节点' : 'Reinstall local node'}
+                        {busyAction === 'start' ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Play className="mr-1.5 h-3.5 w-3.5" />}
+                        {view.startButtonLabel}
                       </Button>
-                    ) : null}
+                    )}
                   </div>
                 ) : (
                   <Button

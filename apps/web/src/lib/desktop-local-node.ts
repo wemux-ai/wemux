@@ -15,6 +15,116 @@ import { workspaceQueryKeys } from './workspace-query-keys'
 
 export const DESKTOP_LOCAL_NODE_ONLINE_EVENT = 'wemux:desktop-local-node-online'
 
+export type DesktopLocalNodePhase = 'idle' | 'starting' | 'installing' | 'connecting' | 'online' | 'error'
+export type DesktopLocalNodeStage = 'start' | 'install' | 'connect'
+
+export type DesktopLocalNodeProgress = {
+  phase: DesktopLocalNodePhase
+  stage: DesktopLocalNodeStage
+  error?: string
+  retryable?: boolean
+  updatedAt: number
+}
+
+const INITIAL_DESKTOP_LOCAL_NODE_PROGRESS: DesktopLocalNodeProgress = {
+  phase: 'idle',
+  stage: 'start',
+  updatedAt: 0,
+}
+
+let desktopLocalNodeProgress: DesktopLocalNodeProgress = INITIAL_DESKTOP_LOCAL_NODE_PROGRESS
+const desktopLocalNodeProgressListeners = new Set<() => void>()
+
+export const getDesktopLocalNodeProgress = () => desktopLocalNodeProgress
+
+export const subscribeDesktopLocalNodeProgress = (listener: () => void) => {
+  desktopLocalNodeProgressListeners.add(listener)
+  return () => {
+    desktopLocalNodeProgressListeners.delete(listener)
+  }
+}
+
+export const updateDesktopLocalNodeProgress = (patch: Partial<DesktopLocalNodeProgress>) => {
+  desktopLocalNodeProgress = {
+    ...desktopLocalNodeProgress,
+    ...patch,
+    updatedAt: Date.now(),
+  }
+  for (const listener of desktopLocalNodeProgressListeners) {
+    listener()
+  }
+  return desktopLocalNodeProgress
+}
+
+export const resetDesktopLocalNodeProgressForTests = () => {
+  desktopLocalNodeProgress = INITIAL_DESKTOP_LOCAL_NODE_PROGRESS
+  for (const listener of desktopLocalNodeProgressListeners) {
+    listener()
+  }
+}
+
+export const isDesktopLocalNodeErrorRetryable = (error?: string | null) => {
+  if (!error) {
+    return true
+  }
+  return !['stopped_by_user', 'draining_exit_protection', 'stale_session', 'scope_mismatch'].includes(error)
+}
+
+export const describeDesktopLocalNodeProgress = (
+  progress: DesktopLocalNodeProgress,
+  language: 'zh' | 'en' = 'zh',
+) => {
+  const zh = language === 'zh'
+  switch (progress.phase) {
+    case 'idle':
+      return { label: '', detail: '', tone: 'neutral' as const, canRetry: false }
+    case 'starting':
+      return {
+        label: zh ? '正在启动中' : 'Starting local node',
+        detail: zh ? '正在启动这台电脑的本机节点进程…' : 'Starting the local node process on this computer…',
+        tone: 'progress' as const,
+        canRetry: false,
+      }
+    case 'installing':
+      return {
+        label: zh ? '正在安装' : 'Installing local node',
+        detail: zh ? '正在下载并安装官方本机节点，完成后会自动配对并启动…' : 'Downloading and installing the official local node, then pairing and starting it…',
+        tone: 'progress' as const,
+        canRetry: false,
+      }
+    case 'connecting':
+      return {
+        label: zh ? '正在连接' : 'Connecting local node',
+        detail: zh ? '本机节点已启动，正在配对并连接控制面…' : 'The local node is running; pairing and connecting to the control plane…',
+        tone: 'progress' as const,
+        canRetry: false,
+      }
+    case 'online':
+      return {
+        label: zh ? '本机节点在线' : 'Local node online',
+        detail: zh ? '这台电脑已作为执行节点在线。' : 'This computer is online as an executor node.',
+        tone: 'success' as const,
+        canRetry: false,
+      }
+    case 'error': {
+      const label = progress.stage === 'install'
+        ? (zh ? '安装失败' : 'Install failed')
+        : progress.stage === 'connect'
+          ? (zh ? '连接失败' : 'Connection failed')
+          : (zh ? '启动失败' : 'Start failed')
+      const detail = progress.error
+        ? (zh ? `原因：${progress.error}` : `Reason: ${progress.error}`)
+        : (zh ? '本机节点未能启动，请重试。' : 'The local node could not start. Please retry.')
+      return {
+        label,
+        detail,
+        tone: 'error' as const,
+        canRetry: progress.retryable !== false && isDesktopLocalNodeErrorRetryable(progress.error),
+      }
+    }
+  }
+}
+
 export type DesktopLocalWorkerStatus = {
   running?: boolean
   online?: boolean
@@ -140,15 +250,14 @@ export type EnsureDesktopLocalNodeResult = {
 const INSTALL_REPAIRABLE_REASONS = new Set(['not_installed', 'start_failed'])
 const INSTALL_BLOCKED_REASONS = new Set(['stopped_by_user', 'draining_exit_protection', 'stale_session', 'scope_mismatch'])
 
-export const ensureDesktopLocalNodeOnline = async (options: {
+type EnsureDesktopLocalNodeOptions = {
   waitAttempts?: number
   waitDelayMs?: number
   /** Force the installer path even when a (broken) install still exists, e.g. the "reinstall local node" repair action. */
   forceInstall?: boolean
-} = {}): Promise<EnsureDesktopLocalNodeResult> => {
-  if (!isDesktopNativeClient()) {
-    return { ok: false, skipped: true }
-  }
+}
+
+const runEnsureDesktopLocalNodeOnline = async (options: EnsureDesktopLocalNodeOptions): Promise<EnsureDesktopLocalNodeResult> => {
   let ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
   if (!ensured) {
     return { ok: false, error: 'local worker unavailable' }
@@ -167,6 +276,7 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     // install/repair the official worker with a one-time private code. The
     // main process binds the installer origin to its own configured control
     // plane; the renderer never supplies a URL.
+    updateDesktopLocalNodeProgress({ phase: 'installing', stage: 'install', error: undefined, retryable: undefined })
     const pairing = await api.createExecutorPairingCode({ visibility: 'private' })
     const installed = await invokeNativeShell<{ ok?: boolean; executorId?: string; error?: string }>('install_local_worker', {
       pairingCode: pairing.pairingCode.pairingCode,
@@ -174,6 +284,7 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     if (!installed?.ok) {
       return { ok: false, error: installed?.error || 'local worker install failed' }
     }
+    updateDesktopLocalNodeProgress({ phase: 'starting', stage: 'start' })
     installedExecutorId = typeof installed.executorId === 'string' ? installed.executorId.trim() : ''
     refreshLocalNodeCaches()
     ensured = await invokeNativeShell<DesktopLocalWorkerStatus>('ensure_local_worker')
@@ -204,6 +315,7 @@ export const ensureDesktopLocalNodeOnline = async (options: {
     return { ok: false, error: decision.reason }
   }
 
+  updateDesktopLocalNodeProgress({ phase: 'connecting', stage: 'connect' })
   let executorId = decision.action === 'pair' ? '' : decision.executorId
   let alreadyOnline = decision.action === 'online'
   if (installedExecutorId) {
@@ -262,3 +374,55 @@ export const ensureDesktopLocalNodeOnline = async (options: {
   }
   return { ok: true, executorId, online: true, boundBotId: boundBotId || undefined }
 }
+
+let ensureDesktopLocalNodeInFlight: Promise<EnsureDesktopLocalNodeResult> | null = null
+
+export const ensureDesktopLocalNodeOnline = (
+  options: EnsureDesktopLocalNodeOptions = {},
+): Promise<EnsureDesktopLocalNodeResult> => {
+  if (!isDesktopNativeClient()) {
+    return Promise.resolve({ ok: false, skipped: true })
+  }
+  if (ensureDesktopLocalNodeInFlight) {
+    return ensureDesktopLocalNodeInFlight
+  }
+
+  updateDesktopLocalNodeProgress({
+    phase: 'starting',
+    stage: 'start',
+    error: undefined,
+    retryable: undefined,
+  })
+
+  ensureDesktopLocalNodeInFlight = runEnsureDesktopLocalNodeOnline(options)
+    .then((result) => {
+      if (result.ok) {
+        updateDesktopLocalNodeProgress({ phase: 'online', stage: 'connect', error: undefined, retryable: undefined })
+      } else if (result.skipped) {
+        updateDesktopLocalNodeProgress({ phase: 'idle', error: undefined, retryable: undefined })
+      } else {
+        const error = result.error || 'local_node_unavailable'
+        updateDesktopLocalNodeProgress({
+          phase: 'error',
+          error,
+          retryable: result.retryable ?? isDesktopLocalNodeErrorRetryable(error),
+        })
+      }
+      return result
+    })
+    .catch((error) => {
+      const message = error instanceof Error ? error.message : 'local node bootstrap failed'
+      updateDesktopLocalNodeProgress({ phase: 'error', error: message, retryable: true })
+      throw error
+    })
+    .finally(() => {
+      ensureDesktopLocalNodeInFlight = null
+    })
+
+  return ensureDesktopLocalNodeInFlight
+}
+
+/** Single retry entrypoint shared by the status card, settings and auto-enroll. */
+export const retryDesktopLocalNodeOnline = (options: EnsureDesktopLocalNodeOptions = {}) => (
+  ensureDesktopLocalNodeOnline(options)
+)

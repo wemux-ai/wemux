@@ -53,6 +53,7 @@ import { isManagedCloudAutoExecutorId } from '@shared/managed-cloud'
 import { isAgentEffectivelyOnline } from "../lib/managed-cloud-executor"
 import { AGENT_SIDEBAR_REFRESH_EVENT, consumeSelectedAgentId, setSelectedAgentId } from "../lib/agent-sidebar-store"
 import { useTranslation } from "../lib/i18n/react"
+import { SidebarDesktopLocalNodeStatus } from "./layout/desktop-local-node-status"
 import { useExperimentalSettings } from '../lib/use-experimental-settings'
 import { getAgentAvatarAccent } from "../lib/agent-avatar"
 import { isExecutorUpdateAvailable } from "../lib/node-version"
@@ -1787,6 +1788,7 @@ export function AppSidebar() {
                     meta={systemItems[0]?.meta}
                     reserveMetaSpace
                   />
+                  <SidebarDesktopLocalNodeStatus />
                   <SidebarPanelLink
                     currentPath={currentPath}
                     icon={BarChart3}

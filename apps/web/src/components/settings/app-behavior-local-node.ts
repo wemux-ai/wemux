@@ -166,12 +166,12 @@ export const resolveLocalNodeView = (input: LocalNodeViewInput): LocalNodeView =
 
   const reasonText = notInstalled
     ? (zh
-      ? '这台电脑还没有安装当前通道的本机节点。点击“安装并启动本机节点”会自动下载官方安装包，完成安装、配对并启动上线。'
-      : 'This computer does not have the current-channel local node installed yet. “Install and start local node” downloads the official installer, then installs, pairs and starts it.')
+      ? '这台电脑还没有安装当前通道的本机节点。打开桌面端会自动安装并启动（无需单独点击“安装并启动本机节点”）；也可以前往节点管理查看实时状态并重试。'
+      : 'This computer does not have the current-channel local node installed yet. Opening the desktop app installs and starts it automatically (no separate “Install and start local node” step is needed); check live status and retry in Workstation Management.')
     : startFailed
       ? (zh
-        ? `本机节点启动失败${nodeError ? `：${nodeError}` : ''}。点击“重试启动”；如果仍然失败，请点击“重新安装本机节点”修复当前通道的安装。`
-        : `The local node failed to start${nodeError ? `: ${nodeError}` : ''}. Retry the start; if it still fails, use “Reinstall local node” to repair the current-channel install.`)
+        ? `本机节点启动失败${nodeError ? `：${nodeError}` : ''}。请前往节点管理重试启动；如果仍然失败，可在那里重新安装本机节点修复当前通道的安装。`
+        : `The local node failed to start${nodeError ? `: ${nodeError}` : ''}. Retry in Workstation Management; if it still fails, reinstall the local node there to repair the current-channel install.`)
       : notRunning
         ? (zh
           ? '本机节点当前未运行。点击“启动本机节点”启动并连接控制面。'

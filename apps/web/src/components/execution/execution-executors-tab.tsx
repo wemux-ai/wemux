@@ -29,6 +29,7 @@ import { Textarea } from '../ui/textarea'
 import { resolveApiUrl, type CollaborationWorkspace, type ManagedCloudUsageResponse } from '../../lib/api'
 import { formatExecutorLatency, resolveExecutorLatencyTone } from '../../lib/executor-latency'
 import { useTranslation } from '../../lib/i18n/react'
+import { isDesktopNativeClient } from '../../lib/native-client'
 import { CURRENT_APP_VERSION, isExecutorUpdateAvailable } from '../../lib/node-version'
 import type { WorkerLocalInstallTarget, WorkerRunMode } from '../../lib/worker-connect-command'
 import {
@@ -1232,6 +1233,11 @@ export function ExecutorsTab({
           <DialogHeader className="shrink-0">
             <DialogTitle>{tr(language, '新增节点', 'Add Executor')}</DialogTitle>
             <DialogDescription className="text-zinc-500">{tr(language, '选择节点类型，生成命令后在目标机器运行。', 'Choose the node type, then run the generated command on the target machine.')}</DialogDescription>
+            {isDesktopNativeClient() ? (
+              <p className="mt-2 rounded-md border border-sky-500/20 bg-sky-500/5 px-3 py-2 text-xs leading-5 text-sky-200/90">
+                {tr(language, '这台电脑的本机节点会自动安装、配对并启动（状态见节点管理顶部与侧边栏）；此入口仅用于连接其他电脑。', 'The local node on this computer installs, pairs, and starts automatically (see status at the top of Workstation Management and in the sidebar); use this entry only to connect other computers.')}
+              </p>
+            ) : null}
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4 sm:px-6">
             <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-4 text-sm text-zinc-400">

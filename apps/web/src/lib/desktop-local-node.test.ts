@@ -4,7 +4,11 @@ import { writeCustomAgentConfig } from '@shared/custom-agent'
 import type { AgentRecord, ExecutorRecord } from '@shared/types'
 import {
   buildPrimaryBotDefaultExecutorPayload,
+  describeDesktopLocalNodeProgress,
   ensureDesktopLocalNodeOnline,
+  getDesktopLocalNodeProgress,
+  isDesktopLocalNodeErrorRetryable,
+  resetDesktopLocalNodeProgressForTests,
   resolveDesktopLocalNodePairingDecision,
   shouldBindPrimaryBotDefaultExecutor,
 } from './desktop-local-node'
@@ -629,4 +633,98 @@ test('ensureDesktopLocalNodeOnline forceInstall repairs a broken install but nev
     assert.deepEqual(stoppedInvoked, ['ensure_local_worker'])
     assert.deepEqual(events, [])
   })
+})
+
+test('desktop local node progress exposes installing, starting, and connecting phases in order', async () => {
+  resetDesktopLocalNodeProgressForTests()
+  const observed: string[] = []
+  let ensureCalls = 0
+  try {
+    await withMockDesktop({
+      nativeInvoke: async (command) => {
+        observed.push(`${command}:${getDesktopLocalNodeProgress().phase}`)
+        if (command === 'ensure_local_worker') {
+          ensureCalls += 1
+          if (ensureCalls === 1) return { running: false, paired: false, reason: 'not_installed', port: null }
+          return { running: true, paired: true, executorId: 'exec-local-new', port: 48100, reason: 'started' }
+        }
+        if (command === 'install_local_worker') {
+          return { ok: true, executorId: 'exec-local-new' }
+        }
+        return null
+      },
+      fetchImpl: async (input, init) => {
+        const url = String(input)
+        if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+          return jsonResponse({ pairingCode: { pairingCode: 'ABCD1234' } })
+        }
+        if (url.endsWith('/api/control-plane/executors')) {
+          return jsonResponse({ executors: [executor({ executorId: 'exec-local-new', status: 'online' })] })
+        }
+        if (url.endsWith('/api/agents')) {
+          return jsonResponse({ agents: [], primaryAgentId: null })
+        }
+        return jsonResponse({ message: 'unexpected' }, 500)
+      },
+    }, async () => {
+      const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0 })
+      assert.equal(result.ok, true)
+      assert.equal(getDesktopLocalNodeProgress().phase, 'online')
+    })
+    assert.equal(observed[0], 'ensure_local_worker:starting')
+    assert.equal(observed.includes('install_local_worker:installing'), true)
+    assert.equal(observed.filter((entry) => entry === 'ensure_local_worker:starting').length >= 2, true)
+  } finally {
+    resetDesktopLocalNodeProgressForTests()
+  }
+})
+
+test('desktop local node progress reports connecting while pairing and retryable start failures', async () => {
+  resetDesktopLocalNodeProgressForTests()
+  const observed: string[] = []
+  try {
+    await withMockDesktop({
+      nativeInvoke: async (command) => {
+        observed.push(`${command}:${getDesktopLocalNodeProgress().phase}`)
+        if (command === 'ensure_local_worker') {
+          return { running: true, paired: false, port: 48100, reason: 'pairing_required' }
+        }
+        if (command === 'pair_local_worker') {
+          return { ok: true, executorId: 'exec-local' }
+        }
+        return null
+      },
+      fetchImpl: async (input, init) => {
+        const url = String(input)
+        if (url.endsWith('/api/control-plane/executors/pairing-codes') && init?.method === 'POST') {
+          return jsonResponse({ pairingCode: { pairingCode: 'ABCD1234' } })
+        }
+        if (url.endsWith('/api/control-plane/executors')) {
+          return jsonResponse({ executors: [executor({ status: 'online' })] })
+        }
+        if (url.endsWith('/api/agents')) {
+          return jsonResponse({ agents: [], primaryAgentId: null })
+        }
+        return jsonResponse({ message: 'unexpected' }, 500)
+      },
+    }, async () => {
+      const result = await ensureDesktopLocalNodeOnline({ waitAttempts: 1, waitDelayMs: 0 })
+      assert.equal(result.ok, true)
+    })
+    assert.equal(observed.includes('pair_local_worker:connecting'), true)
+    assert.equal(getDesktopLocalNodeProgress().phase, 'online')
+
+    const zh = describeDesktopLocalNodeProgress({ phase: 'installing', stage: 'install', updatedAt: 1 }, 'zh')
+    assert.equal(zh.label, '正在安装')
+    assert.equal(describeDesktopLocalNodeProgress({ phase: 'starting', stage: 'start', updatedAt: 1 }, 'zh').label, '正在启动中')
+    assert.equal(describeDesktopLocalNodeProgress({ phase: 'connecting', stage: 'connect', updatedAt: 1 }, 'zh').label, '正在连接')
+    const failed = describeDesktopLocalNodeProgress({ phase: 'error', stage: 'install', error: 'install failed', retryable: true, updatedAt: 1 }, 'zh')
+    assert.equal(failed.label, '安装失败')
+    assert.equal(failed.canRetry, true)
+    assert.equal(describeDesktopLocalNodeProgress({ phase: 'error', stage: 'start', error: 'stopped_by_user', updatedAt: 1 }, 'zh').canRetry, false)
+    assert.equal(isDesktopLocalNodeErrorRetryable('stopped_by_user'), false)
+    assert.equal(isDesktopLocalNodeErrorRetryable('start_failed'), true)
+  } finally {
+    resetDesktopLocalNodeProgressForTests()
+  }
 })
