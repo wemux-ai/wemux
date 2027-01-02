@@ -1012,13 +1012,13 @@
     "collection": "blog",
     "slug": "human-in-the-loop-ai-agent-review",
     "path": "/blog/human-in-the-loop-ai-agent-review",
-    "title": "Human-in-the-Loop AI Agent Review: Approval Before Merge",
+    "title": "Human-in-the-Loop AI Agent Review: Four Actions, Merge in Git",
     "description": "How human-in-the-loop review works for AI coding agents: isolated worktrees, logs and branches as evidence, four review decisions, and self-hosted ownership.",
     "imageAlt": "wemux workspaces poster showing AI agents working in isolated Git worktrees on real device nodes.",
     "imagePath": "/marketing/articles/wemux-workspaces-poster.webp",
     "eyebrow": "Guide",
     "featured": false,
-    "heroTitle": "Human-in-the-Loop AI Agent Review: How Approval Before Merge Works",
+    "heroTitle": "Human-in-the-Loop AI Agent Review: Accept in Done, Send Back, Retry, Cancel",
     "heroDescription": "Human-in-the-loop review for AI agents: isolated worktrees, logs and branches as evidence, four review decisions, and merging in your Git provider.",
     "order": 12,
     "status": "published",
@@ -1035,7 +1035,7 @@
       "/blog/manage-multiple-ai-coding-agents-and-human-tasks"
     ],
     "author": "wemux Editorial Team",
-    "pointOfView": "Agents can execute autonomously; a person still owns the merge decision, backed by inspectable evidence and clear data boundaries.",
+    "pointOfView": "Agents can execute autonomously; a person still owns acceptance, backed by inspectable evidence and clear data boundaries, while merging stays in your Git provider.",
     "keyClaim": "Human-in-the-loop review keeps a person accountable for AI agent work through isolated worktrees, inspectable logs/branches/artifacts, four explicit review decisions, and a self-hostable control plane."
   },
   {
