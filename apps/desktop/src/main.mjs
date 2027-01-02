@@ -1394,6 +1394,13 @@ const stopLocalNodeFromIpc = async () => {
   }
 }
 
+const resolveDesktopHostNativeWorkerEnv = () => buildHostNativeWorkerEnv({
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  desktopRoot,
+  platform: process.platform,
+})
+
 const startLocalNodeFromIpc = async () => {
   const epoch = appBehaviorController.getSnapshot().epoch
   appBehaviorController.startLocalNode()
@@ -1402,12 +1409,7 @@ const startLocalNodeFromIpc = async () => {
   }
   const environment = resolveWorkerProbeEnvironment()
   const candidates = getWorkerProbeCandidates()
-  const workerEnv = buildHostNativeWorkerEnv({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    desktopRoot,
-    platform: process.platform,
-  })
+  const workerEnv = resolveDesktopHostNativeWorkerEnv()
   let outcome
   try {
     outcome = await startLocalNodeWithVerification({
@@ -1520,12 +1522,7 @@ const ensureLocalWorkerInBackground = () => {
   localWorkerEnsurePromise = ensureLocalWorker({
     environment: resolveWorkerProbeEnvironment(),
     candidates: getWorkerProbeCandidates(),
-    workerEnv: buildHostNativeWorkerEnv({
-      isPackaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      desktopRoot,
-      platform: process.platform,
-    }),
+    workerEnv: resolveDesktopHostNativeWorkerEnv(),
   })
     .then((status) => {
       if (status?.startedBy === 'dev' && Number.isInteger(status.startedPid) && status.startedPid > 0) {
@@ -1662,6 +1659,7 @@ const installLocalWorkerFromIpc = async (args = {}) => {
     name: os.hostname(),
     environment: resolveWorkerProbeEnvironment(),
     expectedChannel: resolveDesktopInstallerChannel(resolveWorkerProbeEnvironment()),
+    workerEnv: resolveDesktopHostNativeWorkerEnv(),
   })
   if (!installed.ok) {
     return {
