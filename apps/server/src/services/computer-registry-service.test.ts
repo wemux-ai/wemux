@@ -259,13 +259,14 @@ test('enrollment code exchange is single-use, rejects expired codes, and rate-li
   assert.equal(recovered.ok, true)
 })
 
-test('enrollment reuses executor identity per owner+machineId and keeps Computer private', async () => {
+test('enrollment reuses executor identity per owner+machineId and is approved by default', async () => {
   const { service, executors, state } = createServiceHarness()
   const first = await enrollComputer(service, 'user-a', 'machine-1')
-  assert.equal(first.computer.approvalStatus, 'pending_approval')
+  assert.equal(first.computer.approvalStatus, 'approved')
   assert.equal(first.computer.ownerUserId, 'user-a')
-  assert.equal(first.approvalCode, 'ABCD2345')
-  assert.equal(first.approvalCodeExpiresAt, '2026-12-18T00:10:00.000Z')
+  assert.equal(first.computer.controllable, false)
+  assert.equal(first.approvalCode, '')
+  assert.equal(first.approvalCodeExpiresAt, '')
 
   const provisionParams = executors.provisionCalls[0]
   assert.equal(provisionParams.visibility, 'private')
@@ -275,8 +276,12 @@ test('enrollment reuses executor identity per owner+machineId and keeps Computer
   const second = await enrollComputer(service, 'user-a', 'machine-1')
   assert.equal(second.executorId, first.executorId)
   assert.equal(second.computer.id, first.computer.id)
+  assert.equal(second.computer.approvalStatus, 'approved')
   const record = await state.computers.get(first.executorId)!
-  assert.equal(record.approvalStatus, 'pending_approval')
+  assert.equal(record.approvalStatus, 'approved')
+  assert.equal(record.approvedByUserId, 'user-a')
+  assert.equal(record.approvalCodeHash, undefined)
+  assert.deepEqual(record.accessPolicy, { allowRemoteDesktop: true, allowAgentControl: false })
 
   const otherOwner = await enrollComputer(service, 'user-b', 'machine-1')
   assert.notEqual(otherOwner.executorId, first.executorId)
@@ -285,92 +290,72 @@ test('enrollment reuses executor identity per owner+machineId and keeps Computer
 
   const audits = await state.audits
   assert.equal(audits.filter((event) => event.eventType === 'computer.enrolled').length, 3)
+  assert.equal(audits.filter((event) => event.eventType === 'computer.approved').length, 3)
 })
 
-test('approval code rotation, throttling, owner approval, and sensitive-entry denial', async () => {
-  const { service, executors, state } = createServiceHarness({
-    generateApprovalCode: (() => {
-      let codeIndex = 0
-      const codes = ['ABCD2345', 'WXYZ6789']
-      return () => codes[codeIndex++ % codes.length]
-    })(),
+test('registration deduplicates legacy duplicate computer records for the same machineId', async () => {
+  const { service, executors, store, state } = createServiceHarness()
+  const first = await enrollComputer(service, 'user-a', 'machine-dup')
+  const existing = state.computers.get(first.executorId)!
+  executors.executors.set('stale-dup', createExecutor({
+    executorId: 'stale-dup',
+    ownerUserId: 'user-a',
+    machineId: 'machine-dup',
+    name: 'xdeMacBook-Pro.local',
+  }))
+  await store.createOrUpdateComputer({
+    ...existing,
+    id: 'stale-dup',
+    name: 'xdeMacBook-Pro.local',
+    createdAt: '2026-12-17T00:00:00.000Z',
+    updatedAt: '2026-12-17T00:00:00.000Z',
   })
+
+  const second = await enrollComputer(service, 'user-a', 'machine-dup')
+  assert.equal(second.executorId, first.executorId)
+  assert.equal(state.computers.has('stale-dup'), false)
+  assert.equal(executors.executors.has('stale-dup'), false)
+
+  const list = await service.listComputers('user-a')
+  assert.equal(list.ok, true)
+  if (list.ok) {
+    assert.equal(list.value.length, 1)
+    assert.equal(list.value[0]?.id, first.executorId)
+  }
+  assert.equal(state.audits.some((event) => event.eventType === 'computer.auto_approved'), false)
+})
+
+test('default-approved computers authorize desktop directly and legacy pending records self-heal', async () => {
+  const { service, executors, state } = createServiceHarness()
   const enrolled = await enrollComputer(service, 'user-a')
   const computerId = enrolled.executorId
   executors.setStatus(computerId, 'online')
 
-  const pendingDesktop = await service.authorizeDesktopSession('user-a', computerId)
-  assert.equal(pendingDesktop.ok, false)
-  if (!pendingDesktop.ok) {
-    assert.equal(pendingDesktop.status, 403)
-    assert.equal(pendingDesktop.code, 'computer_not_approved')
-  }
+  assert.equal(enrolled.computer.approvalStatus, 'approved')
+  const onlineDetail = await service.getComputer('user-a', computerId)
+  assert.equal(onlineDetail.ok && onlineDetail.value.controllable, true)
 
-  const rotated = await service.rotateApprovalCode(computerId)
-  if (!rotated.ok) {
-    throw new Error(rotated.message)
-  }
-  assert.equal(rotated.value.approvalCode, 'WXYZ6789')
-  assert.equal(rotated.value.expiresAt, '2026-12-18T00:10:00.000Z')
-
-  const oldCode = await service.approveComputer('user-a', computerId, { approvalCode: 'ABCD2345' })
-  assert.equal(oldCode.ok, false)
-  if (!oldCode.ok) {
-    assert.equal(oldCode.status, 400)
-    assert.equal(oldCode.code, 'approval_code_invalid')
-  }
-  assert.equal((await state.computers.get(computerId))?.approvalAttempts, 1)
-
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const wrong = await service.approveComputer('user-a', computerId, { approvalCode: 'BBBBBBBB' })
-    assert.equal(wrong.ok, false)
-    if (!wrong.ok) {
-      assert.equal(wrong.status, 400)
-    }
-  }
-  const fifth = await service.approveComputer('user-a', computerId, { approvalCode: 'BBBBBBBB' })
-  assert.equal(fifth.ok, false)
-  if (!fifth.ok) {
-    assert.equal(fifth.status, 429)
-    assert.equal(fifth.code, 'approval_rate_limited')
-  }
-
-  const otherUser = await service.approveComputer('user-b', computerId, { approvalCode: 'WXYZ6789' })
-  assert.equal(otherUser.ok, false)
-  if (!otherUser.ok) {
-    assert.equal(otherUser.status, 404)
-  }
-
-  advanceClock(11 * 60_000)
-  const locked = await service.approveComputer('user-a', computerId, { approvalCode: 'WXYZ6789' })
-  assert.equal(locked.ok, false)
-  assert.equal(locked.ok ? '' : locked.status, 400)
-
-  const reissued = await service.rotateApprovalCode(computerId)
-  if (!reissued.ok) {
-    throw new Error(reissued.message)
-  }
-  assert.equal(reissued.value.approvalCode, 'ABCD2345')
-
-  const approved = await service.approveComputer('user-a', computerId, {
-    approvalCode: 'abcd-2345',
-  }, { ip: '10.0.0.8', userAgent: 'MacBook' })
-  if (!approved.ok) {
-    throw new Error(approved.message)
-  }
-  assert.equal(approved.value.approvalStatus, 'approved')
-  assert.deepEqual(approved.value.accessPolicy, { allowRemoteDesktop: true, allowAgentControl: false })
-  assert.equal(approved.value.controllable, true)
-
-  const approvalMessage = executors.sent.find((entry) => entry.message.type === 'computer.approval.updated')
-  assert.equal(approvalMessage?.message.type, 'computer.approval.updated')
-  if (approvalMessage?.message.type === 'computer.approval.updated') {
-    assert.equal(approvalMessage.message.approvalStatus, 'approved')
-    assert.deepEqual(approvalMessage.message.accessPolicy, { allowRemoteDesktop: true, allowAgentControl: false })
+  const rotate = await service.rotateApprovalCode(computerId)
+  assert.equal(rotate.ok, false)
+  if (!rotate.ok) {
+    assert.equal(rotate.status, 409)
+    assert.equal(rotate.code, 'computer_not_pending_approval')
   }
 
   const authorized = await service.authorizeDesktopSession('user-a', computerId)
   assert.equal(authorized.ok, true)
+
+  const idempotent = await service.approveComputer('user-a', computerId, {})
+  assert.equal(idempotent.ok, true)
+  if (idempotent.ok) {
+    assert.equal(idempotent.value.approvalStatus, 'approved')
+  }
+
+  const otherUser = await service.approveComputer('user-b', computerId, {})
+  assert.equal(otherUser.ok, false)
+  if (!otherUser.ok) {
+    assert.equal(otherUser.status, 404)
+  }
 
   const detail = await service.getComputer('user-a', computerId)
   assert.equal(detail.ok, true)
@@ -385,32 +370,47 @@ test('approval code rotation, throttling, owner approval, and sensitive-entry de
   if (audits.ok) {
     const events = audits.value.items.map((item) => item.eventType)
     assert.ok(events.includes('computer.enrolled'))
-    assert.ok(events.includes('computer.approval_code.rotated'))
     assert.ok(events.includes('computer.approved'))
     const approvedEvent = audits.value.items.find((item) => item.eventType === 'computer.approved')
     assert.equal(approvedEvent?.actorId, 'user-a')
-    assert.equal(approvedEvent?.ip, '10.0.0.8')
-    assert.equal(approvedEvent?.userAgent, 'MacBook')
-    assert.equal(JSON.stringify(approvedEvent).includes('ABCD2345'), false)
+    assert.equal(approvedEvent?.metadata?.autoApproved, true)
+    assert.equal(JSON.stringify(audits.value.items).includes('approvalCode'), false)
   }
+
+  // Historical pending_approval records are auto-approved on access.
+  const legacy = await enrollComputer(service, 'user-a', 'machine-legacy')
+  const record = state.computers.get(legacy.executorId)!
+  record.approvalStatus = 'pending_approval'
+  record.approvedAt = undefined
+  record.approvedByUserId = undefined
+  record.accessPolicy = { allowRemoteDesktop: false, allowAgentControl: false }
+  executors.setStatus(legacy.executorId, 'online')
+
+  const legacyAuthorized = await service.authorizeDesktopSession('user-a', legacy.executorId)
+  assert.equal(legacyAuthorized.ok, true)
+  if (legacyAuthorized.ok) {
+    assert.equal(legacyAuthorized.value.computer.approvalStatus, 'approved')
+    assert.equal(legacyAuthorized.value.computer.accessPolicy.allowRemoteDesktop, true)
+  }
+  assert.equal(state.audits.some((event) => event.eventType === 'computer.auto_approved'), true)
+  assert.equal(executors.sent.some((entry) => entry.message.type === 'computer.approval.updated' && entry.message.approvalStatus === 'approved'), true)
 })
 
 test('rejected and revoked computers deny sensitive entries and clean up executor/session/lease state', async () => {
   const { service, executors, store, state } = createServiceHarness()
   const rejectedEnroll = await enrollComputer(service, 'user-a', 'machine-reject')
-  const rejected = await service.rejectComputer('user-a', rejectedEnroll.executorId, { reason: 'lost device' })
-  if (!rejected.ok) {
-    throw new Error(rejected.message)
+  state.computers.get(rejectedEnroll.executorId)!.approvalStatus = 'rejected'
+  executors.deleteExecutor(rejectedEnroll.executorId)
+  const rejectedAccess = await service.authorizeDesktopSession('user-a', rejectedEnroll.executorId)
+  assert.equal(rejectedAccess.ok, false)
+  if (!rejectedAccess.ok) {
+    assert.equal(rejectedAccess.code, 'computer_not_approved')
   }
-  assert.equal(rejected.value.approvalStatus, 'rejected')
-  assert.equal(executors.executors.has(rejectedEnroll.executorId), false)
-  assert.equal(executors.sent.some((entry) => entry.message.type === 'executor.unpair'), true)
 
   const revokedEnroll = await enrollComputer(service, 'user-a', 'machine-revoke')
   const computerId = revokedEnroll.executorId
   executors.setStatus(computerId, 'online')
-  const approved = await service.approveComputer('user-a', computerId, { approvalCode: 'ABCD2345' })
-  assert.equal(approved.ok, true)
+  assert.equal(revokedEnroll.computer.approvalStatus, 'approved')
 
   await store.createDesktopSession({
     id: 'session-1',
@@ -486,7 +486,7 @@ test('updateComputer renames, toggles remote desktop, closes active sessions, an
   const enrolled = await enrollComputer(service, 'user-a')
   const computerId = enrolled.executorId
   executors.setStatus(computerId, 'online')
-  assert.equal((await service.approveComputer('user-a', computerId, { approvalCode: 'ABCD2345' })).ok, true)
+  assert.equal(enrolled.computer.approvalStatus, 'approved')
 
   await store.createDesktopSession({
     id: 'session-policy',
@@ -555,7 +555,7 @@ test('host capability heartbeat mirrors platform and capabilities with throttled
     hostCapabilities: sampleHostCapabilities(),
     at: clockValue,
   })
-  assert.equal(state.audits.length, 1)
+  assert.equal(state.audits.length, 2)
 
   await service.recordExecutorHeartbeat({
     executorId: computerId,
@@ -608,19 +608,11 @@ test('host capability heartbeat mirrors platform and capabilities with throttled
   assert.equal(executors.executors.has(computerId), false)
 })
 
-test('pending and offline approved computers deny session authorization with explicit codes', async () => {
+test('default-approved computers connect when online and deny when offline', async () => {
   const { service, executors } = createServiceHarness()
   const enrolled = await enrollComputer(service, 'user-a')
-  const pending = await service.authorizeDesktopSession('user-a', enrolled.executorId)
-  assert.equal(pending.ok, false)
-  if (!pending.ok) {
-    assert.equal(pending.code, 'computer_not_approved')
-  }
 
-  executors.setStatus(enrolled.executorId, 'online')
-  assert.equal((await service.approveComputer('user-a', enrolled.executorId, { approvalCode: 'ABCD2345' })).ok, true)
   executors.setStatus(enrolled.executorId, 'offline')
-
   const offline = await service.authorizeDesktopSession('user-a', enrolled.executorId)
   assert.equal(offline.ok, false)
   if (!offline.ok) {

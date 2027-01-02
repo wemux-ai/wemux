@@ -182,6 +182,11 @@ const normalizePermissionState = (value) => (
   typeof value === 'string' && HOST_PERMISSION_VALUES.has(value) ? value : 'unknown'
 )
 
+/** Legacy pending_approval is shown as directly approved; the approval-code gate is gone. */
+export const normalizeHostApprovalStatus = (value) => (
+  value === 'pending_approval' ? 'approved' : value
+)
+
 export const parseHostTrayState = (status) => {
   if (!status || typeof status !== 'object' || Array.isArray(status)) {
     return {
@@ -210,7 +215,7 @@ export const parseHostTrayState = (status) => {
     ? status.permissions
     : {}
   const approvalStatus = typeof status.approvalStatus === 'string' && HOST_APPROVAL_STATUSES.has(status.approvalStatus)
-    ? status.approvalStatus
+    ? normalizeHostApprovalStatus(status.approvalStatus)
     : undefined
   return {
     available: true,
@@ -223,8 +228,8 @@ export const parseHostTrayState = (status) => {
     approvalStatus,
     computerId: sanitizeOptionalString(status.computerId, 128),
     name: sanitizeOptionalString(status.name, 120),
-    approvalCode: sanitizeOptionalString(status.approvalCode, 32),
-    approvalCodeExpiresAt: sanitizeOptionalString(status.approvalCodeExpiresAt, 64),
+    approvalCode: undefined,
+    approvalCodeExpiresAt: undefined,
     screenRecording: normalizePermissionState(permissions.screenRecording ?? status.capabilities?.screen?.permission),
     accessibility: normalizePermissionState(permissions.accessibility ?? status.capabilities?.input?.permission),
     emergencyStoppedAt: sanitizeOptionalString(status.emergencyStoppedAt, 64),

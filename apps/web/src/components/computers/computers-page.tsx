@@ -1,5 +1,5 @@
 // [INPUT]: Owner Computer list/binding APIs, auth user, trusted desktop host state, approval/revoke actions, and local host panel.
-// [OUTPUT]: Embeddable "My Computers" management section (node management) with local host panel, pending approval dialog, console entry, bot bindings dialog, and policy toggles.
+// [OUTPUT]: Embeddable "My Computers" management section (node management) with local host panel, console entry, bot bindings dialog, and policy/revoke controls.
 // [POS]: Node-management surface unified from the legacy `/computers` list page; no server/worker execution logic.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -11,14 +11,12 @@ import type { ComputerDto } from '@shared/types'
 import { Button } from '../ui/button'
 import {
   Dialog,
-  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '../ui/dialog'
-import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
 import { useAppDialog } from '../ui/app-dialog-provider'
 import { useAuth } from '../../lib/auth-context'
@@ -31,15 +29,12 @@ import { readErrorMessage, readErrorStatus } from './computer-desktop-protocol'
 import { ComputerHostLocalPanel } from './computer-host-panel'
 import { ComputerBotBindingsPanel } from './computer-bot-bindings-panel'
 import {
-  canSubmitApprovalCode,
-  formatComputerPlatform,
   formatComputerPlatformDetail,
   getComputerApprovalLabelKey,
   getComputerApprovalTone,
   getComputerAvailabilitySummary,
   getComputerRowActions,
   hasPermissionWarning,
-  normalizeApprovalCodeInput,
   partitionComputers,
 } from './computers-page-model'
 
@@ -81,10 +76,6 @@ export function ComputersPage({
   const [busyComputerId, setBusyComputerId] = useState<string | null>(null)
   const [isDesktopShell, setIsDesktopShell] = useState(false)
   const [localComputerId, setLocalComputerId] = useState<string | null>(null)
-  const [approvalTarget, setApprovalTarget] = useState<ComputerDto | null>(null)
-  const [approvalCode, setApprovalCode] = useState('')
-  const [approvalError, setApprovalError] = useState<string | null>(null)
-  const [approvalBusy, setApprovalBusy] = useState(false)
   const [bindingsTarget, setBindingsTarget] = useState<ComputerDto | null>(null)
 
   useEffect(() => {
@@ -155,70 +146,6 @@ export function ComputersPage({
 
   const partitioned = useMemo(() => partitionComputers(computers), [computers])
 
-  const openApprovalDialog = (computer: ComputerDto) => {
-    setApprovalTarget(computer)
-    setApprovalCode('')
-    setApprovalError(null)
-  }
-
-  const closeApprovalDialog = (open: boolean) => {
-    if (!open && approvalBusy) {
-      return
-    }
-    if (!open) {
-      setApprovalTarget(null)
-      setApprovalCode('')
-      setApprovalError(null)
-    }
-  }
-
-  const submitApproval = async () => {
-    if (!approvalTarget) return
-    const normalized = normalizeApprovalCodeInput(approvalCode)
-    if (!canSubmitApprovalCode(normalized)) {
-      setApprovalError(t('computers.dialogs.approvalCodeRequired'))
-      return
-    }
-    setApprovalBusy(true)
-    setApprovalError(null)
-    try {
-      const updated = await api.approveComputer(approvalTarget.id, {
-        approvalCode: normalized,
-        allowRemoteDesktop: true,
-      })
-      upsertComputer(updated)
-      toast.success(t('computers.notices.approved', { name: updated.name }))
-      setApprovalTarget(null)
-      setApprovalCode('')
-    } catch (error) {
-      setApprovalError(readErrorMessage(error))
-    } finally {
-      setApprovalBusy(false)
-    }
-  }
-
-  const handleReject = async (computer: ComputerDto) => {
-    const confirmed = await confirm({
-      title: t('computers.dialogs.rejectTitle', { name: computer.name }),
-      description: t('computers.dialogs.rejectDescription'),
-      confirmText: t('computers.actions.reject'),
-      cancelText: t('computers.dialogs.cancel'),
-      tone: 'danger',
-    })
-    if (!confirmed) return
-    setBusyComputerId(computer.id)
-    try {
-      const updated = await api.rejectComputer(computer.id, {})
-      upsertComputer(updated)
-      toast.success(t('computers.notices.rejected', { name: computer.name }))
-    } catch (error) {
-      toast.error(readErrorMessage(error))
-      await loadComputers({ silent: true })
-    } finally {
-      setBusyComputerId(null)
-    }
-  }
-
   const handleRevoke = async (computer: ComputerDto) => {
     const confirmed = await confirm({
       title: t('computers.dialogs.revokeTitle', { name: computer.name }),
@@ -287,7 +214,7 @@ export function ComputersPage({
     }
   }
 
-  const renderComputerRow = (computer: ComputerDto, variant: 'pending' | 'active' | 'inactive') => {
+  const renderComputerRow = (computer: ComputerDto, variant: 'active' | 'inactive') => {
     const actions = getComputerRowActions(computer, user?.id)
     const availability = getComputerAvailabilitySummary(computer)
     const busy = busyComputerId === computer.id
@@ -368,30 +295,6 @@ export function ComputersPage({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-          {actions.canShowPendingApproval ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => openApprovalDialog(computer)}
-                disabled={busy}
-                data-testid={`computer-approve-${computer.id}`}
-              >
-                {t('computers.actions.approve')}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void handleReject(computer)}
-                disabled={busy}
-                className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-600 dark:text-rose-400"
-              >
-                {busy ? t('computers.actions.working') : t('computers.actions.reject')}
-              </Button>
-            </>
-          ) : null}
-
           {actions.canToggleRemoteDesktop ? (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="whitespace-nowrap">{t('computers.row.allowRemoteDesktop')}</span>
@@ -552,20 +455,6 @@ export function ComputersPage({
           </section>
         ) : (
           <div className="space-y-6">
-            {partitioned.pending.length > 0 ? (
-              <section className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
-                <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-                  <div>
-                    <h2 className="text-sm font-semibold">{t('computers.sections.pendingTitle')}</h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">{t('computers.sections.pendingDescription')}</p>
-                  </div>
-                </div>
-                <div className="divide-y divide-border">
-                  {partitioned.pending.map((computer) => renderComputerRow(computer, 'pending'))}
-                </div>
-              </section>
-            ) : null}
-
             {partitioned.active.length > 0 || partitioned.inactive.length > 0 ? (
               <section className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
                 {partitioned.active.length > 0 ? (
@@ -593,74 +482,6 @@ export function ComputersPage({
           </div>
         )}
       </div>
-
-      <Dialog open={Boolean(approvalTarget)} onOpenChange={closeApprovalDialog}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t('computers.dialogs.approvalTitle')}</DialogTitle>
-            <DialogDescription>
-              {approvalTarget
-                ? t('computers.dialogs.approvalDescription', {
-                    name: approvalTarget.name,
-                    platform: formatComputerPlatform(approvalTarget),
-                  })
-                : null}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogBody className="space-y-3">
-            <div className="space-y-1.5">
-              <label htmlFor="computer-approval-code" className="text-sm font-medium">
-                {t('computers.dialogs.approvalCodeLabel')}
-              </label>
-              <Input
-                id="computer-approval-code"
-                value={approvalCode}
-                onChange={(event) => {
-                  setApprovalCode(normalizeApprovalCodeInput(event.target.value))
-                  if (approvalError) setApprovalError(null)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault()
-                    void submitApproval()
-                  }
-                }}
-                autoFocus
-                autoComplete="one-time-code"
-                autoCapitalize="characters"
-                spellCheck={false}
-                placeholder={t('computers.dialogs.approvalCodePlaceholder')}
-                className="font-mono uppercase tracking-[0.18em]"
-                data-testid="computer-approval-code-input"
-              />
-              <p className="text-xs leading-5 text-muted-foreground">{t('computers.dialogs.approvalCodeHelp')}</p>
-              {approvalError ? (
-                <p role="alert" className="text-xs leading-5 text-rose-600 dark:text-rose-400">{approvalError}</p>
-              ) : null}
-            </div>
-          </DialogBody>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => closeApprovalDialog(false)}
-              disabled={approvalBusy}
-              className="h-8 border-border bg-background px-3 text-xs"
-            >
-              {t('computers.dialogs.cancel')}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void submitApproval()}
-              disabled={!canSubmitApprovalCode(approvalCode, approvalBusy)}
-              className="h-8 px-3 text-xs"
-              data-testid="computer-approval-submit"
-            >
-              {approvalBusy ? t('computers.actions.approving') : t('computers.actions.approve')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={Boolean(bindingsTarget)} onOpenChange={(open) => {
         if (!open) setBindingsTarget(null)

@@ -143,6 +143,10 @@ export const createInMemoryComputerStore = () => {
       return clone(next)
     },
 
+    async deleteComputer(computerId) {
+      return state.computers.delete(computerId)
+    },
+
     async updateComputerFields(computerId, patch) {
       const current = state.computers.get(computerId)
       if (!current) {

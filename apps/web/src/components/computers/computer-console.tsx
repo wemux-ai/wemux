@@ -167,7 +167,7 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
 
   const canConnect = Boolean(
     computer
-    && computer.approvalStatus === 'approved'
+    && (computer.approvalStatus === 'approved' || computer.approvalStatus === 'pending_approval')
     && computer.accessPolicy.allowRemoteDesktop
     && computer.online,
   )
@@ -660,7 +660,6 @@ export function ComputerConsole({ computerId }: ComputerConsoleProps) {
   }
 
   const computeBlockedReason = () => {
-    if (computer.approvalStatus === 'pending_approval') return t('computers.console.blocked.pending')
     if (computer.approvalStatus === 'rejected') return t('computers.console.blocked.rejected')
     if (computer.approvalStatus === 'revoked') return t('computers.console.blocked.revoked')
     if (!computer.accessPolicy.allowRemoteDesktop) return t('computers.console.blocked.policyDisabled')

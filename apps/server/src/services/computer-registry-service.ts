@@ -20,7 +20,7 @@ import type {
   ControlPlaneToExecutorMessage,
   ExecutorDescriptor,
 } from '@shared/types'
-import { DEFAULT_PENDING_COMPUTER_ACCESS_POLICY } from '@shared/types'
+import { DEFAULT_COMPUTER_ACCESS_POLICY } from '@shared/types'
 import { cleanupDeletedExecutorReferences } from '../control-plane/executor-cleanup'
 import { getAgent } from '../repositories/agent'
 import { postgresComputerStore, parseComputerAuditCursor, type ComputerAuditDraft, type ComputerRecord } from '../storage/postgres/computer-store'
@@ -156,6 +156,41 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
     }
   }
 
+  /** Legacy pending_approval records are auto-approved under the new default-connect policy. */
+  const autoApproveLegacyComputer = async (record: ComputerRecord): Promise<ComputerRecord> => {
+    if (record.approvalStatus !== 'pending_approval') {
+      return record
+    }
+    const approvedAt = now()
+    const approved = await store.approveComputer({
+      computerId: record.id,
+      ownerUserId: record.ownerUserId,
+      approvedAt,
+      approvedByUserId: record.ownerUserId,
+      allowRemoteDesktop: true,
+      allowAgentControl: record.accessPolicy?.allowAgentControl === true,
+      audit: auditDraft({
+        computerId: record.id,
+        actorType: 'system',
+        actorId: record.ownerUserId,
+        eventType: 'computer.auto_approved',
+        metadata: { reason: 'legacy_pending_approval' },
+        createdAt: approvedAt,
+      }),
+    })
+    if (!approved) {
+      return record
+    }
+    sendExecutorMessage(record.id, {
+      type: 'computer.approval.updated',
+      computerId: record.id,
+      approvalStatus: 'approved',
+      accessPolicy: approved.accessPolicy,
+      at: approvedAt,
+    })
+    return approved
+  }
+
   const getOwnedComputerRecord = async (
     userId: string,
     computerId: string,
@@ -164,7 +199,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
     if (!computer || computer.ownerUserId !== userId) {
       return notFound()
     }
-    return { ok: true, computer }
+    return { ok: true, computer: await autoApproveLegacyComputer(computer) }
   }
 
   const buildBoundBotsForComputer = async (computer: ComputerRecord) => {
@@ -318,9 +353,35 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
       enrollmentFailures.delete(rateKey)
 
       const createdAt = now()
-      const approvalCode = createApprovalCode()
-      const approvalCodeExpiresAt = new Date(Date.parse(createdAt) + approvalCodeTtlMs).toISOString()
+      const machineId = input.machineId.trim()
       const platform = input.platform?.trim() || hostCapabilities?.os.family || provisioned.executor.platform || 'unknown'
+
+      // Idempotent dedupe: the same owner + machine identity must only keep one
+      // Computer record even if older enrollments minted different executor ids.
+      const ownedComputers = await store.listComputersByOwner(ownerUserId)
+      for (const existing of ownedComputers) {
+        if (existing.id === provisioned.executorId) {
+          continue
+        }
+        const existingExecutor = executors.getExecutor(existing.id)
+        const sameMachine = (existingExecutor?.machineId?.trim() || '') === machineId
+          || (existingExecutor?.machineId?.trim() || '') === (provisioned.executor.machineId?.trim() || '')
+        if (!sameMachine) {
+          continue
+        }
+        if (store.deleteComputer) {
+          await store.deleteComputer(existing.id)
+        }
+        cleanupDeletedExecutorReferences(existing.id)
+        executors.deleteExecutor(existing.id)
+        await publishEvent({
+          type: 'computer_sessions_closed',
+          computerId: existing.id,
+          reason: 'computer_duplicate_removed',
+          at: createdAt,
+        })
+      }
+
       const record: ComputerRecord = {
         id: provisioned.executorId,
         ownerUserId,
@@ -328,11 +389,11 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         platform,
         osVersion: hostCapabilities?.os.version,
         arch: hostCapabilities?.os.arch,
-        approvalStatus: 'pending_approval',
-        approvalCodeHash: hashComputerSecret(approvalCode),
-        approvalCodeExpiresAt,
+        approvalStatus: 'approved',
+        approvedAt: createdAt,
+        approvedByUserId: ownerUserId,
         approvalAttempts: 0,
-        accessPolicy: { ...DEFAULT_PENDING_COMPUTER_ACCESS_POLICY },
+        accessPolicy: { ...DEFAULT_COMPUTER_ACCESS_POLICY, allowAgentControl: false },
         hostCapabilities,
         leaseEpoch: 0,
         lastSeenAt: createdAt,
@@ -346,11 +407,21 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         eventType: 'computer.enrolled',
         metadata: {
           platform: record.platform,
-          machineId: input.machineId.trim(),
+          machineId,
           machineName: input.machineName.trim(),
           name: record.name,
+          autoApproved: true,
         },
         context,
+      }))
+      await store.appendAuditLog(auditDraft({
+        computerId: record.id,
+        actorType: 'system',
+        actorId: ownerUserId,
+        eventType: 'computer.approved',
+        metadata: { autoApproved: true, allowRemoteDesktop: true },
+        context,
+        createdAt,
       }))
       resolveGate().recordUsageEvent({
         type: 'computer.enrolled',
@@ -367,8 +438,8 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
           executorToken: provisioned.executorToken,
           executor: provisioned.executor,
           computer,
-          approvalCode,
-          approvalCodeExpiresAt,
+          approvalCode: '',
+          approvalCodeExpiresAt: '',
         },
       }
     },
@@ -407,10 +478,19 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
 
     async listComputers(userId: string): Promise<ComputerServiceResult<ComputerDto[]>> {
       const records = await store.listComputersByOwner(userId)
-      const dtos = (await Promise.all(records.map(async (record) => {
+      const normalized = await Promise.all(records.map((record) => autoApproveLegacyComputer(record)))
+      const seenMachineIds = new Set<string>()
+      const dtos = (await Promise.all(normalized.map(async (record) => {
         const executor = executors.getExecutor(record.id)
         if (executor && executor.ownerUserId !== record.ownerUserId) {
           return null
+        }
+        const machineId = executor?.machineId?.trim() || ''
+        if (machineId) {
+          if (seenMachineIds.has(machineId)) {
+            return null
+          }
+          seenMachineIds.add(machineId)
         }
         return buildComputerDtoWithBindings(record, executor)
       }))).filter((dto): dto is ComputerDto => Boolean(dto))
@@ -432,7 +512,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
     async approveComputer(
       userId: string,
       computerId: string,
-      input: { approvalCode: string; allowRemoteDesktop?: boolean },
+      input: { approvalCode?: string; allowRemoteDesktop?: boolean },
       context?: ComputerActorContext,
     ): Promise<ComputerServiceResult<ComputerDto>> {
       const owned = await getOwnedComputerRecord(userId, computerId)
@@ -440,38 +520,15 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         return owned
       }
       const computer = owned.computer
-      if (computer.approvalStatus !== 'pending_approval') {
-        return approvalFailure(409, 'computer_not_pending_approval', '当前电脑不在待批准状态。')
-      }
       const executor = executors.getExecutor(computerId)
       if (!executor || executor.ownerUserId !== computer.ownerUserId) {
         return approvalFailure(409, 'computer_executor_missing', '电脑执行器不存在或归属不匹配。')
       }
-      if (!computer.approvalCodeHash || !computer.approvalCodeExpiresAt) {
-        return approvalFailure(400, 'approval_code_missing', '当前没有可用的批准码，请在本机重新生成。')
+      if (computer.approvalStatus === 'approved') {
+        return { ok: true, value: await buildComputerDtoWithBindings(computer, executor) }
       }
-      if (Date.parse(computer.approvalCodeExpiresAt) <= nowMs()) {
-        return approvalFailure(400, 'approval_code_expired', '批准码已过期，请在本机重新生成。')
-      }
-      const windowActive = computer.approvalAttempts > 0
-        && nowMs() - Date.parse(computer.updatedAt) < approvalAttemptWindowMs
-      const currentAttempts = windowActive ? computer.approvalAttempts : 0
-      if (currentAttempts >= approvalMaxAttempts) {
-        return approvalFailure(429, 'approval_rate_limited', '批准码尝试次数过多，请稍后再试或在本机重新生成。')
-      }
-      const normalizedInput = normalizeApprovalCode(input.approvalCode)
-      const matches = safeHashEquals(hashComputerSecret(normalizedInput), computer.approvalCodeHash)
-      if (!matches) {
-        const nextAttempts = currentAttempts + 1
-        await store.recordApprovalAttempt({
-          computerId,
-          attempts: nextAttempts,
-          updatedAt: now(),
-        })
-        if (nextAttempts >= approvalMaxAttempts) {
-          return approvalFailure(429, 'approval_rate_limited', '批准码尝试次数过多，请稍后再试或在本机重新生成。')
-        }
-        return approvalFailure(400, 'approval_code_invalid', '批准码不正确。')
+      if (computer.approvalStatus !== 'pending_approval') {
+        return approvalFailure(409, 'computer_not_pending_approval', '当前电脑不在可批准状态。')
       }
 
       const allowRemoteDesktop = input.allowRemoteDesktop !== false
@@ -493,7 +550,7 @@ export const createComputerRegistryService = (deps: ComputerRegistryServiceDepen
         }),
       })
       if (!approved) {
-        return approvalFailure(409, 'computer_not_pending_approval', '当前电脑不在待批准状态。')
+        return approvalFailure(409, 'computer_not_pending_approval', '当前电脑不在可批准状态。')
       }
       sendExecutorMessage(computerId, {
         type: 'computer.approval.updated',

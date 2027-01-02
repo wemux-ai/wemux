@@ -101,7 +101,7 @@ test('workspace computer panel derives bound computer status and stays hidden wi
     lease: null,
   })
   assert.ok(offline)
-  assert.equal(offline.approvalLabelKey, 'computers.status.pending')
+  assert.equal(offline.approvalLabelKey, 'computers.status.approved')
   assert.equal(offline.allowAgentControl, false)
   assert.equal(offline.agentStatus, 'running')
   assert.equal(offline.canTakeover, false)

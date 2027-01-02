@@ -1,5 +1,5 @@
 // [INPUT]: Electron desktop bridge (host status/enroll/approve code), owner Computer APIs, and experimental settings API.
-// [OUTPUT]: Reusable "this computer" status/enroll/approve/enable-worker actions plus hostComputer flag enabling.
+// [OUTPUT]: Reusable "this computer" status/enroll/enable-worker actions plus hostComputer flag enabling (registration is auto-approved).
 // [POS]: Web-side desktop login-as-client loop (Phase 1.5) used by global auto-enroll and organization runtime-target settings.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -9,7 +9,6 @@ import { api } from './api'
 import {
   enableComputerHostNative,
   enrollComputerHostNative,
-  getComputerHostNativeApprovalCode,
   getComputerHostNativeStatus,
   invokeNativeShell,
   isDesktopNativeClient,
@@ -84,32 +83,6 @@ export const registerThisComputer = async (options?: {
     }
     const status = await readDesktopComputerHostStatus()
     return { ok: true, status }
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-export const approveThisComputer = async (): Promise<DesktopComputerActionResult> => {
-  if (!isDesktopNativeClient()) {
-    return { ok: false, error: 'desktop client unavailable' }
-  }
-  try {
-    const status = await readDesktopComputerHostStatus()
-    const computerId = status?.computerId?.trim() || ''
-    if (!computerId) {
-      return { ok: false, error: 'computer id unavailable' }
-    }
-    let approvalCode = status?.approvalCode?.trim() || ''
-    if (!approvalCode) {
-      const codeResult = await getComputerHostNativeApprovalCode()
-      approvalCode = codeResult.ok ? (codeResult.data?.approvalCode?.trim() || '') : ''
-    }
-    if (!approvalCode) {
-      return { ok: false, error: 'approval code unavailable' }
-    }
-    await api.approveComputer(computerId, { approvalCode, allowRemoteDesktop: true })
-    const nextStatus = await readDesktopComputerHostStatus()
-    return { ok: true, status: nextStatus }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }

@@ -1,6 +1,6 @@
 // [INPUT]: Organization id, runtime-target REST API, desktop host status bridge, and experimental hostComputer flag.
 // [OUTPUT]: Organization settings section for "Default computer": cloud pending badge, computer/executor status list,
-//          desktop "this computer" register/approve/worker actions, offline warning, empty-state guidance, save confirm.
+//          desktop "this computer" auto-registered status/worker actions (no approval-code or duplicate register entry), offline warning, empty-state guidance, save confirm.
 // [POS]: Organization settings panel section backed by GET/PUT /api/collab/workspaces/:workspaceId/runtime-target.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -22,10 +22,8 @@ import { cn } from '../../lib/utils'
 import { isDesktopNativeClient } from '../../lib/native-client'
 import { useExperimentalSettings } from '../../lib/use-experimental-settings'
 import {
-  approveThisComputer,
   ensureDesktopLocalWorker,
   readDesktopComputerHostStatus,
-  registerThisComputer,
   startDesktopHostSharing,
 } from '../../lib/desktop-computer-host'
 import { Badge } from '../ui/badge'
@@ -144,41 +142,6 @@ export function WorkspaceRuntimeTargetSection({ teamId }: { teamId: string }) {
   const targetName = selectedOption?.label
     || (selected?.kind === 'computer' ? selected.computerId : selected?.kind === 'executor' ? selected.executorId : t('runtimeTarget.cloudRun'))
 
-  const handleRegister = async () => {
-    setBusyAction('register')
-    try {
-      const result = await registerThisComputer({ settings: experimentalSettings })
-      if (!result.ok) {
-        const message = result.error === 'local worker unavailable' || result.error?.includes('local worker')
-          ? t('runtimeTarget.hostWorkerUnavailable')
-          : result.error || t('runtimeTarget.hostWorkerUnavailable')
-        toast.error(message)
-      } else if (result.status?.approvalStatus === 'approved') {
-        toast.success(t('runtimeTarget.approved'))
-      } else {
-        toast.success(t('runtimeTarget.enrolledPending'))
-      }
-      await refreshAll()
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
-  const handleApprove = async () => {
-    setBusyAction('approve')
-    try {
-      const result = await approveThisComputer()
-      if (!result.ok) {
-        toast.error(result.error || t('runtimeTarget.loadFailed'))
-      } else {
-        toast.success(t('runtimeTarget.approved'))
-      }
-      await refreshAll()
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
   const handleEnableWorker = async () => {
     setBusyAction('enable-worker')
     try {
@@ -278,17 +241,13 @@ export function WorkspaceRuntimeTargetSection({ teamId }: { teamId: string }) {
   const localPendingRow = (() => {
     if (!isDesktop || localComputerOption) return null
     const hostComputerId = localHost?.computerId?.trim() || ''
-    const pending = Boolean(hostComputerId && localHost?.approvalStatus === 'pending_approval')
-    const state: RuntimeTargetState = pending
-      ? 'pending_approval'
-      : hostComputerId && localHost?.approvalStatus === 'revoked'
-        ? 'revoked'
-        : 'not_set_up'
-    const reason = !experimentalSettings.hostComputer
-      ? t('runtimeTarget.hostFlagOff')
-      : !localHost
-        ? t('runtimeTarget.hostWorkerUnavailable')
-        : t('runtimeTarget.hostWorkerUnavailable')
+    const revoked = Boolean(hostComputerId && localHost?.approvalStatus === 'revoked')
+    const state: RuntimeTargetState = revoked ? 'revoked' : 'not_set_up'
+    const reason = revoked
+      ? t('runtimeTarget.revoked')
+      : !experimentalSettings.hostComputer
+        ? t('runtimeTarget.hostFlagOff')
+        : t('runtimeTarget.autoRegisterHint')
     return (
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 bg-zinc-950/40 px-4 py-2.5">
         <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -305,25 +264,6 @@ export function WorkspaceRuntimeTargetSection({ teamId }: { teamId: string }) {
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 pl-6">
-          {pending ? (
-            <Button
-              size="sm"
-              onClick={() => void handleApprove()}
-              disabled={busyAction !== null}
-              className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-zinc-200"
-            >
-              {busyAction === 'approve' ? t('runtimeTarget.approving') : t('runtimeTarget.approveThisComputer')}
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={() => void handleRegister()}
-              disabled={busyAction !== null}
-              className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-zinc-200"
-            >
-              {busyAction === 'register' ? t('runtimeTarget.registering') : t('runtimeTarget.registerThisComputer')}
-            </Button>
-          )}
           {isDesktop ? (
             <Button
               size="sm"
@@ -344,20 +284,7 @@ export function WorkspaceRuntimeTargetSection({ teamId }: { teamId: string }) {
     if (option.target.kind !== 'computer') return null
     const isThis = option.isThisComputer || (localHost?.computerId ? option.target.computerId === localHost.computerId : false)
     const actions: ReactNode[] = []
-    if (option.state === 'pending_approval' && isDesktop && isThis) {
-      actions.push(
-        <Button
-          key="approve"
-          size="sm"
-          onClick={() => void handleApprove()}
-          disabled={busyAction !== null}
-          className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-zinc-200"
-        >
-          {busyAction === 'approve' ? t('runtimeTarget.approving') : t('runtimeTarget.approveThisComputer')}
-        </Button>,
-      )
-    }
-    if ((option.state === 'not_set_up' || option.state === 'offline') && isDesktop && isThis) {
+    if ((option.state === 'not_set_up' || option.state === 'offline' || option.state === 'pending_approval') && isDesktop && isThis) {
       actions.push(
         <Button
           key="worker"
@@ -463,11 +390,11 @@ export function WorkspaceRuntimeTargetSection({ teamId }: { teamId: string }) {
                       {isDesktop ? (
                         <Button
                           size="sm"
-                          onClick={() => void handleRegister()}
+                          onClick={() => void handleEnableWorker()}
                           disabled={busyAction !== null}
                           className="h-7 rounded-md bg-zinc-100 px-2.5 text-xs text-zinc-950 hover:bg-zinc-200"
                         >
-                          {busyAction === 'register' ? t('runtimeTarget.registering') : t('runtimeTarget.emptyDesktop')}
+                          {busyAction === 'enable-worker' ? t('runtimeTarget.enabling') : t('runtimeTarget.enableThisComputer')}
                         </Button>
                       ) : (
                         <>

@@ -78,22 +78,19 @@
     },
     "page": {
       "title": "My Computers",
-      "description": "Manage computers registered to your account, approve new devices, and enable remote desktop.",
+      "description": "Manage computers registered to your account, enable remote desktop, and view connection status.",
       "loading": "Loading computers…",
       "emptyTitle": "No computers yet",
-      "emptyDescription": "Install and sign in to the Wemux desktop client on a computer, then register it from This Computer, or register from a desktop worker that is already paired.",
-      "emptyDescriptionDesktop": "Register this computer in This Computer above, then enter the approval code shown on this device.",
+      "emptyDescription": "Install and sign in to the Wemux desktop client on a computer; it is registered automatically once the local node comes online.",
+      "emptyDescriptionDesktop": "This computer registers automatically once its local node starts and connects; no manual approval is needed. Check status above.",
       "downloadDesktop": "Download desktop client",
       "ownerOnly": "This computer does not exist or you do not have access."
     },
     "actions": {
       "refresh": "Refresh",
-      "approve": "Approve",
-      "reject": "Reject",
       "revoke": "Revoke & unpair",
       "openConsole": "Open console",
       "openTerminal": "Remote Terminal",
-      "approving": "Approving…",
       "working": "Working…",
       "enableAgentControl": "Allow BOT control"
     },
@@ -108,12 +105,6 @@
     },
     "dialogs": {
       "cancel": "Cancel",
-      "approvalTitle": "Approve this computer",
-      "approvalDescription": "{{name}} ({{platform}}) is waiting for approval. Enter the 8-character approval code shown on that computer.",
-      "approvalCodeLabel": "Approval code",
-      "approvalCodePlaceholder": "Enter the code shown on the computer",
-      "approvalCodeHelp": "The approval code is shown in the desktop client's This Computer panel and expires in 10 minutes. After approval, other signed-in devices on this account can view and control this computer.",
-      "approvalCodeRequired": "Enter the approval code.",
       "rejectTitle": "Reject {{name}}?",
       "rejectDescription": "Rejecting unpairs the local worker. Register and approve the computer again to use it.",
       "revokeTitle": "Revoke access and unpair {{name}}?",
@@ -122,7 +113,6 @@
       "agentControlDescription": "Bound BOTs can screenshot, click, type, launch apps, and request approvals on this computer. They share the local OS user, installed tools, and browser login state; workspace/worktree/memory paths stay isolated per BOT. You can take over control at any time from the console."
     },
     "status": {
-      "pending": "Pending approval",
       "approved": "Approved",
       "rejected": "Rejected",
       "revoked": "Revoked",
@@ -141,8 +131,6 @@
       "boundBots": "Bound bots: {{bots}}"
     },
     "sections": {
-      "pendingTitle": "Pending approval",
-      "pendingDescription": "Remote desktop is enabled after entering the approval code shown on that computer.",
       "activeTitle": "Registered computers",
       "inactiveTitle": "Rejected or revoked"
     },
@@ -201,9 +189,8 @@
       },
       "blocked": {
         "title": "Console is not available yet",
-        "pending": "This computer is not approved. Enter its local approval code in Workstation Management first.",
-        "rejected": "This computer's registration was rejected and must be registered again.",
-        "revoked": "This computer was revoked and must be registered and approved again.",
+        "rejected": "This computer's authorization was rejected and must be registered again.",
+        "revoked": "This computer was revoked and must be registered again.",
         "policyDisabled": "Remote desktop access for this computer is turned off in Workstation Management.",
         "offline": "This computer is offline. Make sure the local worker is running."
       },
@@ -250,20 +237,15 @@
     },
     "host": {
       "title": "This Computer",
-      "description": "Manage this device's computer registration, approval code, sharing toggle, and system permissions.",
+      "description": "Manage local computer sharing, system permissions, and emergency stop.",
       "loading": "Reading local host status…",
       "unavailable": "Cannot reach the local worker.",
       "unavailableDescription": "Make sure the Wemux Worker is installed and running on this computer, then refresh.",
       "workerConnected": "Connected",
       "workerDisconnected": "Disconnected",
       "unnamedComputer": "Unnamed computer",
-      "unregisteredTitle": "This device is not registered as a computer yet",
-      "unregisteredDescription": "After registration, this computer appears as pending approval in Workstation Management and shows a local approval code.",
-      "approvalCodeTitle": "Local approval code",
-      "approvalCodeUnavailable": "Unavailable",
-      "approvalCodeExpires": "Expires {{time}}",
-      "approvalCodeRisk": "After approval, other signed-in devices on this account can view and control this computer.",
-      "approvalCodeOtherDevice": "You can also enter this approval code in Workstation Management on another signed-in device.",
+      "unregisteredTitle": "Automatic registration pending",
+      "unregisteredDescription": "This computer registers automatically and becomes directly connectable once the local node is online; no manual approval is needed.",
       "sharingEnabled": "Local sharing enabled",
       "sharingDisabled": "Local sharing disabled",
       "reportingActive": "Reporting host capabilities",
@@ -285,12 +267,6 @@
       },
       "actions": {
         "refresh": "Refresh",
-        "register": "Register this computer",
-        "enrolling": "Registering…",
-        "approveThisComputer": "Approve this computer",
-        "approving": "Approving…",
-        "rotateApprovalCode": "Rotate approval code",
-        "rotating": "Rotating…",
         "enableSharing": "Enable local sharing",
         "enabling": "Enabling…",
         "emergencyStop": "Emergency stop",
@@ -301,10 +277,7 @@
         "resumeSharing": "Re-enable local sharing"
       },
       "errors": {
-        "enrollFailed": "Failed to register this computer.",
         "enableFailed": "Failed to enable local sharing.",
-        "rotateFailed": "Failed to rotate the approval code.",
-        "approvalCodeMissing": "No approval code or computer information is available.",
         "emergencyStopFailed": "Emergency stop failed.",
         "unpairFailed": "Failed to unpair this computer.",
         "openSettingsFailed": "Could not open system settings.",
@@ -312,10 +285,7 @@
         "promptPermissionFailed": "Could not request system authorization."
       },
       "notices": {
-        "enrolled": "This computer is registered. Enter the approval code below to approve it.",
         "enabled": "Local sharing enabled.",
-        "rotated": "Approval code rotated.",
-        "approved": "This computer is approved.",
         "emergencyStopped": "Local sharing was emergency stopped.",
         "unpaired": "This computer was unpaired.",
         "permissionsRefreshed": "Permission status refreshed."
@@ -4455,7 +4425,7 @@
     "thisComputer": "This computer",
     "online": "Online",
     "offline": "Offline",
-    "pendingApproval": "Pending approval",
+    "pendingApproval": "Approved",
     "notSetUp": "Not set up",
     "revoked": "Revoked",
     "unsupported": "Coming soon",
@@ -4470,21 +4440,17 @@
     "impactHint": "Changing the default computer only affects new workspaces and runs without an explicit computer.",
     "emptyTitle": "No computers available yet",
     "emptyDesktop": "Enable on this computer",
-    "emptyDesktopHint": "Register this computer and start the local worker.",
+    "emptyDesktopHint": "Enable the local worker; once online, this computer registers automatically and becomes connectable.",
     "emptyWeb": "Download desktop app",
     "emptyWebHint": "Install the Wemux desktop app on the computer you want to run on and connect the worker.",
     "connectWorker": "Worker setup docs",
-    "registerThisComputer": "Register this computer",
-    "registering": "Registering...",
-    "approveThisComputer": "Approve this computer",
     "approving": "Approving...",
     "enableThisComputer": "Start local worker",
     "enabling": "Starting...",
     "openComputers": "Open My Computers",
     "hostFlagOff": "Enable \"This computer\" under Settings → Experimental features before registering this desktop.",
     "hostWorkerUnavailable": "The local worker is not running or not paired. Start or pair the local worker in the desktop app first.",
-    "enrolledPending": "This computer is registered and waiting for owner approval.",
-    "approved": "This computer is approved and available.",
+    "approved": "This computer is ready to use.",
     "defaultReadonlySummary": "Default runs on: {{name}} (organization default)",
     "defaultReadonlyUnset": "Default runs on: Not set (current fallback)",
     "openSettings": "Change in organization settings",
@@ -4496,6 +4462,7 @@
     "botFollowWorkspaceDefaultHint": "Follow the organization's default computer when unspecified",
     "botCloudPending": "Cloud run (coming soon)",
     "botCloudPendingHint": "Cloud run is not available yet. Follow the organization default or pick a computer.",
-    "current": "Current"
+    "current": "Current",
+    "autoRegisterHint": "This computer registers automatically and becomes connectable once the local node is online; no manual approval is needed."
   }
 }

@@ -1,5 +1,5 @@
 // [INPUT]: Computer DTOs, approval status, access policy, and current owner user id.
-// [OUTPUT]: Pure list partitioning, owner-only action availability, approval-code input normalization, and display labels.
+// [OUTPUT]: Pure list partitioning (legacy pending normalized to approved), owner-only action availability, and display labels.
 // [POS]: Testable view-model logic for My Computers list/approval dialog and desktop host panel.
 // [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
@@ -7,26 +7,29 @@ import type { ComputerApprovalStatus, ComputerDto } from '@shared/types'
 
 export interface ComputerRowActions {
   isOwner: boolean
-  canApprove: boolean
-  canReject: boolean
   canOpenConsole: boolean
   canToggleRemoteDesktop: boolean
   canRevoke: boolean
-  canShowPendingApproval: boolean
 }
 
 export interface PartitionedComputers {
-  pending: ComputerDto[]
   active: ComputerDto[]
   inactive: ComputerDto[]
 }
 
-export const normalizeApprovalCodeInput = (value: string): string => (
-  value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32)
+/** Legacy pending_approval records connect directly now; normalize them for display. */
+export const isComputerApproved = (status: ComputerApprovalStatus): boolean => (
+  status === 'approved' || status === 'pending_approval'
 )
 
-export const canSubmitApprovalCode = (value: string, busy = false): boolean => (
-  !busy && normalizeApprovalCodeInput(value).length > 0
+const normalizeLegacyComputer = (computer: ComputerDto): ComputerDto => (
+  computer.approvalStatus === 'pending_approval'
+    ? {
+        ...computer,
+        approvalStatus: 'approved',
+        accessPolicy: { ...computer.accessPolicy, allowRemoteDesktop: true },
+      }
+    : computer
 )
 
 export const getComputerRowActions = (
@@ -37,30 +40,23 @@ export const getComputerRowActions = (
   if (!isOwner) {
     return {
       isOwner: false,
-      canApprove: false,
-      canReject: false,
       canOpenConsole: false,
       canToggleRemoteDesktop: false,
       canRevoke: false,
-      canShowPendingApproval: false,
     }
   }
-  const pending = computer.approvalStatus === 'pending_approval'
+  const approved = isComputerApproved(computer.approvalStatus)
   return {
     isOwner: true,
-    canApprove: pending,
-    canReject: pending,
-    canOpenConsole: computer.approvalStatus === 'approved' && computer.controllable,
-    canToggleRemoteDesktop: computer.approvalStatus === 'approved',
+    canOpenConsole: approved && (computer.controllable || computer.approvalStatus === 'pending_approval'),
+    canToggleRemoteDesktop: approved,
     canRevoke: computer.approvalStatus !== 'revoked',
-    canShowPendingApproval: pending,
   }
 }
 
 export const getComputerApprovalLabelKey = (status: ComputerApprovalStatus): string => {
   switch (status) {
     case 'pending_approval':
-      return 'computers.status.pending'
     case 'approved':
       return 'computers.status.approved'
     case 'rejected':
@@ -71,8 +67,7 @@ export const getComputerApprovalLabelKey = (status: ComputerApprovalStatus): str
 }
 
 export const getComputerApprovalTone = (status: ComputerApprovalStatus): 'success' | 'warning' | 'neutral' => {
-  if (status === 'approved') return 'success'
-  if (status === 'pending_approval') return 'warning'
+  if (isComputerApproved(status)) return 'success'
   return 'neutral'
 }
 
@@ -102,27 +97,29 @@ const timeValue = (value: string | undefined): number => {
 }
 
 export const partitionComputers = (computers: ComputerDto[]): PartitionedComputers => {
-  const pending = computers.filter((computer) => computer.approvalStatus === 'pending_approval')
-  const active = computers
+  const normalized = computers.map(normalizeLegacyComputer)
+  const active = normalized
     .filter((computer) => computer.approvalStatus === 'approved')
     .sort((left, right) => {
       if (left.online !== right.online) return left.online ? -1 : 1
       return timeValue(right.updatedAt) - timeValue(left.updatedAt)
     })
-  const inactive = computers
+  const inactive = normalized
     .filter((computer) => computer.approvalStatus === 'rejected' || computer.approvalStatus === 'revoked')
     .sort((left, right) => timeValue(right.updatedAt) - timeValue(left.updatedAt))
-  pending.sort((left, right) => timeValue(right.updatedAt) - timeValue(left.updatedAt))
-  return { pending, active, inactive }
+  return { active, inactive }
 }
 
 export const getComputerAvailabilitySummary = (
   computer: Pick<ComputerDto, 'approvalStatus' | 'online' | 'accessPolicy'>,
 ): 'online' | 'offline' | 'remoteDesktopDisabled' | 'notApproved' => {
-  if (computer.approvalStatus !== 'approved') {
+  if (!isComputerApproved(computer.approvalStatus)) {
     return 'notApproved'
   }
-  if (!computer.accessPolicy.allowRemoteDesktop) {
+  const allowRemoteDesktop = computer.approvalStatus === 'pending_approval'
+    ? true
+    : computer.accessPolicy.allowRemoteDesktop
+  if (!allowRemoteDesktop) {
     return 'remoteDesktopDisabled'
   }
   return computer.online ? 'online' : 'offline'
