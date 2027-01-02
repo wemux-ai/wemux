@@ -69,19 +69,55 @@ export const pickWorkerServiceHostEnv = (source: NodeJS.ProcessEnv = process.env
   return env
 }
 
-export const getDefaultWorkerServiceName = () => {
-  const packageName = getWorkerPackageJson().name?.trim()
+export const resolveWorkerServiceNameForPackage = (packageName?: string) => {
+  const normalized = packageName?.trim()
   // 兼容窗口：wemux-* 新包名按自身命名服务，存量 vibemux-* 与源码模式沿用旧名
-  if (packageName === 'wemux-worker-preview' || packageName === 'vibemux-worker-preview') {
-    return packageName
+  if (normalized === 'wemux-worker-preview' || normalized === 'vibemux-worker-preview') {
+    return normalized
   }
-  if (packageName === 'wemux-worker') {
+  if (normalized === 'wemux-worker') {
+    // 已有 launchd/systemd/Windows 服务按旧名注册，改名会让存量安装失联。
     return 'vibemux-worker'
   }
   return 'wemux-worker'
 }
 
-export const getDefaultWorkerBinName = () => getDefaultWorkerServiceName()
+/**
+ * npm 包声明的可执行文件名，不能复用服务名：
+ * wemux-worker 的服务名为了兼容存量注册仍是 vibemux-worker，
+ * 但新包 bin 里只有 wemux-worker；同时保留旧名作为历史安装兜底。
+ */
+export const resolveWorkerBinNamesForPackage = (packageName?: string): string[] => {
+  const normalized = packageName?.trim()
+  if (normalized === 'wemux-worker-preview') {
+    return ['wemux-worker-preview', 'vibemux-worker-preview']
+  }
+  if (normalized === 'vibemux-worker-preview') {
+    return ['vibemux-worker-preview', 'wemux-worker-preview']
+  }
+  if (normalized === 'wemux-worker') {
+    return ['wemux-worker', 'vibemux-worker']
+  }
+  if (normalized === 'vibemux-worker') {
+    return ['vibemux-worker', 'wemux-worker']
+  }
+  return ['wemux-worker', 'vibemux-worker']
+}
+
+export const getDefaultWorkerServiceName = () => (
+  resolveWorkerServiceNameForPackage(getWorkerPackageJson().name)
+)
+
+export const getDefaultWorkerBinNames = (): string[] => (
+  resolveWorkerBinNamesForPackage(getWorkerPackageJson().name)
+)
+
+export const getDefaultWorkerBinName = () => getDefaultWorkerBinNames()[0]!
+
+const normalizeBinNames = (binName?: string | string[]) => {
+  const raw = Array.isArray(binName) ? binName : binName ? [binName] : getDefaultWorkerBinNames()
+  return Array.from(new Set(raw.map((name) => name.trim()).filter(Boolean)))
+}
 
 const getWorkerServicePortEnvironment = (): WorkerConsolePortEnvironment => {
   return getDefaultWorkerServiceName().endsWith('-preview') ? 'preview' : 'production'
@@ -93,48 +129,66 @@ export const getWorkerServiceLogDir = () => {
 
 export const getInstalledWorkerExecutableCandidates = (
   installPrefix: string,
-  binName = getDefaultWorkerBinName(),
+  binName?: string | string[],
   platform = process.platform,
 ) => {
   const resolvedPrefix = path.resolve(installPrefix)
-  if (platform === 'win32') {
-    return [
-      path.join(resolvedPrefix, `${binName}.cmd`),
-      path.join(resolvedPrefix, 'bin', `${binName}.cmd`),
-    ]
+  const candidates: string[] = []
+  for (const name of normalizeBinNames(binName)) {
+    if (platform === 'win32') {
+      candidates.push(
+        path.join(resolvedPrefix, `${name}.cmd`),
+        path.join(resolvedPrefix, 'bin', `${name}.cmd`),
+      )
+    } else {
+      candidates.push(path.join(resolvedPrefix, 'bin', name))
+    }
   }
-
-  return [path.join(resolvedPrefix, 'bin', binName)]
+  return candidates
 }
 
 export const getInstalledWorkerExecutablePath = (
   installPrefix: string,
-  binName = getDefaultWorkerBinName(),
+  binName?: string | string[],
   platform = process.platform,
 ) => {
   const candidates = getInstalledWorkerExecutableCandidates(installPrefix, binName, platform)
   return candidates.find((candidate) => existsSync(candidate)) || candidates[0]
 }
 
+/** Returns '' when none of the installed executable candidates exist. */
+export const findInstalledWorkerExecutablePath = (
+  installPrefix: string,
+  binName?: string | string[],
+  platform = process.platform,
+) => {
+  const candidates = getInstalledWorkerExecutableCandidates(installPrefix, binName, platform)
+  return candidates.find((candidate) => existsSync(candidate)) || ''
+}
+
 export const getInstalledWorkerNodeWrapperCandidates = (
   installPrefix: string,
-  binName = getDefaultWorkerBinName(),
+  binName?: string | string[],
   platform = process.platform,
 ) => {
   const resolvedPrefix = path.resolve(installPrefix)
-  if (platform === 'win32') {
-    return [
-      path.join(resolvedPrefix, `${binName}-node-wrapper.cmd`),
-      path.join(resolvedPrefix, 'bin', `${binName}-node-wrapper.cmd`),
-    ]
+  const candidates: string[] = []
+  for (const name of normalizeBinNames(binName)) {
+    if (platform === 'win32') {
+      candidates.push(
+        path.join(resolvedPrefix, `${name}-node-wrapper.cmd`),
+        path.join(resolvedPrefix, 'bin', `${name}-node-wrapper.cmd`),
+      )
+    } else {
+      candidates.push(path.join(resolvedPrefix, 'bin', `${name}-node-wrapper`))
+    }
   }
-
-  return [path.join(resolvedPrefix, 'bin', `${binName}-node-wrapper`)]
+  return candidates
 }
 
 export const getInstalledWorkerNodeWrapperPath = (
   installPrefix: string,
-  binName = getDefaultWorkerBinName(),
+  binName?: string | string[],
   platform = process.platform,
 ) => {
   const candidates = getInstalledWorkerNodeWrapperCandidates(installPrefix, binName, platform)
@@ -165,29 +219,37 @@ export const resolveWorkerExecutablePath = (explicitPath?: string, installPrefix
     return path.resolve(configured)
   }
 
-  const binName = getDefaultWorkerBinName()
+  const binNames = getDefaultWorkerBinNames()
+  const binName = binNames[0]!
   const prefix = installPrefix?.trim() || getEnv('WEMUX_WORKER_INSTALL_PREFIX')?.trim()
   if (prefix) {
-    for (const candidate of getInstalledWorkerExecutableCandidates(prefix, binName)) {
+    for (const candidate of getInstalledWorkerExecutableCandidates(prefix, binNames)) {
       if (existsSync(candidate)) {
         return candidate
       }
     }
   }
 
-  return resolveExecutable(binName) || process.argv[1]
+  for (const name of binNames) {
+    const resolved = resolveExecutable(name)
+    if (resolved) {
+      return resolved
+    }
+  }
+  return process.argv[1]
 }
 
-const resolveWorkerPackageRoot = (installPrefix: string, binName: string) => {
+const resolveWorkerPackageRoot = (installPrefix: string, binName?: string) => {
   const normalizedPrefix = installPrefix.trim()
   if (!normalizedPrefix) {
     return ''
   }
 
-  const candidates = [
-    path.join(normalizedPrefix, 'node_modules', binName),
-    path.join(normalizedPrefix, 'lib', 'node_modules', binName),
-  ]
+  const names = Array.from(new Set([...(binName ? [binName] : []), ...getDefaultWorkerBinNames()]))
+  const candidates = names.flatMap((name) => [
+    path.join(normalizedPrefix, 'node_modules', name),
+    path.join(normalizedPrefix, 'lib', 'node_modules', name),
+  ])
   return candidates.find((candidate) => existsSync(candidate)) || ''
 }
 

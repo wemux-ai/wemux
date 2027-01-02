@@ -417,6 +417,14 @@ const buildComposioServer = (
 
 export type McpValidationResult = { ok: true } | { ok: false; error: string }
 
+const isComposioMcpServerPolicy = (server: Pick<McpServerPolicy, 'id' | 'name' | 'target'>) => {
+  const target = server.target?.trim().toLowerCase() || ''
+  return server.id === COMPOSIO_MCP_SERVER_ID
+    || server.name === COMPOSIO_MCP_SERVER_NAME
+    || target === COMPOSIO_MCP_TARGET
+    || target.startsWith('composio://')
+}
+
 export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationResult => {
   if (!server.name?.trim()) {
     return { ok: false, error: 'MCP server name is required.' }
@@ -425,6 +433,11 @@ export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationR
   const target = server.target?.trim()
   if (!target) {
     return { ok: false, error: `MCP server "${server.name}" has empty target.` }
+  }
+
+  // Built-in virtual targets are resolved by the runtime, not as network URLs.
+  if (isComposioMcpServerPolicy(server) || target === VIBEMUX_MCP_TARGET || server.id === VIBEMUX_MCP_SERVER_ID) {
+    return { ok: true }
   }
 
   if (server.transport === 'stdio' || target.startsWith('stdio://')) {
@@ -438,10 +451,6 @@ export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationR
     return { ok: true }
   }
 
-  if (target === VIBEMUX_MCP_TARGET || target === COMPOSIO_MCP_TARGET) {
-    return { ok: true }
-  }
-
   const normalizedUrl = normalizeRemoteTarget(target)
   if (!/^https?:\/\/.+/.test(normalizedUrl)) {
     return { ok: false, error: `MCP server "${server.name}" target must be http/https URL or stdio:// command. Got: ${target.slice(0, 60)}` }
@@ -449,6 +458,8 @@ export const validateMcpServerPolicy = (server: McpServerPolicy): McpValidationR
 
   return { ok: true }
 }
+
+const warnedInvalidMcpSeverSignatures = new Set<string>()
 
 export const materializeMcpServersForOpencode = (
   servers: McpServerPolicy[],
@@ -465,14 +476,18 @@ export const materializeMcpServersForOpencode = (
     .reduce<Record<string, unknown>>((result, server, index) => {
       const validation = validateMcpServerPolicy(server)
       if (!validation.ok) {
-        console.warn(`[mcp] skipping invalid server: ${validation.error}`)
+        const signature = `${server.id || server.name}:${validation.error}`
+        if (!warnedInvalidMcpSeverSignatures.has(signature)) {
+          warnedInvalidMcpSeverSignatures.add(signature)
+          console.warn(`[mcp] skipping invalid server: ${validation.error}`)
+        }
         return result
       }
 
       const key = server.id?.trim() || createStableId('mcp', server.name, index)
       const definition = server.target === VIBEMUX_MCP_TARGET
         ? buildBuiltinVibemuxServer(params)
-        : server.id === COMPOSIO_MCP_SERVER_ID || server.target === COMPOSIO_MCP_TARGET
+        : isComposioMcpServerPolicy(server)
           ? buildComposioServer(params)
           : server.id === OFFICIAL_CONNECTOR_MCP_SERVER_ID
             ? buildOfficialConnectorServer(server, params)

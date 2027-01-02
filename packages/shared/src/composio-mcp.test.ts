@@ -80,3 +80,24 @@ test('Composio materialization requires an executor token', () => {
   })
   assert.equal(materialized[COMPOSIO_MCP_SERVER_ID], undefined)
 })
+
+test('Composio virtual target never logs an invalid-server warning even without runtime credentials', () => {
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')) }
+  try {
+    const materialized = materializeMcpServersForOpencode([{
+      id: COMPOSIO_MCP_SERVER_ID,
+      name: COMPOSIO_MCP_SERVER_NAME,
+      target: COMPOSIO_MCP_TARGET,
+      transport: 'http',
+      enabled: true,
+      capabilityMode: 'resources+tools',
+      managedBySystem: true,
+    }], { cloudUrl: 'https://wemux.example' })
+    assert.deepEqual(materialized, {})
+    assert.equal(warnings.some((line) => line.includes('composio')), false)
+  } finally {
+    console.warn = originalWarn
+  }
+})
