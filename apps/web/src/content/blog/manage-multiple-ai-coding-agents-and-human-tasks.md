@@ -42,7 +42,7 @@ A reviewer should be able to answer three questions quickly:
 2. What evidence shows that it ran and was tested?
 3. What is the next step — approve, request changes, retry, or take over?
 
-Review depth can follow risk. A documentation fix and a migration that touches authentication do not need the same scrutiny. What should not vary is the rule that approved work moves forward and unapproved work does not silently land on the main branch. That boundary is central to [AI coding delivery](/use-cases/ai-coding-delivery), and it is also the clearest difference between an orchestration layer and an editor-first tool, as covered in [wemux vs Cursor](/compare/wemux-vs-cursor).
+Review depth can follow risk. A documentation fix and a migration that touches authentication do not need the same scrutiny. What should not vary is the rule that approved work moves forward and unapproved work does not silently land on the main branch. That boundary is central to [AI coding delivery](/use-cases/ai-coding-delivery), and it is also the clearest difference between an orchestration layer and an editor-first tool, as covered in [wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor).
 
 ## What lightweight operating cadence keeps parallel work sane?
 
@@ -68,7 +68,7 @@ Wemux is an open-source, worker-first AI agent orchestration and delivery consol
 - **Reviewable output.** The worker reports back diffs, logs, branches, and artifacts; a person reviews and approves before changes are merged.
 - **Open source and self-hostable.** The community edition is Apache-2.0 licensed, and the control plane, workers, workspaces, and channel integrations can be self-hosted. A hosted service adds managed cloud nodes and billing for teams that prefer it.
 
-For more on coordinating this layer, browse the [multi-agent orchestration guides](/topics/multi-agent-orchestration). If you are choosing between an editor-first workflow and a delivery console, [wemux vs Cursor](/compare/wemux-vs-cursor) explains the trade-off in more detail.
+For more on coordinating this layer, browse the [multi-agent orchestration guides](/topics/multi-agent-orchestration). If you are choosing between an editor-first workflow and a delivery console, [wemux vs Grok Build (formerly Cursor)](/compare/wemux-vs-cursor) explains the trade-off in more detail.
 
 ## FAQ
 

@@ -42,7 +42,7 @@ export const marketingPositioningSummary =
   'wemux is the AI-Native Operating System for your organization, an AI-native organization OS that orchestrates AI agents across real machines, repositories, and persistent team workflows.'
 
 export const marketingPositioningDetail =
-  'wemux helps teams coordinate agent work across real repositories and workstations, route code delivery onto the right machine, keep execution visible, and bring back reviewable outputs such as logs, branches, and commits.'
+  'wemux helps teams coordinate agent work across real repositories and workstations, route code delivery onto the right machine, keep execution visible, and bring back reviewable outputs such as logs, branches, and commits. Teams can route work to local nodes on machines they control, start official cloud nodes on demand, transfer files between nodes, open remote terminals, and collaborate across web and desktop, with human approval before merge.'
 
 export const marketingCoreCapabilityLinks: MarketingLlmsLink[] = [
   {
@@ -53,7 +53,7 @@ export const marketingCoreCapabilityLinks: MarketingLlmsLink[] = [
   {
     path: '/docs/en/docs/core-concepts/workers',
     title: 'Workers',
-    description: 'How paired worker machines run AI agents in isolated Git worktrees and report logs, branches, and artifacts back.',
+    description: 'How paired worker machines (local nodes) run AI agents in isolated Git worktrees and report logs, branches, and artifacts back.',
   },
   {
     path: '/docs/en/docs/core-concepts/tasks',
@@ -84,6 +84,16 @@ export const marketingCoreCapabilityLinks: MarketingLlmsLink[] = [
     path: '/use-cases/manage-multiple-ai-coding-agents',
     title: 'Multi-agent orchestration',
     description: 'How teams route work across multiple AI agents and keep execution and delivery reviewable.',
+  },
+  {
+    path: '/use-cases/local-node',
+    title: 'Local node',
+    description: 'How teams connect a machine they control as a local node and run AI coding tasks in isolated Git worktrees.',
+  },
+  {
+    path: '/use-cases/self-hosted-ai-native-organization-os',
+    title: 'Self-hosted deployment',
+    description: 'How teams self-host the open-source Wemux control plane and workers on their own infrastructure.',
   },
 ]
 
@@ -154,7 +164,7 @@ export const marketingCoreDownloadLinks: MarketingLlmsLink[] = [
   {
     path: '/download',
     title: 'Download',
-    description: 'Download the wemux desktop app for macOS and Windows.',
+    description: 'Download the Wemux desktop app for macOS and Windows, or open the browser console.',
   },
   {
     path: '/docs/en/docs/getting-started/installation',
