@@ -295,7 +295,7 @@ Reporting is best-effort and never blocks anything — disabling it does not aff
 ## Community & resources
 
 - [Official site & guides](https://wemux.ai/blog) — guides, comparisons, and product notes
-- [Comparisons](https://wemux.ai/compare) — wemux vs Cursor, Claude Code, Codex, and more
+- [Comparisons](https://wemux.ai/compare) — wemux vs Grok Build (formerly Cursor), Claude Code, Codex, and more
 - [X (Twitter)](https://x.com/Wemux_ai) — product updates and announcements
 - [GitHub Issues](https://github.com/wemux-ai/wemux/issues) — reproducible bugs and clearly scoped engineering tasks
 - [GitHub Discussions](https://github.com/wemux-ai/wemux/discussions) — usage questions, ideas, use cases and roadmap discussion

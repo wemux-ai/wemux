@@ -68,7 +68,7 @@ const staticIndexedMarketingPages = [
   {
     path: '/compare',
     title: 'wemux Comparisons — AI Coding Platform vs Chat & Editors',
-    description: 'Compare wemux with Cursor, Claude Code, Codex, Copilot, Devin, Replit, and more for multi-agent delivery, worker routing, and team review.',
+    description: 'Compare wemux with Grok Build (formerly Cursor), Claude Code, Codex, Copilot, Devin, Grok Bot, and more for multi-agent delivery, routing, and team review.',
     lastModified: siteSeoUpdatedAt,
     changeFrequency: 'weekly',
     priority: 0.7,

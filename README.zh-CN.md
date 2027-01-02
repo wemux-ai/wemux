@@ -277,7 +277,7 @@ WEMUX_USAGE_REPORTING_DISABLED=1
 ## 社区与资源
 
 - [官方博客与指南](https://wemux.ai/blog) — 指南、对比与产品动态
-- [产品对比](https://wemux.ai/compare) — wemux 对比 Cursor、Claude Code、Codex 等
+- [产品对比](https://wemux.ai/compare) — wemux 对比 Grok Build（原 Cursor）、Claude Code、Codex 等
 - [X（推特）](https://x.com/Wemux_ai) — 产品动态与公告
 - [GitHub Issues](https://github.com/wemux-ai/wemux/issues) — 可复现缺陷与范围明确的工程任务
 - [GitHub Discussions](https://github.com/wemux-ai/wemux/discussions) — 使用问题、想法、使用案例与路线图讨论
